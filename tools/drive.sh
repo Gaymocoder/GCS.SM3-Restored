@@ -10,7 +10,7 @@
 #   drive.sh shot NAME       — screenshot (half size) → $S/shots/NAME.jpg
 #   drive.sh state           — running or not, active window, new launch.log lines with errors
 #   drive.sh stop            — kill the Game.exe this script started (by pid)
-export DISPLAY=${DISPLAY:-:0}
+export DISPLAY=${DISPLAY:-$(ls /tmp/.X11-unix 2>/dev/null | sed -n "s/^X/:/p" | head -1)}  # 2026-12-20: the session moved to :1
 S=~/.cache/claude-tools/sm3-exp/drive; mkdir -p "$S/shots"
 LOG=~/.local/state/Heroic/logs/games/ctZagQPY1HWJx7699R97r6_sideload/launch.log
 URL='heroic://launch?appName=ctZagQPY1HWJx7699R97r6&runner=sideload'

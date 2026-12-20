@@ -4,7 +4,7 @@
 # the first seconds of the experiment), then every 2 s; stops when the game exits or after 10 min.
 # Frames: ~/.cache/claude-tools/sm3-exp/shots/run-<date>/fNNNN.jpg (half size). One line per frame = progress.
 # Run in the background on the laptop:  bash watch_shots.sh [label]
-export DISPLAY=${DISPLAY:-:0}
+export DISPLAY=${DISPLAY:-$(ls /tmp/.X11-unix 2>/dev/null | sed -n "s/^X/:/p" | head -1)}  # 2026-12-20: the session moved to :1
 D=~/.cache/claude-tools/sm3-exp/shots/run-$(date +%m%d_%H%M)${1:+_$1}; mkdir -p "$D"
 running() { ps -eo args | grep -q "^Game.exe"; }
 echo "жду запуска игры → $D"
