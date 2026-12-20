@@ -44,7 +44,8 @@ def one(item):
         def fill(i):
             if i in done: return
             p, comp, us, uoff = ch[i]
-            buf[uoff:uoff + us] = lzo1x.decompress(d[p + 0x20:p + 0x20 + comp])[:us]
+            raw = d[p + 0x20:p + 0x20 + comp]
+            buf[uoff:uoff + us] = (raw if comp == us else lzo1x.decompress(raw))[:us]   # stored chunk if comp == us
             done.add(i)
 
         order = sorted(range(len(ch)), key=lambda i: ch[i][3])
