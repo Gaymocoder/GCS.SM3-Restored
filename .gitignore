@@ -1,0 +1,23 @@
+# Session context for Claude, kept out of the repo
+CLAUDE.md
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Heavy and third-party data stays outside the repo (see manifest/)
+*.PCPACK
+*.pcpack
+*.exe
+*.dll
+*.iso
+*.bin
+*.wav
+*.fsb
+*.mp4
+*.mkv
+*.webm
+*.session
+*.zip
+*.7z
