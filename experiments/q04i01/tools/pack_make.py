@@ -45,6 +45,40 @@ def make_pack(template, records, order=None, align=None):
     return bytes(out)
 
 
+def make_pack_real(template, records):
+    """Layout of the real PC mission packs (invariants of 1092 of 1092 packs, found 20.12 on the Sweet Poison 3 crash 0x009CDF2E):
+    the first record starts exactly at header word +0x1C (data start); the APKF (type 54) is the LAST record by offset, 4096-aligned; the file is
+    padded to 4096. The other records follow in (type, hash) order, 16-aligned (the gcd of every real pack). Header words as in make_pack.
+    make_pack (used by the q04i01 library pack, unchanged) keeps its own layout (+0x1C below the first record, 128-aligned, APKF in the middle)."""
+    end, base, rr = packx._m.read_dir(template)
+    assert end == '<' and template[0x30:0x34] == b'hsam'
+    keys = sorted(records, key=lambda k: (k[0], k[1]))
+    n = len(keys)
+    main_end = (base + 16 * n + 15) & ~15
+    data_start = (main_end + 8 + 15) & ~15          # PT3 (n=2): 0x3d0, SP4 (n=15): 0x4a0 = align16(main_end + 8)
+    out = bytearray(template[:base]) + bytes(data_start - base)
+    pos = {}
+    for k in [k for k in keys if k[0] != 54] + [k for k in keys if k[0] == 54]:
+        a = 4096 if k[0] == 54 else 16
+        p = (len(out) + a - 1) // a * a
+        out += bytes(p - len(out)); pos[k] = p; out += records[k]
+    out += bytes((-len(out)) % 4096)
+    for i, k in enumerate(keys):
+        struct.pack_into('<4I', out, base + 16 * i, k[1], k[0], pos[k], len(records[k]))
+    struct.pack_into('<I', out, 0x1C, data_start)
+    struct.pack_into('<I', out, 0x38, main_end - 0x30)
+    struct.pack_into('<I', out, 0x54, n)
+    struct.pack_into('<I', out, 0x5C, (n + 7) // 8 * 8)
+    struct.pack_into('<2I', out, main_end, 1, n)
+    first = [0] * 84; cnt = [0] * 84
+    for i, k in enumerate(keys):
+        if cnt[k[0]] == 0: first[k[0]] = i
+        cnt[k[0]] += 1
+    struct.pack_into('<84I', out, 0x64, *first); struct.pack_into('<84I', out, 0x1B8, *cnt)
+    assert min(pos.values()) == data_start and max(pos, key=pos.get)[0] == 54 or not any(k[0] == 54 for k in keys)
+    return bytes(out)
+
+
 def selftest(names=('MC2I07', 'J15I01', 'N08I01', 'Q04I02', 'M10I01')):
     ok = True
     for nm in names:

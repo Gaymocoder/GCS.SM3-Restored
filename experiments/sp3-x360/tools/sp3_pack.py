@@ -13,6 +13,7 @@ Records (type, hash):
   52 soundtrack  0xc7b7303b SOUNDTRACK_GOTHIC      PC-native (7192 B; X360 5896 B)
 Left out (no PC counterpart, nothing converted): entity TEST_MD2_S_SPHERE_MRBL (0x9111f446), path GOTHIC_LOLITA_03_ROLLER_BALL_PATH_1 (31, 0x890c6a69; its
 28 nodes are written into the script instead), the 283 KB mission APKF (art of the roller ball). `itm_markhealth` (0xd0effc0a) is resident in MEGACITY.
+real=True (v3): layout of the real packs, pack_make.make_pack_real (APKF last, 4096-aligned; first record = header word +0x1C).
 usage: ulimit -v 3000000; python3 -I sp3_pack.py SX OUT.PCPACK [--no-sphere] [--minimal] [--sphere SX]   (--minimal: script + empty APKF + enx_checkpoint only)"""
 import os, sys
 sys.path.insert(0, os.path.expanduser('~/Projects/GCS.SM3-Restored/experiments/q04i01/tools'))
@@ -26,7 +27,7 @@ H = sh(NAME)
 assert H == 0x3E481F20, hex(H)
 
 
-def build(sx, sphere_sx=None, minimal=False):
+def build(sx, sphere_sx=None, minimal=False, real=False):
     idx = pcindex.load_index()
     _, _, R = records(EMPTY_APKF_SRC)
     apkf = [v for (t, h), v in R.items() if t == 54]
@@ -42,7 +43,7 @@ def build(sx, sphere_sx=None, minimal=False):
     if sphere_sx and not minimal:
         rec[(13, sh('SPHERE_MARBLE'))] = open(sphere_sx, 'rb').read()
     d = open(TEMPLATE, 'rb').read()
-    pack = pack_make.make_pack(d, rec)
+    pack = (pack_make.make_pack_real if real else pack_make.make_pack)(d, rec)
     return pack, rec, src_of
 
 
