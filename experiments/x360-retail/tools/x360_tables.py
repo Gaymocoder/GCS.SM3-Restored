@@ -111,31 +111,35 @@ def arg_words(pc, pi):
 
 
 class Sig:
-    """Call signatures from stack_sig.py, if present."""
+    """Stack signatures from stack_sig.py: x360_call_sigs.tsv (per old native: net, ret, args, exact|fit) and
+    work/pc_native_sig.pkl ({(c, i): (net, ret, args, exact)} of the PC natives used by PC scripts).
+    Only 'exact' entries judge (their net matched the PC net on 100 % of anchored sites)."""
 
     def __init__(self):
         self.x = self.pc = None
         try:
-            self.x = pickle.load(open(WORK + '/x360_sig.pkl', 'rb'))
-            self.pc = pickle.load(open(WORK + '/pc_sig.pkl', 'rb'))
-        except (OSError, EOFError): pass
-
-    @staticmethod
-    def dominant(cnt):
-        if not cnt: return None
-        (v, n), = collections.Counter(cnt).most_common(1)
-        return v if n / sum(cnt.values()) >= 0.9 else None
+            import csv
+            self.pc = pickle.load(open(WORK + '/pc_native_sig.pkl', 'rb'))
+            self.x = {}
+            path = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'data', 'x360_call_sigs.tsv')
+            with open(path) as f:
+                for r in csv.DictReader((l for l in f if not l.startswith('#')), delimiter='\t'):
+                    if r['src'] != 'exact': continue
+                    num = lambda v: int(v) if v not in ('', 'None') else None
+                    self.x[(int(r['key'], 16), int(r['class']), int(r['index']))] = (num(r['net']), num(r['ret']), num(r['args']))
+        except (OSError, EOFError): self.x = None
 
     def ok(self, key, c, i, pc, pi):
-        """True/False when the call shape is known on both sides, None otherwise."""
+        """True/False when both sides are known exactly, None otherwise."""
         if self.x is None: return None
-        xs = self.dominant(self.x.get((key, c, i)))
-        if xs is None or xs[0] is None: return None
-        aw = arg_words(pc, pi)
-        if aw is not None and xs[0] != aw: return False
-        ps = self.dominant(self.pc.get((pc, pi)))
-        if ps is not None and xs[1] is not None and ps[1] is not None and xs[1] != ps[1]: return False
-        return True if aw is not None else None
+        xs = self.x.get((key, c, i))
+        if xs is None: return None
+        ps = self.pc.get((pc, pi))
+        if ps is not None and ps[3]: return xs[0] == ps[0]
+        aw = arg_words(pc, pi)                       # PC native unused on PC: compare argument words with the table
+        if aw is None or xs[2] is None: return None
+        if PCT['classes'][pc] == 'vector3d': aw += 2  # `this` of a vector3d method takes 3 words (stack_sig calibration)
+        return xs[2] == aw
 
 
 def dec06_tables():
