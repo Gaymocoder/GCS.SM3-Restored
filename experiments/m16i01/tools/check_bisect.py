@@ -49,7 +49,8 @@ if len(pack) > B.SLOT_DISTRICT: bad('over the district slot')
 end, base, rr = packx._m.read_dir(pack)
 assert end == '<' and pack[0x30:0x34] == b'hsam'
 types = [t for h, t, o, s in rr]
-if types != [6, 9, 10, 11, 46, 50, 54]: bad('record types %s' % types)
+WANT_TYPES = [6, 9, 10, 11, 46, 50, 54] + ([62] if NAME == 'v2_env' else [])
+if types != WANT_TYPES: bad('record types %s' % types)
 for h, t, o, s in rr:
     want = M.H_ENV if t == 6 else M.H_ZONE
     if h != want: bad('type %d hash %08x, want %08x' % (t, h, want))
@@ -165,6 +166,40 @@ elif NAME == 'b4_region_only':
     for t in (6, 9, 10, 46, 50, 54):
         if rec[t] != srec[t]: bad('type %d differs from %s' % (t, BB.TPL_NAME))
     say('   types 6, 9, 10, 46, 50, 54 byte-identical to %s; 11 differs in the hash word only' % BB.TPL_NAME)
+elif NAME in ('v2_env', 'v2_global'):
+    same_as_v1((6, 9, 10, 46, 50, 54))
+    a, b_ = v1[11], rec[11]
+    dw = [i // 4 for i in range(0, len(a), 4) if a[i:i + 4] != b_[i:i + 4]]
+    want = [20] if NAME == 'v2_env' else [20, 207]
+    if len(a) != len(b_) or dw != want: bad('record 11 differs from v1 in words %s, want %s' % (dw, want))
+    w20, w207 = struct.unpack_from('<I', b_, 80)[0], struct.unpack_from('<I', b_, 828)[0]
+    if w20 != 1: bad('word 20 = 0x%x' % w20)
+    say('   type 11: differs from v1 in words %s only; word 20 = 0x%08X (v1 0x%08X), word 207 = 0x%08X (v1 0x%08X)' %
+        (dw, w20, struct.unpack_from('<I', a, 80)[0], w207, struct.unpack_from('<I', a, 828)[0]))
+    # the 62 record through the directory, by binary search on (type, hash) exactly as the engine's sorted directory allows
+    cnt_ = struct.unpack_from('<I', pack, 0x54)[0]
+    ents = [struct.unpack_from('<4I', pack, base + 16 * k) for k in range(cnt_)]
+    keys_ = [(e_[1], e_[0]) for e_ in ents]
+    if keys_ != sorted(keys_): bad('directory not sorted')
+    k_ = bisect.bisect_left(keys_, (62, w207))
+    found = k_ < len(keys_) and keys_[k_] == (62, w207)
+    if NAME == 'v2_env':
+        import build_v2 as V2
+        env_src = V2.env_of_mc2i08()
+        if not found: bad('record (62, 0x%08X) not found through the directory' % w207)
+        else:
+            h_, t__, o_, s_ = ents[k_]
+            if pack[o_:o_ + s_] != env_src or o_ % 128: bad('ENV record bytes / alignment')
+            say('   directory has 8 entries; (62, 0x%08X) found by binary search at index %d: offset 0x%X, %d B = ENV of MC2I08 byte for byte (sha1 %s); '
+                'word 207 of record 11 points to it' % (w207, k_, o_, s_, sha(pack[o_:o_ + s_])[:12]))
+    else:
+        if found: bad('v2_global must not have a 62 record in its own pack')
+        if w207 != sh('global'): bad('word 207 != sh(global)')
+        # the global ENV exists in the (identical to v1) MEGACITY
+        e_, b_m, r_m = packx._m.read_dir(mega)
+        gl = [(h, t, o, s) for h, t, o, s in r_m if t == 62 and h == sh('global')]
+        if len(gl) != 1: bad('no (62, sh(global)) in MEGACITY')
+        else: say('   word 207 = sh("global") 0x%08X: the record (62, 0x%08X) %d B exists in MEGACITY.PCPACK (resident); the pack has no 62 record' % (w207, gl[0][0], gl[0][3]))
 else:
     bad('unknown variant')
 
