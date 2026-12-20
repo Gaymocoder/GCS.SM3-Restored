@@ -10,8 +10,21 @@ so here the district is loaded by the method proven for J15I01 in F2 (`int_j15i0
 malor(point inside, 0) -> wait_for_streamer_to_reach_equilibrium(); then the hash stays on the stack as the local the
 original loop reads (`PSH sp(-4)` ... `RETS -4`).
 Point: the "top" point of region N08I01 in the region graph (-1022.6, 1.0, 495.4), y + 0.5.
+
+Text ids: the cut script was built against an older text table (script text id N = table row 1015 + N). The PC
+table grew by insertions, so blocks moved by different amounts. Mapped by meaning, only where the PC row says the
+same thing in the same role (first run 20.12 showed "ST ERROR TEXT" and a wall-jump tip instead):
+  595 -> 729 "МИССИЯ ВЫПОЛНЕНА" (title of hood_mission_success; the PC function of the same name uses 729),
+  596 -> 730 "МИССИЯ ПРОВАЛЕНА", 1033..1038 -> 1324..1329 (Pretty Theft 3: title, evacuate the customers, the
+  Lolitas, the injured person, the carrying warning, deliver outside).
+Applied to the (title, text) pair of every dialog_box_3d() call and to the PSH_NUM before set_3d_dialog_title().
 usage: pt3_patch_listing.py IN.sxa OUT.sxa"""
+import re
+import struct
 import sys
+
+TEXT = {595: 729, 596: 730, 1033: 1324, 1034: 1325, 1035: 1326, 1036: 1327, 1037: 1328, 1038: 1329}
+DIALOG_BOX_3D = 'SFR(0x58, 0x62)'
 
 POS = (-1022.6, 1.5, 495.4)
 
@@ -32,5 +45,21 @@ L[i + 2:i + 3] = [
     '   +PSH_NL         [%.1f, %.1f, %.1f]' % POS, '    PSH_NUM        0.0', '    BSL            global::malor(vector3d,num)',
     '   +WF', '   +BSL            global::wait_for_streamer_to_reach_equilibrium()', '   +WF',
     '   +PSH_NUM        num(0x%08x)           ; hash of N08I01, the local read by the loop below' % h]
+
+f2w = lambda f: struct.unpack('<I', struct.pack('<f', f))[0]
+w2f = lambda w: struct.unpack('<f', struct.pack('<I', w))[0]
+nt = 0
+for k in range(len(L) - 1):
+    if DIALOG_BOX_3D in L[k + 1] and 'PSH_NL' in L[k]:
+        m = re.search(r'NL\(([^)]*)\)', L[k])
+        v = [int(x, 16) for x in m.group(1).split(',')]
+        vals = [w2f((v[1 + 2 * j + 1] << 16) | v[1 + 2 * j]) for j in range(v[0])]   # PC: low word first
+        for j in (0, 1):
+            if vals[j] in TEXT: vals[j] = float(TEXT[vals[j]]); nt += 1
+        w = [v[0]] + [x for f in vals for x in (f2w(f) & 0xffff, f2w(f) >> 16)]
+        L[k] = L[k][:m.start(1)] + ', '.join('0x%x' % x for x in w) + L[k][m.end(1):]
+    if 'set_3d_dialog_title' in L[k + 1] and L[k].strip().startswith('+PSH_NUM'):
+        val = float(L[k].split()[-1])
+        if val in TEXT: L[k] = L[k].replace(L[k].split()[-1], '%.1f' % TEXT[val]); nt += 1
 open(dst, 'w').write('\n'.join(L))
-print('patched wait_for_mission_district_to_load: unlock_district(0x%08x), malor%s' % (h, POS))
+print('patched wait_for_mission_district_to_load: unlock_district(0x%08x), malor%s; text ids remapped: %d' % (h, POS, nt))

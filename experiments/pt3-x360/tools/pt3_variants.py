@@ -19,7 +19,7 @@ NAME = 'PRETTY_THEFT_3_BADTIMING'
 VARIANT = 'v1_icon'
 B = os.path.join(ROOT, 'build', VARIANT)
 ORIG = {'MEGACITY.PCPACK': 'eb45581d028f3a3209e18ccc4b89bc9b680060d2', 'amalga.toc': 'c8247f9e8e037c69efe466e05ef9ec7e51ec8f1c'}
-SX_IN = ('5f5f9286a386872328d63abe7206123c16daf584', 141384)
+SX_IN = ('37d8713726fc7aa1efd736abcd4427fdc9b40cad', 141384)   # 20.12: NL word order and text ids fixed (run 1 used 5f5f9286...)
 
 
 def sha1(p):

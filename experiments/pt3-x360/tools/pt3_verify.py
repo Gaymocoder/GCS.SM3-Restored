@@ -28,7 +28,7 @@ MEGA_HASH = 0x28464492
 SLOT_MAX = 0x883F000
 HDR = 'mission_header_instance_base'
 ORIG = {'MEGACITY.PCPACK': 'eb45581d028f3a3209e18ccc4b89bc9b680060d2', 'amalga.toc': 'c8247f9e8e037c69efe466e05ef9ec7e51ec8f1c'}
-SX_IN_SHA1 = '5f5f9286a386872328d63abe7206123c16daf584'
+SX_IN_SHA1 = '37d8713726fc7aa1efd736abcd4427fdc9b40cad'
 fails = []
 
 
