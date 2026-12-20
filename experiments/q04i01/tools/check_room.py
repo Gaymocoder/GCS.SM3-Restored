@@ -25,9 +25,16 @@ def say(m): print(m)
 own = VAR == 'v1_room_own'
 noens = VAR == 'v1_room_noens'
 lamps = VAR == 'v1_room_lamps'
+UVC = B.UV.get(VAR)
 DROP = None if noens else (B.BUST_NAMES if lamps else B.BUST_NAMES | B.LAMP_NAMES)
 WANT_UNITS = 0 if noens else (225 if lamps else 206)
-COLL = [] if noens else B.COLL_MAIN + (B.COLL_OWN if own else [])
+if UVC:
+    _d, _e, _X = records(X360_Q04I01); _le, _ = ens_conv.convert(_X[(9, H_ZONE)])
+    _b, _f, _us, _en = units.ens_units(_le, '<')
+    _names = [hashdict.name(struct.unpack_from('<I', _le, p_ + (0x18 if _le[p_:p_ + 4] == b'hsam' else 8))[0]) for p_, *_r in _us]
+    DROP = {n_ for n_ in _names if B.stem_of(n_) not in UVC['stems']}
+    WANT_UNITS = len(_names) - len(DROP)
+COLL = [] if noens else (UVC['conv'] if UVC else B.COLL_MAIN + (B.COLL_OWN if own else []))
 import m16_pack as M
 
 pack = open(D + '/Q04I01.PCPACK', 'rb').read(); mega = open(D + '/MEGACITY.PCPACK', 'rb').read(); toc = open(D + '/amalga.toc', 'rb').read()
@@ -39,7 +46,7 @@ if len(pack) % 4096: bad('size not a multiple of 4096')
 if len(pack) > B.SLOT_DISTRICT: bad('over the district slot 0x%x' % B.SLOT_DISTRICT)
 end, base, rr = packx._m.read_dir(pack)
 assert end == '<' and pack[0x30:0x34] == b'hsam'
-want = [(6, H_ENV), (9, H_ZONE), (10, H_ZONE), (11, H_ZONE), (46, H_ZONE), (50, H_ZONE), (54, H_ZONE)] + [(62, H_ZONE)] * own + B.PC_COPIES + [(19, sh(n_)) for n_ in COLL]
+want = [(6, H_ENV), (9, H_ZONE), (10, H_ZONE), (11, H_ZONE), (46, H_ZONE), (50, H_ZONE), (54, H_ZONE)] + [(62, H_ZONE)] * own + B.PC_COPIES + [(19, sh(n_)) for n_ in COLL] + ([(19, B.H_GUARDPOLE_COLL)] if UVC and UVC['proxy'] else [])
 if sorted((t, h) for h, t, o, s in rr) != sorted(want): bad('record set %s' % sorted((t, '%08x' % h) for h, t, o, s in rr))
 if rr != sorted(rr, key=lambda r: (r[1], r[0])): bad('directory not sorted by (type, hash)')
 spans = sorted((o, o + s, t) for h, t, o, s in rr)
@@ -63,7 +70,7 @@ for k, v in rec.items():
     if k[0] not in (19, 67, 68, 54) and (v[:4] != b'hsam' or struct.unpack_from('<I', v, 4)[0] != 0x12345678 or struct.unpack_from('<I', v, 8)[0] > len(v)): bad('record %s header' % (k,))
 xd, xe, X = records(X360_Q04I01)
 # re-derive every record from its source
-small = B.small_records(X, own, noens)
+small = B.small_records(X, own, noens, coll=UVC['conv'] if UVC else None)
 for k, v in small.items():
     if rec[k] != v: bad('record %s differs from a fresh conversion' % (k,))
 le, rep = ens_conv.convert(X[(9, H_ZONE)])
@@ -120,15 +127,15 @@ else:
     names = []
     for p, sz, x3, ix, x in us:
         head = r[p:p + 4] == b'hsam'; names.append(hashdict.name(struct.unpack_from('<I', r, p + (0x18 if head else 0x08))[0]))
-    if None in names or len(set(names)) != WANT_UNITS or set(names) & B.BUST_NAMES or (not lamps and set(names) & B.LAMP_NAMES): bad('unit names')
+    if None in names or len(set(names)) != WANT_UNITS or set(names) & B.BUST_NAMES or (not lamps and set(names) & B.LAMP_NAMES) or (UVC and {B.stem_of(n_) for n_ in names} != set(UVC['stems'])): bad('unit names')
     base_ens = [x for x in kept]
     if names != kept: bad('unit names differ from build_ens')
     meshes = list(struct.unpack_from('<%dI' % m, r, base_e + 20 * n))
     A = W.parse(rec[(54, H_ZONE)]); mesh_by_hash = {R.hash: R.name for R in A.res if R.kind == 'MESH'}
     if not set(meshes) <= set(mesh_by_hash): bad('ENS region meshes missing in the APKF: %s' % [hex(h) for h in set(meshes) - set(mesh_by_hash)][:5])
     if len(set(meshes)) != m: bad('duplicate mesh hashes')
-    say('   %d units (233 - %d dropped: 8 BUST%s), entries match sizes and head indices, every unit has region index %d, no gaps in the 16-aligned layout; region mesh list %d hashes, all in the APKF (%s ...)'
-        % (n, 233 - n, '' if lamps else ' + 19 lamps', B.NEW_INDEX, m, ', '.join(mesh_by_hash[h] for h in meshes[:3])))
+    say('   %d units (233 - %d dropped: 8 BUST%s%s), entries match sizes and head indices, every unit has region index %d, no gaps in the 16-aligned layout; region mesh list %d hashes, all in the APKF (%s ...)'
+        % (n, 233 - n, '' if lamps else ' + 19 lamps', ' + kinds outside the subset' if UVC else '', B.NEW_INDEX, m, ', '.join(mesh_by_hash[h] for h in meshes[:3])))
     # release-layout checks of the upgraded prop family (ens_upgrade.py) on the units of THIS pack
     import ens_layout_check as LC
     stats = LC.collect()
