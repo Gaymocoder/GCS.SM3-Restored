@@ -292,7 +292,11 @@ def convert_listing(p, tables, stub_functions=False, gv_zero=False, allow_unreso
                 opnd = 'str(%d, %d)' % (x.args[0], x.args[1])
                 if x.args[0] < len(strings): cmt = esc(strings[x.args[0]])[:90]
                 if opn == 'PSH': opn = 'PSH_STR'; rep.psh_rewritten += 1
-            elif T == 'NL': opnd = 'NL(%s)' % hx(x.args)
+            elif T == 'NL':
+                # X360/DEC06 keep each 32-bit list value high word first, PC low word first (60 531 of 60 532 lists of
+                # the release scripts present on both platforms); swap the halves of every value (fixed 20.12)
+                v = list(x.args); v[1:] = [w for j in range(1, len(v) - 1, 2) for w in (v[j + 1], v[j])]
+                opnd = 'NL(%s)' % hx(v)
             else: opnd = '%s(%s)' % (T, hx(x.args))
             if opn == 'PSH_NUM' and T == 'NUM' and ds != 4: raise ConvertError('PSH_NUM with data size %d' % ds)
             line = '   %s%-14s %s' % (wline, '%s.%d' % (opn, ds), opnd)
@@ -395,6 +399,9 @@ def word_diff(p, out, rep, stubbed_names):
                 elif n == 'NL': n = 1 + 2 * a[i + 1]
                 T = ARGTYPES[at]
                 if T in ('LFR', 'GV'): pass
+                elif T == 'NL':
+                    sw = list(a[i:i + 2]) + [w for j in range(i + 2, i + 1 + n, 2) for w in (a[j + 1], a[j])]
+                    if list(b[i:i + 1 + n]) != sw: unexpected += 1
                 elif op == OP['PSH'] and T in ('NUM', 'STR'):
                     exp = (wd & ~0x7f00) | ((OP['PSH_NUM'] if T == 'NUM' else OP['PSH_STR']) << 8)
                     if b[i] != exp or a[i + 1:i + 1 + n] != b[i + 1:i + 1 + n]: unexpected += 1
