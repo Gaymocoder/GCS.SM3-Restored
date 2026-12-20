@@ -14,9 +14,9 @@ OPTS="--lfr-map $T/lfr_map_771be58d.tsv --gv-map $T/gv_map_771be58d.tsv --weak-m
 python3 -I "$D/t2-dec06/tools/convert_dec06.py" convert --sx "$R/sp3_x360.sx" -o "$R/sp3_conv.sx" --listing "$R/sp3_conv.sxa" --report "$R/sp3_conv.tsv" $OPTS | tail -3
 python3 -I "$D/t2-dec06/tools/convert_dec06.py" convert --sx "$R/sphere_x360.sx" -o "$R/sphere_pc.sx" --listing "$R/sphere_pc.sxa" --report "$R/sphere_pc.tsv" $OPTS | tail -3
 cp "$R/sp3_conv.tsv" "$HERE/../data/sp3_report.tsv"
-for v in "" "--preload"; do
-  n=sp3_p; [ -n "$v" ] && n=sp3_p_preload
+for v in "" "--preload" "--preload --markers --early"; do
+  n=sp3_p; [ "$v" = "--preload" ] && n=sp3_p_preload; [ "$v" = "--preload --markers --early" ] && n=sp3_p_v2
   python3 -I "$HERE/sp3_patch_listing.py" "$R/sp3_conv.sxa" "$R/$n.sxa" $v --path-nodes "$HERE/../data/path_nodes.tsv"
   python3 -I "$D/t2-dec06/tools/convert_dec06.py" convert --sx "$R/sp3_x360.sx" --listing-in "$R/$n.sxa" -o "$R/$n.sx" $OPTS | tail -2
 done
-sha1sum "$R"/sp3_p.sx "$R"/sp3_p_preload.sx "$R"/sphere_pc.sx
+sha1sum "$R"/sp3_p.sx "$R"/sp3_p_preload.sx "$R"/sp3_p_v2.sx "$R"/sphere_pc.sx
