@@ -18,8 +18,10 @@ PACK = 'GANG_GOTHIC_LOLITA_03'
 CLONE = 'GANG_INSTANCE_GOTHIC_LOLITA_04'
 
 
-def listing(src, number=205, pos=(137.0, 222.0, -64.0), caption=478, title=893, fixed=1058, typ=11):
-    new = PH.build_listing(src, NAME, number, list(pos), PACK, None, None, caption, title, typ, clone=CLONE)
+def listing(src, number=205, pos=(137.0, 222.0, -64.0), caption=478, title=893, fixed=1058, typ=11, clone=CLONE):
+    """fixed=None keeps the clone's fixed-text id (v4_hdr: the PT3 way, clone GANG_INSTANCE_PAN_ASIAN_06)"""
+    new = PH.build_listing(src, NAME, number, list(pos), PACK, None, None, caption, title, typ, clone=clone)
+    if fixed is None: return new
     s, e = T3._func_block(new, 'generated_%s_init' % NAME)
     blk = new[s:e]
     blk, n = re.subn(r'(PSH_NUM\s+)1059\.0(\n\s+PSH_IM\s+pair\(-8, 20\)\n\s+POP\s+popo\(0\))', lambda m: '%s%s%s' % (m.group(1), T3.fmt_float(fixed), m.group(2)), blk)

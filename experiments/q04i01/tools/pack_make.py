@@ -59,7 +59,7 @@ def make_pack_real(template, records):
     out = bytearray(template[:base]) + bytes(data_start - base)
     pos = {}
     for k in [k for k in keys if k[0] != 54] + [k for k in keys if k[0] == 54]:
-        a = 4096 if k[0] == 54 else 16
+        a = {54: 4096, 46: 256, 9: 128}.get(k[0], 16)      # 46 / 9 as in make_pack (interior packs); mission packs have neither
         p = (len(out) + a - 1) // a * a
         out += bytes(p - len(out)); pos[k] = p; out += records[k]
     out += bytes((-len(out)) % 4096)
