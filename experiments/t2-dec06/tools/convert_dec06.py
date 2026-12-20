@@ -21,7 +21,7 @@ Policy for what cannot be converted (every case is counted in the report):
   --stub-functions         a function that calls an unresolved native (or reads an unresolved GV) is replaced by a stub
                            body: it returns zeros and removes its parameters
   --gv-zero                unresolved GV are not a reason to stub: a read pushes zeros, a write drops the value
-  --weak-natives           also use data/lfr_weak.tsv (literal-containment guesses, find_natives_by_literals.py): hypotheses,
+  --weak-natives           also use data/lfr_weak.tsv or --weak-map (literal-containment guesses, find_natives_by_literals.py): hypotheses,
                            marked WEAK in the listing; never used for game variants unless a README says so
   --neutralize             an unresolved native listed in data/lfr_noop.tsv (stack signature known from context) is not a
                            reason to stub: the call is replaced by "drop the parameters, push zeros for the result"
@@ -69,18 +69,18 @@ def read_tsv(path):
 class Tables:
     """lfr: {(dec class, dec index): (pc class, pc index, pc name, source)};  gv: {(dec offset, dec kind): (pc offset, pc kind, source)}"""
 
-    def __init__(self, lfr_path=None, gv_path=None):
+    def __init__(self, lfr_path=None, gv_path=None, weak_path=None, noop_path=None):
         self.lfr = {}; self.gv = {}
         for r in read_tsv(lfr_path or os.path.join(DATA, 'lfr_map.tsv')):
             self.lfr[(int(r['dec_class']), int(r['dec_idx']))] = (int(r['pc_class']), int(r['pc_idx']), r['pc_name'], r['source'])
         for r in read_tsv(gv_path or os.path.join(DATA, 'gv_map.tsv')):
             self.gv[(int(r['dec_offset']), int(r['dec_kind']))] = (int(r['pc_offset']), int(r['pc_kind']), r['source'])
         self.weak_map = {}
-        for r in read_tsv(os.path.join(DATA, 'lfr_weak.tsv')):
+        for r in read_tsv(weak_path or os.path.join(DATA, 'lfr_weak.tsv')):
             self.weak_map[(int(r['dec_class']), int(r['dec_idx']))] = (int(r['pc_class']), int(r['pc_idx']), r['pc_name'], 'WEAK ' + r['source'])
         # natives without a PC counterpart whose stack signature is known: {(class, idx): (param bytes, return bytes, evidence)}
         self.noop = {}
-        for r in read_tsv(os.path.join(DATA, 'lfr_noop.tsv')):
+        for r in read_tsv(noop_path or os.path.join(DATA, 'lfr_noop.tsv')):
             self.noop[(int(r['dec_class']), int(r['dec_idx']))] = (int(r['param_bytes']), int(r['return_bytes']), r['evidence'])
         # weak candidates for the report only (never used for conversion)
         self.weak = {}
@@ -518,6 +518,8 @@ def main():
     al.add_argument('--only', nargs='*')
     for s in (c, al):
         s.add_argument('--lfr-map'); s.add_argument('--gv-map')
+        s.add_argument('--weak-map', help='hypothesis table used with --weak-natives (default data/lfr_weak.tsv, DEC06 only)')
+        s.add_argument('--noop-map', help='natives to neutralize with --neutralize (default data/lfr_noop.tsv, DEC06 only)')
     a = ap.parse_args()
     if a.cmd == 'list':
         dec = load_dec(); seen = set()
@@ -526,7 +528,7 @@ def main():
             if h in seen: continue
             seen.add(h); print('%-34s pack %-34s %7d bytes' % (name, pack, len(p['raw'])))
         return 0
-    tables = Tables(a.lfr_map, a.gv_map)
+    tables = Tables(a.lfr_map, a.gv_map, a.weak_map, a.noop_map)
     if a.cmd == 'all': return cmd_all(a, tables)
     p = parse_sx_file(a.sx) if a.sx else load_dec_script(a.pack, a.script)
     if a.listing_in:
