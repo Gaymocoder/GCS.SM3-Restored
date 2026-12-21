@@ -236,7 +236,10 @@ def main():
         check(sz[0] == sz[1] == len(pout), 'TOC entry size fields (+0x24, +0x38) == new pack size')
         check([e[1] for e in t0.entries] == [e[1] for e in t1.entries], 'TOC entry order unchanged (%d entries)' % len(t1.entries))
         diffs = [e0_[1] for e0_, e1_ in zip(t0.entries, t1.entries) if bytes(e0_[0]) != bytes(e1_[0])]
-        check(diffs == [a.pack_name], 'only the entry of %s differs in the TOC: %s' % (a.pack_name, diffs))
+        # An unchanged pack size leaves the TOC byte-identical (the RU pack has slack in its last 4096 block).
+        old_sz = struct.unpack_from('<I', bytes(e0[0]), 0x24)[0]
+        want = [] if old_sz == sz[0] else [a.pack_name]
+        check(diffs == want, 'TOC entries that differ are exactly %s: %s' % (want, diffs))
     print('\nRESULT: %s' % ('ALL CHECKS PASSED' if not FAILS else '%d FAILED' % len(FAILS)))
     for f in FAILS:
         print('  FAILED:', f)
