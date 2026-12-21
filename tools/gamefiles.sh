@@ -19,6 +19,9 @@ ps -eo args | grep -q "^Game.exe" && die "игра запущена, файлы 
 [ -f "$LIST" ] || die "нет списка оригинальных паков $LIST"
 [ -f "$ROOTLIST" ] || die "нет списка корня игры $ROOTLIST"
 dest() { case "$1" in *.PCPACK|*.pcpack) echo "$G/packs/$1" ;; *) echo "$G/$1" ;; esac; }
+# 2026-12-21: only files of the original install may go to the backup (a non-original pack left there by an earlier
+# install was once copied into SM3-backup and made `check` fail)
+orig() { case "$1" in *.PCPACK|*.pcpack) grep -qxF "$1" "$LIST" ;; *) grep -qxF "$1" "$ROOTLIST" ;; esac; }
 
 case "$1" in
 install)
@@ -26,7 +29,7 @@ install)
     for f in "$2"/*; do
         n=$(basename "$f"); case "$n" in README*|*.md|*.txt) continue ;; esac
         t=$(dest "$n")
-        if [ -f "$t" ] && [ ! -f "$B/$n" ]; then cp -p "$t" "$B/$n" && echo "бэкап $n"; fi
+        if [ -f "$t" ] && [ ! -f "$B/$n" ] && orig "$n"; then cp -p "$t" "$B/$n" && echo "бэкап $n"; fi
         cp "$f" "$t" && cmp -s "$f" "$t" && echo "поставил $n" || die "не скопировался $n"
     done
     ;;
