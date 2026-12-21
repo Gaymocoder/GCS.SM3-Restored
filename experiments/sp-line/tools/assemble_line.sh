@@ -3,22 +3,26 @@
 # Sweet Poison line: assembles the install folders (assemble_line.py) twice and requires identical sha1 lists. gcsdell only; the game and the laptop are never touched.
 #   ulimit -v 3000000; bash assemble_line.sh --standin [OUT]                   proof run on the ISO packs, default OUT = .../sp-line/line_v1_standin (NOT for the game)
 #   ulimit -v 3000000; bash assemble_line.sh --ru-dir DIR [OUT]                real run, DIR holds the RU GANG_GOTHIC_LOLITA_04.PCPACK and _05.PCPACK, default OUT = .../sp-line/line_v1
+# Add `--line v2` for the second line (SP3 v8_safe + Q04I01 u1_pcnative; labels line_v2 / line_v2_standin, default OUT .../sp-line/line_v2); without it everything is as before (line_v1).
 # The second build goes to OUT_rerun and is removed after the comparison. An existing OUT of an earlier run of this tool is replaced.
 set -e -o pipefail
 ulimit -v 3000000
 HERE="$(cd "$(dirname "$0")" && pwd)"
 BASE=~/.cache/claude-tools/sm3-exp/sp-line
-MODE=""; RUDIR=""; OUT=""
+MODE=""; RUDIR=""; OUT=""; LINE=v1
 while [ $# -gt 0 ]; do
     case "$1" in
         --standin) MODE=standin ;;
         --ru-dir) MODE=ru; RUDIR="$2"; shift ;;
+        --line) LINE="$2"; shift ;;
         *) OUT="$1" ;;
     esac
     shift
 done
 [ -n "$MODE" ] || { sed -n 2,8p "$0"; exit 2; }
-if [ "$MODE" = standin ]; then LABEL=line_v1_standin; ARGS="--standin"; else LABEL=line_v1; ARGS="--ru-dir $RUDIR"; fi
+[ "$LINE" = v1 ] || [ "$LINE" = v2 ] || { echo "--line must be v1 or v2"; exit 2; }
+if [ "$MODE" = standin ]; then LABEL=line_${LINE}_standin; ARGS="--standin"; else LABEL=line_$LINE; ARGS="--ru-dir $RUDIR"; fi
+[ "$LINE" = v1 ] || ARGS="$ARGS --line $LINE"
 [ -n "$OUT" ] || OUT=$BASE/$LABEL
 RERUN="${OUT}_rerun"
 [ -d "$OUT" ] && [ ! -f "$OUT/_work/ASSEMBLE_LINE_OUTPUT" ] && { echo "refusing: $OUT exists and is not an output of this tool"; exit 2; }
