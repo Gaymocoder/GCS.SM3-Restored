@@ -50,12 +50,12 @@ PIECES = {
     'chain_sp4_sx': (CHAIN + '/GANG_GOTHIC_LOLITA_04.SX', '476bfcf53e606e1f1331d27f0c8187e5a47394b4'),
     'q04i01': (V7 + '/v7_safe/Q04I01.PCPACK', '76621a4874e9fd9739e3289f59e1e3aa1e11782d'),
     'q04i01_v6': (V6 + '/Q04I01.PCPACK', '76621a4874e9fd9739e3289f59e1e3aa1e11782d'),
-    'sp3_safe_pack': (V7 + '/v7_safe/GANG_GOTHIC_LOLITA_03.PCPACK', '62ecb80faa8beaa37e73d8ca9deaf2de8bc46fc4'),
-    'sp3_safe_sx': (V7 + '/v7_safe_script/GANG_GOTHIC_LOLITA_03.SX', '14cc924863a90e77cc60a451bff025226cdb4b5d'),
-    'sp3_full_sx': (V7 + '/v7_full/GANG_GOTHIC_LOLITA_03.SX', 'a831a741060345ecbaca6fa778ca613dde9f25bb'),
+    'sp3_safe_pack': (V7 + '/v7_safe/GANG_GOTHIC_LOLITA_03.PCPACK', '0c869d56a98a6f5d1191bce27e107c14d5f9fdec'),
+    'sp3_safe_sx': (V7 + '/v7_safe_script/GANG_GOTHIC_LOLITA_03.SX', '568b0ed78efb52708283e5586da0def45834bce3'),
+    'sp3_full_sx': (V7 + '/v7_full/GANG_GOTHIC_LOLITA_03.SX', 'a0f01c1034d7a6548376b5e1fb0706803082d0fc'),
     'sp3_v6_pack': (V6 + '/GANG_GOTHIC_LOLITA_03.PCPACK', '6fffa04af95f2d0471f8769a4809fdaa82a870f0'),
     'sp3_v7_toc': (V7 + '/v7_safe/amalga.toc', 'd597a74a0f54ca8b584d0cdc0a9d9c196e83f862'),
-    'ball_toc': (BALL + '/amalga.toc', '520911245873a98f83a175cd5e63e52a240e3baf'),
+    'ball_toc': (BALL + '/amalga.toc', 'f2ab9e85a805c6964ca9296ad901e24920cfacf9'),
     'ball_sphere': (BALL + '/sphere_pc.sx', '4f04dba0a12418d7546991ba1c90e4a699af77c3'),
     'sp5_sx_ru': (SP5DIR + '/GANG_GOTHIC_LOLITA_05.m1_b1.SX', '0fc292dc0c97e09257ed6b42fc47e947aba5bee1'),
     'sp5_sx_iso': (SP5DIR + '/iso_standin/GANG_GOTHIC_LOLITA_05.m1_b1.SX', None),
@@ -313,10 +313,10 @@ def main():
         h3, rec3 = script_record(sp3[v], SP3)
         want = P['sp3_safe_sx'] if v == 'main' else P['sp3_full_sx']
         check(rec3 == rd(want), 'SP3 %-24s script record in the pack == %s (%d bytes)' % (v, 'v7_safe SX' if v == 'main' else 'v7_full SX', len(rec3)))
-    # the ball READMEs list sizes for the v6 stand-in script; the v7_full script is 5 KB bigger, so every pack grows by whole 4096-byte pages
+    # the ball pack may be built with the v6 stand-in script (then the v7_full one grows it by whole 4096-byte pages) or already with v7_full (+0)
     sz = {v: len(sp3[v]) for v in VARIANTS}
     check(sz['main'] == 2945024 and all(x % 4096 == 0 for x in sz.values()) and sz['trap'] == sz['trap_alt_box_collision'] and sz['trap_alt_no_entity'] < sz['trap']
-          and 0 < sz['trap'] - len(rd(BALL + '/GANG_GOTHIC_LOLITA_03.PCPACK')) <= 8192,
+          and 0 <= sz['trap'] - len(rd(BALL + '/GANG_GOTHIC_LOLITA_03.PCPACK')) <= 8192,
           'SP3 pack sizes: safe %d, trap %d, no_entity %d, box %d (4096-multiples; trap = box > no_entity; trap vs the ball stand-in pack %+d bytes: bigger script)' % (
               sz['main'], sz['trap'], sz['trap_alt_no_entity'], sz['trap_alt_box_collision'], sz['trap'] - len(rd(BALL + '/GANG_GOTHIC_LOLITA_03.PCPACK'))))
     ball_ref = rd(BALL + '/GANG_GOTHIC_LOLITA_03.PCPACK')
