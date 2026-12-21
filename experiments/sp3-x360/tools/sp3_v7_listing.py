@@ -18,6 +18,7 @@ Edits (both variants unless noted):
   I3 igc_cutscene_03 / igc_cutscene_04: English debug line removed (no voice exists anywhere)
   C  igc_cutscene_02 = body of release SP4 (cut scene CB3_MPA_Librarian) with the SP3 field offsets (sec. 5)
   F  #ddec58a0 (failure reason text) and #ce814db3 (success text 729) added (sec. 3, 9)
+  S2 gang_mission_success: points_gang_mission_success() call removed (hero points do not exist on PC; its tallystat::add had a null this)
   S  csi_manager object = the release object (clamped +20/+15, csi_tutorial); gang_mission_success uses the returned value and calls csi_tutorial
   R  safe: roller-ball code stays switched off (hide_chairs.., init_roller_balls return at once); full: the return patches are removed
 """
@@ -284,6 +285,13 @@ s, e = sp3_block('gang_mission_success()')
 j = e - 1
 assert L[j].strip() == 'RETS.0         -4', L[j]
 L[j] = '    RETS.0         -8'
+# no hero points on PC (release SP4 has no such call; `award_points` ends in tallystat::add on the unresolved GV dec(3252,0) = null `this`)
+s, e = sp3_block('gang_mission_success()')
+K_PTS = 'SFR(0x3f, 0x%x)' % sp3_idx('points_gang_mission_success()')
+i = only(s, e, lambda l: K_PTS in l, 'points_gang_mission_success call')
+assert L[i + 1].lstrip().startswith('+BSR') and 'SFR(0x3f, 0x%x)' % sp3_idx('hood_bonus()') in L[i + 1], L[i:i + 2]     # the function takes no arguments and returns nothing: removing the call keeps the stack balanced
+del L[i]
+log.append('S2: gang_mission_success: call of points_gang_mission_success() removed (award_points would call tallystat::add on a null this)')
 log.append('S: gang_mission_success: CSI value shown (+20 as in release), -666 = no text, csi_tutorial() once')
 
 # ---- R. roller-ball code -----------------------------------------------------------------------------------------------

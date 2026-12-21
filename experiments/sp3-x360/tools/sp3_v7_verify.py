@@ -65,7 +65,7 @@ TAGS_COMMON = {
     'init_3d_mission_text_field_02()': 'table (21,35)', 'init_3d_mission_text_field_03()': 'table (21,35)', 'set_3d_mission_text(num)': 'table (21,25) + T',
     'init_at_story_checkpoint()': 'GV 1664->1496', 'init_patrons()': 'GV 1664->1496', 'abandonment_check(num,num)': 'V voice CB3_G05A_001A_SPID',
     'show_mission_completion()': 'O actual(413)', '#7be11284': 'O register 412/413', 'checkpoint_1()': 'O actual(412)', 'catch_librarian_success()': 'T text 417',
-    'gang_mission_success()': 'S CSI value + tutorial', 'igc_cutscene_01()': 'I1 voices', 'igc_cutscene_03()': 'I3 debug text removed',
+    'gang_mission_success()': 'S CSI value + tutorial, S2 points call removed', 'igc_cutscene_01()': 'I1 voices', 'igc_cutscene_03()': 'I3 debug text removed',
     'igc_cutscene_04()': 'I3 debug text removed', 'igc_cutscene_02()': 'C release cut scene',
     'sound_event_wait(entity,str)': 'V (new)', 'igc_cutscene_01_voices(entity,entity,entity)': 'I1 (new)', '#ddec58a0': 'F (new)', '#ce814db3': 'F (new)'}
 TAGS_FULL = {'hide_chairs_tables_and_lamps()': 'R trap on', 'init_roller_balls()': 'R trap on', 'init_roller_ball(entity,entity[],vector3d,vector3d)': 'table (15,5)(15,7): un-stubbed',
@@ -230,6 +230,23 @@ def main():
         check(ev and not miss, 'voice events used by the script (%s) exist in VOICE_CB04 (EN pack iso_banks.json); RU pack is on the laptop: UNVERIFIED' % ', '.join(ev))
         check(set(ev) == {'CB3_G01A_001A_LIBR', 'CB3_G01A_002A_ACL2', 'CB3_G01A_003A_ACL3', 'CB3_G05A_001A_SPID'}, 'exactly the 4 planned events are played (the two igc_02 events are not: the cut scene plays that sound)')
         check('load_voice_pack(str,num)' in txt and '"voice_CB04"' in txt, 'constructor loads voice_CB04')
+        # unresolved GV (T2 --gv-zero): reads give 0.0 (a null `this` if used as an object), writes are dropped
+        un_r = collections.defaultdict(list); un_w = collections.defaultdict(list)
+        for k, (nm, h, body) in fo.items():
+            for l in body:
+                mm = re.search(r'GV dec\((\d+),(\d)\) unresolved: (reads as zero|write dropped)', l)
+                if mm: (un_r if 'reads' in mm.group(3) else un_w)[nm].append('dec(%s,%s)' % mm.group(1, 2))
+        def callers_of(fname):
+            ix = [k[1] for k, x in fo.items() if x[0] == fname and k[0] == 63]
+            return sorted({x[0] for k, x in fo.items() for l in x[2] for i in ix if re.search(r'SFR\(0x3f, 0x%x\)' % int(i), l)}) if ix else []
+        dead = set()
+        if not callers_of('points_gang_mission_success()'): dead.add('points_gang_mission_success()')      # root: no caller after edit S2
+        for fname, gvs in un_r.items():
+            cl = callers_of(fname)
+            print('  unresolved GV READ in %s: %s; callers: %s' % (fname, gvs, cl))
+            check(all(c in dead for c in cl), 'function %s reads unresolved GV: every caller is dead code (callers %s)' % (fname, cl))
+        check('points_gang_mission_success()' in dead, 'points_gang_mission_success() has no caller (call removed from gang_mission_success)')
+        print('  unresolved GV writes (dropped, harmless, no object use): %s' % dict(un_w))
         # the 20.12 audio markers (debug aid) only in the _markers build
         s_init = fo[next(k for k, x in fo.items() if x[0] == 'init_at_story_checkpoint()')][2]
         n_mark = sum(1 for l in s_init if 'sound_event(str,str)' in l)
