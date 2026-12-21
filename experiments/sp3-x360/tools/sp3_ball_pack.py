@@ -8,8 +8,8 @@ Takes the v6-style mission pack (release SP4 pack with the SP3 script) and a mis
   * adds the ball entity record (4, 0x9111F446 = test_md2_s_sphere_mrbl), converted by x360_entity4.py,
   * adds the script SPHERE_MARBLE (13, 0x839CA679), the T2 conversion of the X360 record,
   * adds the COWBELL (68, 0xAFED7F3B "MD2_sphere_marble") that the entity names at +0x5C (PC release record, copied from MEGACITY_STRIP_MD2),
-  * rewrites the directory (16-byte entries sorted by (type, hash), count at +0x54, capacity +0x5C, size +0x38, per-type tables, stream [1, n],
-    data start +0x1C) exactly as q04i01/pack_make.make_pack_real does; every other record keeps its bytes, order and alignment class.
+  * rewrites the directory (16-byte entries sorted by (type, hash), count at +0x54, capacity +0x5C, size +0x38, per-type tables, stream [w44, n] (w44 = header word +0x44 copied from the input pack),
+    data start +0x1C) like q04i01/pack_make.make_pack_real does, except the stream word (pack_make hard-codes 1); every other record keeps its bytes, order and alignment class.
 NOT verified in the game.
 usage (gcsdell):  ulimit -v 3000000; python3 -I sp3_ball_pack.py PACK_IN SX_IN PACK_OUT [--entity convert|omit] [--no-cowbell] [--no-script]
                        [--sphere-sx FILE] [--mission NAME] [--x360 XEPACK] [--manifest FILE.json] [--collision none|box]
@@ -106,7 +106,8 @@ def assemble(template, records, old_order, new_after):
     struct.pack_into('<I', out, 0x38, main_end - 0x30)
     struct.pack_into('<I', out, 0x54, n)
     struct.pack_into('<I', out, 0x5C, (n + 7) // 8 * 8)
-    struct.pack_into('<2I', out, main_end, 1, n)
+    w44 = struct.unpack_from('<I', template, 0x44)[0]
+    struct.pack_into('<2I', out, main_end, w44, n)           # first stream word == header word +0x44 in all 1091 real packs (11 for mission packs, 1 or 11 elsewhere); NOT a constant 1
     first = [0] * 84; cnt = [0] * 84
     for i, k in enumerate(keys):
         if cnt[k[0]] == 0:

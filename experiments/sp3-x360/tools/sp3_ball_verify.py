@@ -47,14 +47,17 @@ def main():
     w = lambda o: struct.unpack_from('<I', d1, o)[0]
     first = min(o for h, t, o, s in r2)
     main_end = (b2 + 16 * n + 15) & ~15
-    ok = (w(0x54) == n and w(0x5C) == (n + 7) // 8 * 8 and w(0x38) == main_end - 0x30 and w(0x1C) == first and struct.unpack_from('<2I', d1, main_end) == (1, n)
+    ok = (w(0x54) == n and w(0x5C) == (n + 7) // 8 * 8 and w(0x38) == main_end - 0x30 and w(0x1C) == first and struct.unpack_from('<2I', d1, main_end) == (struct.unpack_from('<I', d0, 0x44)[0], n) and struct.unpack_from('<I', d1, 0x44)[0] == struct.unpack_from('<I', d0, 0x44)[0] == struct.unpack_from('<I', d1, main_end)[0]
           and r2 == sorted(r2, key=lambda r: (r[1], r[0])))
     first_t = [0] * 84; cnt_t = [0] * 84
     for i, (h, t, o, s) in enumerate(r2):
         if cnt_t[t] == 0: first_t[t] = i
         cnt_t[t] += 1
     ok2 = list(struct.unpack_from('<84I', d1, 0x64)) == first_t and list(struct.unpack_from('<84I', d1, 0x1B8)) == cnt_t
-    check('header words (count, capacity, main size, data start = first record, [1,n], per-type tables), directory sorted', ok and ok2, 'n=%d data_start=%#x' % (n, first))
+    check('header words (count, capacity, main size, data start = first record, [w44,n] with w44 == +0x44 == input pack, per-type tables), directory sorted', ok and ok2, 'n=%d data_start=%#x' % (n, first))
+    intended = set(range(0x1C, 0x20)) | set(range(0x38, 0x3C)) | set(range(0x54, 0x58)) | set(range(0x5C, 0x60)) | set(range(0x64, 0x64 + 336)) | set(range(0x1B8, 0x1B8 + 336))
+    chg = [i for i in range(base0) if d0[i] != d1[i] and i not in intended]
+    check('header bytes [0, directory base) other than the intended words (+0x1C, +0x38, +0x54, +0x5C, per-type tables) are identical to the input pack (incl. +0x44)', not chg and base0 == b2, 'unexpected diffs at %s' % [hex(i) for i in chg[:6]])
     # 3 APKF last, 4096 aligned, file padded, no overlaps
     apk = [(o, s) for h, t, o, s in r2 if t == 54]
     last = max(r2, key=lambda r: r[2])
