@@ -1636,7 +1636,8 @@ def finish_tx(root, store):
         forget_originals(store, st)
     del st['tx']
     store.save_state(st)
-    collect_garbage(root, store, st)
+    if st['applied']:                                    # else purge_state drops the backups, after its own check
+        collect_garbage(root, store, st)
 
 
 def recover(root, store):
