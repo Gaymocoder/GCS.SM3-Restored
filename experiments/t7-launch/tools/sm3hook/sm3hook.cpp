@@ -502,6 +502,10 @@ static bool mission_preconditions(Ctx *c)
     return true;
 }
 
+#ifdef SM3_PILOT
+static bool g_script_started; // for the "mission" command of the pilot
+#endif
+
 // Second half: prepare -> take script -> clear list -> execute -> checkpoint -> music
 static void mission_start_script(const Ctx &c, const Config &cfg)
 {
@@ -541,6 +545,9 @@ static void mission_start_script(const Ctx &c, const Config &cfg)
     logf("  execute_script(mm %08X, script %08X)", c.mm, script);
     ((fn_execute_t)(uintptr_t)g_sigs[SIG_EXECUTE].va)((void *)c.mm, (void *)script);
     logf("  execute returned");
+#ifdef SM3_PILOT
+    g_script_started = true;
+#endif
 
     // execute_script zeroes story_checkpoint, so write it afterwards. Prefer the game's own string literal.
     if (!c.gv)
@@ -747,6 +754,10 @@ static void status_line()
 
 static HINSTANCE g_inst;
 
+#ifdef SM3_PILOT // experiments/t13-pilot; without the macro this file builds exactly as before
+#include "pilot_game.inc"
+#endif
+
 static void first_frame()
 {
     g_first_done = true;
@@ -775,6 +786,9 @@ static void first_frame()
             *(volatile uint8_t *)VA_INSTANT_KILL = 1;
     }
     status_line();
+#ifdef SM3_PILOT
+    pilot::first_frame_setup();
+#endif
 }
 
 static void __attribute__((fastcall)) hook_on_update(void *app)
@@ -811,6 +825,9 @@ static void __attribute__((fastcall)) hook_on_update(void *app)
         every = ini_int("general", "status_every", 300);
     if (every > 0 && g_frame % (uint32_t)every == 0)
         status_line();
+#ifdef SM3_PILOT
+    pilot::frame();
+#endif
 }
 
 static bool install_frame_hook()
