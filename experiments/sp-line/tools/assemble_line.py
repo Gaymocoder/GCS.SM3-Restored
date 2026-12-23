@@ -5,7 +5,7 @@
   assemble_line.py --ru-dir DIR_WITH_RU_ORIGINALS --out OUT --label line_v1      (real run, RU SP4/SP5 packs)
   assemble_line.py --standin               --out OUT --label line_v1_standin    (proof run on the ISO packs, NOT for the game)
   add `--line v2` (and label line_v2) for the second line: SP3 = v8_safe pack (v8_full script for the trap packs), Q04I01 = u1_pcnative (PC-native furniture only);
-  everything else is the same pieces as line_v1. Without `--line` (= v1) the output is exactly what it was before the switch existed.
+  everything else is the same pieces as line_v1. `--line v3` = v2 with the SP3 v9 scripts (sp3_v9_build.py), `--line v4` = v2 with v10 (sp3_v10_build.py). Without `--line` (= v1) the output is exactly what it was before the switch existed.
 
 Pieces (all read only, sha1-checked first): chain (MEGACITY with the chain headers, RU text table, museum-only SP4 SX record, base amalga.toc),
 SP3 v7 (safe pack, full-trap script, v6 pack + roller-ball tool), Q04I01, SP5 (m1_b1 SX + sp5_build.py), SP4 finishing tool, T7 hook files.
@@ -40,6 +40,8 @@ SP3, SP4, SP5 = 'GANG_GOTHIC_LOLITA_03', 'GANG_GOTHIC_LOLITA_04', 'GANG_GOTHIC_L
 V6 = EXP + '/sp3/v6_sp4tpl'
 V7 = EXP + '/sp3/v7'
 V8 = EXP + '/sp3/v8'
+V9 = EXP + '/sp3/v9'
+V10 = EXP + '/sp3/v10'
 Q04_U1 = EXP + '/q04i01/u1_pcnative/Q04I01.PCPACK'
 LINE = ['v1']            # set from --line before the first use of PIECES
 SAFE = ['v7_safe']       # name of the SP3 script variants in check / README texts
@@ -77,6 +79,22 @@ PIECES_V2 = {
     'sp3_full_sx': (V8 + '/v8_full/GANG_GOTHIC_LOLITA_03.SX', '8cbdbc3bbcb1dc4f4ea840440b904e3ef867ab9a'),
     'sp3_v7_toc': (V8 + '/v8_safe/amalga.toc', 'd597a74a0f54ca8b584d0cdc0a9d9c196e83f862'),
 }
+# --line v3 = v2 with the SP3 v9 pieces
+PIECES_V3 = dict(PIECES_V2)
+PIECES_V3.update({
+    'sp3_safe_pack': (V9 + '/v9_safe/GANG_GOTHIC_LOLITA_03.PCPACK', '8275861a0b50f63bf2b71f43557ce2249a4c0d05'),
+    'sp3_safe_sx': (V9 + '/v9_safe_script/GANG_GOTHIC_LOLITA_03.SX', '62871ea7cdc6b90fdf0a9574e8f33c1bf681a7fa'),
+    'sp3_full_sx': (V9 + '/v9_full/GANG_GOTHIC_LOLITA_03.SX', '184591d27d998e6a070d8c3634679de3352ea88a'),
+    'sp3_v7_toc': (V9 + '/v9_safe/amalga.toc', 'd597a74a0f54ca8b584d0cdc0a9d9c196e83f862'),
+})
+# --line v4 = v2 with the SP3 v10 pieces
+PIECES_V4 = dict(PIECES_V2)
+PIECES_V4.update({
+    'sp3_safe_pack': (V10 + '/v10_safe/GANG_GOTHIC_LOLITA_03.PCPACK', '2493b3041865af5d7c2a323b44c793b94552a64f'),
+    'sp3_safe_sx': (V10 + '/v10_safe_script/GANG_GOTHIC_LOLITA_03.SX', '86402bd857805e3fc2b63bb85b16f8e17a065a6b'),
+    'sp3_full_sx': (V10 + '/v10_full/GANG_GOTHIC_LOLITA_03.SX', '62568afbb2a5b7a397895b5f0133d06267ca9062'),
+    'sp3_v7_toc': (V10 + '/v10_safe/amalga.toc', 'd597a74a0f54ca8b584d0cdc0a9d9c196e83f862'),
+})
 Q04_SIZE = {'v1': 10067968, 'v2': 10010624}
 # MEGACITY of v7_safe is the v6 build WITHOUT the chain headers: it must never end up in the output
 V7_MEGACITY_SHA1 = '7483a808fbe3df8c839a79a24201f2d9ec02cb16'
@@ -190,7 +208,7 @@ def main():
     g = ap.add_mutually_exclusive_group(required=True)
     g.add_argument('--ru-dir', help='directory with the RU originals GANG_GOTHIC_LOLITA_04.PCPACK and _05.PCPACK (sha1 checked)')
     g.add_argument('--standin', action='store_true', help='use the ISO packs as stand-ins; output is NOT for the game')
-    ap.add_argument('--line', choices=('v1', 'v2'), default='v1', help='v1 = SP3 v7_safe + Q04I01 of v6/v7; v2 = SP3 v8_safe (+ v8_full trap) + Q04I01 u1_pcnative')
+    ap.add_argument('--line', choices=('v1', 'v2', 'v3', 'v4'), default='v1', help='v1 = SP3 v7_safe + Q04I01 of v6/v7; v2 = SP3 v8_safe (+ v8_full trap) + Q04I01 u1_pcnative; v3 = v2 with SP3 v9_safe / v9_full; v4 = v2 with SP3 v10_safe / v10_full')
     ap.add_argument('--force', action='store_true', help='replace an existing OUT that carries the ASSEMBLE_LINE marker')
     a = ap.parse_args()
 
@@ -198,6 +216,12 @@ def main():
     if a.line == 'v2':
         PIECES.update(PIECES_V2)
         SAFE[0], FULL[0] = 'v8_safe', 'v8_full'
+    elif a.line == 'v3':
+        PIECES.update(PIECES_V3)
+        SAFE[0], FULL[0] = 'v9_safe', 'v9_full'
+    elif a.line == 'v4':
+        PIECES.update(PIECES_V4)
+        SAFE[0], FULL[0] = 'v10_safe', 'v10_full'
     out = os.path.abspath(a.out)
     if os.path.exists(out):
         if a.force and os.path.exists(out + '/_work/ASSEMBLE_LINE_OUTPUT'):
@@ -587,7 +611,11 @@ def readme_variant(v, label, standin, sizes, phys, banner, L, GF):
     t += ('Сборка инструментом `experiments/sp-line/tools/assemble_line.py` (`assemble_line.sh`). **Не проверено в игре** — всё ниже получено из кода и офлайн-проверок; «должно» значит «ожидается», не «видел».\n\n')
     t += '## Что внутри\n\n' + table(rows, ('файл', 'байт', 'что это')) + '\n\n'
     t += 'sha1 всех файлов — в `SHA1SUMS.txt`. СО3 в этой папке: ' + s3 + '\n\n'
-    if LINE[0] == 'v2':
+    if LINE[0] == 'v3':
+        t += CHANGES_V3
+    if LINE[0] == 'v4':
+        t += CHANGES_V4
+    if LINE[0] != 'v1':
         t += changes_v2()
     t += ('`README.md` и `SHA1SUMS.txt` имеют расширения, которые `gamefiles.sh install` пропускает (файл с именем `SHA1SUMS` без `.txt` попал бы в корень игры). '
           'Остальные 7 файлов: 6 `*.PCPACK` → `packs/`, `amalga.toc` → корень игры.\n\n')
@@ -611,7 +639,7 @@ def readme_variant(v, label, standin, sizes, phys, banner, L, GF):
                 ('СО5', '`ini_variants/sm3hook_sp5.ini` (герой переносится к церкви)', 'орган с первой секунды; после босса — финальный диалог ≈ 16 с')],
                ('миссия', 'ini', 'что смотреть')) + '\n\n'
     t += '## Признаки неудачи\n\n'
-    if LINE[0] == 'v2':
+    if LINE[0] != 'v1':
         t += '- вылет в библиотеке по адресу `0x53EE0A` (чтение в таблице ячеек коллизии) → в игре не тот `Q04I01.PCPACK` (нужен sha1 `332b1403…`, 10 010 624 байт; `76621a48…` — старый, падавший);\n- загрузка с чекпоинта 1 снова висит / этап библиотеки не завершается после победы над всеми Лолитами → правки C / B1 / B2 не сработали, сказать, где остановилось;\n'
     t += ('- вылет при загрузке (адреса `0x009CDF2E` / `0x0090D954` — раскладка пака, см. `CRASH_*.md` проекта); загрузочный экран не пропадает;\n'
           '- значка СО3 нет у университета после СО2 / значок СО4 появился без СО3 → заголовки цепочки не подхватились: проверить `MEGACITY.PCPACK` (sha1 `a6089551…`), а не v6/v7;\n'
@@ -624,6 +652,18 @@ def readme_variant(v, label, standin, sizes, phys, banner, L, GF):
     t += '## Откат\n\n```\n%s restore        # оригиналы паков и amalga.toc из SM3-backup; неоригинальные паки и файлы корня (d3d9.dll, ini, логи) уходят в removed_from_game/; чистый сейв возвращается\n%s check\n```\n\nНе ставить и не откатывать, пока идёт `Game.exe` (`ps -eo args | grep "^Game.exe"`).\n\n' % (GF, GF)
     t += '## Не проверено\n\nВсё поведение в игре. Что сделано офлайн: пересборка листингов скриптов (round trip), чтение паков обратно, размеры в `amalga.toc` (оба поля каждого пака = размер файла; остальные 1000+ паков — как у оригинала по `manifest/files/laptop_game_install.csv`), реальный код `eligible_mission_visitor` в Unicorn (цепочка), 23 проверки пака шара.\n'
     return t
+
+
+CHANGES_V3 = ('## Что изменилось против line_v2\n\nТолько скрипт СО3: `v9_safe` в `main`, `v9_full` в `trap*` (сборка `experiments/sp3-x360/tools/sp3_v9_build.py`, Claude (Opus), 24.12.2026). '
+              'Добавлена страховка на чекпоинте 1: если трекер целей выключен, а миссия идёт, он включается снова. По статическому разбору трекер и так включён, '
+              'поэтому **эта сборка, скорее всего, сама по себе не чинит счёт 0/5**; причину показывает отладочная `line_v3_dbg/main`. Разбор — `experiments/sp3-x360/V9_NOTES.md`.\n\n'
+              'Раздел ниже описывает отличия line_v2 от line_v1; они остаются в силе (где написано `v8_safe` / `v8_full`, здесь стоит v9 на их основе).\n\n')
+
+
+CHANGES_V4 = ('## Что изменилось против line_v2 и line_v3\n\nТолько скрипт СО3: `v10_safe` в `main`, `v10_full` в `trap*` (сборка `experiments/sp3-x360/tools/sp3_v10_build.py`, Claude (Opus), 24.12.2026). '
+              'Правка B1 отменена: в библиотеке снова считаются все семь Лолит, пять на галерее и две на полу, как в исходном скрипте. Цель этапа на чекпоинте 1 равна 7. '
+              'Страховка трекера из v9 осталась. Разбор — `experiments/sp3-x360/V9_NOTES.md`, раздел v10.\n\n'
+              'Раздел ниже описывает отличия line_v2 от line_v1. **B1 и число 5 в нём больше не действуют**, остальное в силе (где написано `v8_safe` / `v8_full`, здесь стоит v10).\n\n')
 
 
 def changes_v2():
@@ -688,7 +728,7 @@ def readme_top(label, standin, banner, L, GF, packs):
           '#               338145aee324992dc1c04c5a55869a430fbe151d  GANG_GOTHIC_LOLITA_05.PCPACK (9306112 байт)\n```\n\n')
     t += ('(Если `scp` не пускает по имени — тот же путь через `rsync -a` / `ssh`-алиас, которым ты ходишь на ноутбук; важно только копировать, не перемещать.)\n\n'
           '2. Собрать на gcsdell (один `ulimit` в той же команде; собирает дважды и сверяет sha1):\n\n'
-          '```\nulimit -v 3000000; bash ~/Projects/GCS.SM3-Restored/experiments/sp-line/tools/assemble_line.sh --ru-dir ~/.cache/claude-tools/sm3-exp/sp-line/ru_originals' + ('' if LINE[0] == 'v1' else ' --line v2') + '\n```\n\n'
+          '```\nulimit -v 3000000; bash ~/Projects/GCS.SM3-Restored/experiments/sp-line/tools/assemble_line.sh --ru-dir ~/.cache/claude-tools/sm3-exp/sp-line/ru_originals' + ('' if LINE[0] == 'v1' else ' --line ' + LINE[0]) + '\n```\n\n'
           'Выход — `~/.cache/claude-tools/sm3-exp/sp-line/line_%s/`. Инструмент отказывается работать, если sha1 любого входа или оригинала не совпал; в конце — `RESULT: ALL n CHECKS PASSED`, `DETERMINISTIC`, `ASSEMBLE_LINE OK`.\n\n'
           '3. Забрать папки на ноутбук (если игра там) или ставить с gcsdell по сети — как удобнее; затем по `main/README.md`: `check` → `install …/main` → прогон → `restore`.\n').replace('/line_%s/', '/line_' + LINE[0] + '/')
     t += '\nsha1 всех файлов — `SHA1SUMS.txt` этой папки.\n'
