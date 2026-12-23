@@ -70,7 +70,7 @@ for k, v in rec.items():
     if k[0] not in (19, 67, 68, 54) and (v[:4] != b'hsam' or struct.unpack_from('<I', v, 4)[0] != 0x12345678 or struct.unpack_from('<I', v, 8)[0] > len(v)): bad('record %s header' % (k,))
 xd, xe, X = records(X360_Q04I01)
 # re-derive every record from its source
-small = B.small_records(X, own, noens, coll=UVC['conv'] if UVC else None)
+small = B.small_records(X, own, noens, coll=UVC['conv'] if UVC else None, typed=bool(UVC and UVC.get('typed')))
 for k, v in small.items():
     if rec[k] != v: bad('record %s differs from a fresh conversion' % (k,))
 le, rep = ens_conv.convert(X[(9, H_ZONE)])
@@ -82,6 +82,10 @@ if rec[(9, H_ZONE)] != ens: bad('ENS differs from a fresh build')
 for n_ in COLL:
     v_ = rec[(19, sh(n_))]
     if v_[:4] != b'CVXL' or struct.unpack_from('<I', v_, 8)[0] != len(v_) or struct.unpack_from('<I', v_, 4)[0] != 0x10003f: bad('collision_mesh %s header' % n_)
+if UVC and UVC.get('typed'):                    # 24.12.2026: every index and tree reference of every collision_mesh in the pack
+    import cvx_conv
+    for (t_, h_), v_ in rec.items():
+        for m_ in cvx_conv.check(v_) if t_ == 19 else (): bad('collision_mesh %s: %s' % (hashdict.name(h_), m_))
 if rec[(54, H_ZONE)] != open(B.APKF_FILE, 'rb').read(): bad('APKF differs from build_apkf output')
 idx = pcindex.load_index()
 for (t, h) in B.PC_COPIES:

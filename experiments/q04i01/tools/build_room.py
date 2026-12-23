@@ -21,9 +21,10 @@ import build_variants as BV               # noqa: E402  (hook_after_load, THREAD
 import region_db, toc_patch, sgc, sgc_conv, pack_rebuild, units, hashdict   # noqa: E402
 import t11_formats as T                   # noqa: E402
 import apkf_write as W                    # noqa: E402
+import cvx_conv                           # noqa: E402  (typed collision_mesh converter, 24.12.2026)
 import ens_conv, ens_upgrade, pcindex, pack_make, recfit, oracle_content as OC   # noqa: E402
 
-VARIANTS = ['v1_room', 'v1_room_own', 'v1_room_lamps', 'v1_room_noens', 'u1_pcnative', 'u2_plus_converted', 'u3_plus_guardpole', 'u3b_guardpole_proxy', 'u4_plus_deska']
+VARIANTS = ['v1_room', 'v1_room_own', 'v1_room_lamps', 'v1_room_noens', 'u1_pcnative', 'u2_plus_converted', 'u3_plus_guardpole', 'u3b_guardpole_proxy', 'u4_plus_deska', 'u5_typed_collision']
 # unit-subset variants (bisect of the v1_room crash 0x0078777C: [this+0x18] = null collision mesh pointer, bounds read of a CVXL record).
 # stems = unit kinds kept (name stem: name without 'Q04I01_' and without trailing digits / underscore); conv = collision_mesh records converted
 # from oracle pairs (by name); proxy = a record (19, sh('q04i01_guardpole000')) = a PC-native 364 B box (S_KEYBOARD000 bytes) for the kind that has none
@@ -35,6 +36,9 @@ UV = {
  'u3b_guardpole_proxy': dict(stems=PC_KINDS + ['LADDER', 'BUSTPILLAR', 'STAIRS', 'GUARDPOLE'], conv=['q04i01_ladder000', 'q04i01_bustpillar000', 'q04i01_stairs000'], proxy=True),
  'u4_plus_deska': dict(stems=PC_KINDS + ['LADDER', 'BUSTPILLAR', 'STAIRS', 'GUARDPOLE', 'DESKA'], conv=['q04i01_ladder000', 'q04i01_bustpillar000', 'q04i01_stairs000', 'q04i01_deska000'], proxy=True),
 }
+# u4 with the collision meshes converted field by field (cvx_conv.py, 24.12.2026) instead of by majority over pairs: conv_pairs broke the cell
+# table and tree references of DESKA000 and STAIRS000 (crash 0x53EE0A). The older variants keep conv_pairs only to stay reproducible; new ones: typed.
+UV['u5_typed_collision'] = dict(UV['u4_plus_deska'], typed=True)
 H_GUARDPOLE_COLL = sh('q04i01_guardpole000')
 def stem_of(name): return name.replace('Q04I01_', '').rstrip('0123456789').rstrip('_')
 ROOT = OUT
@@ -166,7 +170,8 @@ def conv_content(be, zero_junk_at=(0x0C,)):
 
 
 def conv_pairs(be, t, size):
-    """Record of a type without a word schema of its own (collision_mesh 19, magic CVXB): per-word kind (u32 / h16 / byte) by majority over
+    """WRONG for collision_mesh with a tree or several cells (see cvx_conv.py); kept only to reproduce the variants up to u4.
+    Record of a type without a word schema of its own (collision_mesh 19, magic CVXB): per-word kind (u32 / h16 / byte) by majority over
     the X360(Milestone) <-> PC pairs of the same (type, size) in the oracle (up to 30 pairs); word 0 is the magic CVXB -> CVXL."""
     L = OC.load_pairs()[(t, size)]
     assert len(be) == size and be[:4] == b'CVXB'
@@ -189,7 +194,7 @@ COLL_MAIN = ['q04i01_ladder000', 'q04i01_bustpillar000']            # 508 B (8 p
 COLL_OWN = ['q04i01_deska000', 'q04i01_stairs000']                  # 2752 B (5 pairs, 87 %), 4096 B (2 pairs)
 
 
-def small_records(X, own, noens=False, coll=None):
+def small_records(X, own, noens=False, coll=None, typed=False):
     """-> {(type, hash): bytes} replacing the template's records (6, 10, 11, 46, 50) and the new ones"""
     new = {}
     new[(6, H_ENV)] = conv_type6(X[(6, H_ENV)])
@@ -209,7 +214,7 @@ def small_records(X, own, noens=False, coll=None):
     if not noens:
         for nm in (coll if coll is not None else COLL_MAIN + (COLL_OWN if own else [])):
             be = X[(19, sh(nm))]
-            new[(19, sh(nm))], npairs = conv_pairs(be, 19, len(be))
+            new[(19, sh(nm))] = cvx_conv.convert(be) if typed else conv_pairs(be, 19, len(be))[0]
     return new
 
 
@@ -222,7 +227,7 @@ def build_pack(variant, log=print):
     assert xe == '>'
     noens = variant == 'v1_room_noens'
     uv = UV.get(variant)
-    rec = small_records(X, own, noens, coll=uv['conv'] if uv else None)
+    rec = small_records(X, own, noens, coll=uv['conv'] if uv else None, typed=bool(uv and uv.get('typed')))
     le, rep = ens_conv.convert(X[(9, H_ZONE)])
     lamps = variant == 'v1_room_lamps'
     drop = None if noens else (BUST_NAMES if lamps else BUST_NAMES | LAMP_NAMES)
