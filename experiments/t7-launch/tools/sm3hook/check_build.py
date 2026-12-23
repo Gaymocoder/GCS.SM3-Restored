@@ -30,4 +30,8 @@ else:
             'PSGPSampleTexture', 'D3DPERF_BeginEvent', 'D3DPERF_EndEvent', 'D3DPERF_GetStatus', 'D3DPERF_QueryRepeatFrame', 'D3DPERF_SetMarker',
             'D3DPERF_SetOptions', 'D3DPERF_SetRegion', 'DebugSetLevel', 'DebugSetMute', 'Direct3D9EnableMaximizedWindowedModeShim']
     chk(set(want) == set(ex), 'd3d9 proxy exports the 17 names of the real DLL, undecorated (game.exe imports Direct3DCreate9)')
+if b'F8: instant_kill' in open(dll, 'rb').read():      # builds from 24.12.2026 on (Claude (Opus)): the F8 code reads and writes the right byte
+    dis = subprocess.run(['i686-w64-mingw32-objdump', '-d', '--no-show-raw-insn', dll], capture_output=True, text=True, check=True).stdout.lower()
+    wr = [l for l in dis.split('\n') if re.search(r'\s(movb|set\w+)\s+(\S+, )?0xe8cb2d\s*$', l)]
+    chk(len(wr) == 2, 'instant kill byte 0xE8CB2D is written at 2 places (F8, at_start): %d' % len(wr))
 sys.exit(1 if bad else 0)

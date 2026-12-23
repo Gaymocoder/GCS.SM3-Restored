@@ -31,6 +31,7 @@ T = [
  ('SETHEROPOS', 0x8973B0, 16, 'world::set_hero_rel_position(vec3*, int, int) thiscall ret 0xC'),
  ('UNLOCKDIST', 0x7F9160, 16, 'streamer::unlock_district(hash) thiscall ret 4'),
  ('MUSICSTOP',  0x8BBEE0, 16, 'request_music_stop implementation, cdecl, no arguments'),
+ ('INSTAKILL',  0x75F823, 16, 'damage code: cmp byte [0xE8CB2D],0 / jne / cmp byte [0xE8CB2E],0 (read only, F8 checks it)'),
  ('ONUPDATE',   0x5460A0, 16, 'app::on_update(), thiscall, no stack arguments'),
  ('HOOKSITE',   0x8B09D7, 8,  'call rel32 to app::on_update in the main loop (E8 xx xx xx xx, then E8 ..)'),
 ]

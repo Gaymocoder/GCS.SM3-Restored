@@ -25,5 +25,5 @@ fi
 i686-w64-mingw32-clang++ -std=c++17 -O2 -Wall -Wextra -Wno-unused-function -Wno-unused-variable \
     -fno-exceptions -fno-rtti -fno-builtin -fno-stack-protector -ffreestanding -msse2 -mstackrealign \
     $DEFS -shared -o "$OUT/$NAME" "$HERE/sm3hook.cpp" $LINKX \
-    -nostdlib -lkernel32 -luser32 -Wl,--entry,DllMain@12 $KILL -s
+    -nostdlib -lkernel32 -luser32 -Wl,--entry,DllMain@12 -Wl,--no-insert-timestamp $KILL -s
 echo "built $OUT/$NAME"

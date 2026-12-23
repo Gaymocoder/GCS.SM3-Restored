@@ -15,6 +15,7 @@
 //
 // Keys (polled with GetAsyncKeyState and also seen through a WH_GETMESSAGE hook on the game thread):
 //   F9  start the mission from sm3hook.ini [mission]     F10  toggle god mode     F11  teleport the hero [teleport]
+//   F8  toggle instant kill: every hero hit does 100000 damage, to ANY victim that can be hurt (added 24.12.2026, Claude (Opus))
 
 #include <windows.h>
 #include <stdint.h>
@@ -39,6 +40,7 @@ static const uintptr_t VA_MISSION_MANAGER_PTR = 0xDEAD88;  // mission_manager*
 static const uintptr_t VA_GAME_VARS_PTR = 0x110D698;       // game_vars*
 static const uintptr_t VA_WORLD_PTR = 0x10D2F20;           // world*
 static const uintptr_t VA_GOD_MODE = 0xE8CB2C;             // byte
+static const uintptr_t VA_INSTANT_KILL = 0xE8CB2D;        // byte, read at 0x75F823 / 0x75F854
 static const uintptr_t VA_MUSIC_OBJ_PTR = 0x10FD28C;       // object used by the music-stop function
 static const uintptr_t VA_STORY_CHECKPOINT_STR = 0xA59254; // "story_checkpoint" literal in the exe
 static const uintptr_t VA_EXE_BASE = 0x400000;
@@ -280,6 +282,7 @@ struct Config
     float tpos[4];
     char tunlock[256];
     int god_at_start;
+    int instakill_at_start;
 };
 
 static void ini_str(const char *sec, const char *key, const char *def, char *out, DWORD cap)
@@ -317,6 +320,7 @@ static void load_config(Config *c)
     c->has_tpos = ini_pos("teleport", c->tpos);
     ini_str("teleport", "unlock", "", c->tunlock, sizeof(c->tunlock));
     c->god_at_start = ini_int("god", "at_start", 0);
+    c->instakill_at_start = ini_int("instakill", "at_start", 0);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -446,6 +450,22 @@ static void do_f10()
     uint8_t after = 0xFF;
     rd8(VA_GOD_MODE, &after);
     logf("F10: god_mode byte 0x%X: %u -> %u (read back %u)", (unsigned)VA_GOD_MODE, before, now, after);
+}
+
+static void do_f8()
+{
+    uint8_t before = 0;
+    if (!sig_ok(SIG_INSTAKILL) || !rd8(VA_INSTANT_KILL, &before))
+    {
+        logf("F8: damage code at 0x%X differs or byte 0x%X unreadable, nothing done", g_sigs[SIG_INSTAKILL].va,
+             (unsigned)VA_INSTANT_KILL);
+        return;
+    }
+    uint8_t now = before ? 0 : 1;
+    *(volatile uint8_t *)VA_INSTANT_KILL = now;
+    uint8_t after = 0xFF;
+    rd8(VA_INSTANT_KILL, &after);
+    logf("F8: instant_kill byte 0x%X: %u -> %u (read back %u)", (unsigned)VA_INSTANT_KILL, before, now, after);
 }
 
 // Mission launch phases (twoframe mode keeps state between frames)
@@ -655,10 +675,11 @@ enum
     K_F9 = 0,
     K_F10 = 1,
     K_F11 = 2,
+    K_F8 = 3,
     K_COUNT
 };
-static const int g_vk[K_COUNT] = {VK_F9, VK_F10, VK_F11};
-static const char *g_kname[K_COUNT] = {"F9", "F10", "F11"};
+static const int g_vk[K_COUNT] = {VK_F9, VK_F10, VK_F11, VK_F8};
+static const char *g_kname[K_COUNT] = {"F9", "F10", "F11", "F8"};
 static volatile LONG g_pending[K_COUNT];
 static DWORD g_last_fire[K_COUNT];
 static bool g_prev_down[K_COUNT];
@@ -708,7 +729,7 @@ static bool g_first_done;
 static void status_line()
 {
     uint32_t mm = 0, world = 0, hero = 0, list = 0, size = 0, st = 0;
-    uint8_t god = 0xFF;
+    uint8_t god = 0xFF, ik = 0xFF;
     rd32(VA_MISSION_MANAGER_PTR, &mm);
     rd32(VA_WORLD_PTR, &world);
     if (world)
@@ -719,8 +740,9 @@ static void status_line()
         scripts_list(mm, &list, &size);
     }
     rd8(VA_GOD_MODE, &god);
-    logf("frame %u: mm=%08X status=%u scripts_size=%u world=%08X hero=%08X god=%u", g_frame, mm, st, size, world,
-         hero, god);
+    rd8(VA_INSTANT_KILL, &ik);
+    logf("frame %u: mm=%08X status=%u scripts_size=%u world=%08X hero=%08X god=%u instakill=%u", g_frame, mm, st, size,
+         world, hero, god, ik);
 }
 
 static HINSTANCE g_inst;
@@ -745,6 +767,13 @@ static void first_frame()
         if (rd8(VA_GOD_MODE, &g))
             *(volatile uint8_t *)VA_GOD_MODE = 1;
     }
+    if (c.instakill_at_start)
+    {
+        logf("  [instakill] at_start=1");
+        uint8_t k = 0;
+        if (sig_ok(SIG_INSTAKILL) && rd8(VA_INSTANT_KILL, &k))
+            *(volatile uint8_t *)VA_INSTANT_KILL = 1;
+    }
     status_line();
 }
 
@@ -766,6 +795,11 @@ static void __attribute__((fastcall)) hook_on_update(void *app)
     {
         g_pending[K_F10] = 0;
         do_f10();
+    }
+    if (g_pending[K_F8])
+    {
+        g_pending[K_F8] = 0;
+        do_f8();
     }
     if (g_pending[K_F11])
     {
