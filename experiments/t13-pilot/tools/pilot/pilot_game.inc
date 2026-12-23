@@ -363,7 +363,11 @@ static void read_actors(View *v)
             ++v->dropped;
             continue;
         }
-        if (read_actor(p, &v->a[v->n]) && v->a[v->n].handle == h)
+        // The first run (24.12.2026) had 655 actors on the start roof: a pool parked at (-999, -999, -999) and scenery with one
+        // hit point and no AI. Neither is of use to the pilot, and together they pushed real people out of the list.
+        Actor &a = v->a[v->n];
+        if (read_actor(p, &a) && a.handle == h && !(a.pos.x == -999.0f && a.pos.y == -999.0f && a.pos.z == -999.0f) &&
+            (a.team_found || a.ai || a.max_hp > 1 || !g_feat[F_AI] || !g_feat[F_TEAM] || !g_feat[F_HP]))
             ++v->n;
     }
 }

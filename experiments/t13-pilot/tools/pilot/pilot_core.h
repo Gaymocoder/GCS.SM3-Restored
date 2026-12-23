@@ -1583,7 +1583,8 @@ static void tick_probe(const View &v)
         {
             g_p.phase = 0;
             g_p.t = v.ms;
-            if (++g_p.k < 2)
+            // dt0 only when skip failed: the game crashed at 0x7FC943 in dt0 with the hero in the air (first run, 24.12.2026)
+            if (++g_p.k < 2 && !g_p.pause_ok[1])
                 return;
             int m = g_p.pause_ok[1] ? 1 : g_p.pause_ok[2] ? 2 : 3;
             static const char *const N[4] = {"", "skip", "dt0", "dilation"};
