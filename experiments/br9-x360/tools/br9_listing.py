@@ -8,7 +8,7 @@ The mission code of X360 is a web of triggers and threads; here one thread (miss
 that is gone without DESTROYED does not stop the mission. Every wait for the game itself has a limit. The X360 bodies stay in the script, unreachable."""
 import json, re, sys
 A = [''] + sys.argv[1:]; MAIN = '_bank_robbery_9_final'
-C = dict(data=316, dtor='#8761cf1f', props=72, csi=88, thug='my_city_mission_thugs', w=4, wid=8, wx=12, back=16, null=44); INTERIOR = 'K07I02'; SCENE = float(A[A.index('--scene') + 1]); FROM = A[A.index('--from') + 1] if '--from' in A else ''
+C = dict(data=316, dtor='#8761cf1f', list=68, props=72, csi=88, thug='my_city_mission_thugs', w=4, wid=8, wx=12, back=16, null=44); INTERIOR = 'K07I02'; SCENE = float(A[A.index('--scene') + 1]); FROM = A[A.index('--from') + 1] if '--from' in A else ''
 clean = lambda p: re.sub(r'(psig\(0x\w+\)) +; \w+$', r'\1', open(p).read(), flags=re.M)
 T = clean(A[1]); P5 = clean(A[A.index('--pt5') + 1]); par = json.load(open(A[A.index('--params') + 1]))
 
@@ -252,7 +252,8 @@ for l, w in (('   +PSH_NUM        0.0\n   +BSR            sfr(_pretty_theft_5_lo
              ('   +PSH_STR        "CFI ALREADY INCREASED FOR THIS MISSION"\n    PSH_NUM        1.0\n   +BSL            global::add_3d_dialog_text_debug(str)\n',
               '   +PSH_NUM        607.0\n    PSH            gv(304, 1)\n    PSH            gv(296, 1)\n    PSH_NUM        3.0\n   +BSL            global::add_3d_dialog_text(num)\n')):
     assert b5.count(l) == 1; b5 = b5.replace(l, w)
-for o, w in ((80, C['props']), (108, C['csi'])): b5 = b5.replace('sdr(_pretty_theft_5_lost, %d)' % o, S(w))
+# PT5: 80 = the list of enemies (dynamic array), 108 = CSI_MANAGER. Up to v3 the list was taken for GOAL_TRACKER (props, 72): the game crashed at the victory
+for o, w in ((80, C['list']), (108, C['csi'])): b5 = b5.replace('sdr(_pretty_theft_5_lost, %d)' % o, S(w))
 assert 'sdr(_pretty_theft_5_lost' not in b5
 b5 = b5.replace('_pretty_theft_5_lost', MAIN)
 l = '   +PSH            psig(0x715b58da)'; assert b5.count(l) == 1

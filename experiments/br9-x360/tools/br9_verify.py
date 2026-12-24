@@ -78,6 +78,10 @@ print('      stack: %d disagree and reachable; same as release %d, release with 
 rest = badk - eq - old - ev - {(CLS, 'hood_mission_success()')}
 check(not rest, 'stack depth agrees everywhere else, own functions included %s' % [(k, bad[i][:2]) for i in bad for k in N[i] if k in rest])
 
+sys.path.insert(0, EXP + '/../tools'); import sx_instances
+w_ = sx_instances.problems(rec[13]); check(not w_, 'global instances resolved, every call gets the right one (tools/sx_instances.py) %s' % w_)
+if os.path.exists(R + '/v3_icon/%s.PCPACK' % NAME): w_ = [x for q in sx_instances.scripts(R + '/v3_icon/%s.PCPACK' % NAME) for x in sx_instances.problems(q)]; check(len(w_) == 1 and 'GOAL_TRACKER' in w_[0], 'control: the script that crashed at the victory (0x4340D2) is refused')
+
 print('== natives and names'); rel = {x for q in corpus.values() for x in re.findall(r'BSL +(\w+::[^\n]*?\))$', q, re.M)}
 nat = {x for t in txt.values() for x in re.findall(r'BSL +(\w+::[^\n]*?\))$', t, re.M)}; ownnat = set(re.findall(r'BSL +(\w+::[^\n]*?\))$', own, re.M))
 check(not ownnat - rel, 'all %d natives of the own code are called by release scripts %s' % (len(ownnat), sorted(ownnat - rel))); print('      others, X360 library code, not seen in release scripts: %s' % sorted(nat - rel - ownnat))

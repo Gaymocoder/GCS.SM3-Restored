@@ -4,7 +4,7 @@
 #   K07.PCPACK                    10186752 B, sha1 6b738dea1c51aab92b0f7981d61c46cff3158f80
 #   BANK_ROBBERY_1_WOUNDED.PCPACK 11304960 B
 # then:   slot.sh bash br9_finish.sh interior      (about 3 min)      and      slot.sh bash br9_finish.sh mission      (about 10 min; SET=file: another set)
-# Result: ~/.cache/claude-tools/sm3-exp/br9/v3_icon.  The American cell crashed the game (0x7BFEB7), so other files are refused.
+# Result: ~/.cache/claude-tools/sm3-exp/br9/v4_icon.  The American cell crashed the game (0x7BFEB7), so other files are refused.
 set -e
 H="$(cd "$(dirname "$0")" && pwd)"; R=~/.cache/claude-tools/sm3-exp/br9; I="$R/interior"; export PYTHONDONTWRITEBYTECODE=1
 echo "6b738dea1c51aab92b0f7981d61c46cff3158f80  $R/ru/K07.PCPACK" | sha1sum -c -
