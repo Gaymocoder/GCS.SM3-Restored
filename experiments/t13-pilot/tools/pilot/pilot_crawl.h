@@ -3,9 +3,10 @@
 // ceiling. "play" uses the same code by itself in a mission that has a file with points (crawl_<MISSION>.txt).
 // Facts of game.exe behind it, with addresses: NOTES_V6_CRAWL.md. In short:
 //   the up vector of the hero's matrix is the normal of the surface he hangs on (0x641120, 0x641140);
-//   the stick is turned into a direction ON THAT SURFACE from the camera: 0x7A4EA0, 0x7A4B70, 0x534AB0 -> stick_on() below;
+//   the stick is turned into a direction ON THAT SURFACE from the camera: 0x7A4EA0, 0x7A4B70, 0x534AB0 -> axes_on() below;
 //   while the stick does not move (delta^2 < 0.002) the game keeps the camera of the moment it was moved and turns that
-//   with the surface. So a stick held still carries him round a corner, and everywhere else ours never holds quite still;
+//   with the surface. That view is read ([ctl+0x94], [ctl+0xAC]), so nothing about the stick has to be guessed: it rests as
+//   long as it is right by the view the game goes by, and is set anew by the camera of now when it is not;
 //   web down: D-pad up on the ceiling with the stick at rest (0x676CB0, 0x64E8D0), state 11, then the stick up and down.
 // Included by pilot_core.h after pilot_mission.h.
 #ifndef __GCS_PILOT_CRAWL_H__
@@ -29,26 +30,30 @@ static Vec3 unit3(const Vec3 &a)
 static Vec3 on_plane(const Vec3 &a, const Vec3 &n) { return add3(a, n, -dot3(a, n)); }
 static bool zero3(const Vec3 &a) { return a.x == 0 && a.y == 0 && a.z == 0; }
 
-// The stick that moves him along `dir` (unit, in the surface with the normal n). flip: bit 0 mirrors left and right, bit 1 up and down
-static bool stick_on(const View &v, const Vec3 &n, const Vec3 &dir, float mag, int flip, Pad *p)
+// Where the stick points on a surface: right = x, up = z, with a camera that looks along F and has U for its up
+static bool axes_on(const Vec3 &n, const Vec3 &F, const Vec3 &U, Vec3 *x, Vec3 *z)
 {
-    if (!v.cam_ok)
-        return false;
-    const Vec3 F = unit3(v.cam_f), U = cross3(F, unit3(v.cam_r));
     const float d = dot3(F, n);
     const Vec3 f = d > 0.866f ? Vec3{-U.x, -U.y, -U.z} : d < -0.866f ? U : F; // 0xD1B7F4
-    const Vec3 x = unit3(cross3(n, f)), z = cross3(x, n);
-    if (zero3(x))
-        return false;
-    float R = dot3(dir, x) * mag * (flip & 1 ? -1.0f : 1.0f), T = dot3(dir, z) * mag * (flip & 2 ? -1.0f : 1.0f);
-    float lx = (g_s.swap ? T : R) * (float)g_s.sx, ly = (g_s.swap ? R : T) * (float)g_s.sy;
-    const float l = fsqrt(lx * lx + ly * ly);
-    if (l > 1)
-        lx /= l, ly /= l;
-    p->lx = (decltype(p->lx))(lx * 32767.0f);
-    p->ly = (decltype(p->ly))(ly * 32767.0f);
-    return true;
+    *x = unit3(cross3(n, f));
+    *z = cross3(*x, n);
+    return !zero3(*x);
 }
+struct Stick
+{
+    float x, y; // of the pad, -1..1
+};
+static Stick stick_for(const Vec3 &dir, const Vec3 &x, const Vec3 &z, float mag)
+{
+    const float R = dot3(dir, x) * mag, T = dot3(dir, z) * mag;
+    Stick q = {(g_s.swap ? T : R) * (float)g_s.sx, (g_s.swap ? R : T) * (float)g_s.sy};
+    const float l = fsqrt(q.x * q.x + q.y * q.y);
+    if (l > 1)
+        q.x /= l, q.y /= l;
+    return q;
+}
+static float apart2(const Stick &a, const Stick &b) { return (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y); }
+static Vec3 turned(const Vec3 &d, const Vec3 &n, float c, float s) { return unit3(add3(add3(Vec3{0, 0, 0}, d, c), cross3(n, d), s)); }
 
 struct CrawlStep
 {
@@ -63,11 +68,9 @@ struct CrawlStep
     int kind, path;
     Vec3 p, n;
     float r;
+    bool loud;  // from here on the usual play may take over and fight ("free" in the file)
     bool first; // he comes to it on foot and has to be brought to the wall
 };
-
-// How the stick answers on floors, walls and ceilings, bits of stick_on(): learned while crawling, kept for the next try
-static int g_crawl_flip[3];
 
 struct CrawlPath
 {
@@ -81,28 +84,32 @@ struct CrawlPath
     };
     CrawlStep st[MAX];
     int n, at, phase;
-    bool on;
+    bool on, loud;
     char name[48], why[96];
     // the step
     uint32_t ph_ms, best_ms, step_ms, off_ms, rot_ms, part_ms;
     float best;
     Vec3 from, foot, last_n, last_dir, drive_n;
-    int tries, falls, resets, part, slips;
+    int tries, falls, resets, part;
     bool corner, scene_seen, released, mag_low;
     // the stick
-    Pad last;
-    bool even;
-    int bad_dir, bad_move;
-    uint32_t dir_ms, move_ms;
-    Vec3 move_pos, move_want;
-    bool move_ok;
+    Stick last;
+    int moved; // frames in a row in which the stick was moved
+    bool foreign;
+    uint32_t bad_ms, trail_ms, air_ms;
+    float fix_c, fix_s; // the turn by which the game was seen to be off, on this surface; 0 0 = none
+    Vec3 fix_n;
+    int fixes;
+    bool box_in, box_out; // the corridor of a mission with stealth_path
     float ly_sign, web_y;
     uint32_t web_ms;
     // report
     int done, nodes;
-    float side_max, side_all, off_max;
-    uint32_t t0, last_ms, far_ms, ceil_ms;
-    int far_at;
+    float side_max, off_max;
+    uint32_t t0, last_ms, far_ms;
+    int far_at, fixed, away;
+    uint32_t away_ms;
+    Vec3 away_p;
 
     // ---------------------------------------------------------------------------------------------- the list
     void clear() { __builtin_memset((void *)this, 0, sizeof(*this)); }
@@ -116,11 +123,12 @@ struct CrawlPath
         s.n = unit3(nn);
         s.r = r;
         s.path = path;
+        s.loud = loud;
         s.first = kind == CrawlStep::NODE && (!n || st[n - 1].kind != CrawlStep::NODE);
         ++n;
         return true;
     }
-    // Lines: "path", "walk X Y Z [r]", "node X Y Z [NX NY NZ]", "down Y", "jump X Y Z [r]", "scene [seconds]", # comment
+    // Lines: "path", "walk X Y Z [r]", "node X Y Z [NX NY NZ]", "down Y", "jump X Y Z [r]", "scene [seconds]", "free", # comment
     const char *parse(const char *t, int only) // "" or what is wrong
     {
         static char bad[64];
@@ -174,6 +182,8 @@ struct CrawlPath
                 ok = !mine || put(CrawlStep::DOWN, Vec3{0, q[0], 0}, Vec3{0, 0, 0}, 0, path);
             else if (ieq(w[0], "jump") && (m == 3 || m == 4))
                 ok = !mine || put(CrawlStep::JUMP, p, Vec3{0, 0, 0}, m == 4 ? q[3] : 2, path);
+            else if (ieq(w[0], "free") && m == 0)
+                loud = loud || mine;
             else if (ieq(w[0], "scene") && m <= 1)
                 ok = !mine || put(CrawlStep::SCENE, Vec3{0, 0, 0}, Vec3{0, 0, 0}, m == 1 ? q[0] : 6, path);
             else
@@ -284,58 +294,68 @@ struct CrawlPath
         return -1;
     }
     static bool hangs(const View &v) { return v.move_state == MS_CRAWL || v.move_state == MS_WALLRUN; }
-    static int side_of(const Vec3 &u) { return u.y < -0.7f ? 2 : u.y > 0.7f ? 0 : 1; }
-
-    // Pushes the stick along `dir`. The stick trembles by a tenth, or the game would go on with an old view of the camera.
+    // Pushes the stick along `dir`. The game reads it by the view it keeps: while that says the right thing the stick rests, and
+    // the camera may turn as it likes. When it does not, the stick is set by the camera of now and moved far enough to be noticed.
     void drive(const View &v, const Vec3 &u, const Vec3 &dir, float mag, Pad *p)
     {
-        int &f = g_crawl_flip[side_of(u)];
-        // does the game make of it what is wanted? its own answer first, then the way he really went
-        if (v.stick_ok && !zero3(v.stick_dir) && !zero3(last_dir) && dot3(last_dir, dir) > 0.98f && dot3(u, last_n) > 0.999f)
-        {
-            if (!dir_ms)
-                dir_ms = stamp(v.ms);
-            if (v.ms - dir_ms > 180)
-            {
-                bad_dir = dot3(unit3(v.stick_dir), dir) < 0.3f ? bad_dir + 1 : 0;
-                if (bad_dir > 4)
-                    turn(v, &f, "the game reads the stick another way");
-            }
-        }
-        else
-            dir_ms = 0, bad_dir = 0;
-        if (!move_ms || dot3(move_want, dir) < 0.95f || v.ms - move_ms > 1500)
-            move_ms = stamp(v.ms), move_ok = false, move_want = dir;
-        else if (!move_ok && v.ms - move_ms > 120) // the first moment still belongs to the direction before
-            move_pos = v.hero.pos, move_ok = true;
-        else if (move_ok && v.ms - move_ms > 320)
-        {
-            const Vec3 m = on_plane(sub3(v.hero.pos, move_pos), u);
-            const float l = fsqrt(dot3(m, m)), c = dot3(m, dir);
-            if (l > 0.35f)
-            {
-                bad_move = c < 0.3f * l ? bad_move + (c < -0.5f * l ? 2 : 1) : 0;
-                move_ms = 0;
-                if (bad_move >= 2)
-                    turn(v, &f, "he goes another way than the stick says");
-            }
-        }
-        even = !even;
+        if (dot3(u, fix_n) < 0.999f)
+            fix_c = fix_s = 0, fixes = 0, fix_n = u, bad_ms = 0;
+        watch_stick(v, u, dir);
+        const Vec3 d = fix_c != 0 || fix_s != 0 ? turned(dir, u, fix_c, fix_s) : dir;
+        const Vec3 F = unit3(v.cam_f), U = cross3(F, unit3(v.cam_r));
+        Vec3 x = {0, 0, 0}, z = x, gx = x, gz = x;
+        const bool cam = v.cam_ok && axes_on(u, F, U, &x, &z), game = v.sb_ok && axes_on(u, unit3(v.sb_f), unit3(v.sb_up), &gx, &gz);
         last_dir = dir;
         drive_n = u;
-        stick_on(v, u, dir, mag * (even ? 1.0f : 0.88f), f, p);
-        last = *p;
+        Stick q = {0, 0};
+        if (game && (last.x != 0 || last.y != 0) && fabs_(fsqrt(last.x * last.x + last.y * last.y) - mag) < 0.15f && apart2(stick_for(d, gx, gz, fsqrt(last.x * last.x + last.y * last.y)), last) < 0.0064f)
+            q = last;
+        else if (cam || game)
+        {
+            // the stick has been moving all the time and the game still goes by another view: v.cam_* is not the camera it uses
+            if (game && moved >= 6 && dot3(x, gx) < 0.94f)
+                foreign = true;
+            const bool own = game && (foreign || !cam);
+            q = own ? stick_for(d, gx, gz, mag) : stick_for(d, x, z, mag);
+            if (apart2(q, last) < 0.01f) // the game would take it for resting
+                q = own ? stick_for(d, gx, gz, mag * 0.86f) : stick_for(d, x, z, mag * 0.86f);
+        }
+        moved = apart2(q, last) >= 0.0025f ? moved + 1 : 0;
+        last = q;
+        put_stick(p);
     }
-    void turn(const View &v, int *f, const char *t, bool sideways = false)
+    // The answer of the game itself. Off for long with everything else at rest: turned by what it was off, and said in the log
+    void watch_stick(const View &v, const Vec3 &u, const Vec3 &dir)
     {
-        *f = sideways ? (*f & 1) ^ 1 : (*f + 1) % 4;
-        bad_dir = bad_move = 0;
-        dir_ms = move_ms = 0;
-        Str s;
-        s.s(", stick mapping ").i(*f);
-        say(v, t, s.b);
+        const bool steady = v.stick_ok && !zero3(v.stick_dir) && !zero3(last_dir) && dot3(last_dir, dir) > 0.98f && dot3(u, last_n) > 0.999f && (!v.sb_ok || v.sb_x * v.sb_x + v.sb_y * v.sb_y > 0.09f);
+        const Vec3 got = steady ? unit3(on_plane(v.stick_dir, u)) : Vec3{0, 0, 0};
+        if (!steady || dot3(got, dir) > 0.7f)
+        {
+            bad_ms = 0;
+            return;
+        }
+        if (!bad_ms)
+            bad_ms = stamp(v.ms);
+        if (v.ms - bad_ms < 350 || fixes >= 3)
+            return;
+        const float c = dot3(got, dir), s = dot3(cross3(got, dir), u), oc = fix_c != 0 || fix_s != 0 ? fix_c : 1, os = fix_s;
+        Str t;
+        t.s(", wanted ").v(dir).s(" the game says ").v(v.stick_dir).s(" stick=").f(last.x).c(',').f(last.y).s(" it reads ").f(v.sb_x).c(',').f(v.sb_y).s(" view=").v(v.sb_f).s(" up=").v(v.sb_up).s(" cam=").v(v.cam_f).s(" n=").v(u);
+        say(v, "the stick is read another way", t.b);
+        fix_c = oc * c - os * s;
+        fix_s = oc * s + os * c;
+        ++fixes, ++fixed;
+        bad_ms = 0;
     }
-    void hold(Pad *p) const { p->lx = last.lx, p->ly = last.ly; }
+    void hold(Pad *p)
+    {
+        moved = 0;
+        put_stick(p);
+    }
+    void put_stick(Pad *p) const
+    {
+        p->lx = (decltype(p->lx))(last.x * 32767.0f), p->ly = (decltype(p->ly))(last.y * 32767.0f);
+    }
 
     int walk(const View &v, const Vec3 &to, float r, Router *nav, Pad *p) // 1 there, 0 on the way, -1 no way
     {
@@ -411,8 +431,6 @@ struct CrawlPath
     {
         const CrawlStep &s = st[at];
         const Vec3 &h = v.hero.pos, u = unit3(v.hero_up);
-        if (hangs(v) && u.y < -0.7f)
-            ceil_ms = stamp(v.ms);
         if (!hangs(v))
         {
             if (!off_ms)
@@ -477,7 +495,10 @@ struct CrawlPath
                 if (off > off_max)
                     off_max = off;
             }
-            const float r = s.first ? 1.0f : bend ? 0.9f : last_one ? 0.5f : s.r;
+            // FACT (log of bg7): he does not turn on the spot but in an arc of about 1.2 m at 3.3 m/s
+            const bool turn = !last_one && !bend && dot3(unit3(sub3(st[at + 1].p, s.p)), d) < 0.8f;
+            const float pace = fsqrt(dot3(g_mo.vel, g_mo.vel)), lead = clampf(pace * 0.27f, s.r, full > 2.4f ? 1.0f : 0.6f);
+            const float r = s.first ? 1.0f : bend ? 0.9f : last_one ? 0.5f : turn ? lead : s.r;
             if (left < r || (chain && full > 0.05f && s0 > full && sd < 1.5f))
             {
                 Str m;
@@ -494,6 +515,9 @@ struct CrawlPath
             want = unit3(on_plane(sub3(aim, h), u));
             if ((last_one || bend) && left < 1.6f && (g_mo.hs > 3.5f || fabs_(g_mo.vel.y) > 3.5f || mag_low)) // a fast one flies past corners
                 mag = 0.6f, mag_low = true;
+            // short legs: his arc is as long as they are, so slower into the turn and until he has turned
+            if (full < 3 && ((turn && left < lead + 0.8f) || (pace > 1 && dot3(g_mo.vel, want) < 0.8f * pace)))
+                mag = 0.6f;
         }
         else if (old_ok) // still on the last face: into the next wall, or over the edge
         {
@@ -504,9 +528,26 @@ struct CrawlPath
             const Vec3 push = {s.n.x * (io > 0 ? -1.0f : 1.0f), s.n.y * (io > 0 ? -1.0f : 1.0f), s.n.z * (io > 0 ? -1.0f : 1.0f)};
             const Vec3 ax = unit3(cross3(pn, s.n));
             left = fabs_(dot3(sub3(a, h), push));
-            want = unit3(on_plane(add3(push, ax, clampf(dot3(sub3(a, h), ax) * 1.5f, -0.6f, 0.6f)), u));
-            if (v.ms - best_ms > 1500) // hangs on the edge
-                p->buttons |= B_B;
+            const float lat = dot3(sub3(a, h), ax);
+            want = unit3(on_plane(fabs_(lat) > 0.5f && !s.first && v.ms - part_ms < 1500 ? add3(add3(Vec3{0, 0, 0}, push, 0.3f), ax, lat > 0 ? 1.0f : -1.0f) // beside the leg the edge may be another one
+                                                           : add3(push, ax, clampf(lat * 1.5f, -0.6f, 0.6f)),
+                                  u));
+            if (v.ms - best_ms < 1300) // comes to the edge
+                away_ms = 0, away = 0;
+            else if (!away_ms) // hangs on it: 0.6 m back, then at it again, a little aside
+                away_ms = stamp(v.ms), away_p = h, ++away;
+            if (away_ms)
+            {
+                const float to = away % 2 ? 0.5f : -0.5f;
+                if (away > 0 && (dist3(h, away_p) > 0.6f || v.ms - away_ms > 1500))
+                    away = -away, away_ms = stamp(v.ms);
+                else if (away < 0 && v.ms - away_ms > 1700)
+                    away = -away + 1, away_ms = stamp(v.ms), away_p = h;
+                if (away > 0 && away < 4 && dot3(sub3(h, a), s.n) > 0 && s.path == st[at - 1].path)
+                    away = -away; // he counts as on the next leg already, and going back out of that box is "seen"
+                want = unit3(on_plane(away > 0 ? add3(add3(Vec3{0, 0, 0}, push, -1), ax, to) : add3(push, ax, clampf((lat + to) * 1.5f, -0.6f, 0.6f)), u));
+                mag = 0.6f;
+            }
         }
         else // some other face: back to the leg
         {
@@ -524,7 +565,7 @@ struct CrawlPath
         g_cam.along(fabs_(u.y) > 0.7f ? want : Vec3{-u.x, 0, -u.z}, fabs_(u.y) > 0.7f ? 0.0f : 0.1f);
         if (left < best - 0.25f)
             best = left, best_ms = v.ms;
-        else if (v.ms - best_ms > 6000)
+        else if (v.ms - best_ms > (old_ok ? 10000u : 6000u))
         {
             p->lx = p->ly = 0;
             return fail(old_ok ? "he does not get round the corner" : "he does not get on along the wall");
@@ -549,8 +590,6 @@ struct CrawlPath
         if (k <= 0 || st[k].kind != CrawlStep::NODE || st[k].first || at - k > 4 || ++resets > 6)
             return false;
         say(v, "slipped back round an edge");
-        if (++slips % 2 == 0 && st[at - 1].n.y < -0.7f) // twice at a narrow underside, too short to measure anything there
-            turn(v, &g_crawl_flip[2], "the underside sends him back", true);
         done -= at - k;
         at = k;
         from = st[k - 1].p;
@@ -658,7 +697,7 @@ struct CrawlPath
         if (phase == START)
         {
             if (e < 250 && hangs(v))
-                stick_on(v, unit3(v.hero_up), unit3(v.hero_up), 0, 0, p); // at rest
+                p->lx = p->ly = 0; // at rest
             else if (e < 750)
                 p->buttons |= g_s.jump;
             if (e > 500 && !hangs(v))
@@ -694,7 +733,10 @@ struct CrawlPath
             ph_ms += ph_ms ? gap : 0;
             best_ms += best_ms ? gap : 0;
             step_ms += step_ms ? gap : 0;
-            off_ms = dir_ms = move_ms = web_ms = 0;
+            off_ms = web_ms = bad_ms = rot_ms = air_ms = 0;
+            last_n = last_dir = fix_n = Vec3{0, 0, 0}; // nothing learned before a window or a scene is worth anything after it
+            last = Stick{0, 0};
+            moved = 0;
             nav->reset();
         }
         if (!step_ms)
@@ -717,12 +759,23 @@ struct CrawlPath
             return fail("no new point for 100 s");
         const CrawlStep &s = st[at];
         const bool air = !v.on_ground && !hangs(v) && v.move_state != MS_YOYO;
+        if (!air)
+            air_ms = 0;
+        else if (!air_ms)
+            air_ms = stamp(v.ms);
+        // Falls, or the mission holds him up while it shows its camera flight: hands off. (FACT, log of bg7: 16 s in the air at the start)
+        const bool held = air && !nav->have && v.ms - air_ms < 25000;
+        if (hangs(v) || v.move_state == MS_YOYO)
+            trail(v);
         int r = 0;
         switch (s.kind)
         {
         case CrawlStep::WALK:
-            if (air && !nav->have && v.ms - step_ms < 6000) // falls: the mission put him there
+            if (held)
+            {
+                step_ms = v.ms;
                 return 0;
+            }
             if (hangs(v)) // down the wall to the floor under it
             {
                 const Vec3 u = unit3(v.hero_up), low = unit3(on_plane(Vec3{0, -1, 0}, u));
@@ -731,6 +784,8 @@ struct CrawlPath
                 if (v.ms - step_ms > 15000)
                     return fail("he does not get down from the wall");
                 drive(v, u, low, 1, p);
+                if (v.ms - step_ms > 4000 && (v.ms - step_ms) % 2000 < 200) // no way down on it: off
+                    p->buttons |= g_s.jump;
                 nav->reset();
                 return 0;
             }
@@ -743,7 +798,7 @@ struct CrawlPath
         case CrawlStep::NODE:
             if (phase == ALONG)
                 r = along(v, nav, p);
-            else if (air && phase == START && v.ms - step_ms < 6000)
+            else if (held && phase == START)
                 return 0;
             else if ((r = attach(v, nav, p)) == 1)
             {
@@ -772,6 +827,61 @@ struct CrawlPath
         }
         return r;
     }
+    // Once more from the first step of the path he is in
+    void restart(const View &v, Router *nav)
+    {
+        const bool stay = hangs(v) && phase == ALONG && st[at].kind == CrawlStep::NODE; // still on the wall: goes on from there
+        while (!stay && at > 0 && !(st[at - 1].path != st[at].path && (st[at].kind == CrawlStep::WALK || st[at].first))) // a path that begins on the ceiling belongs to the one before
+            --at, done -= st[at].kind == CrawlStep::NODE;
+        tries = resets = part = 0;
+        corner = false;
+        far_ms = off_ms = step_ms = best_ms = 0;
+        last_n = last_dir = fix_n = Vec3{0, 0, 0};
+        last = Stick{0, 0};
+        nav->reset();
+        go(v, stay ? ALONG : START);
+    }
+    bool calls_for_quiet() const { return at < n && !st[at].loud; }
+    bool begun() const { return at < n && ((st[at].kind == CrawlStep::NODE && !st[at].first) || st[at].kind == CrawlStep::DOWN); }
+    // For the log: where he was and what the stick did, and when he left the corridor of the mission. The boxes of its class
+    // stealth_path: 2 m aside, 1 m off the surface, 2 m beyond the ends; the outer one 3.6, 1.5 and 3 m. Out of that = lost.
+    void trail(const View &v)
+    {
+        if (at >= n || st[at].kind != CrawlStep::NODE || st[at].first)
+            return;
+        bool in = false, out = false;
+        float sd = 0, of = 0;
+        for (int k = at - 1; k <= at + 1; ++k)
+        {
+            if (k < 1 || k >= n || st[k].kind != CrawlStep::NODE || st[k].first)
+                continue;
+            const Vec3 a = st[k - 1].p, d = sub3(st[k].p, a), l = unit3(d), e = sub3(v.hero.pos, a);
+            const float s = dot3(e, l), o = dot3(e, st[k].n), w = fabs_(dot3(e, cross3(l, st[k].n))), len = fsqrt(dot3(d, d));
+            if (k == at)
+                sd = w, of = o;
+            in = in || (w < 2 && o > 0 && o < 1 && s > -2 && s < len + 2);
+            out = out || (w < 3.6f && o > 0 && o < 1.5f && s > -3 && s < len + 3);
+        }
+        if (box_out && !out)
+        {
+            Str s;
+            say(v, "left the corridor of a stealth path", s.s(" side=").f(sd).s(" off=").f(of).b);
+        }
+        else if (box_in && !in && out)
+        {
+            Str s;
+            say(v, "near the edge of the corridor", s.s(" side=").f(sd).s(" off=").f(of).b);
+        }
+        box_in = in;
+        box_out = out;
+        if (trail_ms && v.ms - trail_ms < 500)
+            return;
+        trail_ms = stamp(v.ms);
+        Str s;
+        s.s("E ").u(v.ms).s(" trail at=").i(at + 1).s(" pos=").v(v.hero.pos).s(" n=").v(v.hero_up).s(" side=").f(sd).s(" off=").f(of).s(" v=").v(g_mo.vel).s(" want=").v(last_dir);
+        s.s(" game=").v(v.stick_dir).s(" stick=").f(last.x).c(',').f(last.y).s(" cam=").v(v.cam_f);
+        host_line(s.b);
+    }
     void start(const View &v)
     {
         t0 = v.ms;
@@ -782,9 +892,8 @@ struct CrawlPath
     void put_to(Str &s) const
     {
         s.s("nodes=").i(done).c('/').i(nodes).s(" side_max=").f(side_max).s(" off_max=").f(off_max).s(" lost=").i(falls);
-        const int *f = g_crawl_flip;
-        if (f[0] || f[1] || f[2])
-            s.s(" mapping=").i(f[0]).i(f[1]).i(f[2]);
+        if (fixed)
+            s.s(" stick_off=").i(fixed);
     }
 };
 static CrawlPath g_trail;
@@ -860,22 +969,17 @@ static bool crawl_command(const View &v, const Args &a)
 struct CrawlPlay
 {
     char mission[48];
-    bool have, given_up;
-    int fails;
-    uint32_t end_ms, play_t0;
+    bool have, given_up, mid;
+    int fails, gave;
+    uint32_t end_ms, play_t0, calm_ms, rest_ms;
 };
 static CrawlPlay g_cp;
 
 static bool crawl_play(const View &v, Pad *pad, bool *ret) // true = this frame is ours
 {
     Play &p = g_play;
-    if (p.on && p.failed && g_trail.on)
-    {
-        // Lost right after a ceiling, before anything could be measured: there the stick may answer mirrored, the other way next
-        if (g_trail.ceil_ms && v.ms - g_trail.ceil_ms < 4000 && g_trail.last_ms - g_trail.ceil_ms < 1500)
-            g_trail.turn(v, &g_crawl_flip[2], "lost near a ceiling", true);
+    if (p.on && p.failed)
         g_trail.on = false;
-    }
     if (!p.on || p.inside || p.launch || p.replacing || p.failed || !g_file_reader)
         return false;
     if (!running(v) || v.status != p.mission_status || !p.mission[0] || (g_hud.mission[0] && !same_text(p.mission, g_hud.mission)))
@@ -899,7 +1003,9 @@ static bool crawl_play(const View &v, Pad *pad, bool *ret) // true = this frame 
             g_cp.mission[i] = p.mission[i];
         g_cp.mission[i] = 0;
         g_cp.fails = p.fails;
-        g_cp.given_up = false;
+        g_cp.given_up = g_cp.mid = false;
+        g_cp.gave = 0;
+        g_cp.calm_ms = g_cp.rest_ms = 0;
         const char *e = g_trail.load(p.mission, 0);
         g_cp.have = !*e;
         if (g_cp.have)
@@ -920,7 +1026,11 @@ static bool crawl_play(const View &v, Pad *pad, bool *ret) // true = this frame 
     if (v.cutscene)
         g_trail.scene_seen = true;
     if (window_up() || g_hud.n_qte || g_hud.loading || !in_control(v) || !v.hero_ok || (v.hero.has_dmg && v.hero.max_hp > 0 && v.hero.hp <= 0))
+    {
+        g_cp.mid = (g_cp.calm_ms && g_cp.mid) || (window_up() && g_trail.begun());
+        g_cp.calm_ms = stamp(v.ms);
         return false;
+    }
     if (v.ms - p.t0 > (uint32_t)p.limit)
         return false;
     // from here on as play_decide() does it: the clock of the report, damage and goals, no other command
@@ -932,10 +1042,47 @@ static bool crawl_play(const View &v, Pad *pad, bool *ret) // true = this frame 
     play_act(v, ACT_GO, "crawls along the points of the mission");
     static const Pad ZERO = {0, 0, 0, 0, 0, 0, 0};
     g_c.pad = ZERO;
-    const int at = g_trail.at, r = g_trail.step(v, &g_c.nav, &g_c.pad);
+    // After a window or a scene the hands stay still until the button that closed it is long up and the hero is his own again.
+    // A window in the middle of a path is the "you were seen" of these missions (FACT, listing of "Atomic Punks 2"): the end
+    // of the try comes within 2 s of it, and until then nothing he does counts.
+    bool quiet = g_cp.calm_ms && v.ms - g_cp.calm_ms < (g_cp.mid ? 3500u : 450u);
+    if (!quiet && g_cp.calm_ms)
+    {
+        if (g_cp.mid)
+            g_trail.say(v, "the window was not the end of the try, goes on");
+        g_cp.calm_ms = 0;
+        g_cp.mid = false;
+    }
+    if (!quiet && g_cp.rest_ms) // he gave up: a mission that has seen him ends the try by itself
+    {
+        quiet = v.ms - g_cp.rest_ms < 6000;
+        if (!quiet)
+        {
+            g_cp.rest_ms = 0;
+            g_trail.restart(v, &g_c.nav);
+            g_trail.say(v, "once more");
+        }
+    }
+    const int at = g_trail.at, r = quiet ? 0 : g_trail.step(v, &g_c.nav, &g_c.pad);
     if (g_trail.at != at)
         play_progress(v);
-    if (r)
+    if (r < 0 && g_trail.calls_for_quiet()) // nobody is fought before the point the file calls "free"
+    {
+        Str s;
+        s.s("E ").u(v.ms).s(" crawl: GIVES UP, no fight here, ");
+        g_trail.put_to(s);
+        host_line(s.s(" (").s(g_trail.why).c(')').b);
+        g_c.pad = ZERO;
+        g_cp.rest_ms = stamp(v.ms);
+        if (++g_cp.gave > 3)
+        {
+            g_c.pad_on = false;
+            play_end(v, "stuck", g_trail.why);
+            *ret = false;
+            return true;
+        }
+    }
+    else if (r)
     {
         g_cp.given_up = true;
         Str s;
@@ -945,7 +1092,10 @@ static bool crawl_play(const View &v, Pad *pad, bool *ret) // true = this frame 
             s.s(" (").s(g_trail.why).c(')');
         host_line(s.b);
     }
-    g_cam.apply(v, &g_c.pad);
+    if (!quiet)
+        g_cam.apply(v, &g_c.pad);
+    if (!v.on_ground)
+        g_cam.votes_x = 0; // on walls and ceilings the camera of the game turns by itself: that says nothing about the axis
     play_hold(v);
     g_c.pad_on = true;
     *pad = g_c.pad;

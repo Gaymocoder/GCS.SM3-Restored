@@ -1,6 +1,6 @@
 --- a/experiments/t13-pilot/tools/pilot/pilot_core.h
 +++ b/experiments/t13-pilot/tools/pilot/pilot_core.h
-@@ -240,6 +240,8 @@
+@@ -240,8 +240,13 @@
      Actor hero;
      bool ground_ok, on_ground;
      int move_state; // player_interface +0x1D8: 2 crawling, 3 swinging, -1 unknown
@@ -8,8 +8,13 @@
 +    Vec3 hero_up;   // the normal of the surface he stands or hangs on
      bool stick_ok;
      Vec3 stick_dir; // what the game itself made of the left stick, world space
++    bool sb_ok;     // the view of the camera by which it did so, and the stick after its dead zone (0x7A4EA0)
++    Vec3 sb_up, sb_f;
++    float sb_x, sb_y;
      bool cam_ok;
-@@ -699,9 +701,10 @@
+     Vec3 cam_r, cam_f, cam_pos;
+     bool mission_ok;
+@@ -699,9 +704,10 @@
      M_PATH,
      M_RAGE,
      M_TRAVEL,
@@ -22,7 +27,7 @@
  
  // ---- melee: what is pressed and when
  enum Move
-@@ -892,6 +895,8 @@
+@@ -892,6 +898,8 @@
  static bool loose_window(const View &v, Pad *pad);
  static bool play_command(const View &v, const Args &a);
  static void play_help();
@@ -31,7 +36,7 @@
  static void hud_dump(const View &v, const char *tag);
  static void hud_watch(const View &v);
  
-@@ -2730,9 +2735,12 @@
+@@ -2730,10 +2738,13 @@
              host_line(s.s("S ").s(H[i]).b);
          }
          play_help();
@@ -39,12 +44,13 @@
          return result(id, "help", "done", "");
      }
      if (play_command(v, a)) // "play", "hint", "look"; while play runs, most others are refused
-+        return;
-+    if (crawl_command(v, a))
          return;
++    if (crawl_command(v, a))
++        return;
      if (ieq(verb, "state"))
      {
-@@ -3198,6 +3206,7 @@
+         float near_m = 1e9f;
+@@ -3198,6 +3209,7 @@
  
  } // namespace pilot
  #include "pilot_mission.h"
@@ -52,7 +58,7 @@
  namespace pilot
  {
  
-@@ -3222,6 +3231,9 @@
+@@ -3222,6 +3234,9 @@
      if (!active())
          return false;
      g_c.pad_on = false;
@@ -62,7 +68,7 @@
      if (play_on() && !play_inside())
          return play_tick(v, pad);
  
-@@ -3346,6 +3358,9 @@
+@@ -3346,6 +3361,9 @@
          case M_PATH:
              tick_path(v);
              break;
@@ -94,16 +100,38 @@
  // ------------------------------------------------------------------------------------------------- settings
  static bool host_setting(const char *key, char *out, int cap)
  {
-@@ -352,7 +365,7 @@
+@@ -348,11 +361,29 @@
+     }
+     return true;
+ }
++static void read_stick_basis(uint32_t s, View *v) // for pilot_crawl.h
++{
++    static const struct { uint32_t va; uint8_t len, b[9]; } PROOF[] = {
++        {0x7A4ED7, 9, {0x8B, 0x43, 0x10, 0x89, 0x86, 0x94, 0x00, 0x00, 0x00}}, // up of the camera -> +0x94
++        {0x7A4F16, 9, {0x8B, 0x43, 0x20, 0x89, 0x86, 0xAC, 0x00, 0x00, 0x00}}, // its forward -> +0xAC
++        {0x7B6A47, 5, {0xF3, 0x0F, 0x11, 0x46, 0x28}},                         // the stick -> +0x28, +0x2C
++        {0x7B6A52, 5, {0xF3, 0x0F, 0x11, 0x46, 0x2C}}};
++    static int proven = -1;
++    if (proven < 0)
++    {
++        proven = 1;
++        for (const auto &p : PROOF)
++            for (int i = 0; proven && i < p.len; ++i)
++                proven = readable(p.va, p.len) && ((const uint8_t *)(uintptr_t)p.va)[i] == p.b[i];
++        logf("pilot: the view kept by the stick: %s", proven ? "ok" : "other bytes, not read");
++    }
++    v->sb_ok = proven && rv(s + 0x94, &v->sb_up) && rv(s + 0xAC, &v->sb_f) && rf(s + 0x28, &v->sb_x) && rf(s + 0x2C, &v->sb_y);
++}
+ static void read_hero(View *v, uint32_t world)
  {
      uint32_t h = ptr_at(world + WORLD_HERO);
      v->hero_ok = false;
 -    v->ground_ok = v->on_ground = v->stick_ok = false;
-+    v->ground_ok = v->on_ground = v->stick_ok = v->up_ok = false;
++    v->ground_ok = v->on_ground = v->stick_ok = v->up_ok = v->sb_ok = false;
      v->combo_full = v->rage_ok = v->raging = false;
      v->rage_pts = v->rage_max = 0;
      v->move_state = -1;
-@@ -371,6 +384,7 @@
+@@ -371,6 +402,7 @@
          if (s && ph && rf(s + 0x14, &ny) && r32(ph + 0x2C, &fl))
          {
              v->ground_ok = true;
@@ -111,7 +139,16 @@
              v->on_ground = ny > 0.7f && ((fl >> 1) & 1) && v->move_state != 7;
          }
      }
-@@ -857,6 +871,7 @@
+@@ -387,6 +419,8 @@
+     {
+         uint32_t s = ptr_at(pi + 0x1FC);
+         v->stick_ok = s && rv(s + 0x64, &v->stick_dir);
++        if (v->stick_ok)
++            read_stick_basis(s, v);
+     }
+ }
+ static void read_actors(View *v)
+@@ -857,6 +891,7 @@
      g_pad_hook = g_feat[F_PADHOOK] && patch_call(0x8B00D7, 0x4118C0, (uintptr_t)&hook_pad, "input");
      g_sim_hook = g_feat[F_SIMHOOK] && patch_call(0x5461B3, 0x809AB0, (uintptr_t)&hook_advance, "frame_advance");
      speed_setup();

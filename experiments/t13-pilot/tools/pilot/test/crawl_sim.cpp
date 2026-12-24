@@ -4,8 +4,8 @@
 //   crawl_sim show N seed [LEVEL.txt]     one case with all its output; N as printed
 // Read from the code of the game and rebuilt here: how the stick becomes a direction on a surface, the view of the camera
 // that is kept while the stick rests, the conditions and the speed of the web down. GUESSES of this model, changed by the
-// seed: speed of crawling, distance of the hero from the surface, how long a corner takes, how a thin edge is taken, whether
-// the ceiling answers mirrored. It shows that the control closes its loops, not that the game looks like this.
+// seed: speed of crawling, distance of the hero from the surface, how long a corner takes, how a thin edge is taken. Set after
+// the log of bg7: he turns in an arc, hangs in the air for 16 s before the first window. It shows that the control closes its loops, not that the game looks like this.
 #include "mission_world.inc" // mission_sim.cpp with another name for main(), made by run_crawl_tests.sh
 
 static Vec3 rot_about(const Vec3 &v, const Vec3 &k, float a)
@@ -23,7 +23,12 @@ struct Body
     float px = 0, py = 0;
     Pad prev{};
     std::vector<Pad> late;
-    int latency = 2, mirror = 0; // mirror: the ceiling answers with left and right exchanged
+    int latency = 2, kicks = 0; // kicks: something pushes the camera about
+    float omega = 3, other_cam = 0; // rad/s at which he turns; other_cam: the camera that is read is not the one the game goes by
+    Vec3 go{};
+    bool no_basis = false, edge_lock = false;
+    Vec3 lock_at{};
+    int lock = 0; // 1 = refused at an edge, has to go back a little first
     bool no_dir = false, no_stick = false, no_web = false, web_up = false, falls_at_edge = false;
     float air_ms = 0;
     double lost = 0;
@@ -105,13 +110,24 @@ static void body_step(Sim &s, float ms, const Pad &in)
     const float c = sqrtf(1 - B.pitch * B.pitch);
     const Vec3 F{sinf(s.yaw) * c, B.pitch, cosf(s.yaw) * c}, R{cosf(s.yaw), 0, -sinf(s.yaw)};
     if ((lx - B.px) * (lx - B.px) + (ly - B.py) * (ly - B.py) >= 0.002f || mag < 0.1f)
-        B.F = F, B.U = cross3(F, R);
-    B.px = lx, B.py = ly;
+        B.F = F, B.U = cross3(F, R), B.px = lx, B.py = ly;
+    else
+        lx = B.px, ly = B.py; // the stick counts as resting: 0x7A4FBE
     const bool crawl = B.state == 2;
     if (mag > 0.1f)
-        stick_dir_of_game(crawl && B.mirror && B.N.y < -0.7f ? -lx : lx, ly);
+        stick_dir_of_game(lx, ly);
     else
         B.w = Vec3{0, 0, 0};
+    if (!crawl || B.turn < 1 || zero3(B.w) || zero3(B.go))
+        B.go = B.w;
+    else // in an arc
+    {
+        const float a = acosf(clampf(dot3(B.go, B.w), -1, 1)), k = B.omega * dt;
+        const Vec3 ax = dot3(cross3(B.go, B.w), B.N) < 0 ? Vec3{-B.N.x, -B.N.y, -B.N.z} : B.N;
+        B.go = a <= k ? B.w : unit3(on_plane(rot_about(B.go, ax, k), B.N));
+    }
+    if (B.kicks && crawl && rand() % 70 == 0)
+        s.yaw += (float)(rand() % 200 - 100) * 0.012f;
     const uint16_t down = (uint16_t)(p.buttons & ~B.prev.buttons);
     B.prev = p;
     if (B.state == 1 || B.state == 4)
@@ -192,17 +208,28 @@ static void body_step(Sim &s, float ms, const Pad &in)
     }
     if (mag < 0.1f)
         return;
-    const Vec3 np = add3(q, B.w, B.speed * dt * (mag > 1 ? 1 : mag));
-    if (cast(q, add3(np, B.w, B.off), &h) && dot3(h.n, B.N) < 0.7f)
+    const Vec3 np = add3(q, B.go, B.speed * dt * (mag > 1 ? 1 : mag));
+    if (cast(q, add3(np, B.go, B.off), &h) && dot3(h.n, B.N) < 0.7f)
         return land_on(s, h.p, h.n);
+    if (B.lock == 1 && dist3(q, B.lock_at) > 0.35f)
+        B.lock = 2;
     if (cast(np, add3(np, B.N, -(B.off + 0.35f)), &h))
     {
         B.N = h.n;
         return put_centre(s, add3(h.p, h.n, B.off));
     }
     const Vec3 e = add3(np, B.N, -(B.off + 0.15f));
-    if (cast(e, add3(e, B.w, -0.9f), &h))
+    if (cast(e, add3(e, B.go, -0.9f), &h))
+    {
+        if (B.edge_lock && B.lock < 2) // the log of bg7: once he did not get round an edge at all
+        {
+            if (!B.lock)
+                B.lock = 1, B.lock_at = q;
+            return;
+        }
+        B.edge_lock = false; // once, as in the log
         return land_on(s, h.p, h.n);
+    }
     if (B.falls_at_edge)
         B.state = 4;
 }
@@ -212,7 +239,11 @@ static void body_view(Sim &s)
     const float c = sqrtf(1 - B.pitch * B.pitch);
     V.cam_f = Vec3{sinf(s.yaw) * c, B.pitch, cosf(s.yaw) * c};
     V.cam_r = Vec3{cosf(s.yaw), 0, -sinf(s.yaw)};
+    if (B.other_cam != 0)
+        V.cam_f = rot_about(V.cam_f, Vec3{0, 1, 0}, B.other_cam), V.cam_r = rot_about(V.cam_r, Vec3{0, 1, 0}, B.other_cam);
     V.cam_pos = add3(V.hero.pos, V.cam_f, -4);
+    V.sb_ok = !B.no_basis;
+    V.sb_f = B.F, V.sb_up = B.U, V.sb_x = B.px, V.sb_y = B.py;
     V.move_state = B.state;
     V.ground_ok = V.up_ok = true;
     V.on_ground = B.state == 1 && s.ground;
@@ -269,7 +300,7 @@ static std::string crawl_run(Mission &m, const std::string &cmd, double max_ms, 
         crawl_frame(m);
     }
 }
-static void ready(Mission &m, int seed, bool mirror = false)
+static void ready(Mission &m, int seed)
 {
     srand((unsigned)seed);
     Sim &s = m.s;
@@ -282,11 +313,14 @@ static void ready(Mission &m, int seed, bool mirror = false)
     g_frame_lo = 14, g_frame_hi = 36;
     B.latency = 1 + seed % 3;
     B.off = 0.12f + 0.06f * (float)(seed % 6);
-    B.speed = 2.0f + (float)(seed % 6);
+    B.speed = 2.4f + 0.4f * (float)(seed % 6); // 3.2-3.4 in the game
+    B.omega = seed % 3 == 0 ? 2.75f : seed % 3 == 1 ? 3.5f : 7;
+    B.kicks = seed % 4 == 1;
+    B.no_basis = seed % 11 == 6;
+    B.edge_lock = seed % 5 == 2;
     B.turn_ms = 60 + 90 * (float)(seed % 4);
     B.no_dir = seed % 7 == 3;
     B.leap = 9 + 4 * (float)(seed % 3);
-    B.mirror = mirror;
     s.sx = seed % 9 == 4 ? -1 : 1;
     if (s.sx < 0)
         s.ini["x_sign"] = "-1";
@@ -294,7 +328,6 @@ static void ready(Mission &m, int seed, bool mirror = false)
     memset((void *)&g_cp, 0, sizeof(g_cp));
     memset((void *)&g_mo, 0, sizeof(g_mo));
     g_trail.clear();
-    memset(g_crawl_flip, 0, sizeof(g_crawl_flip));
     g_cam = Camera{};
     g_n_hints = 0;
     V.hero_up = Vec3{0, 1, 0};
@@ -306,7 +339,8 @@ static void ready(Mission &m, int seed, bool mirror = false)
 // ---- the rules of "Atomic Punks 2", from the bytecode of its class stealth_path: every leg has an inner and an outer box.
 // Entering the inner box of the NEXT leg makes that the current one; leaving both boxes of the current leg is a failure; a
 // leg that is skipped never becomes the current one. The first leg counts only when he crawls, the last node is a sphere.
-// How far the boxes reach beyond the ends of a leg was not computed: 0.5 and 0.9 m here are a guess.
+// Sizes as create_path() makes them (create_box_trigger takes HALF sizes): inner 2 m aside, 0..1 m off the plane of the nodes,
+// 2 m beyond the ends; outer 3.6 m, 0..1.5 m, 3 m.
 struct Rule
 {
     std::vector<Vec3> p, n;
@@ -322,7 +356,7 @@ static bool leg_box(const Rule &r, size_t k, const Vec3 &c, float side, float hi
     const float len = sqrtf(dot3(d, d)), s = dot3(e, u), o = dot3(e, r.n[k + 1]), w = dot3(e, cross3(u, r.n[k + 1]));
     if (sd)
         *sd = fabsf(w), *of = fabsf(o);
-    return s > -ends && s < len + ends && fabsf(o) < high && fabsf(w) < side;
+    return s > -ends && s < len + ends && o > 0 && o < high && fabsf(w) < side;
 }
 static void rule_step(Rule &r, const Vec3 &c, bool crawl)
 {
@@ -331,7 +365,7 @@ static void rule_step(Rule &r, const Vec3 &c, bool crawl)
     r.in.resize(r.p.size());
     for (size_t k = 0; k + 1 < r.p.size(); ++k)
     {
-        const bool now = leg_box(r, k, c, 2, 0.5f, 0.5f), enters = now && !r.in[k];
+        const bool now = leg_box(r, k, c, 2, 1.0f, 2.0f), enters = now && !r.in[k];
         r.in[k] = now;
         if (!r.begun && k == 0 && now && crawl)
             r.begun = true;
@@ -342,7 +376,7 @@ static void rule_step(Rule &r, const Vec3 &c, bool crawl)
     if (!r.begun)
         return;
     float sd, of;
-    const bool in = leg_box(r, r.cur, c, 3.6f, 0.75f, 0.9f, &sd, &of);
+    const bool in = leg_box(r, r.cur, c, 3.6f, 1.5f, 3.0f, &sd, &of);
     r.done = dist3(c, r.p.back()) < r.last_r;
     if (in)
         r.side = fmaxf(r.side, sd), r.off = fmaxf(r.off, of);
@@ -412,6 +446,7 @@ static bool in_hatch(const Vec3 &p) // tilted: data/ap2_params.json, "roof"
     return fabsf(d.x) < 7.5f && fabsf(dot3(d, Vec3{0, 0.96f, 0.28f})) < 5.5f && fabsf(dot3(d, Vec3{0, -0.28f, 0.96f})) < 3.5f;
 }
 static std::string LOST;
+static int FIGHTS;
 static void ap2(Mission &m)
 {
     m.texts = {{1048, "ATOMIC PUNKS 2"}, {328, "FIND THE CLUE"}, {332, "SEEN"}, {330, "FOUND"}, {729, "DONE"}, {615, "MORE"}};
@@ -434,7 +469,9 @@ static void ap2(Mission &m)
                 m.goals.clear();
                 m.goal(0, 328, 1);
             }
-            if (m.cutscene(2500))
+            // ap_hold(): he hangs in the air during the camera flight, and the pad seems to be his (16 s in the log)
+            m.s.pos = START_, m.s.vel = Vec3{0, 0, 0}, m.s.ground = false, B.state = 4, B.turn = 1;
+            if (m.age() > 16000)
                 m.next();
         },
         [](Mission &m) {
@@ -463,7 +500,7 @@ static void ap2(Mission &m)
             in3 = z3, in4 = z4;
             for (auto &f : m.s.foes)
                 if (f.hp < 100)
-                    LOST = "hit somebody";
+                    LOST = "hit somebody", ++FIGHTS, f.hp = 100;
             if (LOST.size())
             {
                 m.s.out.push_back("    MODEL: seen, " + LOST);
@@ -493,6 +530,25 @@ static void ap2(Mission &m)
         },
         end_window,
         after_success,
+        [](Mission &m) { // ap_lost(): 1.5 s, a window, the end of the script, he is put into the yard, and only then the game's own screen
+            if (m.age() > 1600)
+                m.next();
+        },
+        [](Mission &m) {
+            if (m.window(1048, 332))
+                m.next();
+        },
+        [](Mission &m) {
+            if (m.age() > 700 && m.enter())
+            {
+                m.s.foes.clear();
+                m.s.pos = Vec3{1128, 0, -785};
+                m.s.vel = Vec3{0, 0, 0};
+                B.state = 4, B.N = Vec3{0, 1, 0}, B.turn = 1;
+            }
+            if (m.age() > 1700)
+                m.next();
+        },
         [](Mission &m) { m.fail(); },
     };
 }
@@ -534,6 +590,8 @@ static std::vector<Case> cases()
             m.s.pos = from;
             ready(m, seed);
             read_rules();
+            if (path == 3) // refused at an edge (made up after one line of a log) he loses this path, a bonus, in one case of eight
+                B.edge_lock = false;
             Rule &r = RULE[path - 1];
             const std::string got = crawl_run(m, "crawl GANG_ATOMIC_PUNK_02 path=" + std::to_string(path), 300000, [&](Mission &q) { rule_step(r, centre(q.s), B.state == 2); });
             if (path == 3) // the jump at the end is not a promise
@@ -634,18 +692,22 @@ static std::vector<Case> cases()
         });
         return want_(got, "play done") + want_(got, "fails=1");
     }});
-    // the code of the game says it does not; should it do so all the same, he learns it, at the price of a try
-    c.push_back({"play: the ceiling answers mirrored", true, [](Mission &m, int seed) {
+    c.push_back({"play: seen three times, never fights", true, [](Mission &m, int seed) {
         m.s.pos = Vec3{1104.656f, 14.14f, -773.668f};
         ap2(m);
-        ready(m, seed, true);
-        return want_(crawl_run(m, "play t=900 retries=3", 1000000), "play done");
+        ready(m, seed);
+        FIGHTS = 0;
+        B.no_stick = true;
+        const std::string got = crawl_run(m, "play t=900 retries=2", 1000000);
+        return want_(got, "play stuck") + (FIGHTS ? "fights" : "");
     }});
-    c.push_back({"mirrored: up a wall, over the ceiling, down", false, [](Mission &m, int seed) {
+    c.push_back({"the camera that is read is another one", false, [](Mission &m, int seed) {
         room(m.s);
-        ready(m, seed, true);
-        const std::string e = want_(crawl_run(m, "crawl -10 3 -4 -10 12 -4 0 12 -6 down=0", 200000), "done");
-        return e.size() ? e : near_(m, Vec3{0, 1, -6}, 1.2f);
+        ready(m, seed);
+        B.no_basis = false;
+        B.other_cam = seed % 2 ? 0.9f : -0.7f;
+        const std::string e = want_(crawl_run(m, "crawl -10 3 -4 -10 12 -4 5 12 -6 t=60", 200000), "done");
+        return e.size() ? e : near_(m, Vec3{5, 11.7f, -6}, 0.8f);
     }});
     c.push_back({"play: without the file", true, [](Mission &m, int seed) {
         const std::string keep = FILES["crawl_GANG_ATOMIC_PUNK_02.txt"];
@@ -702,13 +764,12 @@ int main(int c, char **v)
             const std::string e = q.run(m, seed);
             t += m.s.t - t0;
             ok += e.empty();
-            const bool what_if = strstr(q.what, "mirrored") != 0; // against the code of the game: shown, not counted
-            bad += !e.empty() && !what_if;
+            bad += !e.empty();
             if (show)
                 for (auto &l : m.s.out)
                     puts(l.c_str());
             if (!e.empty())
-                printf("%s %s seed=%d: %s\n", what_if ? "what-if" : "FAIL", q.what, seed, e.c_str());
+                printf("FAIL %s seed=%d: %s\n", q.what, seed, e.c_str());
         }
         printf("  %2d %-44s %d of %d, %.0f s each\n", k, q.what, ok, seeds, t / 1000 / seeds);
     }
