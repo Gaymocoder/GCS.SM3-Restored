@@ -150,6 +150,9 @@ class Track:
         assert self.end <= min(ends + [len(d)])
         self.frames, self.codecs, self.bits = decode(d[self.start:self.end], self.nt, self.nf)
         self.present = struct.unpack_from('<13I', d, off + 0x48); self.ref = struct.unpack_from('<13I', d, off + 0x7C)
+        # special data: +8 count, +0xC -> bone numbers of the ERROR_CORRECTION elements (positions that replace the bind ones)
+        n = ptr.get(off + 0x34); i = ptr.get(n + 12) if n is not None else None
+        self.ec_bones = list(struct.unpack_from('<%dI' % u32(d, n + 8), d, i)) if i is not None else []
     def columns(self, sk):
         """{(field, element): first scalar column}; elements taken from the reference pose are not listed"""
         c = 0; out = {}
