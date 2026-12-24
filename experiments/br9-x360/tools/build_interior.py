@@ -90,11 +90,21 @@ def apkf(log):
 
 # ---- small records
 def cowbell(v):
-    """type 68 and 76: words swapped, a word "xx a1 a1 a1" is a byte with fill and stays; checked against the 28 records both platforms have (selftest)"""
+    """type 68: words swapped, a word "xx a1 a1 a1" is a byte with fill and stays; checked against the 28 records both platforms have (selftest)"""
     out = bytearray()
     for i in range(0, len(v), 4):
         w = v[i:i + 4]; out += (w[:1] + b'\0\0\0' if w[0] in (0, 1) else w) if w[1:] == b'\xa1\xa1\xa1' else w[::-1]
     out[12:16] = bytes(4); return bytes(out)
+
+
+def layers(v):
+    """type 76, the two-layer material (class 0xCD0339B8: floor and walls of this room).  The disc has an older layout, 528 B: five texture names as strings {length, pointer, pointer, 0, fill};
+    the PC engine reads 472 B with a hash {hash, 0, pointer} in each of these places.  Read with the old offsets every colour and matrix is wrong: blue floor, pink walls in the first run"""
+    a = struct.unpack('>%dI' % (len(v) // 4), v); assert a[2] == len(v) - 16 and all(a[i + 1] == a[i + 2] == 0x15BADBAD and a[i + 3] == 0 for i in (6, 11, 58, 63, 110)), 'not the 528-byte layout'
+    tail, ref = 123 * 4, []
+    for i in (6, 11, 58, 63, 110):
+        s = v[tail:tail + a[i]]; assert len(s) == a[i] and (not s or v[tail + a[i]] == 0); ref += [sh(s.decode().lower()) if s else 0, 0, 0]; tail += (a[i] + 4) & ~3 if s else 0
+    w = [a[0], a[1], 0x1D0, 0, a[4], a[5], *ref[:6], *a[16:58], *ref[6:12], *a[68:110], *ref[12:], *a[115:123], *[0xA1A1A1A1] * 3, 0x0000A1A1, 0]; assert len(w) == 118 and v[:4] == b'mash'; return struct.pack('<118I', *w)
 
 
 def lightbehavior(v):
@@ -257,7 +267,7 @@ def pack(variant, art, log=print):
     rec[(9, H)], kept = ens(X[(9, H)], variant, log); rec[(6, HR)] = BR.conv_type6(X[(6, HR)]); rec[(10, H)] = audio_box(X[(10, H)])
     rec[(50, H)] = BR.fill_bytes(X[(50, H)], M.convert_small(X[(50, H)], 50)); rec[(46, H)] = sgc_conv.convert(X[(46, H)])[0]; eb, env, nodes = env_box(X[(11, H)]); log('env box: 3 zones, %d tree nodes' % nodes)
     for (t, h), v in X.items():
-        if t in (COWB, DEPR): g = pcindex.get_record(idx, t, h); rec[(t, h)] = g[1] if g else cowbell(v)
+        if t in (COWB, DEPR): g = pcindex.get_record(idx, t, h); rec[(t, h)] = g[1] if g else layers(v) if t == DEPR else cowbell(v)
     mega = {(t, h) for h, t, o, s in packx._m.read_dir(open(HOME + '/.cache/claude-tools/sm3-exp/ru_packs/MEGACITY.PCPACK', 'rb').read())[2]}
     for m in W.parse(art).res:                                       # surface sounds and decals the materials name: in this pack or in the Russian MEGACITY
         for r in m.refs:

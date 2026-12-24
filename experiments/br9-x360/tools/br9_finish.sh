@@ -4,7 +4,7 @@
 #   K07.PCPACK                    10186752 B, sha1 6b738dea1c51aab92b0f7981d61c46cff3158f80
 #   BANK_ROBBERY_1_WOUNDED.PCPACK 11304960 B
 # then:   slot.sh bash br9_finish.sh interior      (about 3 min)      and      slot.sh bash br9_finish.sh mission      (about 10 min; SET=file: another set)
-# Result: ~/.cache/claude-tools/sm3-exp/br9/v2_icon.  The American cell crashed the game (0x7BFEB7), so other files are refused.
+# Result: ~/.cache/claude-tools/sm3-exp/br9/v3_icon.  The American cell crashed the game (0x7BFEB7), so other files are refused.
 set -e
 H="$(cd "$(dirname "$0")" && pwd)"; R=~/.cache/claude-tools/sm3-exp/br9; I="$R/interior"; export PYTHONDONTWRITEBYTECODE=1
 echo "6b738dea1c51aab92b0f7981d61c46cff3158f80  $R/ru/K07.PCPACK" | sha1sum -c -
@@ -14,7 +14,7 @@ interior)
     python3 -I "$H/build_interior.py" > "$H/../data/build_interior.txt" 2>&1 || { tail -n 5 "$H/../data/build_interior.txt"; exit 1; }
     python3 -I "$H/build_front7.py" > "$H/../data/build_front.txt" 2>&1 || { tail -n 5 "$H/../data/build_front.txt"; exit 1; }
     python3 -I "$H/check_room.py" > "$H/../data/check_room.txt" 2>&1 || { tail -n 5 "$H/../data/check_room.txt"; exit 1; }
-    tail -n 3 "$H/../data/check_room.txt"; python3 -I "$H/../../t10-x360/tools/check_pack.py" "$I/K07.PCPACK" "$I/i2_full/K07I02.PCPACK";;
+    tail -n 3 "$H/../data/check_room.txt"; python3 -I "$H/check_materials.py" "$I/i2_full/K07I02.PCPACK"; python3 -I "$H/../../t10-x360/tools/check_pack.py" "$I/K07.PCPACK" "$I/i2_full/K07I02.PCPACK";;
 mission) [ -f "$I/K07.PCPACK" ] || { echo "first: br9_finish.sh interior"; exit 1; }; bash "$H/br9_build_all.sh" final;;
 *) exit 2;;
 esac
