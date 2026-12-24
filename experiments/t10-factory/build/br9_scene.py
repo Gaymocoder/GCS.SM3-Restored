@@ -8,7 +8,7 @@
 
 or  from br9_scene import scene; text = scene(text)
 Needed in the game: BR9_BAILBNDS.PCPACK with its line in amalga.toc; the stream record 52:5f2ef7c3 where the mission has it now."""
-import re, sys
+import re, struct, sys
 N = '_bank_robbery_9_final'; NAME = 'br9_bailbnds'; O = (856.0, 1.26, 569.0)      # y: one metre above the floor, as br_spawn takes it
 END = [(-1.08, -2.08), (2.78, -4.63), (1.88, 3.43)]; HERO = (8.85, 3.89)            # where the tracks leave them, from O
 V = {}      # places of the variables of the mission, read from its listing: they move when the mission is rebuilt
@@ -44,13 +44,22 @@ def scene(t):
     t = t[:a]+f'   +BSR            sfr({N}, br9_note())\n   +BSR            sfr({N}, br9_scene())\n   +PSH_NUM        0.0\n    POP            sdr({N}, {V['busy']})\n   +PSH            gv(44, 0)\n    EQ_K           1.0\n    BF             @Lend\n'+t[c:]
     j = t.index('.func new br9_note()'); return t[:j]+s+t[j:]
 
+def found(T, name):
+    """the search of the game in the TOC (0x784990 with 0x7A2C70): by halves, over (hash, 0x15). A pack out of order is not found, its sizes stay 0, nothing is read and 0x7A6D08 takes the directory at 0"""
+    import toc_patch; k = (toc_patch.sh(name), 0x15); a, b = 0, len(T.entries)
+    while a < b:
+        m = (a+b)//2; x = struct.unpack_from('<II', T.entries[m][0], 0)
+        if k == x: return T.entries[m][1].upper() == name.upper()
+        a, b = (m+1, b) if k > x else (a, m)
+    return False
+
 def install(base, sxa, sdir, out, toc=None):
     """the mission pack with the new script, the scene as a pack of its own under the mission (as the release keeps CA4_MPA_COP), one TOC"""
     import shutil; from script_edit import os, hashlib, read_file_dir, script_of, assemble, save; import toc_patch
     M, S = 'BANK_ROBBERY_9_FINAL', NAME.upper(); toc = toc or os.path.join(base, 'amalga.toc'); f = os.path.join(base, M+'.PCPACK'); raw = open(f, 'rb').read(); rec = {(t, h): raw[o:o+s] for h, t, o, s in read_file_dir(f)[2]}; assert (52, 0x5f2ef7c3) in rec, 'the stream record of the scene'
     k, t = script_of(rec, 'BR9_BailBnds'); src = open(sxa).read(); assert assemble(src) == rec[k], 'the listing is not the one of this pack'; rec[k] = assemble(scene(src)); save(raw, rec, M+'.PCPACK', out, toc)
-    p = os.path.join(out, S+'.PCPACK'); shutil.copyfile(os.path.join(sdir, S+'.PCPACK'), p); q = os.path.join(out, 'amalga.toc'); T = toc_patch.TOC(open(q, 'rb').read()); T.add_pack(S, os.path.getsize(p), [M], 'CA4_MPA_COP'); open(q, 'wb').write(T.write())
-    T = toc_patch.TOC(open(q, 'rb').read()); e = T.find(S); assert e[2] == [toc_patch.sh(M)] and T.write() == open(q, 'rb').read(); print(len(T.entries), 'packs in the TOC')
+    p = os.path.join(out, S+'.PCPACK'); shutil.copyfile(os.path.join(sdir, S+'.PCPACK'), p); q = os.path.join(out, 'amalga.toc'); T = toc_patch.TOC(open(q, 'rb').read()); T.add_pack(S, os.path.getsize(p), [M], 'CA4_MPA_COP'); T.entries.sort(key=lambda e: struct.unpack_from('<II', e[0], 0)); open(q, 'wb').write(T.write())
+    T = toc_patch.TOC(open(q, 'rb').read()); assert found(T, S) and found(T, M) and all(found(T, x[1]) for x in T.entries), 'the game would not find a pack'; e = T.find(S); assert e[2] == [toc_patch.sh(M)] and T.write() == open(q, 'rb').read(); print(len(T.entries), 'packs in the TOC')
     open(os.path.join(out, 'SHA1SUMS.txt'), 'w').write(''.join('%s  %s\n' % (hashlib.sha1(open(os.path.join(out, n), 'rb').read()).hexdigest(), n) for n in (M+'.PCPACK', S+'.PCPACK', 'amalga.toc'))); print(open(os.path.join(out, 'SHA1SUMS.txt')).read())
 
 if __name__ == '__main__':

@@ -13,4 +13,6 @@ toc = TOC(open(sys.argv[1], 'rb').read())
 for name, size in sizes.items():
     old = struct.unpack_from('<I', toc.find(name)[0], 0x24)[0]
     if old != size: print(name, old, '->', size); toc.set_size(name, size)
+key = lambda e: struct.unpack_from('<II', e[0], 0)      # the game finds a pack by a binary search over the hash (0x784990)
+if [key(e) for e in toc.entries] != sorted(map(key, toc.entries)): print('entries out of order, sorted'); toc.entries.sort(key=key)
 open(sys.argv[2], 'wb').write(toc.write())
