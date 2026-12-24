@@ -446,7 +446,7 @@ def check():
     if miss: raise Refuse('нет: ' + ', '.join(miss))
     p = foreign_game()
     if p: raise Refuse('эта игра уже запущена, pid %d' % p)
-    if not os.path.isfile(G + '/d3d9.dll') or not re.search(rb'pilot-v(5-bg2|6c-bg3|6[a-d]+-bg4)', open(G + '/d3d9.dll', 'rb').read()): raise Refuse('в папке игры не фоновая d3d9.dll (нужна t13/v6_abcd_bg/game)')
+    if not os.path.isfile(G + '/d3d9.dll') or not re.search(rb'pilot-v(5-bg2|6c-bg3|6[a-d]+-bg[4-9])', open(G + '/d3d9.dll', 'rb').read()): raise Refuse('в папке игры не фоновая d3d9.dll (нужна t13/v6_abcd_bg/game)')
     sec, on = '', set()
     for l in read(G + '/sm3hook.ini').split('\n'):
         l = l.strip(); sec = l if l.startswith('[') else sec

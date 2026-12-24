@@ -252,10 +252,15 @@ static bool carry_param(uint32_t h, const char *name, int none, bool *yes)
     for (uint32_t below = mask & ((1u << 15) - 1); below; below &= below - 1)
         ++k;
     const uint32_t node = ptr_at(arr + k * 4), key = name_hash(name);
-    if (!node || !r32(node + 12, &n) || n > 256)
+    uint32_t list;
+    if (!node || !r32(node + 12, &list)) // the parameters live apart: {.., count +4, sorted entries +8}; none = nobody has set any
         return false;
     *yes = none != 0;
-    arr = ptr_at(node + 16);
+    if (!list)
+        return true;
+    if (!r32(list + 4, &n) || n > 256)
+        return false;
+    arr = ptr_at(list + 8);
     for (uint32_t lo = 0, hi = arr ? n : 0; lo < hi;)
     {
         const uint32_t mid = (lo + hi) / 2, q = ptr_at(arr + mid * 4);
@@ -273,9 +278,16 @@ static bool carry_param(uint32_t h, const char *name, int none, bool *yes)
     }
     return true;
 }
+// The model variant the game shows ("head8body14legs8"): interface 12, the chosen variant at +0x34, its name comes first.
+static uint32_t read_look(uint32_t h)
+{
+    const uint32_t tbl = ptr_at(VA_HANDLES), i = h & 0x3FFF, e = h && tbl && i < ENTITY_SLOTS && ptr_at(tbl + i * 8 + 4) == h ? ptr_at(tbl + i * 8) : 0;
+    const uint32_t w = e && (ptr_at(e) == VT_ACTOR || ptr_at(e) == VT_CONGLOMERATE) ? iface(e, 12) : 0, q = w ? ptr_at(w + 0x34) : 0;
+    return q ? ptr_at(q) : 0;
+}
 static void read_lifts(const View &v, Hud *h)
 {
-    static uint32_t lift[MAX_LIFT];
+    static uint32_t lift[MAX_LIFT], look[MAX_LIFT];
     static int n, turn;
     if (!v.hero_ok || !g_hfeat[H_CARRY])
         return;
@@ -287,10 +299,10 @@ static void read_lifts(const View &v, Hud *h)
         bool y;
         for (int i = 0; i < v.n && n < MAX_LIFT; ++i)
             if (alive(v.a[i]) && !is_enemy(v, v.a[i]) && v.a[i].handle != v.hero.handle && hdist(v.a[i].pos, v.hero.pos) < 80 && carry_param(v.a[i].handle, "allow_pickup", 0, &y) && y)
-                lift[n++] = v.a[i].handle;
+                look[n] = read_look(v.a[i].handle), lift[n++] = v.a[i].handle;
     }
     for (int i = 0; i < n; ++i)
-        h->lift[h->n_lift++] = lift[i];
+        h->look[h->n_lift] = look[i], h->lift[h->n_lift++] = lift[i];
 }
 // Places the scripts wait for somebody at: sphere triggers, the newest first in the game's list.
 static void read_zones(const View &v, Hud *h)

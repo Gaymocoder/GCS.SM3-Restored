@@ -204,6 +204,8 @@ struct State
     uint32_t strict_ms;
 };
 static State g_b;
+static int g_dull; // series in a row, over all targets and fights, that hurt nobody
+static uint32_t g_dull_ms; // since when
 
 // Those who are to be defended ("protect"): the one who gives the order tells their places every frame. Then the fight is for
 // all enemies, first for those who strike at them, and the rules about people nearby are less strict: whom they surround is
@@ -995,7 +997,13 @@ static void end_series(const View &v, const Actor *t, bool cut)
         q.dmg += (uint32_t)dealt;
         q.ms += v.ms - g_b.s_ms;
         if (!(SERIES[i].flags & SF_WEB))
+        {
             g_b.dry = dealt ? 0 : g_b.dry + 1;
+            if (dealt)
+                g_dull = 0;
+            else if (!g_dull++)
+                g_dull_ms = stamp(g_b.s_ms);
+        }
         if (g_s.events)
         {
             Str s;

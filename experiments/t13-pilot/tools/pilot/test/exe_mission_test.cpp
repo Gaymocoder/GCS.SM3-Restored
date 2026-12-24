@@ -190,7 +190,7 @@ static void reader()
     // who can be taken and put down: the "carry" node of a mind; every look goes to the game's own search
     {
         Ent &w = g_foe[5];
-        const uintptr_t core = g32(g32(w.p + 0xB4) + 0x28), nodes = alloc(0x20), arr = alloc(0x20), node = alloc(0x40), pa = alloc(0x20);
+        const uintptr_t core = g32(g32(w.p + 0xB4) + 0x28), nodes = alloc(0x20), arr = alloc(0x20), node = alloc(0x40), pa = alloc(0x20), list = alloc(0x20);
         const uint32_t ai = g32(w.st + 0x20);
         const Vec3 at = where(w), hero = g_view.hero.pos;
         uint32_t down, up;
@@ -204,19 +204,26 @@ static void reader()
         for (uint32_t i = 0; i < 4; ++i)
             en[i] = alloc(16), w32(pa + i * 4, en[i]), w32(en[i] + 8, key[i]), w32(en[i], 77);
         const uintptr_t e_down = en[down < up ? 1 : 2], e_up = en[down < up ? 2 : 1];
-        w32(node + 12, 4), w32(node + 16, pa);
+        w32(node + 12, list), w32(list + 4, 4), w32(list + 8, pa);
+        w32(0xDEE20C, down), w32(0xDEE070, up); // the game does this when it starts
+        // the game's own two questions: 0x5B2990 "may be put down", 0x5B2960 "may be taken"
+        const auto may = [&](uint32_t f) { return (((uint32_t(TC *)(void *))(uintptr_t)f)((void *)node) & 0xFF) != 0; };
         place(w, hero.x + 0.2f, hero.y + 0.7f, hero.z), w32(w.st + 0x20, AI_CARRIED);
-        check(((uint32_t(TC *)(void *, uint32_t))0x576470)((void *)(node + 8), down) == e_down, "a parameter by name = game");
-        w32(node + 8 + 0x14, 0); // its memory of the last answer
+        check(((uint32_t(TC *)(void *, uint32_t))0x576470)((void *)list, down) == e_down, "a parameter by name = game");
+        w32(list + 0x14, 0); // its memory of the last answer
         w32(e_down, 0);
         look();
-        check(h.lift_ok && !h.lift_down, "in the arms, cannot be put down");
+        check(h.lift_ok && !h.lift_down && !may(0x5B2990), "in the arms, cannot be put down = game");
         w32(e_down, 1);
         look();
-        check(h.lift_ok && h.lift_down, "in the arms, can be put down");
-        w32(e_down + 8, down + 1);
+        check(h.lift_ok && h.lift_down && may(0x5B2990), "in the arms, can be put down = game");
+        w32(e_down, 0), w32(e_down + 8, down + 1), w32(list + 0x14, 0);
         look();
-        check(h.lift_ok && h.lift_down, "nothing said: he can, as in the game");
+        check(h.lift_ok && h.lift_down && may(0x5B2990), "nothing said: he can = game");
+        w32(node + 12, 0);
+        look();
+        check(h.lift_ok && h.lift_down && may(0x5B2990) && !may(0x5B2960), "no parameters at all = game");
+        w32(node + 12, list);
         w32(e_down + 8, down);
         w32(w.st + 0x20, ai);
         const uintptr_t team = g32(g32(g32(core + 0x94) + 8) + 8);
@@ -227,7 +234,7 @@ static void reader()
             w32(e_up, yes);
             for (int i = 0; i < 9; ++i)
                 look();
-            check(!h.lift_ok && h.n_lift == (int)yes && (!yes || h.lift[0] == w.handle), "who can be taken");
+            check(may(0x5B2960) == (yes != 0) && !h.lift_ok && h.n_lift == (int)yes && (!yes || h.lift[0] == w.handle), "who can be taken");
         }
         w32(core + 0xB4, 0), w32(core + 0xB8, 0);
         w32(team, foe_team);

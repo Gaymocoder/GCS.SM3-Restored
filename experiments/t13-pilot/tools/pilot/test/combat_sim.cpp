@@ -123,7 +123,8 @@ static bool take_blow(Sim &s, En &e, int type, int dmg) // true = it hurt
     if (now - e.last_in > 1.2)
         e.block = 0; // the first blow of a new chain clears an old block
     e.last_in = now;
-    if (g_bank && R(0, 1) < 0.35f) // in the log a third of the blows near the target hurt nobody (GUESS: she stepped aside)
+    static const float MISS = getenv("MISS") ? (float)atof(getenv("MISS")) : 0.35f; // MISS=0.5 REST=2.4 gives the numbers of the log of 25.12.2026
+    if (g_bank && R(0, 1) < MISS) // in the log a third of the blows near the target hurt nobody (GUESS: she stepped aside)
         return false;
     int same = 1;
     for (auto &m : e.mem)
@@ -862,7 +863,7 @@ static Bank run_bank(int seed, const char *style, bool old)
     {
         E.push_back(en(POLICE, i ? 1.8f : -1.8f, 0));
         E.back().handle = 0x30000u + 3 * (uint32_t)i + 1; // stands
-        E.back().hp = E.back().max = 3500;
+        E.back().hp = E.back().max = getenv("COP") ? atoi(getenv("COP")) : 3500;
     }
     g_legacy = false;
     start(s);
@@ -887,7 +888,7 @@ static Bank run_bank(int seed, const char *style, bool old)
         ++r.orders;
     };
     bool lost = false;
-    while (!lost && g_now - t0 < 120)
+    while (!lost && g_now - t0 < (getenv("TT") ? atof(getenv("TT")) : 120))
     {
         const En *b = 0;
         for (auto &e : E)

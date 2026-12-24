@@ -1440,6 +1440,191 @@ static int missions(int seeds)
                 printf("arms seed %d kind %d: saved %d, waves %d, put down on the way %d, blocked %d, %.0f s | %s\n", seed, kind, saved, waves + 1, drops_out, blocked, m.s.t / 1000, r.substr(0, 230).c_str());
         }
         {
+            // As "Pretty Theft 8" (25.12.2026): after the fight eleven "statues" (passers-by with 1 HP who stand still) can be taken, none is
+            // marked. Ten are copies of three men, the seventh is the stolen one; its place shows up once it is in his arms, 230 m away. The room
+            // is closed, nothing marks the door: whoever comes back to where he was put and one step on is moved outside.
+            static const Vec3 DROP{60, 6, 230};
+            static bool outside;
+            outside = false;
+            static uint32_t held, first;
+            static double held_t;
+            held = first = 0, held_t = 0;
+            Mission m;
+            common_texts(m);
+            m.plan = {[](Mission &m) {
+                if (m.enter())
+                {
+                    m.s.foes.clear();
+                    m.goals.clear();
+                    m.s.pos = Vec3{0, 6, 13.2f};
+                    for (int i = 0; i < 11; ++i)
+                    {
+                        Foe f{PERSON + (uint32_t)i, name_hash("CIVILIAN"), PERSON_NAME + (uint32_t)i, Vec3{-15 + (float)(i % 6) * 6, 6, i < 6 ? 12.0f : -12.0f}, 1, true, true, 0, 0};
+                        f.hover = true, f.ai = 0xED39B818, f.max_hp = 1;
+                        m.s.foes.push_back(f);
+                    }
+                    m.wave(0x20000, 3, 80, false, Vec3{6, 6, 6});
+                }
+                if (m.enemies())
+                    return;
+                Foe *w = nullptr;
+                for (auto &f : m.s.foes)
+                    if (f.handle == held)
+                        w = &f;
+                const bool x = m.pressed(B_X);
+                if (w)
+                {
+                    const bool may = dist3(m.s.pos, DROP) < 3;
+                    if (!outside && fabs_(m.s.pos.x) < 1.6f && m.s.pos.z > 14.4f)
+                        outside = true, m.s.pos = Vec3{0, 6, 20};
+                    m.hud.lift_ok = true, m.hud.lift_down = may;
+                    m.marker(PLACE, DROP);
+                    w->ai = 0xE813F358, w->pos = Vec3{m.s.pos.x, m.s.pos.y + 0.7f, m.s.pos.z};
+                    if (may && x && m.s.t - held_t > 500 && m.s.ground)
+                    {
+                        w->ai = 0xED39B818;
+                        if (held == PERSON + 6)
+                            m.s.status = 7, m.next();
+                        held = 0, held_t = m.s.t;
+                    }
+                    return;
+                }
+                for (int i = 0; i < 11; ++i)
+                    for (auto &f : m.s.foes)
+                        if (f.handle == PERSON + (uint32_t)i)
+                        {
+                            m.hud.look[m.hud.n_lift] = i == 6 ? 0x999u : 0x100u + (uint32_t)(i % 3);
+                            m.hud.lift[m.hud.n_lift++] = f.handle;
+                            if (x && !held && m.s.t - held_t > 700 && dist3(f.pos, m.s.pos) < 2.5f && m.s.ground)
+                                held = f.handle, held_t = m.s.t, first = first ? first : held;
+                        }
+            }, after_success, [](Mission &m) { m.fail(); }};
+            begin_model(m, seed);
+            m.s.walls = {{-23, -17, 23, -16, 0, 12}, {-23, 16, 23, 17, 0, 12}, {-23, -17, -22, 17, 0, 12}, {22, -17, 23, 17, 0, 12}, {-23, -17, 23, 17, 11, 12}};
+            const std::string r = play(m, "play retries=0", 300000);
+            expect("eleven statues", r, "play done honest=1", seed);
+            num("eleven statues: the one that looks like no other", first == PERSON + 6, seed, std::to_string((int)(first - PERSON)));
+            if (getenv("SHOWSTATUES") && atoi(getenv("SHOWSTATUES")) == seed)
+                for (auto &l : m.s.out)
+                    puts(l.c_str());
+        }
+        {
+            // As "Connors 2" (25.12.2026): five who cannot be hurt, the marker of the mission comes 20 s later, 17 m away.
+            Mission m;
+            common_texts(m);
+            static double left_;
+            left_ = 0;
+            m.plan = {[](Mission &m) {
+                if (m.enter())
+                {
+                    m.s.foes.clear();
+                    m.goals.clear();
+                    m.s.pos = Vec3{0, 6, 0};
+                    m.wave(0x20000, 5, 40, false, Vec3{6, 6, 6});
+                    for (auto &f : m.s.foes)
+                        f.invulnerable = true;
+                }
+                if (m.age() < 20000)
+                    return;
+                m.marker(PLACE, Vec3{-14, 6, -10});
+                if (hdist(m.s.pos, Vec3{-14, 6, -10}) < 2)
+                    left_ = m.age(), m.s.foes.clear(), m.s.status = 7, m.next();
+            }, after_success, [](Mission &m) { m.fail(); }};
+            begin_model(m, seed);
+            const std::string r = play(m, "play retries=0", 300000);
+            expect("nobody can be hurt, a marker elsewhere", r, "play done honest=1", seed);
+            num("nobody can be hurt: soon to the marker", left_ > 0 && left_ < 45000, seed, std::to_string((int)left_));
+            if (getenv("SHOWDULL") && atoi(getenv("SHOWDULL")) == seed)
+                for (auto &l : m.s.out)
+                    puts(l.c_str());
+        }
+        for (int both = 0; both < 2; ++both)
+        {
+            // As "Voluntary 6" (25.12.2026): the scene at the first marker is over, the marker stays on the radar, the next one is far away.
+            // both: nothing tells them apart, the first one stays on the screen too.
+            static bool both_, seen;
+            static double at_;
+            both_ = both, seen = false, at_ = 0;
+            Mission m;
+            common_texts(m);
+            m.plan = {[](Mission &m) {
+                if (m.enter())
+                {
+                    m.s.foes.clear();
+                    m.goals.clear();
+                    m.s.pos = Vec3{0, 6, 0};
+                }
+                const Vec3 A{12, 6, 8}, C{-20, 6, -70};
+                m.marker(PLACE, A);
+                m.hud.mark[m.hud.n_mark - 1].poi = !seen || both_;
+                if (!seen && hdist(m.s.pos, A) < 3)
+                    seen = true, at_ = m.age();
+                if (seen && m.age() > at_ + 2000)
+                    m.marker(PLACE + 1, C);
+                if (seen && hdist(m.s.pos, C) < 2)
+                    at_ = m.age() - at_, m.s.status = 7, m.next();
+            }, after_success, [](Mission &m) { m.fail(); }};
+            begin_model(m, seed);
+            const std::string r = play(m, "play retries=0", 300000);
+            expect(both ? "two markers, he has been at one" : "the old marker stays on the radar", r, "play done honest=1", seed);
+            if (getenv("SHOWOLD") && atoi(getenv("SHOWOLD")) == seed * 2 + both)
+                for (auto &l : m.s.out)
+                    puts(l.c_str());
+        }
+        {
+            // As "Voluntary 6", the bridge (25.12.2026): he hangs 10 m behind the edge, falls slowly once the hero is within 20 m of it and
+            // is caught by whoever is in the air within 10 m of him. Four thugs stand there too.
+            static const Vec3 EDGE{0, 42, -10}, HANGS{0, 42, -20}, HOME{30, 6, 60};
+            static bool falls, got;
+            static float vy;
+            static int air;
+            static double last;
+            falls = got = false, vy = 0, air = 0, last = 0;
+            Mission m;
+            common_texts(m);
+            m.plan = {[](Mission &m) {
+                if (m.enter())
+                {
+                    m.s.foes.clear();
+                    m.goals.clear();
+                    m.s.pos = Vec3{0, 42, 14};
+                    m.add_person(HANGS);
+                    m.wave(0x20000, 4, 100, false, Vec3{0, 42, -6});
+                    last = m.s.t;
+                }
+                const float dt = (float)(m.s.t - last) / 1000;
+                last = m.s.t;
+                Foe *p = m.person();
+                if (!got)
+                {
+                    m.marker(PERSON, p->pos);
+                    falls = falls || hdist(m.s.pos, EDGE) < 20;
+                    if (falls)
+                        vy -= 3.43f * dt, p->pos.y += vy * dt;
+                    air = m.s.ground ? 0 : air + 1;
+                    if (falls && air > 3 && p->pos.y < 41.9f && dist3(p->pos, m.s.pos) < 10)
+                        got = m.held = true;
+                    else if (p->pos.y < 8)
+                        m.stage = 2, m.entered = false, m.t0 = m.s.t, m.s.status = 12;
+                    return;
+                }
+                m.hud.lift_ok = m.hud.lift_down = true;
+                m.marker(PLACE, HOME);
+                p->ai = 0xE813F358, p->pos = Vec3{m.s.pos.x, m.s.pos.y + 0.7f, m.s.pos.z};
+                if (hdist(m.s.pos, HOME) < 3 && m.s.ground)
+                    m.s.status = 7, m.next();
+            }, after_success, [](Mission &m) { m.fail(); }};
+            begin_model(m, seed);
+            m.s.solid = true;
+            m.s.speed = 10; // he sprints
+            m.s.walls = {{-60, -10, 60, 20, 38, 42}};
+            const std::string r = play(m, "play retries=0", 300000);
+            expect("jumps after him from the bridge", r, "play done honest=1", seed);
+            if (getenv("SHOWLEAP") && atoi(getenv("SHOWLEAP")) == seed)
+                for (auto &l : m.s.out)
+                    puts(l.c_str());
+        }
+        {
             // As "Bank Robbery 6" (part B, 24.12.2026): two policemen with life bars among five enemies, one more from 39 m away
             // every 10 s, one of the first stands on a ledge nobody gets up to. 120 s, then it is won. The fight must not be ordered
             // anew all the time, nor left for the policemen (their markers say "a person"). How long they live is the business of

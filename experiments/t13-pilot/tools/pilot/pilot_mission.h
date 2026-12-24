@@ -90,7 +90,7 @@ struct Hud
     Switch sw[MAX_SWITCH];
     bool lift_ok, lift_down; // the one in the arms: known whether he can be put down here; he can
     int n_lift, n_zone;
-    uint32_t lift[MAX_LIFT]; // who can be taken now
+    uint32_t lift[MAX_LIFT], look[MAX_LIFT]; // who can be taken now; what they look like (name of the model variant), 0 = unknown
     Zone zone[MAX_ZONE];
 };
 static Hud g_hud;
@@ -194,7 +194,7 @@ static void hud_dump(const View &v, const char *tag)
     for (int i = 0; i < h.n_lift; ++i)
     {
         Str s;
-        host_line(s.s(tag).s(" can_take h=").x(h.lift[i]).b);
+        host_line(s.s(tag).s(" can_take h=").x(h.lift[i]).s(" look=").x(h.look[i]).b);
     }
     for (int i = 0; i < h.n_zone; ++i)
     {
@@ -519,6 +519,14 @@ struct Play
     uint32_t straight_frame, win_ms, hung_ms, side_ms, side_len;
     Vec3 straight_from, win_pos, hung_pos, side_pos, run_dir, target_dir;
     uint32_t arrived_ms, arrived_ent;
+    struct
+    {
+        uint32_t ent, ms;
+    } been[8]; // places he has stood at with nobody in the arms picked up or put down since
+    int n_been;
+    uint32_t leap_h; // whom he has jumped after
+    Vec3 out_at; // where play_leave() ended last, and when
+    uint32_t out_ms;
     int touch_n;
     uint32_t qte_id, qte_ms, qte_flip, qte_frame;
     bool qte_down;
@@ -585,6 +593,10 @@ struct Play
     bool held_before, ticked; // he had somebody in the arms when "play" began
     uint32_t call_seen[16], call_h, call_ms, lift_h; // people who may let themselves be taken once he comes up to them
     int n_call_seen, lift_tries;
+    uint32_t laid[16]; // whom he has carried somewhere and put down himself
+    int n_laid;
+    Vec3 zone_at;
+    bool zone_far;
     // a person against the clock: see "rescue" in play_decide()
     uint32_t hunt_who, hunt_last;
     // a way out from under the ground or out of a room, by his own steps
@@ -828,6 +840,7 @@ static float travel_from(const View &v) // a car leaves a runner behind, so afte
 {
     return !g_play.target_ms || v.ms - g_play.target_ms > 4000 ? TRAVEL_FROM : g_play.target_speed > 9 ? 22.0f : 35.0f;
 }
+static const float CARRY_FLY = 150; // m (GUESS)
 static bool play_go(const View &v, const Vec3 &to, float r, bool climb = false, bool fly = false)
 {
     const bool under = play_under(v, to) || g_play.leaves || g_play.save_step > 1;
@@ -840,7 +853,8 @@ static bool play_go(const View &v, const Vec3 &to, float r, bool climb = false, 
     g_play.order_ms = v.ms;
     g_play.go_plain = false;
     const char *style = g_play.show ? " style=show" : " style=fast";
-    if (!g_play.no_travel && (!under || (g_play.leaves && fly)) && !climb && (fly || !carried(v)) && (fly || far_))
+    // With somebody in the arms on foot, but not across half the city: the scripts of the deliveries ("taxi") leave swinging on meanwhile.
+    if (!g_play.no_travel && (!under || (g_play.leaves && fly)) && !climb && (fly || !carried(v) || way > CARRY_FLY) && (fly || far_))
     {
         Str s;
         s.s("~g travel ").f(to.x).c(' ').f(to.y).c(' ').f(to.z).s(" t=180").s(style);
@@ -1258,6 +1272,7 @@ struct Pick
     const Actor *suspect; // the marker of an enemy on somebody of no hostile team: the fight has not begun
     const Marker *place, *moving, *guard; // guard: a thing with a life bar (the skeletons of "Sweet Poison 4")
     float enemy_d;
+    bool leap; // "fall" is level with him or lower and has nothing under the feet: after them over the edge
     bool threat; // the enemy stands next to somebody with a life bar
     int alive_n;
 };
@@ -1270,6 +1285,18 @@ static bool play_flung(const View &v, const Actor &a, float vy) // knocked up in
             return true;
     return false;
 }
+// He stood on this marker and it is still there, and there is another one: that one now. The mission has forgotten to take it off the
+// radar ("Voluntary 6", 25.12.2026: back to the place of the last scene for 60 s, the next marker 1800 m away), or it wants both.
+static const uint32_t BEEN_MS = 11000; // GUESS: after the touches with the button (6 s and three times 1.5 s)
+static float play_been(const View &v, const Marker &m)
+{
+    const Play &p = g_play;
+    for (int i = 0; i < 8; ++i)
+        if (p.been[i].ent && p.been[i].ent == m.ent && (!m.poi || v.ms - p.been[i].ms > BEEN_MS))
+            return 1e6f - (float)(v.ms - p.been[i].ms) * 0.1f; // the one he was at last comes last
+    return 0;
+}
+static const float LEAP_FROM = 35; // m, GUESS: a run of 3 s
 static void play_choose(const View &v, Pick *k)
 {
     const Hud &h = g_hud;
@@ -1303,9 +1330,9 @@ static void play_choose(const View &v, Pick *k)
         }
         else if (!a && m.kind == 2)
             k->guard = !k->guard || d < dist3(k->guard->pos, v.hero.pos) ? &m : k->guard;
-        else if (!a && m.icon != 2 && d < place_d)
+        else if (!a && m.icon != 2 && d + play_been(v, m) < place_d)
         {
-            place_d = d;
+            place_d = d + play_been(v, m);
             k->place = &m;
         }
     }
@@ -1342,6 +1369,15 @@ static void play_choose(const View &v, Pick *k)
             (name_hint(HINT_CATCH, a.name) || (a.max_hp > 1 && k->person == &a && !play_flung(v, a, m->vy)) || a.handle == g_play.vic_h ||
              (a.visible && m->vy < -8 && !play_floor(Vec3{a.pos.x, a.pos.y + 0.5f, a.pos.z}, 6.5f, 0)))) // nobody in the street falls like that
             k->fall = &a;
+        // As "Voluntary 6": he hangs behind the railing of a bridge and falls once the hero is near, it takes a jump after him.
+        if (m && !k->fall && &a != arms && a.handle != v.hero.handle && m->vy < -1.0f && m->vy > -60 && a.pos.y - v.hero.pos.y <= 1.0f && a.pos.y - v.hero.pos.y > -50 && hdist(a.pos, v.hero.pos) < LEAP_FROM &&
+            alive(a) && (!is_enemy(v, a) || a.hp >= a.max_hp))
+            for (int j = 0; j < h.n_mark; ++j)
+                if (h.mark[j].ent == a.handle && (h.mark[j].poi || h.mark[j].map) && (g_play.leap_h == a.handle || !play_floor(Vec3{a.pos.x, a.pos.y + 0.5f, a.pos.z}, 9, 0)))
+                {
+                    k->fall = &a, k->leap = true;
+                    break;
+                }
     }
     for (int i = 0; i < v.n; ++i)
     {
@@ -1377,6 +1413,7 @@ static void play_choose(const View &v, Pick *k)
 // while the hero stands. So a running "goto" is not given again: it gets the new target, and its router renews the route
 // by itself while the hero follows the old one. While there is no route at all he runs straight at a target that moves,
 // and along the walls he meets; he stands and waits for the route only where both ways along the wall are shut.
+static const int DULL_SERIES = 6, DULL_MS = 12000; // GUESS: blows that hurt nobody before he goes on to the marker
 static const int ORDER_GAP = 3500;      // ms between two orders after the same moving target
 static const uint32_t MOVING_FOR = 4000; // ms: a target seen moving counts as moving for so long (cars stop at lights)
 static bool play_order_due(const View &v, float moved)
@@ -2473,6 +2510,33 @@ static void play_own_speed(const View &v)
     p.me_v = Vec3{(v.hero.pos.x - p.me_was.x) * k, 0, (v.hero.pos.z - p.me_was.z) * k};
     p.me_was = v.hero.pos, p.me_ms = stamp(v.ms);
 }
+// He falls slower than the hero does, or he is out of reach. Straight at him, over the railing, and on towards him in the air.
+static bool play_leap(const View &v, const Actor &a, Pad *pad)
+{
+    Play &p = g_play;
+    play_act(v, ACT_CATCH, "somebody falls, jumps after them");
+    p.leap_h = a.handle;
+    play_drop_child(v);
+    g_c.pad_on = true;
+    const Vec3 &me = v.hero.pos, dir = hnorm(a.pos.x - me.x, a.pos.z - me.z);
+    const float d = hdist(a.pos, me);
+    if (d > 0.8f)
+        world_to_stick(v, dir, 1, &g_c.pad);
+    if (v.on_ground || !v.ground_ok)
+    {
+        RayHit h;
+        const Vec3 chest = {me.x, me.y + 0.6f, me.z}, on = {me.x + dir.x * 2.5f, me.y + 0.6f, me.z + dir.z * 2.5f};
+        const bool rays = !g_rays.broken && !*host_ray_error(), edge = !rays || !g_rays.cast(on, Vec3{on.x, on.y - 4, on.z}, &h) || g_rays.cast(chest, on, &h);
+        if (d > 5)
+            g_c.pad.lt = 255;
+        if ((edge || d < 8) && v.ms - p.press_ms > 500)
+            p.press_ms = v.ms;
+    }
+    if (v.ms - p.press_ms < 140)
+        g_c.pad.buttons |= g_s.jump;
+    *pad = g_c.pad;
+    return true;
+}
 static bool play_catch(const View &v, const Actor &a, Pad *pad)
 {
     Play &p = g_play;
@@ -3077,6 +3141,11 @@ static bool play_leave(const View &v, const Vec3 &to, Pad *pad, bool *out)
     {
         Str s;
         host_line(s.s("E ").u(v.ms).s(wants ? " play: under the open sky after " : " play: no need to go out any more after ").u((v.ms - p.leave_ms) / 1000).s(" s").b);
+        // The way on leads under it again (a wide bridge between him and the target): the usual ways may go through.
+        if (wants && p.out_ms && v.ms - p.out_ms < 60000 && hdist(p.out_at, v.hero.pos) < 25)
+            p.leave_off = stamp(v.ms + 30000);
+        p.out_at = v.hero.pos;
+        p.out_ms = stamp(v.ms);
         p.leaves = p.leave_up = false;
         p.walls = 0;
         play_drop_child(v);
@@ -3486,6 +3555,8 @@ static bool play_zone(const View &v, const Actor &arms, Pad *pad, bool *out)
     }
     p.zone_none = 0;
     const float d = dist3(t->pos, v.hero.pos);
+    p.zone_at = t->pos;
+    p.zone_far = d > 60;
     if (t->id != p.zone_h)
     {
         play_drop_child(v);
@@ -3521,17 +3592,35 @@ static bool play_zone(const View &v, const Actor &arms, Pad *pad, bool *out)
     return true;
 }
 // Nothing is marked: somebody the game would let him take now, else somebody a script waits for him at (then it may let him).
+// Several at once and one looks like nobody else: that one ("Pretty Theft 8": eleven "statues", ten copies of three men and the stolen one;
+// a wrong one means a way through the city and back). Everybody who sees them sees that too. Whom he has carried and put down already
+// comes after the others around him; alone there he is taken once more (the wrong one has to go back).
+static bool play_carried(uint32_t h)
+{
+    return has32(g_play.laid, g_play.n_laid < 16 ? g_play.n_laid : 16, h);
+}
 static const Actor *play_lift(const View &v)
 {
     const Play &p = g_play;
     const Actor *t = 0;
+    float best = 1e9f;
+    int odd = -1, n_odd = 0;
+    for (int i = 0; i < g_hud.n_lift && g_hud.n_lift >= 4; ++i)
+    {
+        int same = 0;
+        for (int j = 0; j < g_hud.n_lift; ++j)
+            same += g_hud.look[j] == g_hud.look[i];
+        if (g_hud.look[i] && same == 1)
+            odd = i, ++n_odd;
+    }
     for (int i = 0; i < g_hud.n_lift; ++i)
     {
         const Actor *a = by_handle(v, g_hud.lift[i]);
-        if (!a || !alive(*a) || a->max_hp <= 1 || is_enemy(v, *a) || (a->handle == p.lift_h && p.lift_tries > 2) || (a->handle == p.pick_h && v.ms < p.pick_until))
+        if (!a || !alive(*a) || is_enemy(v, *a) || (a->handle == p.lift_h && p.lift_tries > 2) || (a->handle == p.pick_h && v.ms < p.pick_until)) // passers-by too: a script has allowed it
             continue;
-        if (!t || dist3(a->pos, v.hero.pos) < dist3(t->pos, v.hero.pos))
-            t = a;
+        const float w = dist3(a->pos, v.hero.pos), q = w + (w > 60 ? 10000.0f : 0) + (play_carried(a->handle) ? 1000.0f : 0) - (n_odd == 1 && i == odd ? 900.0f : 0);
+        if (!t || q < best)
+            t = a, best = q;
     }
     return t;
 }
@@ -3671,7 +3760,8 @@ static bool play_decide(const View &v, Pad *pad)
         p.held = 0;
         p.pick_until = p.fight_until = 0;
         p.go_bad = p.touch_n = 0;
-        p.arrived_ent = 0;
+        p.arrived_ent = p.leap_h = 0;
+        __builtin_memset(p.been, 0, sizeof(p.been));
         p.vic_h = p.vic_off = 0;
         p.save_step = 0;
         p.vic_seen = p.vic_tp = false;
@@ -3681,7 +3771,7 @@ static bool play_decide(const View &v, Pad *pad)
         p.uses = p.use_fails = 0;
         p.zone_h = p.lay_h = p.lay_who = p.call_h = p.lift_h = 0;
         p.lays = 0;
-        p.n_call_seen = p.lift_tries = 0;
+        p.n_call_seen = p.lift_tries = p.n_laid = 0;
         p.held_before = false;
         p.hunt_off = 0;
         p.roof_h = p.roof_new = p.roof_down = 0;
@@ -3858,7 +3948,8 @@ static bool play_decide(const View &v, Pad *pad)
             play_drop_child(v);
         p.mark_ok = true;
         p.feels = false;
-        p.feel_n = 0;
+        if (!p.leaves) // play_leave() counts with it round the door
+            p.feel_n = 0;
         p.mark_at = k.place->pos;
         p.mark_d = dist3(p.mark_at, v.hero.pos);
         p.mark_ms = v.ms;
@@ -3910,6 +4001,7 @@ static bool play_decide(const View &v, Pad *pad)
         p.drop_until = 0;
         p.press_n = 0;
         play_forget();
+        __builtin_memset(p.been, 0, sizeof(p.been));
         if (++p.carries <= 12)
             play_progress(v);
         play_drop_child(v);
@@ -3927,8 +4019,11 @@ static bool play_decide(const View &v, Pad *pad)
             play_progress(v);
         p.pick_until = v.ms + 4000; // do not grab the same person at once
         p.pick_h = p.held;
+        if (p.press_n && p.lay_h != p.held && !play_carried(p.held)) // by his own X, not by a blow
+            p.laid[p.n_laid++ % 16] = p.held;
         ++p.freed;
         play_forget();
+        __builtin_memset(p.been, 0, sizeof(p.been));
         if (const Hint *z = next_place(v, HINT_DROP))
             if (hdist(z->pos, v.hero.pos) <= z->r + 1.5f)
                 g_hints[z - g_hints].used = true;
@@ -3942,18 +4037,24 @@ static bool play_decide(const View &v, Pad *pad)
         const bool place = (k.place || hd) && !(barred && p.place_off && (int32_t)(v.ms - p.place_off) < 0);
         if (barred && !place)
         {
-            play_act(v, ACT_CARRY, "cannot be put down here, looks for the place");
+            if (!p.leaves)
+                play_act(v, ACT_CARRY, "cannot be put down here, looks for the place");
             bool answer = false;
+            if (p.zone_h && p.zone_far && play_leave(v, p.zone_at, pad, &answer))
+                return p.zone_ms = v.ms, answer;
             if (play_zone(v, *arms, pad, &answer))
                 return answer;
         }
         const Vec3 to = k.place ? k.place->pos : hd ? hd->pos : v.hero.pos;
         const float r = k.place ? 1.5f : hd ? hd->r : 1.0f;
-        play_act(v, ACT_CARRY, place ? "to the marked place" : "puts down");
+        if (!p.leaves) // on the way out play_leave() says what he does
+            play_act(v, ACT_CARRY, place ? "to the marked place" : "puts down");
         const float d = hdist(to, v.hero.pos);
         bool here = !place || (d <= r + 0.5f && fabs_(to.y - v.hero.pos.y) <= g_s.max_dy);
         if (place)
             play_nearer(v, 1, d);
+        if (here)
+            p.leaves = false;
         if (barred && here) // the marker is not the place, or the script is not ready
         {
             if (!p.bar_ms)
@@ -4014,7 +4115,7 @@ static bool play_decide(const View &v, Pad *pad)
     if (k.fall)
     {
         play_progress(v);
-        return play_catch(v, *k.fall, pad);
+        return k.leap ? play_leap(v, *k.fall, pad) : play_catch(v, *k.fall, pad);
     }
     bool saves = false;
     if (play_save(v, pad, &saves))
@@ -4141,6 +4242,18 @@ static bool play_decide(const View &v, Pad *pad)
         p.ward_ms = stamp(v.ms);
     // Between two waves he goes to meet the next one instead of picking up a policeman, but not to the other end of the city.
     const bool wave = combat::on() && !k.threat && k.enemy && p.ward_ms && v.ms - p.ward_ms < 20000 && combat::guards(v) && k.enemy_d < 60;
+    // Blow after blow and nobody loses anything: behind glass, or the script keeps them whole ("Connors 2", 25.12.2026: 60 s at five in
+    // turn, the marker of the mission 17 m away). They are left alone for a while; a target that has been hurt before is not.
+    if (const Actor *dull = p.child == 2 && !p.ended && !p.hunts && other && !k.threat && !wave && combat::on() && combat::g_b.s < 0 ? by_handle(v, g_c.tgt) : 0)
+        if (combat::g_dull >= DULL_SERIES && v.ms - combat::g_dull_ms > (uint32_t)DULL_MS && dull->hp >= dull->max_hp)
+        {
+            Str s;
+            host_line(s.s("E ").u(v.ms).s(" play: ").i(combat::g_dull).s(" series in a row hurt nobody, leaves them for the goal of the mission").b);
+            combat::g_dull = 0;
+            p.fight_until = v.ms + 40000;
+            play_drop_child(v);
+            play_progress(v);
+        }
     const bool can_fight = !p.hunts && k.enemy && (int32_t)(v.ms - p.fight_until) >= 0;
     if (p.child == 2 && !p.ended && !p.hunts)
     {
@@ -4280,6 +4393,15 @@ static bool play_decide(const View &v, Pad *pad)
         if (!p.arrived_ms)
         {
             p.arrived_ms = stamp(v.ms); // no progress: coming nearer was, standing there is not
+            if (k.place)
+            {
+                int at_ = -1;
+                for (int i = 0; i < 8; ++i)
+                    at_ = p.been[i].ent == ent ? i : at_;
+                at_ = at_ < 0 ? p.n_been++ % 8 : at_;
+                p.been[at_].ent = ent;
+                p.been[at_].ms = stamp(v.ms);
+            }
             play_drop_child(v);
             if (hint)
             {
