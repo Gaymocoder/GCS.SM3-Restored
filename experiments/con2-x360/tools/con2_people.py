@@ -115,7 +115,7 @@ if __name__ == '__main__':
     for n in ('ch_lizardthug', 'ch_lizardthug_teeth', 'ch_drconnors_skin'):
         for q in palette_tex(X, n): z = pn[q.key()]; k = z.pieces[1]; w, h = struct.unpack_from('<2I', q.pieces[0], 24); m = w * h * (1 if q.name.endswith('i') else 4); print('%s: header %s, sizes %d/%d, level 0 %s' % (q.name, q.pieces[0] == z.pieces[0], len(q.pieces[1]), len(k), q.pieces[1][:m] == k[:m]))
     print('palette records like the PC:', [(w := struct.unpack('<10I', pr[67, sh(n)]), v := struct.unpack('<10I', palette_rec(n)))[0][4::3][:2] == v[4::3][:2] for n in ('ch_lizardthug', 'ch_lizardthug_teeth')])
-    res, rec = parts(X, xr); mega = load(B + 'sm3-exp/con2/v1_level/MEGACITY.PCPACK'); M = {r.key() for r in mega[0].res}; have = {r.key() for r in res} | M | set(pn); miss = set()
+    res, rec = parts(X, xr); mega = load(B + 'sm3-exp/con2/mm/MEGACITY.PCPACK'); M = {r.key() for r in mega[0].res}; have = {r.key() for r in res} | M | set(pn); miss = set()
     for r in res:
         for f in r.refs:
             if f.hash and (f.rtype, f.hash) not in have and not (f.rtype == 'PHTP' and ((67, f.hash) in mega[1] or (67, f.hash) in pr or (67, f.hash) in rec)): miss.add((f.rtype, f.name, '%08x' % f.hash))

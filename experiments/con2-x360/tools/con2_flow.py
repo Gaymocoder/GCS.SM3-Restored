@@ -17,6 +17,7 @@ sys.argv = ['x', 'cs4', LST] + flags; exec(compile(src0, 'cs49_flow.py', 'exec')
 K.SIZE.setdefault('cut_scene', 4)
 B4 = World; ROOM = {'MH2I01': (-2927, 17.7, -883), 'MH2I02': (-2927, 2, -811), 'MA4I06': (-2820, 2, -915)}
 SCENES = {'sm3mpa_mh03': 19.8, 'mh04_mpa_foreman': 25.4, 'mh04_mpa_foreman2': 19.7, 'sm3mpa_mh05': 8.7}
+HB = par['hall_box']; hall = lambda p: all(a < b < c for a, b, c in zip(HB[0], p, HB[1]))
 shed = lambda p: p[1] < 12.5 and -2933.5 < p[0] < -2921 and -824.5 < p[2] < -798.5
 
 
@@ -33,6 +34,7 @@ class World(B4):
     def call(w, f, a):
         z = lambda x: [1.0 if x else 0.0]
         if f == 'malor(vector3d,num)': w.room = shed(a[:3])
+        if f in ('x()', 'z()'): return [a[0 if f == 'x()' else 2]]
         if f == 'create_cut_scene(str)': return [a[0]]
         if f == 'stop_cut_scene()': assert w.playing or w.did('scene over'), 'nothing plays'; w.playing = None; w.say('scene stopped'); return []
         if f == 'create_entity(str)':
@@ -64,11 +66,16 @@ class Player:
     stall = nobody = stuck = nocar = notimer = nothings = shortscene = noactor = False; longscene = noroom = nopack = nogang = None; kill = 'signal'; leaves = None; notip = noboard = False; only = None
     def __init__(self, respawn=5.0, black_from=None, **kw): self.respawn, self.black_from = respawn, black_from; self.__dict__.update(kw); self.hit = 0
     def step(self, w, to, v=30.0):
-        d = math.dist(w.hero.pos, to); k = 1 if d < v / 10 else v / 10 / d; w.hero.pos = [a + (b - a) * k for a, b in zip(w.hero.pos, to)]
+        me, goal = w.hero.pos, to
+        if not w.room and hall(to) != hall(me):                               # the gate is closed: only the teleport of the script leads through; it works after the hero stood farther away once
+            x, y, z = par['gate_from_hall' if hall(me) else 'gate_from_yard'][1]; to = [x, y, z] if w.sd.get(SL['GARM'], 0) else [x, y, z + (-6 if hall(me) else 6)]
+        d = math.dist(me, to); k = 1 if d < v / 10 else v / 10 / d; new = [a + (b - a) * k for a, b in zip(me, to)]
+        for q in (new, [new[0] + (new[0] - me[0]), new[1], me[2]], [me[0], new[1], new[2]]):     # a wall of the hall in the way: along it
+            if w.room or hall(q) == hall(me): w.hero.pos = q; break
         if not w.room and shed(w.hero.pos): w.hero.pos[1] = 13.0             # over the roof
-        return d < 1
+        return math.dist(w.hero.pos, goal) < 1
     def fight(self, w):
-        foes = [e for e in w.gang if e.valid and e.alive and not e.beaten and e.pos[1] > par['low'] and shed(e.pos) == w.inside()]
+        foes = [e for e in w.gang if e.valid and e.alive and not e.beaten and e.pos[1] > par['low'] and shed(e.pos) == w.inside() and hall(e.pos) == hall(w.hero.pos)]
         if not foes: return False
         e = min(foes, key=lambda q: math.dist(q.pos, w.hero.pos))
         if math.dist(e.pos, w.hero.pos) > 60 or not self.step(w, e.pos): return math.dist(e.pos, w.hero.pos) <= 60
@@ -110,6 +117,7 @@ def leftovers(w):
     if w.trk: x.append('%d trackers' % w.trk)
     if w.forced: x.append('forced region')
     if w.inside() and w.killed_at is None: x.append('hero in the warehouse')
+    if hall(w.hero.pos) and w.killed_at is None: x.append('hero in the hall')
     if w.playing: x.append('scene plays')
     if w.music: x.append('music')
     if w.gv.get(3260): x.append('music flag')
@@ -183,7 +191,7 @@ def check(src, show=True, quick=False):
     for h, f in (('== whole mission', fulls), ('== something never comes, or goes wrong', stuck)):
         if show: print(h)
         try: f(F, out, quick)
-        except (Bad, AssertionError, KeyError, ValueError) as e:
+        except (Bad, AssertionError, KeyError, ValueError, TypeError) as e:
             if '--trace' in flags: raise
             out(repr(e), False, '')
     return bad
@@ -196,7 +204,7 @@ if __name__ == '__main__':
         def cut(f, pat, rep='', n=1):
             t = fun(f); u, k = re.subn(pat, rep, t); assert k == n, (f, pat, k); return src.replace(t, u)
         for n, m in [('vanished lizards are waited for', cut('br_scan()', r'(is_valid\(\)\n +)BF +@Ldead', r'\1POP')), ('no limit for the streamer', cut('br_stream()', r'LT_K +200\.0', 'LT_K 99999.0')), ('no limit for a scene', cut('con_scene(str)', r'LT_K +40\.0', 'LT_K 99999.0')),
-                     ('a scene is not stopped', cut('br_stop()', r'   \+BSL +global::stop_cut_scene\(\)\n')), ('the music stays', cut('br_stop()', r'   \+BSL +global::request_music_stop\(\)\n')), ('the hero stays in the warehouse', cut('con_out()', r'   \+BSL +global::malor\(vector3d,num\)\n', '    POP\n    POP\n    POP\n    POP\n')),
+                     ('a scene is not stopped', cut('br_stop()', r'   \+BSL +global::stop_cut_scene\(\)\n')), ('the music stays', cut('br_stop()', r'   \+BSL +global::request_music_stop\(\)\n')), ('the hero stays in the warehouse and in the hall', cut('con_out()', r'   \+BSL +global::malor\(vector3d,num\)\n', '    POP\n    POP\n    POP\n    POP\n', 2)), ('the gate is forgotten', cut('con_gate()', r'(?s)   \+PSH .*(?=\n +\+?RET)', '   @Lend:')),
                      ('the region stays forced', cut('br_clean()', r'   \+BSL +global::unforce_region\(uint\)\n', '    POP\n')), ('lizards stay', cut('br_clean()', r'   \+BSL +global::destroy_entity\(entity\)\n', '    POP\n', 2))]:
             got = check(m, False, True); ok = bool(got); print('  %s  %-40s %s' % ('ok  ' if ok else 'FAIL', n, got[:3]), flush=True); bad += [] if ok else [n]
     print('RESULT: %s' % ('ALL OK' if not bad else '%d FAILED %s' % (len(bad), bad))); sys.exit(bool(bad))
