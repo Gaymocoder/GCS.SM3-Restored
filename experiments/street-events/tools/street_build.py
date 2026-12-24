@@ -4,6 +4,7 @@
 usage: street_build.py SET.json --out DIR --random random.json [--only-ours] [the other arguments of mm_build.py]
 A release street event is: an object that inherits random_mission_district_instance_base (the exe looks only at the children of it, 0x543650), an instance GLOBAL_<NAME>,
 an init function that fills the header, a slot in __megacity and the call of the init function.  All five are written here in the form of GLOBAL_SH05_CAR_CHASE.
+"position" in random.json (with flags without 1): the event waits for the hero at that point instead of a point ahead of him.
 --only-ours: test build, the release random missions get radius 0 (0x564c61 refuses them) and the pause between two events is 5-6 s instead of 20-40 s."""
 import json, os, re, sys
 H = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, H + '/../../megacity-merge/tools')
@@ -30,9 +31,10 @@ def add_random(src, r):
     at = next(m.start() for m in re.finditer(r'^\.object (\S+) ', src, re.M) if ohash(m.group(1)) > sh(obj)); src = src[:at] + o + src[at:]
     # slot, init function, call
     m = re.search(r'^\.object __megacity parent=-1 data=(\d+) ', src, re.M); off = int(m.group(1)); src = src[:m.start(1)] + str(off + 4) + src[m.end(1):]
-    flags = [f for f in (0x13, 0x200, 0x1000, 0x80) if r['flags'] & f == f]; need(sum(flags) == r['flags'], 'flags')
+    flags = [f for f in ((0x12 if 'position' in r else 0x13), 0x200, 0x1000, 0x80) if r['flags'] & f == f]; need(sum(flags) == r['flags'], 'flags')
     I = lambda v, k: '   +PSH_NUM        %r\n    POP_IM         pair(-8, %d)\n' % (float(v), k)
     body = '   +PSH            uint(0x%x)\n' % flags[0] + ''.join('    PSH            uint(0x%x)\n    OR             uint_null\n' % f for f in flags[1:]) + '    POP_IM         pair(-8, 92)\n'
+    for k, v in enumerate(r.get('position', ())): body += I(v, 4 * k)          # test only: without flag 1 the exe takes the point from the header, not from 0x552cf0
     body += I(r['radius'], 16) + I(r['nearest'], 12) + I(r['number'], 32) + '   +PSH_STR        "%s"\n    POP_IM         pair(-8, 36)\n' % r['pack'] + I(r['step'], 28) + '   +PSH_STR        "%s"\n    POP_IM         pair(-8, 40)\n    RETS           -4\n' % fn
     j = src.index('\n.object ', src.index('.object __megacity ') + 10); src = src[:j] + '\n.func new %s parms=4 flags=0x9\n%s' % (fn, body.rstrip('\n')) + src[j:]
     call = '   +BSR            sfr(__megacity, generated_GLOBAL_SH22_HAVOC_init(sh22_havoc))\n'; need(src.count(call) == 1, 'call of SH22')
