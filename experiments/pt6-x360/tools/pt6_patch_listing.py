@@ -100,6 +100,12 @@ edit('car_o_thugs', 'get_thugs_out(vector3d)', ['+PSH_STR "HEY THERE SPIDEY!  WA
 edit(MIS, 'watch_lolitas()', ['+PSH_STR "PRETTY THEFT 6: JOY RIDE"', 'PSH_STR "THANK YOU SO MUCH FOR HELPING SPIDEY.  YOU HELPED SAVE THE MAN IN THE AMBULANCE"',
      'PSH_NL [1.0, 0.0]', '+BSR ' + SFR('dialog_box_3d_debug(str,str,num,num)'), 'SPA -4'], [])
 
+# 19. the hint fields: every release script with set_3d_mission_text(num) shows the field after setting its text; the cut script does not.  Now that the
+#     lines are visible, the destructor also takes them off the screen
+for f, n in (('set_3d_mission_text(num)', 12), ('set_3d_hint_text(num)', 8)):
+    edit(MIS, f, ['+BSL widget_3d::set_text(num,num)'], ['+BSL widget_3d::set_text(num,num)', '+PSH ' + SDR(4), 'PSH ' + SDR(n), 'PSH_NUM 1.0', '+BSL widget_3d::set_text_shown(num,num)'])
+edit(MIS, '#52b57b59', ['+BSL global::turn_off_mission_text()'], ['+BSL global::turn_off_mission_text()', OFF])
+
 # 8. points: the live counter 0, made by the release INIT_SV::init_statistics() and raised by PED_VENDOR_ICECREAM::incr_hp(num) with the same three lines;
 #    the two saved sums (dec gv 8116 and 12936) have no PC address known and are dropped
 cut(MIS, 'award_points(num)', '+PSH_NUM 0.0', 'RETS -8', ['+PSH gv(3092, 0)', 'PSH sp(-8)', '+BSL tallystat::add(num)', 'RETS -8'])

@@ -98,6 +98,11 @@ ids = sorted({int(float(x)) for m in re.finditer(r'PSH_NL\s+\[(\d+)\.0, (\d+)\.0
              | {int(m.group(1)) for m in re.finditer(r'PSH_NUM\s+(\d+)\.0\n[^\n]*set_3d_(?:mission|hint)_text\(num\)', main)})
 for i in ids: print('     text %d: %s' % (i, rows.get(1015 + i)))
 ck(ids and all(1330 <= i <= 1336 or i in (729, 730) for i in ids), 'script: only PC text ids of this mission')
+flat = lambda f: '\n'.join(re.sub(r'\s+', ' ', l).strip(' +') for l in funcs[(MIS, f)])
+ck(all(flat(f).endswith('BSL widget_3d::set_text(num,num)\nPSH sdr(%s, 4)\nPSH sdr(%s, %d)\nPSH_NUM 1.0\nBSL widget_3d::set_text_shown(num,num)\nRETS -4' % (MIS, MIS, n))
+       for f, n in (('set_3d_mission_text(num)', 12), ('set_3d_hint_text(num)', 8))), 'script: both hint fields are shown after set_text')
+dbg = re.findall(r'PSH_STR\s+"(.*)"\n[^\n]*set_3d_(?:mission|hint)_text_debug\(str\)', main); ck(not [x for x in dbg if x], 'script: no English debug line reaches the hint fields %s' % dbg)
+ck('turn_off_3d_mission_text()' in flat('#52b57b59'), 'script: the destructor takes the hints off the screen')
 # ---- TOC
 size = lambda e: [x for x in struct.unpack('<%dI' % (len(e[0]) // 4), e[0][:len(e[0]) // 4 * 4])]
 ck(set(tn) - set(on) == {NAME} and not set(on) - set(tn), 'TOC: exactly one new entry')
