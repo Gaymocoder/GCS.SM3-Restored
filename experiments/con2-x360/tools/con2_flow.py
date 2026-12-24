@@ -16,14 +16,28 @@ sub("                elif f.startswith('wait_rotate'):", "                elif f
 sys.argv = ['x', 'cs4', LST] + flags; exec(compile(src0, 'cs49_flow.py', 'exec'))
 K.SIZE.setdefault('cut_scene', 4)
 B4 = World; ROOM = {'MH2I01': (-2927, 17.7, -883), 'MH2I02': (-2927, 2, -811), 'MA4I06': (-2820, 2, -915)}
+BOX = {'MH2I01': ((-2927.1, 20.4, -883.9), (9.8, 4.2, 10.0)), 'MH2I02': ((-2927.1, 6.2, -811.5), (6.2, 6.5, 12.7)), 'MA4I06': ((-2811.6, 15.0, -912.9), (34.4, 15.5, 26.8))}      # region boxes of MEGACITY (type 30)
+inbox = lambda n, p: all(abs(a - c) <= h for a, c, h in zip(p, *BOX[n]))
+PILOT = [(-2799.22, 1.13, -888.48), (-2799.37, 2.22, -888.54), (-2799.85, 1.26, -888.89), (-2799.12, 1.15, -888.58), (-2799.16, 1.13, -888.52)]       # where the pilot stood in the run of v5
 SCENES = {'sm3mpa_mh03': 19.8, 'mh04_mpa_foreman': 25.4, 'mh04_mpa_foreman2': 19.7, 'sm3mpa_mh05': 8.7}
 HB = par['hall_box']; hall = lambda p: all(a < b < c for a, b, c in zip(HB[0], p, HB[1]))
 shed = lambda p: p[1] < 12.5 and -2933.5 < p[0] < -2921 and -824.5 < p[2] < -798.5
 
 
 class World(B4):
-    playing = None; music = 0; voice = None; unlocked = (); actor = None
+    playing = None; music = 0; voice = None; actor = None; dark_since = None
     room = False
+    def __init__(self, F, player): self.unlocked = {}; self.shown = 0; B4.__init__(self, F, player)
+    # game.exe: malor() and set_rel_position() of the hero lock every airlock group that is not at the new place (0x810360); malor_no_locking() does not
+    def relock(self, p):
+        for n in [n for n in self.unlocked if not inbox(n, p)]: del self.unlocked[n]; self.say('locked ' + n)
+    def loaded(self, n):
+        P = self.player; t = self.unlocked.get(n)
+        if t is None or n == P.noroom or math.dist(self.hero.pos, ROOM[n]) >= 250: return False
+        return n in self.forced and self.t > self.forcet + 1.5 if n == 'MH2I02' or n == P.needforce else self.t > t + 2
+    def physics(self):
+        B4.physics(self)
+        if hall(self.hero.pos) and not self.black and not self.loaded('MA4I06') and self.hero.alive and self.end is None and self.gv.get(44) == 1.0: raise Bad('the hero stands in the hall, and it is not loaded')
     def inside(self): return self.room       # only a teleport leads into the warehouse and out of it
     def scene(self, name):
         assert name in SCENES and not self.playing, name; assert not self.black, 'scene in the dark'; self.playing = name; self.say('scene ' + name); t = self.t + (1e9 if self.player.longscene == name else .3 if self.player.shortscene else SCENES[name])
@@ -33,7 +47,9 @@ class World(B4):
     def die(self): B4.die(self)
     def call(w, f, a):
         z = lambda x: [1.0 if x else 0.0]
-        if f == 'malor(vector3d,num)': w.room = shed(a[:3])
+        if f == 'malor(vector3d,num)': w.room = shed(a[:3]); w.relock(a[:3])
+        if f == 'set_rel_position(vector3d)' and a[0] is w.hero: w.relock(a[1:])
+        if f == 'set_poi_active(num)' and w.sd.get(SL['TRK']) is a[0]: w.shown = a[1]
         if f in ('x()', 'z()'): return [a[0 if f == 'x()' else 2]]
         if f == 'create_cut_scene(str)': return [a[0]]
         if f == 'stop_cut_scene()': assert w.playing or w.did('scene over'), 'nothing plays'; w.playing = None; w.say('scene stopped'); return []
@@ -48,8 +64,8 @@ class World(B4):
         if f == 'destroy_entity(entity)': w.need(f, a[0]); a[0].valid = False; return []
         if f == 'operator_minus(vector3d)': return [x - y for x, y in zip(a[:3], a[3:])]
         if f == 'random(num)': return [3.0]
-        if f == 'unlock_district(uint)': w.unlocked += (a[0],); return []
-        if f == 'is_district_loaded(uint)': return z(a[0] in w.unlocked and a[0] != w.player.noroom and math.dist(w.hero.pos, ROOM[a[0]]) < 250 and (a[0] != 'MH2I02' or a[0] in w.forced and w.t > w.forcet + 1.5))
+        if f == 'unlock_district(uint)': w.unlocked.setdefault(a[0], w.t); return []
+        if f == 'is_district_loaded(uint)': return z(w.loaded(a[0]))
         if f == 'force_region(uint)': assert a[0] in w.unlocked, 'forced while locked'
         if f == 'request_music(uint)': w.music = 1; return []
         if f == 'request_music_stop()': w.music = 0; return []
@@ -63,12 +79,12 @@ class World(B4):
 
 class Player:
     """follows the mission: 30 m/s outside, 10 m/s in the warehouse; beats the nearest lizard in 0.5 s; takes the nearest beaker left, by the docks when it lies in the warehouse"""
-    stall = nobody = stuck = nocar = notimer = nothings = shortscene = noactor = False; longscene = noroom = nopack = nogang = None; kill = 'signal'; leaves = None; notip = noboard = False; only = None
+    pilot = False; needforce = None; stall = nobody = stuck = nocar = notimer = nothings = shortscene = noactor = False; longscene = noroom = nopack = nogang = None; kill = 'signal'; leaves = None; notip = noboard = False; only = None
     def __init__(self, respawn=5.0, black_from=None, **kw): self.respawn, self.black_from = respawn, black_from; self.__dict__.update(kw); self.hit = 0
     def step(self, w, to, v=30.0):
         me, goal = w.hero.pos, to
         if not w.room and hall(to) != hall(me):                               # the gate is closed: only the teleport of the script leads through; it works after the hero stood farther away once
-            x, y, z = par['gate_from_hall' if hall(me) else 'gate_from_yard'][1]; to = [x, y, z] if w.sd.get(SL['GARM'], 0) else [x, y, z + (-6 if hall(me) else 6)]
+            x, y, z = par['gate_from_hall' if hall(me) else 'gate_from_yard'][1]; to = [x, y, z] if SL.get('GARM') is None or w.sd.get(SL['GARM'], 0) else [x, y, z + (-6 if hall(me) else 6)]
         d = math.dist(me, to); k = 1 if d < v / 10 else v / 10 / d; new = [a + (b - a) * k for a, b in zip(me, to)]
         for q in (new, [new[0] + (new[0] - me[0]), new[1], me[2]], [me[0], new[1], new[2]]):     # a wall of the hall in the way: along it
             if w.room or hall(q) == hall(me): w.hero.pos = q; break
@@ -90,18 +106,31 @@ class Player:
     def __call__(self, w):
         if w.black or not w.stage or w.playing: return
         n = w.stage[-1]
-        if self.leaves == n and w.t > w.at('stage %d' % n) + 3: self.step(w, [2400, 1, 900]); return
+        if self.leaves == n and w.t > w.at('stage %d' % n) + (0 if n == 4 else 3): self.step(w, [2400, 1, 900]); return
         if n == 1: self.step(w, par['yard'])
         elif n == 2: self.fight(w) or self.step(w, par['yard'])
         elif n == 5: self.step(w, par['home'])
         elif n == 4:
             if self.fight(w): return
+            if self.pilot: return self.follow(w)
             left = [p for i, p in enumerate(par['beakers']) if not w.sd.get(SL['BS'] + 4 * i, 0)]
             if not left: return
-            armed = w.sd.get(SL['ARMED'], 0); here = [p for p in left if shed(p) == w.inside()]; other = not here or (w.inside() is False and self.only == 'shed' and any(shed(p) for p in left))
+            if hall(w.hero.pos): left = [p for p in left if hall(p)] or left          # the gate opens from inside only when nothing is left there
+            armed = w.sd.get(SL['ARMED'], 0) or w.inside() and 'GARM' not in SL; here = [p for p in left if shed(p) == w.inside()]; other = not here or (w.inside() is False and self.only == 'shed' and any(shed(p) for p in left))
             if not other: return self.step(w, min(here, key=lambda q: math.dist(q, w.hero.pos)), 10 if w.inside() else 30)
             if w.inside(): self.step(w, par['docks_in'][1] if armed else [-2928, 1.95, -811.2], 10)
             else: self.step(w, par['docks_out'][1] if armed else [-2908, 1, -811.2], 10)
+    def follow(self, w):
+        """goes only where the marker is; no marker: about the last one (as t13-pilot).  At the gate he stands on the points of the v5 log"""
+        m = w.sd.get(SL['MARK']); p = list(m.pos) if w.shown else getattr(self, 'lastm', None)
+        if w.shown and p != getattr(self, 'lastm', None): self.lastm = p; w.say('marker %.1f %.1f %.1f' % tuple(p))
+        if not p: return
+        if p[:1] == [-2799.5] and p[2] == -888.7 and not hall(w.hero.pos): q = PILOT[int(w.t / 3) % 5]; return self.walk(w, q)
+        self.walk(w, p)
+    def walk(self, w, to):
+        me = w.hero.pos; d = math.dist(me, to); k = min(1, 1.0 / max(d, 1e-6)); new = [a + (b - a) * k for a, b in zip(me, to)]
+        if not w.room and shed(new): new = [me[0], me[1] + 1, me[2]]               # over the roof of the warehouse
+        if hall(new) == hall(me): w.hero.pos = new
     def dead(self, w):
         dt = w.t - w.killed_at
         if self.black_from is not None:
@@ -147,8 +176,8 @@ def play(F, player, limit=1500): return World(F, player).go(limit)
 
 def fulls(F, out, quick=False):
     ways = [('plain', {}), ('lizards vanish without DIED', dict(kill='vanish')), ('lizards fall through the floor', dict(kill='fall')), ('lizards beaten, only DIED sent', dict(kill='webbed')), ('lizards dead without DIED', dict(kill='quiet')), ('no lizard could be made', dict(nobody=True)), ('no person, no beaker could be made', dict(nothings=True)),
-            ('the warehouse first', dict(only='shed')), ('no cars', dict(nocar=True)), ('scenes end at once', dict(shortscene=True)), ('no actor is left after the scene', dict(noactor=True)), ('no actor is left and no person could be made', dict(noactor=True, nothings=True))] + [('scene %s never ends' % s, dict(longscene=s)) for s in (['sm3mpa_mh05'] if TEST else SCENES)]
-    for name, kw in ways[:3] + ways[-4:] if quick else ways:
+            ('the warehouse first', dict(only='shed')), ('follows only the marker (points of the v5 log)', dict(pilot=True)), ('the hall loads only when forced', dict(needforce='MA4I06')), ('no cars', dict(nocar=True)), ('scenes end at once', dict(shortscene=True)), ('no actor is left after the scene', dict(noactor=True)), ('no actor is left and no person could be made', dict(noactor=True, nothings=True))] + [('scene %s never ends' % s, dict(longscene=s)) for s in (['sm3mpa_mh05'] if TEST else SCENES)]
+    for name, kw in [y for y in ways if y[0] == 'plain' or y in ways[1:3] + ways[-4:] or 'pilot' in y[1] or 'needforce' in y[1]] if quick else ways:
         w = play(F, Player(**kw)); x = leftovers(w); ok = w.end == 1 and w.did('WIN') and not x and w.stage == ([0, 4, 5, 6] if TEST else [0, 1, 2, 3, 4, 5, 6]) and w.rate == 7 and w.gv[44] == 2 and w.score == (8.0, 8.0) and [y[6:] for _, y in w.log if y.startswith('scene ') and y[6:] in SCENES] == (['sm3mpa_mh05'] if TEST else list(SCENES))
         out(name, ok, 'end %s at %.0f s, lizards %d (at once %d), left over %s' % (w.end, w.t, len(w.gang), w.peak, x))
         if not kw: out('  texts', True, str([y[6:] for _, y in w.log if y.startswith('shown')])); out('  lines', True, str([y[9:17] for _, y in w.log if y.startswith('line')])); out('  number of lizards', len(w.gang) == (37 if TEST else 55), '%d, at once %d' % (len(w.gang), w.peak))
@@ -178,7 +207,7 @@ def fulls(F, out, quick=False):
 
 
 def stuck(F, out, quick=False):
-    for name, kw, n in ([] if not TEST else [('the streamer never settles', dict(stall=True), 730), ('the warehouse never loads', dict(noroom='MH2I02'), 730), ('leaves the building', dict(leaves=4), 1670)]) or [('the streamer never settles', dict(stall=True), 730), ('the warehouse never loads', dict(noroom='MH2I02'), 730), ('leaves the yard', dict(leaves=2), 1670), ('leaves the building', dict(leaves=4), 1670)] + [('pack %s never comes' % p, dict(nopack=p), 730) for p in ('vehicle_police_car', 'city_cop')]:
+    for name, kw, n in ([] if not TEST else [('the streamer never settles', dict(stall=True), 730), ('the warehouse never loads', dict(noroom='MH2I02'), 730), ('the hall never loads', dict(noroom='MA4I06'), 730), ('leaves the building', dict(leaves=4), 1670)]) or [('the streamer never settles', dict(stall=True), 730), ('the warehouse never loads', dict(noroom='MH2I02'), 730), ('the hall never loads', dict(noroom='MA4I06'), 730), ('leaves the yard', dict(leaves=2), 1670), ('leaves the building', dict(leaves=4), 1670)] + [('pack %s never comes' % p, dict(nopack=p), 730) for p in ('vehicle_police_car', 'city_cop')]:
         w = play(F, Player(**kw), 700); x = leftovers(w); y = [z for _, z in w.log if z.startswith('window')][-1:]
         out(name, w.end == 0 and w.did('FAIL') and not w.did('WIN') and not x and y == ['window %d/%d' % (TITLE, n)], 'end %s at %.0f s, stages %s, left over %s, %s' % (w.end, w.t, w.stage, x, y))
 
@@ -204,7 +233,7 @@ if __name__ == '__main__':
         def cut(f, pat, rep='', n=1):
             t = fun(f); u, k = re.subn(pat, rep, t); assert k == n, (f, pat, k); return src.replace(t, u)
         for n, m in [('vanished lizards are waited for', cut('br_scan()', r'(is_valid\(\)\n +)BF +@Ldead', r'\1POP')), ('no limit for the streamer', cut('br_stream()', r'LT_K +200\.0', 'LT_K 99999.0')), ('no limit for a scene', cut('con_scene(str)', r'LT_K +40\.0', 'LT_K 99999.0')),
-                     ('a scene is not stopped', cut('br_stop()', r'   \+BSL +global::stop_cut_scene\(\)\n')), ('the music stays', cut('br_stop()', r'   \+BSL +global::request_music_stop\(\)\n')), ('the hero stays in the warehouse and in the hall', cut('con_out()', r'   \+BSL +global::malor\(vector3d,num\)\n', '    POP\n    POP\n    POP\n    POP\n', 2)), ('the gate is forgotten', cut('con_gate()', r'(?s)   \+PSH .*(?=\n +\+?RET)', '   @Lend:')),
-                     ('the region stays forced', cut('br_clean()', r'   \+BSL +global::unforce_region\(uint\)\n', '    POP\n')), ('lizards stay', cut('br_clean()', r'   \+BSL +global::destroy_entity\(entity\)\n', '    POP\n', 2))]:
+                     ('a scene is not stopped', cut('br_stop()', r'   \+BSL +global::stop_cut_scene\(\)\n')), ('the music stays', cut('br_stop()', r'   \+BSL +global::request_music_stop\(\)\n')), ('the hero stays in the warehouse and in the hall', cut('con_out()', r'   \+BSL +global::malor\(vector3d,num\)\n', '    POP\n    POP\n    POP\n    POP\n', 2)), ('the rooms are not unlocked again', cut('con_move(vector3d,vector3d)', r'   \+BSR +sfr\(_location_connors_2, con_rooms\(\)\)\n')), ('the marker is forgotten', cut('con_hint()', r'(?s)   \+PSH .*(?=\n +\+?RET)', '   @Lend:')), ('the hall stays forced', cut('con_gate()', r'   \+BSL +global::unforce_region\(uint\)\n', '    POP\n', 2)), ('the gate is forgotten', cut('con_gate()', r'(?s)   \+PSH .*(?=\n +\+?RET)', '   @Lend:')),
+                     ('the region stays forced', cut('br_clean()', r'   \+BSL +global::unforce_region\(uint\)\n', '    POP\n', 2)), ('lizards stay', cut('br_clean()', r'   \+BSL +global::destroy_entity\(entity\)\n', '    POP\n', 2))]:
             got = check(m, False, True); ok = bool(got); print('  %s  %-40s %s' % ('ok  ' if ok else 'FAIL', n, got[:3]), flush=True); bad += [] if ok else [n]
     print('RESULT: %s' % ('ALL OK' if not bad else '%d FAILED %s' % (len(bad), bad))); sys.exit(bool(bad))

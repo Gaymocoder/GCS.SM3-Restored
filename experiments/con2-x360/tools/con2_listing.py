@@ -185,8 +185,8 @@ FAILT = lambda n: SETV(FTXT, n) + FAIL()
 new('cs_last()', '+PSH %s\nGT_K 0.0\nBF @Lend\n+PSH %s\nLT_K 4.0\nBF @Lend\n' % (ALIVE, ALIVE) + FOR('z', I, CNT, '+' + at(TST, I) + 'EQ_K 1.0\nBF @Lzn\n' + marker('+' + at(TPOS, I, 3)) + '+BRA @Lend\n') + '@Lend:\nRET')
 
 TITLE = 865
-HELD_, PLAY, LAST_S, TALK, ZHALL, ZOFF, ZLAB, ZSHED, INSIDE, ARMED, REG, AWAY, GOT, HINT, FORE, WORK, DMIN, IMIN, WALK, MUSIC, ROOMS, WARN, T0, TRIES, HALL, GARM = (slot(n) for n in
-    'HELD_ PLAY LAST_S TALK ZHALL ZOFF ZLAB ZSHED INSIDE ARMED REG AWAY GOT HINT FORE WORK DMIN IMIN WALK MUSIC ROOMS WARN T0 TRIES HALL GARM'.split())
+HELD_, PLAY, LAST_S, TALK, ZHALL, ZOFF, ZLAB, ZSHED, INSIDE, ARMED, REG, AWAY, GOT, HINT, FORE, WORK, DMIN, IMIN, WALK, MUSIC, ROOMS, WARN, T0, TRIES, HALL, HTRY, HREG, HLEFT, SLEFT, DOCKT = (slot(n) for n in
+    'HELD_ PLAY LAST_S TALK ZHALL ZOFF ZLAB ZSHED INSIDE ARMED REG AWAY GOT HINT FORE WORK DMIN IMIN WALK MUSIC ROOMS WARN T0 TRIES HALL HTRY HREG HLEFT SLEFT DOCKT'.split())
 BK, BG, BS = slot('BK', 8), slot('BG', 8), slot('BS', 8)      # beaker, its green ball, 1 = taken
 CE, CO, COP = slot('CE', 2), slot('CO', 2), slot('COP', 3); arr = lambda n, i: 'sdr(%s, %d)' % (MAIN, SLOT[n] + 4 * i)
 G = lambda f: '+BSL global::%s\n' % f
@@ -201,7 +201,11 @@ new('con_play(str)', SETV(PLAY, 2) + '+PSH sp(-4)\n' + G('create_cut_scene(str)'
 new('con_scene(str)', RUN + SETV(PLAY, 1) + SETV(T0, 0) + '+PSH sp(-4)\nBST %s\nSPA -4\n' % F('con_play(str)') + '+WF\nWF\n@Lloop:\n' + RUN + '+PSH %s\nBF @Lend\n+PSH %s\nLT_K 40.0\nBF @Lstop\n' % (PLAY, T0) + ADDT(T0, .1) + WAITS(.1) + '+BRA @Lloop\n@Lstop:\n+KIL %s\n' % F('con_play(str)') + SETV(PLAY, 0) + G('stop_cut_scene()') + '@Lend:\nRETS -4', 4)
 STOPCUT = '+KIL %s\n+PSH %s\nGT_K 1.0\nBF @Lcut\n' % (F('con_play(str)'), PLAY) + SETV(PLAY, 0) + G('stop_cut_scene()') + '@Lcut:\n'
 SCENE = lambda n: STR(n) + CALL('con_scene(str)')
-new('con_move(vector3d,vector3d)', '+PSH.12 sp(-24)\nPSH_NUM 0.0\n' + G('malor(vector3d,num)') + '+WF\n' + CALL('br_stream()') + HERO + 'PSH.12 sp(-16)\n' + E('set_xz_facing(vector3d)') + '+PSH_NUM 1.0\n' + G('spiderman_camera_autocorrect(num)') + 'RETS -24', 24)
+# malor() of the hero locks every airlock group that is not at the new place again (0x45EF20 passes locking = 1 -> 0x8973B0 -> 0x810360 -> 0x8056C0; malor_no_locking passes 0), and so
+# does set_rel_position() of the hero (0x4635FC).  The rooms must be unlocked after each of them: v5 did it once in the yard, and the jump to the gate locked the hall for good.
+UNLOCK = ''.join(HASH(n) + G('unlock_district(uint)') for n in ('MA4I06', 'MH2I01', 'MH2I02')) + HASH('bomber4') + G('unlock_airlock_group(uint)')
+new('con_rooms()', '+PSH %s\nBF @Lend\n' % ROOMS + UNLOCK + '@Lend:\nRET')
+new('con_move(vector3d,vector3d)', '+PSH.12 sp(-24)\nPSH_NUM 0.0\n' + G('malor(vector3d,num)') + '+WF\n' + CALL('br_stream()') + CALL('con_rooms()') + HERO + 'PSH.12 sp(-16)\n' + E('set_xz_facing(vector3d)') + '+PSH_NUM 1.0\n' + G('spiderman_camera_autocorrect(num)') + 'RETS -24', 24)
 MOVE = lambda p, f: '+PSH_NL %s\nPSH_NL %s\n' % (vec(p), vec(f)) + CALL('con_move(vector3d,vector3d)')
 
 # ---- music and voice (release LOCATION_CONNORS_4: flag gv(3260))
@@ -255,8 +259,21 @@ DROP = lambda a, t: '+' + at(a, J) + E('is_valid()') + 'BF @L%s\n+' % t + at(a, 
 new('con_count()', CALL('init_3d_mission_text_field_03()') + '+PSH %s\nPSH %s\nPSH_NUM 1505.0\nPSH %s\nPSH_NUM 8.0\nPSH_NUM 4.0\n+BSL widget_3d::set_text(num,num)\n' % (S(C['w']), S(C['wid']), GOT) + SHOWN + SETV(TXT, 4) + 'RET')          # as set_3d_scoring_text of the release LOCATION_CONNORS_1
 new('con_pick()', SETV(DMIN, 9999) + SETV(IMIN, -1) + FOR('b', J, '8.0', '+' + at(BS, J) + 'LNT\nBF @Lbn\n' + HD('+' + at(PT, J, 3)) + 'POP %s\n+PSH %s\nPSH %s\nLT\nBF @Lfar\n+PSH %s\nPOP %s\n+PSH %s\nPOP %s\n@Lfar:\n+PSH %s\nLT_K %.1f\nBF @Lbn\n+PSH_NUM 1.0\n' % (NEAR, NEAR, DMIN, NEAR, DMIN, J, IMIN, NEAR, par['pick']) + put(BS, J)
     + DROP(BK, 'nob') + DROP(BG, 'nog') + SETV(IMIN, -1) + SETV(HINT, 0) + '+PSH %s\nINC\nPOP %s\n' % (GOT, GOT) + CALL('con_count()')) + 'RET')
-# 60 s without a find: the marker shows the nearest one that is left
-new('con_hint()', ADDT(HINT, .1) + '+PSH %s\nGT_K %.1f\nBF @Lno\n+PSH %s\nLT_K 0.0\nLNT\nBF @Lno\n' % (HINT, par['hint'], IMIN) + marker('+' + at(PT, IMIN, 3)) + '+BRA @Lend\n@Lno:\n+PSH %s\nEQ_K 0.0\nBF @Lhide\n' % ZHALL + marker(XYZ(par['gate_from_yard'][1])) + '+BRA @Lend\n@Lhide:\n' + show(0, 0) + '@Lend:\nRET')      # until the hall is entered the marker stands at its gate
+# what is left where: HLEFT in the hall, SLEFT in the warehouse; IMIN = the nearest one of the part where the hero is (outside: of the laboratory)
+PLACE = ['hall', 'lab', 'shed', 'hall', 'hall', 'hall', 'lab', 'shed']
+def con_near():
+    x = SETV(HLEFT, 0) + SETV(SLEFT, 0) + SETV(DMIN, 9999) + SETV(IMIN, -1)
+    for i, w in enumerate(PLACE):
+        x += '+PSH %s\nLNT\nBF @Ln%d\n' % (arr('BS', i), i) + (ADDT(HLEFT, 1) if w == 'hall' else ADDT(SLEFT, 1) if w == 'shed' else '')
+        x += {'hall': '+PSH %s\nBF @Ln%d\n' % (HALL, i), 'shed': '+PSH %s\nBF @Ln%d\n' % (INSIDE, i), 'lab': '+PSH %s\nLNT\nBF @Ln%d\n+PSH %s\nLNT\nBF @Ln%d\n' % (HALL, i, INSIDE, i)}[w]
+        x += HD(XYZ(par['beakers'][i])) + 'POP %s\n+PSH %s\nPSH %s\nLT\nBF @Ln%d\n+PSH %s\nPOP %s\n' % (NEAR, NEAR, DMIN, i, NEAR, DMIN) + SETV(IMIN, i) + '@Ln%d:\n' % i
+    return x + 'RET'
+new('con_near()', con_near())
+# the marker.  Outside: the gate while the hall holds a beaker, then the dock of the warehouse, then the laboratory.  Inside: nothing for a while, then the nearest beaker of this part; the way out when it is empty
+new('con_hint()', ADDT(HINT, .1) + '+PSH %s\nBF @Lnothall\n+PSH %s\nBF @Lgateout\n+BRA @Lsearch\n@Lgateout:\n' % (HALL, HLEFT) + marker(XYZ(par['gate_from_hall'][1])) + '+BRA @Lend\n'
+    + '@Lnothall:\n+PSH %s\nBF @Loutside\n+PSH %s\nBF @Ldockout\n+BRA @Lsearch\n@Ldockout:\n' % (INSIDE, SLEFT) + marker(XYZ(par['docks_in'][1])) + '+BRA @Lend\n'
+    + '@Loutside:\n+PSH %s\nBF @Lnogate\n' % HLEFT + marker(XYZ(par['gate_from_yard'][1])) + '+BRA @Lend\n@Lnogate:\n+PSH %s\nBF @Lnodock\n' % SLEFT + marker(XYZ(par['docks_out'][1])) + '+BRA @Lend\n@Lnodock:\n+PSH %s\nLT_K 0.0\nLNT\nBF @Lhide\n' % IMIN
+    + marker('+' + at(PT, IMIN, 3)) + '+BRA @Lend\n@Lsearch:\n+PSH %s\nGT_K %.1f\nBF @Lhide\n+PSH %s\nLT_K 0.0\nLNT\nBF @Lhide\n' % (HINT, par['hint'], IMIN) + marker('+' + at(PT, IMIN, 3)) + '+BRA @Lend\n@Lhide:\n' + show(0, 0) + '@Lend:\nRET')
 
 # ---- the warehouse has no open door on the PC cell: the docks are a door of the script
 XZ = lambda q, r: HD(XYZ(q)) + 'LT_K %.1f\n' % r
@@ -270,14 +287,21 @@ new('con_enter()', '+PSH_NUM 0.0\n' + SHUT + SETV(REG, 1) + HASH('MH2I02') + G('
 new('con_leave()', SHUT + MOVE(door_out['pos'], door_out['facing']) + SETV(INSIDE, 0) + SETV(ARMED, 0) + HASH('MH2I02') + G('unforce_region(uint)') + SETV(REG, 0) + GUARD % '@Lout' + OPEN + '@Lout:\nRET')
 def anyof(tests, yes, no):       # jump to yes when one of the tests holds
     return ''.join(t + 'LNT\nBF %s\n' % yes for t in tests) + '+BRA %s\n' % no
-new('con_doors()', '+PSH %s\nBF @Lstreet\n+PSH %s\nLNT\nBF @Lgi\n' % (INSIDE, ARMED) + anyof([XZ(q, 3.2) for q in par['docks_in']], '@Lend', '@Larm') + '@Lgi:\n' + anyof([XZ(q, 2.0) for q in par['docks_in']], '@Lgoout', '@Lend') + '@Lgoout:\n' + CALL('con_leave()') + '+BRA @Lend\n'
-    + '@Lstreet:\n+PSH %s\nLNT\nBF @Lgo\n' % ARMED + anyof([XZ(q, 4.5) for q in par['docks_out']], '@Lend', '@Larm') + '@Lgo:\n' + anyof([XZ(q, 2.5) for q in par['docks_out']], '@Lgoin', '@Lend') + '@Lgoin:\n' + CALL('con_enter()') + '+BRA @Lend\n@Larm:\n' + SETV(ARMED, 1) + '@Lend:\nRET')
+# in while a beaker is left there; out when none is, or after 5 s at the dock with no lizard alive (there is no other way out of the warehouse)
+new('con_doors()', '+PSH %s\nBF @Lstreet\n' % INSIDE + anyof([XZ(q, 2.0) for q in par['docks_in']], '@Lat', '@Laway') + '@Laway:\n' + SETV(DOCKT, 0) + '+BRA @Lend\n@Lat:\n+PSH %s\nBF @Lout\n+PSH %s\nEQ_K 0.0\nBF @Laway\n' % (SLEFT, ALIVE) + ADDT(DOCKT, .1) + '+PSH %s\nGT_K 5.0\nBF @Lend\n@Lout:\n' % DOCKT + CALL('con_leave()') + '+BRA @Lend\n'
+    + '@Lstreet:\n+PSH %s\nLNT\nBF @Lgo\n' % ARMED + anyof([XZ(q, 4.5) for q in par['docks_out']], '@Lend', '@Larm') + '@Lgo:\n+PSH %s\nBF @Lend\n' % SLEFT + anyof([XZ(q, 2.5) for q in par['docks_out']], '@Lgoin', '@Lend') + '@Lgoin:\n' + SETV(DOCKT, 0) + CALL('con_enter()') + '+BRA @Lend\n@Larm:\n' + SETV(ARMED, 1) + '@Lend:\nRET')
 
 # ---- the gate of the hall.  X360 lifts the entity R03_ROLLDOORA at the start of this stage (4.6 -> 12.8 m); in the PC cell the gate is a part of the city, a closed panel (box #2294, mesh r03r125),
-# so it is a door of the script like the docks.  Without it the only way in is a hole in the roof.
-new('con_gate()', '+PSH %s\nLNT\nBF @Lend\n' % INSIDE + ''.join('+PSH %s\n%sBF @L%s\n+PSH %s\nBF @Lfar%s\n' % (HALL, neg, nx, GARM, tag) + anyof([XZ(q, r) for q in par[a]], '@Lgo%s' % tag, '@Lend') + '@Lfar%s:\n' % tag + anyof([XZ(q, r + 1.2) for q in par[a]], '@Lend', '@Larm')
-    + '@Lgo%s:\n' % tag + need + SETV(GARM, 0) + SHUT + MOVE(q_['pos'], q_['facing']) + GUARD % '@Lend' + OPEN + '+BRA @Lend\n@L%s:\n' % nx for tag, neg, nx, a, r, q_, need in (('in', 'LNT\n', 'inside', 'gate_from_yard', 2.5, hall_in, HASH('MA4I06') + G('is_district_loaded(uint)') + 'BF @Lend\n'), ('out', '', 'none', 'gate_from_hall', 2.0, gate_out, '')))
-    + '+BRA @Lend\n@Larm:\n' + SETV(GARM, 1) + '@Lend:\nRET')
+# so it is a door of the script like the docks.  Without it the only way in is a hole in the roof.  In while the hall holds a beaker, out only when it holds none (the roof is always a way out).
+HALLIN = HASH('MA4I06') + G('is_district_loaded(uint)')
+FREE_ = lambda t: '+PSH %s\nBF @Lfree%s\n' % (HREG, t) + SETV(HREG, 0) + HASH('MA4I06') + G('unforce_region(uint)') + '@Lfree%s:\n' % t
+# waits in the dark until the hall is loaded: 4 s as it is, then up to 10 s more with the region forced and the hero held at the point inside
+new('con_load()', '+PSH_NUM 0.0\n' + CALL('con_rooms()') + '@Lwait:\n' + HALLIN + 'LNT\nBF @Lout\n' + GUARD % '@Lout' + '+PSH sp(-4)\nLT_K 70.0\nBF @Lout\n+PSH sp(-4)\nLT_K 20.0\nLNT\nBF @Lnext\n+PSH %s\nLNT\nBF @Lhold\n' % HREG
+    + SETV(HREG, 1) + CALL('con_rooms()') + HASH('MA4I06') + G('force_region(uint)') + '@Lhold:\n+PSH_NL %s\nPSH_NUM 0.0\n' % vec(hall_in['pos']) + G('malor(vector3d,num)') + '@Lnext:\n' + WAITS(.2) + '+INC_L sp(-4)\n+BRA @Lwait\n@Lout:\nRETS -4')
+new('con_gate_out()', SHUT + MOVE(gate_out['pos'], gate_out['facing']) + SETV(HALL, 0) + FREE_('o') + GUARD % '@Lend' + OPEN + '@Lend:\nRET')
+new('con_gate()', '+PSH %s\nBF @Lgone\n+BRA @Lkeep\n@Lgone:\n' % HALL + FREE_('a') + '@Lkeep:\n+PSH %s\nLNT\nBF @Lend\n+PSH %s\nBF @Lyard\n+PSH %s\nLNT\nBF @Lend\n' % (INSIDE, HALL, HLEFT) + anyof([XZ(q, 2.0) for q in par['gate_from_hall']], '@Lgoout', '@Lend') + '@Lgoout:\n' + CALL('con_gate_out()') + '+BRA @Lend\n'
+    + '@Lyard:\n+PSH %s\nBF @Lend\n' % HLEFT + anyof([XZ(q, 2.5) for q in par['gate_from_yard']], '@Lgoin', '@Lend') + '@Lgoin:\n' + SHUT + CALL('con_load()') + GUARD % '@Lend' + HALLIN + 'BF @Lnever\n' + MOVE(hall_in['pos'], hall_in['facing']) + SETV(HTRY, 0) + SETV(HINT, 0) + GUARD % '@Lend' + OPEN + '+BRA @Lend\n'
+    + '@Lnever:\n' + FREE_('b') + MOVE(gate_out['pos'], gate_out['facing']) + ADDT(HTRY, 1) + '+PSH %s\nLT_K 3.0\nLNT\nBF @Lagain\n' % HTRY + FAIL() + '@Lagain:\n' + GUARD % '@Lend' + OPEN + '@Lend:\nRET')
 
 # ---- groups of the building: the first part when the hero comes near, the second when at most two lizards are left
 def zone(tag, sl, q, r, first, second, tether=8.0, cond=''):
@@ -287,20 +311,19 @@ z = par['zones']
 new('con_zones()', zone('off', ZOFF, z['office']['pos'], z['office']['r'], par['office'][:6], par['office'][6:], cond='+PSH %s\nBF @NO\n' % HALL) + zone('lab', ZLAB, z['lab']['pos'], z['lab']['r'], par['lab'][:4], par['lab'][4:] + par['lab_rest'], cond=LOADED('MH2I01')) + zone('shed', ZSHED, z['shed']['pos'], z['shed']['r'], par['shed'][:4], par['shed'][4:] + par['shed_rest'], cond='+PSH %s\nBF @NO\n' % INSIDE) + 'RET')
 
 # ---- the mission
-UNLOCK = SETV(ROOMS, 1) + ''.join(HASH(n) + G('unlock_district(uint)') for n in ('MA4I06', 'MH2I01', 'MH2I02')) + HASH('bomber4') + G('unlock_airlock_group(uint)')
 code = stage(0) + CALL('br_start()') + RUN + MAKEMARK + Pt(MARK) + XYZ(yard) + E('set_rel_position(vector3d)') + track(0, Pt(MARK), 0) + '+PSH_NUM 0.5\n' + G('blackscreen_off(num)') + SETV(DARK, 0) + SCENE('sm3mpa_mh03') + RUN + SHUT + MOVE(par['after03']['pos'], par['after03']['facing']) + RUN + OPEN + stage(1) + text(861, 6) + show(0, 1)
 code += '@Lgo:\n' + RUN + HD(XYZ(yard)) + 'LT_K %.1f\nBF @Lgo2\n+BRA @Lnear\n@Lgo2:\n' % par['near'] + TICK + '+BRA @Lgo\n'
-code += '@Lnear:\n' + stage(2) + UNLOCK + MUS_ON + VOICE('voice_MH02_01') + CALL('con_people()') + RUN + liz(par['yard_lizards'][:par['first']], 10) + RUN + show(0, 0) + text(862, 6) + SETV(TALK, 5) + SETV(HELD_, 0)
+code += '@Lnear:\n' + stage(2) + SETV(ROOMS, 1) + CALL('con_rooms()') + MUS_ON + VOICE('voice_MH02_01') + CALL('con_people()') + RUN + liz(par['yard_lizards'][:par['first']], 10) + RUN + show(0, 0) + text(862, 6) + SETV(TALK, 5) + SETV(HELD_, 0)
 code += '@Lfight:\n' + RUN + CALL('br_scan()') + CALL('con_sweep()') + CALL('con_talk()') + CALL('con_area()') + RUN + '+PSH %s\nEQ_K 0.0\nBF @Lsec\n+PSH %s\nLT_K 5.0\nBF @Lmore\n' % (HELD_, ALIVE) + SETV(HELD_, 1) + liz(par['yard_lizards'][par['first']:], 10) + '+BRA @Lmore\n@Lsec:\n+PSH %s\nEQ_K 0.0\nLNT\nBF @Lclear\n+PSH %s\nLT_K 4.0\nBF @Lmore\n' % (ALIVE, ALIVE) + CALL('cs_last()') + '@Lmore:\n' + TICK + '+BRA @Lfight\n'
 code += '@Lclear:\n' + stage(3) + show(0, 0) + WAITS(4) + RUN + SHUT + OFF + GONE_(FORE, 'f') + GONE_(WORK, 'w') + HERO + XYZ(par['after04']['pos']) + E('set_rel_position(vector3d)') + CALL('br_stream()') + RUN + '+PSH_NUM 0.5\n' + G('blackscreen_off(num)') + SETV(DARK, 0) + SCENE('mh04_mpa_foreman') + RUN + SCENE('mh04_mpa_foreman2') + RUN + SHUT + UNVOICE('voice_MH02_01') + VOICE('voice_MH02_02') \
-    + MOVE(par['after04']['pos'], par['after04']['facing']) + RUN + own(STR('foreman_animroot') + G('find_entity(str)')) + '+PSH %s\nPOP %s\n+PSH %s\n' % (PICK, FORE, FORE) + E('is_valid()') + 'LNT\nBF @Lactor\n' + person_(FORE, 'ch_foreman', dict(pos=par['walk'][0], facing=[1.0, 0.0, 0.0])) + '@Lactor:\n' + pts(par['beakers']) + CALL('con_beakers()') + OPEN + stage(4) + text(863, 6) + SAY(HERO, 'MH2_G13A_001A_SPID') + THREAD('con_foreman()') + SETV(HINT, 0) + SETV(AWAY, 0) + SETV(ARMED, 0)
-code += '@Lseek:\n' + RUN + CALL('br_scan()') + CALL('con_sweep()') + '+PSH %s\nBF @Lnoarea\n+BRA @Larea\n@Lnoarea:\n' % INSIDE + CALL('con_area()') + '@Larea:\n' + RUN + CALL('con_doors()') + RUN + CALL('con_hall()') + CALL('con_gate()') + RUN + CALL('con_hall()') + CALL('con_zones()') + '+PSH %s\nEQ_K 0.0\nBF @Lhall\n+PSH %s\nBF @Lhall\n' % (ZHALL, HALL) + HD(XYZ(z['hall']['pos'])) + 'LT_K %.1f\nBF @Lhall\n' % z['hall']['r'] + SETV(ZHALL, 1) + liz(par['hall'], 0) + '@Lhall:\n' + CALL('con_pick()') + CALL('con_hint()') + '+PSH %s\nGT_K 7.0\nLNT\nBF @Lall\n' % GOT + TICK + '+BRA @Lseek\n'
-code += '@Lall:\n' + stage(5) + WAITS(1) + RUN + '+PSH %s\nBF @Lonstreet\n' % INSIDE + CALL('con_leave()') + '@Lonstreet:\n' + RUN + SAY(HERO, 'MH2_G14A_001A_SPID') + MUS_OFF + marker(XYZ(par['home'])) + text(864, 6)
+    + MOVE(par['after04']['pos'], par['after04']['facing']) + RUN + own(STR('foreman_animroot') + G('find_entity(str)')) + '+PSH %s\nPOP %s\n+PSH %s\n' % (PICK, FORE, FORE) + E('is_valid()') + 'LNT\nBF @Lactor\n' + person_(FORE, 'ch_foreman', dict(pos=par['walk'][0], facing=[1.0, 0.0, 0.0])) + '@Lactor:\n' + pts(par['beakers']) + CALL('con_beakers()') + OPEN + stage(4) + text(863, 6) + SAY(HERO, 'MH2_G13A_001A_SPID') + THREAD('con_foreman()') + SETV(HINT, 0) + SETV(AWAY, 0) + SETV(ARMED, 0) + CALL('con_near()')
+code += '@Lseek:\n' + RUN + CALL('br_scan()') + CALL('con_sweep()') + '+PSH %s\nBF @Lnoarea\n+BRA @Larea\n@Lnoarea:\n' % INSIDE + CALL('con_area()') + '@Larea:\n' + RUN + CALL('con_doors()') + RUN + CALL('con_hall()') + CALL('con_gate()') + RUN + CALL('con_hall()') + CALL('con_zones()') + '+PSH %s\nEQ_K 0.0\nBF @Lhall\n+PSH %s\nBF @Lhall\n' % (ZHALL, HALL) + HD(XYZ(z['hall']['pos'])) + 'LT_K %.1f\nBF @Lhall\n' % z['hall']['r'] + SETV(ZHALL, 1) + liz(par['hall'], 0) + '@Lhall:\n' + CALL('con_pick()') + CALL('con_near()') + CALL('con_hint()') + '+PSH %s\nGT_K 7.0\nLNT\nBF @Lall\n' % GOT + TICK + '+BRA @Lseek\n'
+code += '@Lall:\n' + stage(5) + WAITS(1) + RUN + '+PSH %s\nBF @Lonstreet\n' % INSIDE + CALL('con_leave()') + '@Lonstreet:\n' + RUN + CALL('con_hall()') + '+PSH %s\nBF @Lnothall\n' % HALL + CALL('con_gate_out()') + '@Lnothall:\n' + RUN + SAY(HERO, 'MH2_G14A_001A_SPID') + MUS_OFF + marker(XYZ(par['home'])) + text(864, 6)
 code += '@Lback:\n' + RUN + CALL('br_scan()') + CALL('con_sweep()') + CALL('con_hall()') + CALL('con_gate()') + RUN + HD(XYZ(par['home'])) + 'LT_K %.1f\nBF @Lback2\n+BRA @Lhome\n@Lback2:\n' % par['home_r'] + TICK + '+BRA @Lback\n'
 code += '@Lhome:\n' + stage(6) + show(0, 0) + SHUT + OFF + MOVE(par['before05']['pos'], par['before05']['facing']) + RUN + '+PSH_NUM 0.5\n' + G('blackscreen_off(num)') + SETV(DARK, 0) + SCENE('sm3mpa_mh05') + RUN + SHUT + MOVE(par['after03']['pos'], par['after03']['facing']) + RUN + OPEN + '+PSH_NUM 8.0\nPOP %s\n' % GONE + SCORE(GONE, 8) + WON + '@Lend:\nRETS -4'
 if '--from-beakers' in A:         # test build: the same script, but it starts at the plant with the search for the beakers (no scenes and no fight of the yard)
     i0 = code.index(SCENE('sm3mpa_mh03')); i1 = code.index(person_(FORE, 'ch_foreman', dict(pos=par['walk'][0], facing=[1.0, 0.0, 0.0])))
-    code = code[:i0] + SHUT + MOVE(par['after04']['pos'], par['after04']['facing']) + RUN + UNLOCK + MUS_ON + VOICE('voice_MH02_02') + code[i1:].replace('@Lactor:\n', '', 1)
+    code = code[:i0] + SHUT + MOVE(par['after04']['pos'], par['after04']['facing']) + RUN + SETV(ROOMS, 1) + CALL('con_rooms()') + MUS_ON + VOICE('voice_MH02_02') + code[i1:].replace('@Lactor:\n', '', 1)
 # the foreman walks away (X360: six points, speed 2), at most 25 s each, then he is destroyed; the points are literals of the X360 script
 fw = ''
 for i, p in enumerate(par['walk']):
@@ -309,7 +332,7 @@ new('con_foreman()', '+PSH %s\n' % FORE + E('is_valid()') + 'BF @Lend\n' + ''.jo
 KILLS = ['con_foreman()']
 EXTRA_END = STOPCUT + MUS_OFF
 GOAWAY = FOR('g', I, CNT, OK(I, '@Lgn') + THUG(I) + G('destroy_entity(entity)'))
-EXTRA_CLEAN = CALL('con_out()') + '+PSH %s\nBF @Lnoreg\n' % REG + SETV(REG, 0) + HASH('MH2I02') + G('unforce_region(uint)') + '@Lnoreg:\n+PSH %s\nBF @Lnorooms\n' % ROOMS + SETV(ROOMS, 0) + G('unload_mission_voice_pack()') + '@Lnorooms:\n' + GOAWAY + ''.join('+PSH %s\n' % arr('CE', i) + E('is_valid()') + 'BF @Lv%d\n+PSH %s\nPSH %s\n+BSR sfr(eu_default_vehicle, need_to_go_away(entity))\n@Lv%d:\n' % (i, arr('CO', i), arr('CE', i), i) for i in range(2))
+EXTRA_CLEAN = CALL('con_out()') + FREE_('c') + '+PSH %s\nBF @Lnoreg\n' % REG + SETV(REG, 0) + HASH('MH2I02') + G('unforce_region(uint)') + '@Lnoreg:\n+PSH %s\nBF @Lnorooms\n' % ROOMS + SETV(ROOMS, 0) + G('unload_mission_voice_pack()') + '@Lnorooms:\n' + GOAWAY + ''.join('+PSH %s\n' % arr('CE', i) + E('is_valid()') + 'BF @Lv%d\n+PSH %s\nPSH %s\n+BSR sfr(eu_default_vehicle, need_to_go_away(entity))\n@Lv%d:\n' % (i, arr('CO', i), arr('CE', i), i) for i in range(2))
 EXTRA_DTOR = ''
 if has('mission_events(num)'): rewrite('mission_events(num)', code)
 else: new('mission_events(num)', code, 4)
