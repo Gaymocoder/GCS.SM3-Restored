@@ -9,8 +9,8 @@ sys.path[:0] = [EXP + '/pt7-x360/tools', EXP + '/pt3-x360/tools', EXP + '/x360-r
 import pt3_verify as V
 from stack_check import FIX, conflicts, funcs, named, norm, reach
 from pt3_verify import check, run_sx, packx, toc_patch, sh
-sys.path[:0] = [EXP + '/t10-x360/tools']
-import check_pack
+sys.path[:0] = [EXP + '/t10-x360/tools', EXP + '/con2-x360/tools']
+import check_pack, pack_order
 A_ = [a for a in sys.argv[1:] if a != '--final']; d = A_[0]; C = os.path.expanduser('~/.cache/claude-tools'); R = C + '/sm3-exp/br9'; WK = A_[1] if len(A_) > 1 else R; M = 'br9'
 NAME, CLS, NUM, DTOR = 'BANK_ROBBERY_9_FINAL', '_bank_robbery_9_final', 200, '#8761cf1f'
 rd = lambda p: open(p, 'rb').read(); par = json.load(open(HERE + '/../data/br9_params.json')); ALLSX = C + '/sm3-exp/f2-story/work/all/'
@@ -26,6 +26,18 @@ if SCENE: check(b'BR9_BailBnds' in rec[(52, IDX[0])] and b'igc_bankrobbery_ru' i
 for f in sorted(x for x in os.listdir(d) if x.endswith('.PCPACK') and x != 'MEGACITY.PCPACK'):
     try: n = len(check_pack.engine_view(d + '/' + f)); check(True, 'check_pack %s: %d records' % (f, n))
     except check_pack.BadPack as x: check(False, 'check_pack %s: %s' % (f, x))
+
+def room(x):
+    """what the game needs of an interior pack: record order, alignment, and the collision record (19 or 20) that each head unit names at +0x15C / +0x160"""
+    rr = packx.read_dir(x)[2]; have = {(t, h) for h, t, o, s in rr}; ens = [x[o:o + s] for h, t, o, s in rr if t == 9]; miss = []
+    for v in ens:
+        for q in re.finditer(b'hsam', v):
+            h, t = struct.unpack_from('<2I', v, q.start() + 0x15C)
+            if t in (19, 20) and (t, h) not in have: miss.append((t, hex(h)))
+    return pack_order.wrong(x), [(t, hex(o)) for h, t, o, s in rr if o % pack_order.ALIGN.get(t, 16)], miss
+w_ = room(rd(d + '/K07I02.PCPACK')); check(w_ == ([], [], []), 'K07I02: record order, alignment, collision of every prop %s' % (w_,))
+if os.path.exists(R + '/v1_icon/K07I02.PCPACK'): w_ = room(rd(R + '/v1_icon/K07I02.PCPACK')); check(len(w_[2]) == 3 and w_[0], 'control: the pack that crashed (0x9CD890) is refused, no record for %s' % w_[2])
+cell = lambda x: {t: o % pack_order.ALIGN.get(t, 16) for h, t, o, s in packx.read_dir(rd(x))[2] if o % pack_order.ALIGN.get(t, 16)}; check(not cell(d + '/K07.PCPACK') and not pack_order.wrong(rd(d + '/K07.PCPACK')), 'K07: alignment and order %s %s; the original %s %s' % (cell(d + '/K07.PCPACK'), pack_order.wrong(rd(d + '/K07.PCPACK'))[:3], cell(R + '/ru/K07.PCPACK'), pack_order.wrong(rd(R + '/ru/K07.PCPACK'))[:3]))
 
 print('== script'); p, n = V.decode_all(rec[13]); check(True, 'independent parser decodes %d functions' % n)
 hx = lambda f: f if f.startswith('#') else '#%08x' % sh(f)

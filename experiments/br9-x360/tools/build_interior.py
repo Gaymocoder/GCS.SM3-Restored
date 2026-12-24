@@ -5,10 +5,10 @@
 # The city cell is made from ru/K07.PCPACK (original of the Russian install, sha1 below).  Without that file the US cell is used for the geometry checks and
 # K07_US_NOT_FOR_GAME.PCPACK is written instead of K07.PCPACK.
 # usage: slot.sh python3 -I build_interior.py        (after build_apkf7.py)
-import json, os, sys; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import json, math, os, sys; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from k07lib import *
-EX = HERE + '/../../'; sys.path += [EX + 'megacity-merge/tools', EX + 't5-colgeom/tools']
-import build_v6 as V6, apkf_write as W, apkf_cli, build_apkf7 as AK, units, hashdict, ens_conv, ens_upgrade, cvx_conv, sgc, sgc_conv, pack_make            # noqa: E402
+EX = HERE + '/../../'; sys.path += [EX + 'megacity-merge/tools', EX + 't5-colgeom/tools', EX + 'con2-x360/tools']
+import build_v6 as V6, apkf_write as W, apkf_cli, build_apkf7 as AK, units, hashdict, ens_conv, ens_upgrade, cvx_conv, sgc, sgc_conv, pack_make, pack_order            # noqa: E402
 import pcindex, lego_conv, x360_to_pc, m16_pack as M, refcheck, ens_layout_check as LC, accept_b, env_light_conv as E                                        # noqa: E402
 import sgc_model as T5, sgc_tool as T5T                                                                                                                      # noqa: E402
 REGION = json.load(open(HERE + '/../header.json'))['regions'][0]
@@ -224,10 +224,32 @@ def ens(be, variant, log):
 
 
 def heads_coll(r):
+    """(type, name hash) of the collision every own unit asks for: 19 collision_mesh, 20 convex_hull_mesh (props that move)"""
     out = []
     for p, sz, *_ in units.ens_units(r, '<')[2]:
-        if r[p:p + 4] == b'hsam': assert sz == 432; s = r.find(b'simple\0', p, p + sz); out.append(struct.unpack_from('<I', r, s + 24)[0])
+        if r[p:p + 4] == b'hsam':
+            assert sz == 432; s = r.find(b'simple\0', p, p + sz); h, = struct.unpack_from('<I', r, s + 24); h2, t = struct.unpack_from('<2I', r, p + 0x15C); assert h2 == h and t in (19, 20), (hashdict.name(h), t); out.append((t, h))
     return out
+
+
+def hull(b):
+    """convex_hull_mesh X360 -> PC: the same record with every word turned round; names stay, the four 16-bit words in front of each plane are turned one by one"""
+    n, = struct.unpack_from('>I', b, 0x10); size, = struct.unpack_from('>I', b, 0x40); k = b.index(b'\0GMI', 0x44); first = (k + 4 + 0x14 + 15) & ~15; nt, = struct.unpack_from('>I', b, first + 12)
+    assert b[:4] == b'APKF' and n == 1 and b[0x1C:0x20] == b'\0XVC' and first + size + 16 == len(b) and (size - 32 - 24 * nt) % 12 == 0
+    o = bytearray(b); o[8:12] = bytes(4); text = range(0x44, k); faces = first + size - 24 * nt
+    for i in range(0x10, len(b), 4):
+        if i in text: continue
+        o[i:i + 4] = b[i:i + 4][::-1]
+        if faces <= i < first + size and (i - faces) % 24 < 8: o[i:i + 4] = b[i + 1:i - 1:-1] + b[i + 3:i + 1:-1]
+    return bytes(o)
+
+
+def hull_geom(b):
+    """vertices and faces (as sets of vertices, with the plane) of a PC record; the planes must hold their three vertices"""
+    size, = struct.unpack_from('<I', b, 0x40); k = b.index(b'IMG\0', 0x44); f = (k + 0x18 + 15) & ~15; nt, = struct.unpack_from('<I', b, f + 12); nv = (size - 32 - 24 * nt) // 12; V = [struct.unpack_from('<3f', b, f + 32 + 12 * i) for i in range(2, nv)]; F = []      # the first two are the corners of the box around it
+    for i in range(nt):
+        q = struct.unpack_from('<4H4f', b, f + 32 + 12 * nv + 24 * i); assert max(q[:3]) < len(V) and len(set(q[:3])) == 3 and all(abs(sum(q[4 + j] * V[a][j] for j in range(3)) - q[7]) < 1e-3 for a in q[:3]), (i, q); F.append(q)
+    return V, F
 
 
 def pack(variant, art, log=print):
@@ -252,8 +274,13 @@ def pack(variant, art, log=print):
         for at, s in LINKS: assert ((LBEH, sh(s.lower())) in rec) if at == 0xA0 else (sh(s.lower()) in texs), s
         log('lights: %d resource links, all found' % len(LINKS))
         XA = AK._load(SRC); base = cvx_conv.convert(records(X360 + 'only_unpacked/M20I04.XEPACK')[2][(19, sh('m20i04_box000'))]); src = {R.hash: R for R in XA.res if R.kind == 'MESH'}; box = []
-        for h in dict.fromkeys(heads_coll(rec[(9, H)])):
-            if (19, h) in rec: continue
+        for (t, h), v in X.items():
+            if t == 20: rec[(t, h)] = hull(v); V, F = hull_geom(rec[(t, h)]); log('convex hull %s: %d vertices, %d faces' % (hashdict.name(h), len(V), len(F)))
+        g = pcindex.get_record(idx, 20, sh('s_rf_chair_suntan000'))[1]; (V1, F1), (V2, F2) = hull_geom(rec[(20, sh('s_rf_chair_suntan000'))]), hull_geom(g)
+        assert len(V1) == len(V2) and len(F1) == len(F2) and all(min(math.dist(a, b) for b in V2) < 1e-4 for a in V1) and all(min(max(abs(x - y) for x, y in zip(a[4:], b[4:])) for b in F2) < 2e-3 for a in F1), 'the chair is also in the PC release: the same hull'; log('convex hull of the chair = the PC release (%d vertices, %d faces)' % (len(V1), len(F1)))
+        for t, h in dict.fromkeys(heads_coll(rec[(9, H)])):
+            if (t, h) in rec: continue
+            assert t == 19, ('no convex hull', hashdict.name(h))
             if h in src: f = struct.unpack_from('>8f', src[h].pieces[0], 0x20); nm = src[h].name
             else:
                 g = pcindex.get_record(idx, 19, h); nm = hashdict.name(h)
@@ -263,21 +290,21 @@ def pack(variant, art, log=print):
         log('collision: %d records, box from the mesh bounds: %s' % (sum(t == 19 for t, h in rec), box))
         lg = lego_conv.convert(X[(47, H)]); ms = {R.hash for R in W.parse(art).res if R.kind == 'MESH'}; nm = struct.unpack_from('<I', lg, 0x3C)[0]; assert all(struct.unpack_from('<I', lg, 0x58 + 32 * i)[0] in ms for i in range(nm)); rec[(47, H)] = lg; log('lego_map: %d meshes' % nm)
         for (t, h), v in rec.items(): assert t != 19 or not cvx_conv.check(v), (hashdict.name(h), cvx_conv.check(v))
-    rec[(11, H)] = bytes(eb); b = pack_make.make_pack(d, rec, order=sorted(rec, key=lambda k: (k[0] == 54, k))); assert len(b) <= BR.SLOT_DISTRICT, len(b)      # the art archive comes last, as in every release pack
+    rec[(11, H)] = bytes(eb); b = pack_order.reorder(pack_make.make_pack(d, rec)); assert not pack_order.wrong(b) and all(o % pack_order.ALIGN.get(t, 16) == 0 for h, t, o, s in packx._m.read_dir(b)[2]); assert len(b) <= BR.SLOT_DISTRICT, len(b)      # order and alignment of the release: con2-x360/tools/pack_order.py
     log('%s: %d records %s, %d units, %d B' % (variant, len(rec), dict(sorted(collections.Counter(t for t, h in rec).items())), len(kept), len(b))); return b, rec, kept
 
 
 def verify(variant, b, rec, kept):
     """independent of the builder: directory, layout of the prop units, collision and mesh of every unit"""
     end, base, rr = packx._m.read_dir(b); got = {(t, h): bytes(b[o:o + s]) for h, t, o, s in rr}; assert got == rec and rr == sorted(rr, key=lambda r: (r[1], r[0]))
-    r = rec[(9, H)]; mesh = {R.hash for R in W.parse(rec[(54, H)]).res if R.kind == 'MESH'}; res = {R.hash for p in ('MEGACITY', REGION['strip']) for R in W.parse(apkf_cli.load_apkf(p)).res if R.kind == 'MESH'}; print('  meshes taken from the resident packs: %s' % sorted({hashdict.name(h) for h in (heads_coll(rec[(9, H)]) if kept else ()) if h not in mesh}))
+    r = rec[(9, H)]; mesh = {R.hash for R in W.parse(rec[(54, H)]).res if R.kind == 'MESH'}; res = {R.hash for p in ('MEGACITY', REGION['strip']) for R in W.parse(apkf_cli.load_apkf(p)).res if R.kind == 'MESH'}; print('  meshes taken from the resident packs: %s' % sorted({hashdict.name(h) for t, h in (heads_coll(rec[(9, H)]) if kept else ()) if h not in mesh}))
     eb = rec[(11, H)]; assert all((62, h) in rec or (h == BR.H_GLOBAL and variant == 'i1_noens') for h in struct.unpack_from('<9I', eb, 0x444)[::4])
     if not kept: nu, hs, ms = M.parse_ens_mesh_list(r); assert nu == 0 and len(hs) == NMESH and set(hs) <= mesh; return
     B0, first, us, e2 = units.ens_units(r, '<'); n, = struct.unpack_from('<I', r, 0x44); m, = struct.unpack_from('<I', r, 0x58)
     assert n == len(us) == len(kept) and m == NMESH and struct.unpack_from('<I', r, 8)[0] == e2 == len(r) - 16 and set(struct.unpack_from('<%dI' % m, r, B0 + 20 * n)) <= mesh; fam = []
     for i, (p, sz, x3, ix, x) in enumerate(us):
         hd = r[p:p + 4] == b'hsam'; assert hd == (ix == i) and struct.unpack_from('<I', r, p + (0x44 if hd else 0x34))[0] == REGION['index'] and sz == (432 if hd else 352); fam.append((r[p:p + sz], hd))
-        if hd: s = r.find(b'simple\0', p, p + sz); h, = struct.unpack_from('<I', r, s + 24); assert (19, h) in rec and h in mesh | res, (hashdict.name(h), (19, h) in rec)
+        if hd: s = r.find(b'simple\0', p, p + sz); h, = struct.unpack_from('<I', r, s + 24); t, = struct.unpack_from('<I', r, p + 0x160); assert (t, h) in rec and h in mesh | res, (hashdict.name(h), t, (t, h) in rec)
     tot, bad, ni, nh = LC.validate(LC.collect(), fam); assert not bad, bad
     print('  units: %d instances + %d heads in the release layout, every head has its mesh, its collision_mesh and region index %d' % (ni, nh, REGION['index']))
 

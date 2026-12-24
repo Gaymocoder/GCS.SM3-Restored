@@ -59,7 +59,7 @@ class Bad(Exception): pass
 class World:
     def __init__(self, F, player):
         self.F, self.player = F, player; self.t = 0.0; self.gv = {44: 1.0, 28: 0.0}; self.sd = {o: 0.0 for o in (68, 72, 80, 84, 88)}
-        self.th, self.sig, self.log, self.end = [], [], [], None; self.hero = Ent('hero', (150, 221, -70)); self.hero.hp = 1000.0; self.forced = set(); self.open = set(); self.statues = []; self.smoke = 0; self.quarrel = 0; self.passive = 0; self.exit_dark = 0; self.enter_t = None; self.ents = []; self.gang = []; self.cops = []; self.bags = []; self.cars = []
+        self.th, self.sig, self.log, self.end = [], [], [], None; self.hero = Ent('hero', (150, 221, -70)); self.hero.hp = 1000.0; self.forced = set(); self.open = set(); self.statues = []; self.smoke = 0; self.quarrel = 0; self.doors = {n: Ent(n) for n in ('K21_K21I01_S_DOOR_GRUNGEB', 'K21_K21I01_S_DOOR_GRUNGEB01')}; self.passive = 0; self.exit_dark = 0; self.enter_t = None; self.ents = []; self.gang = []; self.cops = []; self.bags = []; self.cars = []
         self.black = self.engine_black = False; self.wid = {}; self.trk = 0; self.meter = 0; self.tshow = self.trun = 0; self.tleft = 0.0; self.marky = 0; self.camthread = 0; self.held = 0; self.traffic = 1.0; self.head = 1.7; self.killed_at = None
         self.stage = []; self.packs = {}; self.rate = None; self.peak = 0; self.fired = set(); self.last = None; self.setpos = 0
         self.goal = Obj('goal_tracker'); self.goal.mem = {k: 0.0 for k in range(0, 52, 4)}; self.sd[72] = self.goal; self.late = []; self.score = None; self.tipped = 0; self.start(M + '(num)', [0.0])
@@ -113,6 +113,10 @@ class World:
         if f == 'sound_event(entity,str)': w.say('voice ' + a[1]); return []
         if f == 'get_member_abs_position(str)': return [0.0, w.head if 'HEAD' in a[1] else 0.0, 0.0]
         if f in ('x()', 'y()', 'z()'): return [a['xyz'.index(f[0])]]
+        if f == 'entity_exists(str)': return [z(True)]
+        if f == 'find_entity(str)': assert a[0] in ('K21_K21I01_S_DOOR_GRUNGEB', 'K21_K21I01_S_DOOR_GRUNGEB01'); return [w.doors[a[0]]]
+        if f == 'force_door_closed(entity)': a[0].shut = True; return []
+        if f == 'lock_door(entity,num)': a[0].locked = a[1]; w.say('door %d' % a[1]); return []
         if f == 'to_string_hash(str)': return [a[0].lower()]
         if f == 'unlock_airlock_group(uint)': w.open.add(a[0]); return []
         if f == 'unlock_district(uint)': w.open.add(a[0]); return []
@@ -292,12 +296,14 @@ class World:
 
 class Player:
     """does what the mission asks: 30 m/s on the street, hits the nearest free enemy every 0.8 s"""
-    stall = nobody = nobank = nohide = noroom = noent = noboss = idle = early = once = careful = far = False; nopack = nogang = None; kill = 'signal'; leaves = None
+    stall = nobody = nobank = nohide = noroom = noent = noboss = idle = early = once = careful = far = runs = False; ran = 0; nopack = nogang = None; kill = 'signal'; leaves = None
     def __init__(self, respawn=5.0, black_from=None, **kw): self.respawn, self.black_from = respawn, black_from; self.__dict__.update(kw); self.hit = 0
     def step(self, w, to, v=30.0):
         d = math.dist(w.hero.pos, to); k = 1 if d < v / 10 else v / 10 / d; w.hero.pos = [a + (b - a) * k for a, b in zip(w.hero.pos, to)]; return d < 2
     def fight(self, w):
         foes = [e for e in w.gang if e.valid and e.alive and e.pos[1] > -20 and not e.beaten and (e.free or self.early)]
+        if self.runs and w.stage[-1] == 4 and w.t > self.ran + 5: self.ran = w.t; [setattr(e, 'pos', [519.0, 1.0, 919.0]) for e in foes if e.boss]
+        if self.runs and w.stage[-1] == 4: foes = [e for e in foes if e.pos[0] < 486]
         if self.idle and w.stage[-1] == 4: foes = [e for e in foes if e.boss]
         if self.careful: foes = [e for e in foes if not e.boss] or foes          # guards first, the boss when nobody else is left
         if not foes: return False
@@ -341,6 +347,7 @@ def leftovers(w):
     if w.wid: x.append('text')
     if w.trk: x.append('%d trackers' % w.trk)
     if w.passive: x.append('camera')
+    if any(getattr(q, 'locked', 0) for q in w.doors.values()): x.append('doors locked')
     if w.forced: x.append('region forced')
     if 845 < w.hero.pos[0] < 884 and 555 < w.hero.pos[2] < 585 and w.hero.alive: x.append('hero in the closed room')
     if w.held: x.append('hero held')
@@ -371,7 +378,7 @@ def play(F, player, limit=900): return World(F, player).go(limit)
 def fulls(F, out, quick=False):
     ways = [('plain', dict(careful=True)), ('boss and guards mixed', {}), ('enemies vanish without DESTROYED', dict(kill='vanish')), ('enemies fall through the floor', dict(kill='fall')), ('enemies webbed, HP left, DESTROYED sent', dict(kill='webbed')), ('enemies dead without DESTROYED', dict(kill='quiet')),
             ('no enemy could be made', dict(nobody=True)), ('statues, smoke, bondsman could not be made', dict(noent=True)), ('the doors of the bank stay shut', dict(nobank=True)), ('the hideout is never reported as loaded', dict(nohide=True)), ('only hits the boss', dict(idle=True)),
-            ('boss beaten with one blow', dict(once=True)), ('attacks during the quarrel', dict(early=True)), ('webs from afar during the quarrel', dict(early=True, far=True)), ('pack city_pedmale never comes', dict(nopack='city_pedmale'))]
+            ('boss beaten with one blow', dict(once=True)), ('boss gets out into the street', dict(careful=True, runs=True)), ('attacks during the quarrel', dict(early=True)), ('webs from afar during the quarrel', dict(early=True, far=True)), ('pack city_pedmale never comes', dict(nopack='city_pedmale'))]
     for name, kw in ways:
         w = play(F, Player(**kw)); x = leftovers(w); want = [0, 1, 2, 3, 4, 5, 6, 7, 8]
         ok = w.end == 1 and w.did('WIN') and not x and w.stage == want and w.rate == 9 and w.gv[44] == 2 and w.score == (2.0, 2.0) and len(w.statues) == 24 and w.peak <= 9 and (not kw.get('early') or w.at('stage 8') - w.at('stage 7') < 5) and math.dist(w.hero.pos, par['exit']['pos']) < 1
@@ -428,7 +435,12 @@ def check(src, show=True, quick=False):
 
 
 if __name__ == '__main__':
-    src = open(SRC_).read(); bad = check(src)
+    src = open(SRC_).read()
+    if '--from' in sys.argv:          # the test builds: played to the end, taken down and lost at 12 moments
+        F, want = load(src), {'hatch': [0, 5, 6, 7, 8], 'office': [0, 6, 7, 8]}[sys.argv[sys.argv.index('--from') + 1]]; w = play(F, Player()); x = leftovers(w); bad = [] if w.end == 1 and w.did('WIN') and not x and w.stage == want else ['win']; print('  stages %s, end %s at %.0f s, enemies %d, left over %s' % (w.stage, w.end, w.t, len(w.gang), x)); stop = w.t
+        for i in range(1, 13): w = World(F, Player()); w.go(stop * i / 14); x = dtor(w); bad += [(i, x)] if x else []
+        print('RESULT: %s' % ('ALL OK' if not bad else bad)); sys.exit(bool(bad))
+    bad = check(src)
     if '--mutate' in sys.argv:
         base = check(src, False, True); print('  %s  the short run on the sound listing %s' % ('FAIL' if base else 'ok  ', base)); bad += base
         print('== control: broken listings must be caught')
@@ -437,7 +449,7 @@ if __name__ == '__main__':
             t = fun(f); u, k = re.subn(pat, rep, t); assert k == n, (f, pat, k); return src.replace(t, u)
         L = r'[^\n]*\n'
         muts = [('vanished enemies are waited for', cut('br_scan()', r'(is_valid\(\)\n +)BF +@Ldead', r'\1POP')), ('the flag of DESTROYED is not read', cut('br_scan()', r'    LNT\n    BF +@Ldead\n', '    POP\n')),
-                ('no limit for the streamer', cut('br_stream()', r'LT_K +200\.0', 'LT_K 99999.0')), ('no limit for the gang pack', cut('br_guard()', r'LT_K +60\.0', 'LT_K 99999.0')), ('no limit for the office', cut('br9_enter()', r'LT_K +200\.0', 'LT_K 99999.0')), ('no limit for the pack of the bondsman', cut('br9_owner()', r'LT_K +100\.0', 'LT_K 99999.0')),
+                ('no limit for the streamer', cut('br_stream()', r'LT_K +200\.0', 'LT_K 99999.0')), ('the doors stay locked', cut('br_clean()', r'   \+BSR +sfr\([^\n]*br9_doors\(num\)\)\n', '    POP\n')), ('the boss outside is not brought back', cut('br9_leash()', r'   \+BSL +entity::set_rel_position\(vector3d\)\n', '    SPA -16\n')), ('no limit for the gang pack', cut('br_guard()', r'LT_K +60\.0', 'LT_K 99999.0')), ('no limit for the office', cut('br9_enter()', r'LT_K +200\.0', 'LT_K 99999.0')), ('no limit for the pack of the bondsman', cut('br9_owner()', r'LT_K +100\.0', 'LT_K 99999.0')),
                 ('no way past shut bank doors', cut('mission_events(num)', r'LT_K +60\.0', 'LT_K 99999.0')), ('trackers stay', cut('br_clean()', r'(   \+PSH[^\n]*\n)   \+BSL +global::destroy_entity_tracker[^\n]*\n', r'\1    POP\n', 3)), ('statues stay', cut('br_clean()', r'   \+BSL +global::destroy_entity\(entity\)\n', '    POP\n', 2)),
                 ('destructor leaves the screen black', cut(DTOR, r'   \+BSL +global::blackscreen_off\(num\)\n', '    POP\n')), ('the hero stays in the closed room', cut('br9_out()', r'   \+BSL +global::malor[^\n]*\n', '    SPA -16\n')), ('region stays forced', src.replace('global::unforce_region(uint)', 'global::unlock_district(uint)')), ('camera stays', cut('br_stop()', r'   \+BSR[^\n]*camera_reset_to_defaults\(\)\)\n')),
                 ('rating read elsewhere', cut('br_zone()', r'(global::get_zone\(vector3d\)\n)', r'\1    POP\n   +PSH_NUM 11.0\n')), ('no limit of eight', cut('br9_turn()', r'LT_K +8\.0', 'LT_K 99.0')), ('attack during the quarrel not noticed', cut('br9_hurt(num)', r'(@Lyes:\n   \+PSH_NUM +)1\.0', r'\g<1>0.0'))]

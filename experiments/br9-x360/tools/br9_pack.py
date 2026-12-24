@@ -2,7 +2,7 @@
 """Mission pack of Bank Robbery 9.  Records: script (13), art archive (54), the statue and the smoke of the release mission GANG_PAN_ASIAN_01 (4, 20, 61), and,
 when the original BANK_ROBBERY_1_WOUNDED.PCPACK of the Russian install is given, its two stream indexes (52): igc_bankrobbery with BR9_BailBnds, soundtrack_bank with the music.
 The archive keeps only what these things draw.  Layout: pack_make.make_pack_real (as the real mission packs) + the word behind the directory = slot count.
-usage: br9_pack.py SCRIPT.sx OUT.PCPACK [BANK_ROBBERY_1_WOUNDED.PCPACK]        (slot.sh)"""
+usage: br9_pack.py SCRIPT.sx OUT.PCPACK [BANK_ROBBERY_1_WOUNDED.PCPACK] [--size N]        (slot.sh; --size: zeros behind the archive up to N bytes, so that test packs fit the same amalga.toc)"""
 import os, struct, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from build_interior import *
@@ -33,6 +33,7 @@ def archive(b, own):
 
 def main():
     global MEGA68
+    size = int(sys.argv.pop(sys.argv.index('--size') + 1)) if '--size' in sys.argv else 0; sys.argv = [a for a in sys.argv if a != '--size']
     sx, out = open(sys.argv[1], 'rb').read(), sys.argv[2]; src = records(SRCP)[2]; H9 = sh(NAME); m = open(HOME + '/.cache/claude-tools/sm3-exp/ru_packs/MEGACITY.PCPACK', 'rb').read(); MEGA68 = {(t, h) for h, t, o, s in packx._m.read_dir(m)[2] if t == 68}
     rec = {(13, H9): sx, (4, STAT): src[(4, STAT)], (20, sh('k07i01_terracottaa000')): src[(20, sh('k07i01_terracottaa000'))], (4, SMOKE): src[(4, SMOKE)], (61, SMOKE): src[(61, SMOKE)]}
     rec[(54, H9)] = archive(src[(54, sh('gang_pan_asian_01'))], src)
@@ -40,7 +41,7 @@ def main():
         r = records(sys.argv[3])[2]
         for h in IDX: rec[(52, h)] = r[(52, h)]
         assert b'BR9_BailBnds' in rec[(52, IDX[0])] and b'igc_bankrobbery_ru.pcssb' in rec[(52, IDX[0])], 'not the Russian stream index'
-    p = bytearray(pack_make.make_pack_real(open(TPL, 'rb').read(), rec)); u = lambda o: struct.unpack_from('<I', p, o)[0]; struct.pack_into('<I', p, u(0x38) + 0x30, u(0x44)); p = bytes(p)
+    p = bytearray(pack_make.make_pack_real(open(TPL, 'rb').read(), rec)); u = lambda o: struct.unpack_from('<I', p, o)[0]; struct.pack_into('<I', p, u(0x38) + 0x30, u(0x44)); p = bytes(p); assert not size or len(p) <= size and size % 4096 == 0, (len(p), size); p += bytes(max(0, size - len(p)))
     assert {(t, h): bytes(p[o:o + s]) for h, t, o, s in packx._m.read_dir(p)[2]} == rec and len(p) % 4096 == 0
     if os.path.exists(out): os.remove(out)
     open(out, 'wb').write(p); print('pack %d B, %d records, stream index %s, %s' % (len(p), len(rec), 'yes' if len(sys.argv) > 3 else 'NO (the quarrel is silent)', sha(p)))
