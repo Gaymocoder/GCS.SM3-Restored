@@ -4,6 +4,7 @@
 of its dispensers; added: our script, the four X360 scenes, the foreman, the worker, the beaker of the scene, the sound index of the foreman scene from the russian STORY_LIZARD_1.
 usage: slot.sh python3 -I con2_pack.py --sx SCRIPT.sx --out PACK"""
 import argparse, hashlib, os, sys; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import check_skin
 from con2_people import *
 sys.path += [os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', p) for p in ('q04i01/tools', 't10-x360/tools')]
 import pack_order, pack_make
@@ -24,7 +25,7 @@ def scenes(X, xr):
 
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument('--sx', required=True); ap.add_argument('--out', required=True); a = ap.parse_args(); k, b = sh(NAME), sh(BASE)
+    ap = argparse.ArgumentParser(); ap.add_argument('--sx', required=True); ap.add_argument('--out', required=True); ap.add_argument('--like', help='pad the file with zeros to the size of this pack: the same amalga.toc and MEGACITY serve both'); a = ap.parse_args(); k, b = sh(NAME), sh(BASE)
     X, xr = load(XP); src = open(RU % BASE, 'rb').read(); A, ar = load(RU % BASE); _, sr = load(RU % 'STORY_LIZARD_1')
     rec = {q: d for q, d in ar.items() if q[0] not in (45, 54) and q != (13, b) and q != (53, 0xfe57ca5a)}; assert len(ar) - len(rec) == 6
     A.res = [r for r in A.res if r.kind != 'SANM']; have = {r.key() for r in A.res}
@@ -35,8 +36,10 @@ def main():
     kinds = {r.kind for r in A.res} - {g.kind for g in A.groups}; assert not kinds, kinds
     ak = Z.W.write(A); bad = Z.W.validate(ak); assert not bad, bad[:5]; rec[54, k] = ak
     pk = bytearray(pack_order.reorder(pack_make.make_pack_real(src, rec))); u = lambda o: struct.unpack_from('<I', pk, o)[0]; struct.pack_into('<I', pk, u(0x38) + 0x30, u(0x44))      # slots in front of the directory (crash 0x9CDF2E)
+    if a.like: n = os.path.getsize(a.like) - len(pk); assert 0 <= n <= 8192 and n % 4096 == 0, n; pk += bytes(n)
     open(a.out, 'wb').write(pk); engine_view(a.out); A2, r2 = load(a.out)
     assert {x: d for x, d in r2.items() if x[0] != 54} == {x: d for x, d in rec.items() if x[0] != 54} and {r.key() for r in A2.res} == {r.key() for r in A.res}
+    n, bad = check_skin.bad_meshes(a.out); assert n == 9 and not bad, (n, bad)
     print('pack %d B (base %d), %d records, %d resources, sha1 %s' % (len(pk), len(src), len(rec), len(A2.res), hashlib.sha1(pk).hexdigest()))
 
 

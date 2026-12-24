@@ -4,7 +4,7 @@
 rooms and the hero are stand-ins), so this proves the logic of the script, not the engine.       usage: con2_flow.py LISTING.sxa [--mutate] [--trace]"""
 import json, math, os, re, sys
 sys.dont_write_bytecode = True
-H = os.path.dirname(os.path.abspath(__file__)); LST = sys.argv[1]; flags = sys.argv[2:]
+H = os.path.dirname(os.path.abspath(__file__)); LST = sys.argv[1]; flags = sys.argv[2:]; TEST = '--from-beakers' in flags
 par = json.load(open(H + '/../data/con2_params.json')); src0 = open(H + '/../../cs4-x360/tools/cs49_flow.py').read().split('class Player:')[0]
 def sub(a, b):
     global src0
@@ -139,11 +139,11 @@ def play(F, player, limit=1500): return World(F, player).go(limit)
 
 def fulls(F, out, quick=False):
     ways = [('plain', {}), ('lizards vanish without DIED', dict(kill='vanish')), ('lizards fall through the floor', dict(kill='fall')), ('lizards beaten, only DIED sent', dict(kill='webbed')), ('lizards dead without DIED', dict(kill='quiet')), ('no lizard could be made', dict(nobody=True)), ('no person, no beaker could be made', dict(nothings=True)),
-            ('the warehouse first', dict(only='shed')), ('no cars', dict(nocar=True)), ('scenes end at once', dict(shortscene=True)), ('no actor is left after the scene', dict(noactor=True))] + [('scene %s never ends' % s, dict(longscene=s)) for s in SCENES]
+            ('the warehouse first', dict(only='shed')), ('no cars', dict(nocar=True)), ('scenes end at once', dict(shortscene=True)), ('no actor is left after the scene', dict(noactor=True)), ('no actor is left and no person could be made', dict(noactor=True, nothings=True))] + [('scene %s never ends' % s, dict(longscene=s)) for s in (['sm3mpa_mh05'] if TEST else SCENES)]
     for name, kw in ways[:3] + ways[-4:] if quick else ways:
-        w = play(F, Player(**kw)); x = leftovers(w); ok = w.end == 1 and w.did('WIN') and not x and w.stage == [0, 1, 2, 3, 4, 5, 6] and w.rate == 7 and w.gv[44] == 2 and w.score == (8.0, 8.0) and [y[6:] for _, y in w.log if y.startswith('scene ') and y[6:] in SCENES] == list(SCENES)
+        w = play(F, Player(**kw)); x = leftovers(w); ok = w.end == 1 and w.did('WIN') and not x and w.stage == ([0, 4, 5, 6] if TEST else [0, 1, 2, 3, 4, 5, 6]) and w.rate == 7 and w.gv[44] == 2 and w.score == (8.0, 8.0) and [y[6:] for _, y in w.log if y.startswith('scene ') and y[6:] in SCENES] == (['sm3mpa_mh05'] if TEST else list(SCENES))
         out(name, ok, 'end %s at %.0f s, lizards %d (at once %d), left over %s' % (w.end, w.t, len(w.gang), w.peak, x))
-        if not kw: out('  texts', True, str([y[6:] for _, y in w.log if y.startswith('shown')])); out('  lines', True, str([y[9:17] for _, y in w.log if y.startswith('line')])); out('  number of lizards', len(w.gang) == 55, '%d, at once %d' % (len(w.gang), w.peak))
+        if not kw: out('  texts', True, str([y[6:] for _, y in w.log if y.startswith('shown')])); out('  lines', True, str([y[9:17] for _, y in w.log if y.startswith('line')])); out('  number of lizards', len(w.gang) == (37 if TEST else 55), '%d, at once %d' % (len(w.gang), w.peak))
     base = play(F, Player()); stop = base.at('gv44 = 2')
     marks = [t for t, x in base.log if x.startswith(('stage', 'scene', 'malor'))]; grid = sorted({round(x, 1) for t in sorted(set(marks)) for x in (t + .1, t + .4, t + 2.1)} | {round(stop * i / 30, 1) for i in range(1, 30)}); grid = grid[::5] if quick else grid
     for name, k2 in (('respawn without a black screen', {}), ('black screen 1..8 s', dict(black_from=1.0, respawn=8.0))):
@@ -166,11 +166,11 @@ def fulls(F, out, quick=False):
             try: x = (['end %s' % w.end] if way != 'taken down' and w.end != 4 else []) + dtor(w)
             except Bad as e: x = str(e)
             if x: bad.append((t, x))
-        out('mission %s' % way, not bad and (quick or inscene > 8), '%d moments, %d of them in a scene, bad %s' % (n, inscene, bad[:3]))
+        out('mission %s' % way, not bad and (quick or inscene > (2 if TEST else 8)), '%d moments, %d of them in a scene, bad %s' % (n, inscene, bad[:3]))
 
 
 def stuck(F, out, quick=False):
-    for name, kw, n in [('the streamer never settles', dict(stall=True), 730), ('the warehouse never loads', dict(noroom='MH2I02'), 730), ('leaves the yard', dict(leaves=2), 1670), ('leaves the building', dict(leaves=4), 1670)] + [('pack %s never comes' % p, dict(nopack=p), 730) for p in ('vehicle_police_car', 'city_cop')]:
+    for name, kw, n in ([] if not TEST else [('the streamer never settles', dict(stall=True), 730), ('the warehouse never loads', dict(noroom='MH2I02'), 730), ('leaves the building', dict(leaves=4), 1670)]) or [('the streamer never settles', dict(stall=True), 730), ('the warehouse never loads', dict(noroom='MH2I02'), 730), ('leaves the yard', dict(leaves=2), 1670), ('leaves the building', dict(leaves=4), 1670)] + [('pack %s never comes' % p, dict(nopack=p), 730) for p in ('vehicle_police_car', 'city_cop')]:
         w = play(F, Player(**kw), 700); x = leftovers(w); y = [z for _, z in w.log if z.startswith('window')][-1:]
         out(name, w.end == 0 and w.did('FAIL') and not w.did('WIN') and not x and y == ['window %d/%d' % (TITLE, n)], 'end %s at %.0f s, stages %s, left over %s, %s' % (w.end, w.t, w.stage, x, y))
 

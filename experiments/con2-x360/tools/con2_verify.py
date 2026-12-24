@@ -9,14 +9,14 @@ sys.path[:0] = [EXP + '/pt7-x360/tools', EXP + '/pt3-x360/tools', EXP + '/x360-r
 import pt3_verify as V
 from stack_check import FIX, conflicts, funcs, named, norm, reach
 from pt3_verify import check, run_sx, packx, toc_patch, sh
-M, d = 'con2', sys.argv[1]; C = os.path.expanduser('~/.cache/claude-tools'); R = C + '/sm3-exp/con2/script'; CS = C + '/sm3-exp/cs4'
+M, d = (sys.argv[2] if len(sys.argv) > 2 else 'con2'), sys.argv[1]; C = os.path.expanduser('~/.cache/claude-tools'); R = C + '/sm3-exp/con2/script'; CS = C + '/sm3-exp/cs4'
 NAME, CLS, NUM, DTOR = 'LOCATION_CONNORS_2', '_location_connors_2', 74, '#3ccfa132'
 rd = lambda p: open(p, 'rb').read(); ALLSX = C + '/sm3-exp/f2-story/work/all/'
 strip = lambda b: [re.sub(r' *;.*', '', l) for l in b if l.strip()]
 
 print('== pack'); key = sh(NAME); data = rd(d + '/%s.PCPACK' % NAME)
 _, _, rr = packx.read_dir(data); rec = {t: data[o:o + s] for h, t, o, s in rr if t == 13 and h == key}
-check(rec[13] == rd(R + '/con2.sx') and [h for h, t, o, s in rr].count(key) >= 1 and len(data) % 4096 == 0, 'SX = the built script (%d B) under the name of the mission, size %d' % (len(rec[13]), len(data)))
+check(rec[13] == rd(R + '/%s.sx' % M) and [h for h, t, o, s in rr].count(key) >= 1 and len(data) % 4096 == 0, 'SX = the built script (%d B) under the name of the mission, size %d' % (len(rec[13]), len(data)))
 
 print('== script'); p, n = V.decode_all(rec[13]); check(True, 'independent parser decodes %d functions' % n)
 hx = lambda f: f if f.startswith('#') else '#%08x' % sh(f)

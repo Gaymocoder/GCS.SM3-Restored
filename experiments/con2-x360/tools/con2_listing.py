@@ -288,11 +288,14 @@ code += '@Lseek:\n' + RUN + CALL('br_scan()') + CALL('con_sweep()') + '+PSH %s\n
 code += '@Lall:\n' + stage(5) + WAITS(1) + RUN + '+PSH %s\nBF @Lonstreet\n' % INSIDE + CALL('con_leave()') + '@Lonstreet:\n' + RUN + SAY(HERO, 'MH2_G14A_001A_SPID') + MUS_OFF + marker(XYZ(par['home'])) + text(864, 6)
 code += '@Lback:\n' + RUN + CALL('br_scan()') + CALL('con_sweep()') + HD(XYZ(par['home'])) + 'LT_K %.1f\nBF @Lback2\n+BRA @Lhome\n@Lback2:\n' % par['home_r'] + TICK + '+BRA @Lback\n'
 code += '@Lhome:\n' + stage(6) + show(0, 0) + SHUT + OFF + MOVE(par['before05']['pos'], par['before05']['facing']) + RUN + '+PSH_NUM 0.5\n' + G('blackscreen_off(num)') + SETV(DARK, 0) + SCENE('sm3mpa_mh05') + RUN + SHUT + MOVE(par['after03']['pos'], par['after03']['facing']) + RUN + OPEN + '+PSH_NUM 8.0\nPOP %s\n' % GONE + SCORE(GONE, 8) + WON + '@Lend:\nRETS -4'
+if '--from-beakers' in A:         # test build: the same script, but it starts at the plant with the search for the beakers (no scenes and no fight of the yard)
+    i0 = code.index(SCENE('sm3mpa_mh03')); i1 = code.index(person_(FORE, 'ch_foreman', dict(pos=par['walk'][0], facing=[1.0, 0.0, 0.0])))
+    code = code[:i0] + SHUT + MOVE(par['after04']['pos'], par['after04']['facing']) + RUN + UNLOCK + MUS_ON + VOICE('voice_MH02_02') + code[i1:].replace('@Lactor:\n', '', 1)
 # the foreman walks away (X360: six points, speed 2), at most 25 s each, then he is destroyed; the points are literals of the X360 script
 fw = ''
 for i, p in enumerate(par['walk']):
     fw += Pt(FORE) + E('is_valid()') + 'BF @Lend\n' + Pt(FORE) + 'PSH_NL %s\nPSH_NL [2.0, 1.0, 1.0, 1.0, 0.0]\n' % vec(p) + GOTO + SETV(WALK, 0) + '@Lw%d:\n' % i + RUN + '+PSH %s\nLT_K 25.0\nBF @Lx%d\n' % (WALK, i) + Pt(FORE) + E('is_valid()') + 'BF @Lend\n' + Pt(FORE) + E('get_abs_position()') + XYZ(p) + G('distance3d(vector3d,vector3d)') + 'GT_K 2.0\nBF @Lx%d\n' % i + ADDT(WALK, .25) + WAITS(.25) + '+BRA @Lw%d\n@Lx%d:\n' % (i, i)
-new('con_foreman()', ''.join(Pt(FORE) + 'PSH_NUM %.1f\n' % v + E(f + '(num)') for f, v in (('set_immobile', 0), ('set_invulnerable', 1))) + fw + GONE_(FORE, 'z') + '@Lend:\nRET')
+new('con_foreman()', '+PSH %s\n' % FORE + E('is_valid()') + 'BF @Lend\n' + ''.join(Pt(FORE) + 'PSH_NUM %.1f\n' % v + E(f + '(num)') for f, v in (('set_immobile', 0), ('set_invulnerable', 1))) + fw + GONE_(FORE, 'z') + '@Lend:\nRET')
 KILLS = ['con_foreman()']
 EXTRA_END = STOPCUT + MUS_OFF
 GOAWAY = FOR('g', I, CNT, OK(I, '@Lgn') + THUG(I) + G('destroy_entity(entity)'))

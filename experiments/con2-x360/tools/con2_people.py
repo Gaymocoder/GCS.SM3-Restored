@@ -29,6 +29,12 @@ def skinned(r):
     r.pieces[0] = bytes(img); r.pieces[1] = bytes(out); return r
 
 
+def link(r, x):
+    """meshconv drops the link MESH+0x14 -> SKEL (bones); without it the first draw crashes at 0x8C93A1.  It is copied from the X360 mesh x, last in the list as in the PC files"""
+    s, = [q for q in x.relocs if q.off == 0x14 and q.comp == 0]; assert s.kind == 'res' and s.rkind == 'SKEL' and not [q for q in r.relocs if q.off == 0x14]
+    r.relocs.append(T4.W.Reloc(0, 0x14, 'res', rkind='SKEL', rhash=s.rhash)); return r
+
+
 def skel(r):
     import copy; d = r.pieces[0]; q = copy.deepcopy(r); q.pieces = {0: swap32(d)}; return q
 
@@ -85,7 +91,7 @@ def pc_entity(pack, uid): d = load(US % pack)[1]; return d[4, uid]
 def parts(X, xr, log=print):
     names = {r.name: r for r in X.res}; roots = [('MESH', sh(n)) for n in ('ch_foreman000', 'ch_worker000', 'itm_labbeaker_igc000')]
     A, info = T4.convert_resources(X, T4.closure(X, roots)); res = []
-    for r in A.res: res.append(skinned(r) if r.kind == 'MESH' and r.name.startswith('ch_') else r)
+    for r in A.res: res.append(link(skinned(r), names[r.name]) if r.kind == 'MESH' and r.name.startswith('ch_') else r)
     for n in ('ch_foremanskeleton_ch_foreman000', 'ch_workerskeleton_ch_worker000'): res.append(skel(names[n]))
     res += [convert(r) for r in X.res if r.kind == 'ASKL' and r.name == 'itm_labbeaker_igc']
     res += palette_tex(X, 'itm_hardhat')
