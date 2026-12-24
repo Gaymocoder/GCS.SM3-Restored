@@ -9,6 +9,7 @@ PT5 = sxasm dis of the release PRETTY_THEFT_5_LOST (source of the transplanted b
   C  cop cars: no wait for "not visible", lights on all five, siren on the middle one
   T  windows: debug strings -> ids of the PC table (texts.json), windows without a line are left out
   M  marker on the curator until the talk
+  G  guards: no enemy marker on the radar (pt7_friend)
   W  win window: body of release PRETTY_THEFT_5_LOST (rating texts 609-611 / 618-620) + the hero points call of the original; the
      health bonus is left out, as in the release. After it pt7_hint(): the two lines about the next mission, one window
      each: the engine puts every added text one row lower than the last one, so a text that wraps is overprinted by the next
@@ -178,6 +179,34 @@ add_func(MAIN, '.func new pt7_marker_off() parms=0 flags=0x9\n' + KILL)
 for f in ('reached_mission_location()', 'breakdown_hood_mission()'):
     s, e = span(T, MAIN, f); h, t = T[s:e].split('\n', 1)
     T = T[:s] + h + '\n   +BSR            %s\n' % F('pt7_marker_off()') + t + T[e:]
+
+# ---- G  the guards are friends: no enemy marker on the radar. The behaviour script ch_mbcseclight (poi_creator::setup_poi) gives every such ped a marker with icon 2 and
+# lights it up within 40 m of the hero while SD_POI_VALUE is 0. Value 2 + a hidden life bar is what the release sets for "no marker" (ai_initializer::toggle_poi)
+add_func(MAIN, '''.func new pt7_friend(entity) parms=4 flags=0x9
+   +PSH            sp(-4)
+    PSH_STR        "SD_POI_VALUE"
+    PSH_NUM        2.0
+   +BSL            entity::set_ifc_num(str,num)
+   +PSH            sp(-4)
+    PSH_STR        "LIFE_BAR_HIDDEN"
+    PSH_NUM        1.0
+   +BSL            entity::set_ifc_num(str,num)
+   +PSH            sp(-4)
+   +BSL            global::entity_has_entity_tracker(entity)
+    BF             @Lnone
+   +PSH            sp(-4)
+   +BSL            global::entity_get_entity_tracker(entity)
+    PSH_NUM        0.0
+   +BSL            entity_tracker::set_poi_active(num)
+   +PSH            sp(-4)
+   +BSL            global::entity_get_entity_tracker(entity)
+    PSH_NUM        0.0
+   +BSL            entity_tracker::set_mini_map_active(num)
+@Lnone:
+    RETS           -4''')
+FRIEND = '    PARE_L         sp(-4)\n    PSH            %s\n   +BSR            %s\n' % (S(236), F('pt7_friend(entity)'))
+TEAM, LOOK = '   +BSR            %s\n' % F('set_team(entity,str)'), '   +BSR            %s\n' % F('look_at_spidey(entity)')
+edit('place_cops()', [(TEAM, TEAM + FRIEND), (LOOK, LOOK + FRIEND)])      # at once, and three frames later, when the marker exists
 
 # ---- W
 h5, b5 = body(P5, '_pretty_theft_5_lost', 'hood_mission_success()')

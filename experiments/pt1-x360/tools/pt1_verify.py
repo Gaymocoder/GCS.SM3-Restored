@@ -21,11 +21,11 @@ def rd(p): return open(p, 'rb').read()
 
 pk = rd('%s/%s.PCPACK' % (D, N)); _, _, rr = packx.read_dir(pk); rec = {t: (h, pk[o:o + s]) for h, t, o, s in rr}
 check(sorted(rec) == [13, 54] and {h for h, _ in rec.values()} == {0x88878919} == {sh(N)}, 'pack: SX + APKF, key 0x88878919 = the X360 record')
-check(rec[13][1] == rd(R + '/pt1_v1.sx') and len(pk) % 4096 == 0, 'pack holds the built script, size %d' % len(pk))
+check(rec[13][1] == rd(R + '/pt1_v2.sx') and len(pk) % 4096 == 0, 'pack holds the built script, size %d' % len(pk))
 p = sxmod.parse(rec[13][1]); k = sum(1 for o in p['objects'] for f in o['funcs'] if dz.disasm_function(p, f) is not None)
 check(k == sum(len(o['funcs']) for o in p['objects']), 'second parser decodes all %d functions' % k)
 with tempfile.TemporaryDirectory() as td:
-    r = subprocess.run([sys.executable, '-I', X + '/t1/tools/sxasm.py', 'asm', R + '/pt1_v1_back.sxa', '-o', td + '/b.sx'], capture_output=True, text=True)
+    r = subprocess.run([sys.executable, '-I', X + '/t1/tools/sxasm.py', 'asm', R + '/pt1_v2_back.sxa', '-o', td + '/b.sx'], capture_output=True, text=True)
     check(r.returncode == 0 and rd(td + '/b.sx') == rec[13][1], 'dis -> asm gives the same bytes')
 toc = toc_patch.TOC(rd(D + '/amalga.toc')); e = [x for x in toc.entries if x[1].upper() == N]
 check(len(e) == 1 and struct.unpack_from('<I', e[0][0], 0x24)[0] == len(pk), 'TOC entry with the pack size')
@@ -33,7 +33,7 @@ names = {x[1].upper() for x in toc.entries}
 for q in ('CITY_COP', 'VEHICLE_POLICE_CAR', 'CITY_PEDMALE'): check(q in names, 'pack %s is in the PC TOC' % q)
 v = [x for x in sorted(names) if x.startswith('VOICE_CH02_01')]
 print('  info  voice packs in the TOC: %s' % (v or 'none under a readable name'))
-L = open(R + '/pt1_v1_back.sxa').read()
+L = open(R + '/pt1_v2_back.sxa').read()
 m = L[L.index('.object _pretty_theft_1_burglary'):]; m = m[:m.index('\n.object ', 10)]
 for q in ('setup_mission_instance_parameters', 'Follow the police car', 'RANTING STORE OWNER', '"MISSION ACCOMPLISHED"'): check(q not in m, 'no reference to %s' % q)
 check('popo(96)' not in m, 'the null vehicle pointer (+96) is not read')
@@ -45,10 +45,10 @@ i = g.index('generated_PRETTY_THEFT_2_EXHIBIT_INSTANCE_init(pretty_theft_2_exhib
 pt2 = open(X + '/cut-mission-1c/pc_all/pretty_theft_2_exhibit__pretty_theft_2_exhibit.sxa').read()
 src = open(H + '/pt1_patch_listing.py').read(); vec = re.findall(r"'(\[-?[\d.]+, -?[\d.]+, -?[\d.]+\])'", src)
 for q in vec: check(q in inst or q in pt2, 'vector %s stands in release PT2' % q)
-used = {int(a) for l in re.findall(r'PSH_N(?:UM|L)\s+\[?([^\]\n]*)', m) for a in re.findall(r'\b(1288|1355|1416|609|610|611|618|619|620|729)\.0', l)}
+used = {int(a) for l in re.findall(r'PSH_N(?:UM|L)\s+\[?([^\]\n]*)', m) for a in re.findall(r'\b(356|1288|1355|1416|609|610|611|618|619|620|729)\.0', l)}
 # the two suspects on the way to the victory screen
 calls = lambda f: len(re.findall(r'(?:BSR|BST|SCO|SCB|ECO|ECB|BTH)\S*\s+\S*sfr\([^,]+, ' + re.escape(f), L))
-src_l = open(R + '/pt1_v1.sxa').read()
+src_l = open(R + '/pt1_v2.sxa').read()
 check('dec(0,798)' not in src_l, 'no neutralized native (0,798) left (stack underrun)')
 def body(f):
     t = m[re.search(r'\n\.func \d+ ' + re.escape(f), m).start() + 1:]
@@ -64,7 +64,15 @@ check(c.count('wait_until_props_are_removed()') == 1 and c.index('hood_mission_a
 check(c.index('pt1_start_place()') < c.index('set_hood_gang()') if 'pt1_start_place()' in c else c.count('set_hood_gang()') == 1, 'district is read again after the move')
 q = body('police_reached_mission_area()'); check(q.index('delay(num)') < q.index('gv(44, 0)') < q.index('policman_gets_out_of_car()'), 'status is checked before the second policeman')
 q = body('begin_mission()'); check(q.index('gv(44, 0)') < q.index('is_district_loaded(uint)'), 'the wait for N08 looks at the status')
+H1 = lambda f: '#%08x' % sh(f)
+off, own = H1('pt1_mark_off(entity)'), H1('pt1_mark_owner()')
+q = body('police_reached_mission_area()'); check(q.index(off) < q.index('gv(44, 0)') < q.index(own) < q.index('policman_gets_out_of_car()') and q.count(own) == 1, 'the car arrives: its marker off, then the marker on the owner, only while the mission runs')
+q = body('reached_mission_location()'); check(q.count(off) == 2 and q.index(off) < q.index('CH1_G03A_001A_SPID'), 'the talk: both markers off before the voice')
+check(all(body(f).count(off) == 2 for f in ('hood_mission_abandon()', 'hood_mission_failure()')), 'both markers off after a drop or a failure')
+q = body(own); check('sdr(%s, 140)' % M1 in q and 'sdr(%s, 124)' % M1 in q and q.count('PSH_NUM        1.0') == 4, 'marker of the owner: goal icon, distance, world and radar; not made when the hero is already there')
+check('[356.0, 1288.0]' in body('begin_mission()'), 'start window: title 356, text 1288')
 ru = pickle.load(open(X + '/sp3/ru_text.pkl', 'rb'))
+check(len(ru[1015 + 356]) <= 29, 'title 356: %d characters; the longest release title seen is 636, %d' % (len(ru[1015 + 356]), len(ru[1015 + 636])))
 for a in sorted(used): check(bool(ru[1015 + a]), 'text %d: %s' % (a, ru[1015 + a]))
 ini = open(D + '/sm3hook.ini').read()
 check(ini.count('instance=' + N) == 2 and 'number=195' in ini, 'sm3hook.ini: instance and number')

@@ -4,7 +4,7 @@
 # convert + hand edits (pt7_convert.sh) -> pack (pt3_pack.build_pack) -> MEGACITY + TOC (megacity-merge/mm_build.py with ../header.json)
 # -> hook files -> pt7_verify.py -> pt7_emu_visit.py.  Uses the shared tools of pt3-x360 and megacity-merge unchanged.
 set -e
-HERE="$(cd "$(dirname "$0")" && pwd)"; D="$HERE/../.."; R=~/.cache/claude-tools/sm3-exp/pt7; V="$R/v1_icon"; M=PRETTY_THEFT_7_MUSEUM
+HERE="$(cd "$(dirname "$0")" && pwd)"; D="$HERE/../.."; R=~/.cache/claude-tools/sm3-exp/pt7; V="$R/${VARIANT:-v2_friends}"; M=PRETTY_THEFT_7_MUSEUM
 bash "$HERE/pt7_convert.sh"
 mkdir -p "$V" "$R/mm"
 python3 -I - "$D/pt3-x360/tools" "$R/pt7.sx" "$V/$M.PCPACK" $M <<'P'

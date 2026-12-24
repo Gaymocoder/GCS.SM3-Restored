@@ -119,17 +119,17 @@ RET = {'sound_event_wait(entity,str)': (8, 0), 'distance2d(vector3d,vector3d)': 
        'spawn_it(entity,vector3d,vector3d,num)': (36, 4), 'register_mission_stages(num)': (8, 0), 'register_stage_num(num)': (8, 0),
        'increment_goal_max()': (4, 0), 'increment_goal()': (4, 0), 'wait_for_district(str)': (4, 0), 'adjust_hood_mission_csi()': (4, 4), '#3bd33e16': (4, 0),
        'csi_tutorial()': (4, 0), '#a71ae5a0': (0, 4), '#3b2c6fad': (4, 0), 'update_csi()': (8, 4), 'pt1_dialog(num,num)': (8, 0), 'award_points(num)': (4, 0),
-       'car_stop(entity)': (4, 0)}
+       'car_stop(entity)': (4, 0), 'pt1_mark_off(entity)': (4, 0)}
 ZERO = ['initialize_hood_mission()', 'set_hood_functions()', 'begin_mission()', 'hood_mission_abandon()', 'wait_until_props_are_removed()', 'hood_mission_failure()',
         'hood_mission_success()', 'follow_police_car()', 'check_for_immediate_abandonment()', 'initialize_parameters_and_checkpoints()', 'place_cop_car()',
         'place_cop_on_sidewalk()', 'place_store_owner()', 'hood_bonus()', 'pt1_local_params_init()', 'pt1_start_place()', 'pt1_chase_voice()', 'pt1_quarrel()',
-        'points_hood_mission_success()', 'set_hood_gang()', '#550283f7', 'check_for_mission_participation()', 'policman_gets_out_of_car()']
+        'points_hood_mission_success()', 'set_hood_gang()', '#550283f7', 'check_for_mission_participation()', 'policman_gets_out_of_car()', 'pt1_mark_owner()']
 # function -> loops without a wait; everything edited or added in the main object
 # constructor: 2 = the compiler's jump-back stubs at the end of its two switches (BRA to a BRA that leaves), not loops
 CHECK = {'_pretty_theft_1_burglary(num)': 2, 'police_reached_mission_area()': 0, 'wait_until_props_are_removed()': 0, 'award_points(num)': 0,
          'points_hood_mission_success()': 0, 'begin_mission()': 0, 'hood_mission_success()': 0, 'follow_police_car()': 0, 'initialize_parameters_and_checkpoints()': 0, 'place_cop_car()': 0,
          'place_cop_on_sidewalk()': 0, 'place_store_owner()': 0, 'reached_mission_location()': 0, 'policman_gets_out_of_car()': 0, 'sound_event_wait(entity,str)': 0,
-         'pt1_local_params_init()': 0, 'pt1_dialog(num,num)': 0, 'pt1_start_place()': 0, 'pt1_chase_voice()': 0, 'pt1_quarrel()': 0, '#a71ae5a0': 0, '#ce814db3': 0}
+         'pt1_local_params_init()': 0, 'pt1_dialog(num,num)': 0, 'pt1_start_place()': 0, 'pt1_chase_voice()': 0, 'pt1_quarrel()': 0, 'pt1_mark_off(entity)': 0, 'pt1_mark_owner()': 0, 'hood_mission_abandon()': 0, 'hood_mission_failure()': 0, '#a71ae5a0': 0, '#ce814db3': 0}
 
 
 def main():

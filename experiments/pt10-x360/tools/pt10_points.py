@@ -22,7 +22,9 @@ LIGHTS = [(-1489.0, GROUND, 346.5), (-1495.2, ROAD, 344.5), (-1488.6, GROUND, 34
           (-1503.0, ROAD, 318.0), (-1492.0, ROAD, 316.0), (-1489.2, GROUND, 325.5), (-1499.0, ROAD, 356.0)]
 CAM1, TGT1 = (-1499.0, 2.0, 333.0), (-1490.0, 1.2, 341.5)
 CAM2, TGT2 = (-1493.5, 1.6, 328.0), (-1493.5, 1.1, 338.5)
-CAM3, TGT3 = (-1492.0, 1.7, 336.6), (-1488.5, 1.5, 338.5)
+OFF3, AIM3 = (-1.48, 0.7, -3.17), (0.0, 0.45, 0.0)   # shot 3: camera and target, added to the place where the boss really stands. 3.5 m from her, on the
+                                                     # street side, looking along the facade: open street behind her. In v1 the camera was a fixed point,
+                                                     # (-1492; 1.7; 336.6), it looked across the sidewalk into the facade, and the boss had walked away from BOSS
 CHASE = (-1504.0, 3.0, 338.5)
 
 

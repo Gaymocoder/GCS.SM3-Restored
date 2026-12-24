@@ -14,9 +14,9 @@ C = os.path.expanduser('~/.cache/claude-tools'); R = C + '/sm3-exp/pt7'; NAME = 
 rd = lambda p: open(p, 'rb').read()
 d = sys.argv[1]
 CHANGED = {CLS: {CLS + '(num)', 'begin_mission()', 'dialog_box_3d_debug(str,str,num,num)', 'hood_mission_success()', 'breakdown_hood_mission()', 'initialize_parameters_and_checkpoints()',
-                 'place_cop_cars()', 'place_curator()', 'approaching_curator()', 'reached_mission_location()', 'wait_until_props_are_removed()', '#466d1dc1'},
+                 'place_cop_cars()', 'place_cops()', 'place_curator()', 'approaching_curator()', 'reached_mission_location()', 'wait_until_props_are_removed()', '#466d1dc1'},
            'csi_manager': {'#b14c1587'}, 'entity_utility_main': {'ai_wait_go_away(entity)'}}
-ADDED = {CLS: {'pt7_params_init(pretty_theft_7_museum)', 'pt7_far_from_start()', 'pt7_go_to_start()', 'pt7_marker_off()', '#a71ae5a0', 'pt7_hint()', 'pt7_props_away()', 'spidey_dead()'}, 'csi_manager': {'#3bd33e16', 'csi_tutorial()'}}
+ADDED = {CLS: {'pt7_params_init(pretty_theft_7_museum)', 'pt7_far_from_start()', 'pt7_go_to_start()', 'pt7_marker_off()', 'pt7_friend(entity)', '#a71ae5a0', 'pt7_hint()', 'pt7_props_away()', 'spidey_dead()'}, 'csi_manager': {'#3bd33e16', 'csi_tutorial()'}}
 
 
 print('== pack'); key = sh(NAME); data = rd(d + '/%s.PCPACK' % NAME); tpl = rd(V.TEMPLATE)
@@ -48,6 +48,15 @@ upd = '\n'.join(B[('csi_manager', 'update_csi()')]); check('set_save_tracking' n
 ct = B[(CLS, CLS + '(num)')]; check(sum('wait_until_props_are_removed()' in l for l in ct) == 1 and sum('spidey_dead()' in l for l in ct) == 1, 'constructor: only the abandon branch waits for the props directly; hero death is watched')
 ct1 = ' '.join(re.sub(r'\s+', ' ', re.sub(r'\s;.*', '', l)).strip(' +') for l in ct)
 check(re.search(r'PSH sdr\(%s, 128\) PSH\.12 popo\(116\) BSL global::get_zone\(vector3d\) POP gv\(612, 0\) BSR sfr\(%s, hood_mission_success\(\)\)' % (CLS, CLS), ct1), 'rating zone is read from the museum point (N05 = zone 7) right before the win window')
+pc = '\n'.join(B[(CLS, 'place_cops()')]); fr = '\n'.join(B[(CLS, '#%08x' % sh('pt7_friend(entity)'))]); fh = '#%08x' % sh('pt7_friend(entity)')
+check(pc.count(fh) == 2 and pc.index('set_team') < pc.index(fh) < pc.index('+WF') < pc.index('look_at_spidey') < pc.rindex(fh) and re.search(r'"SD_POI_VALUE"\n +PSH_NUM +2\.0', fr)
+      and re.search(r'PSH_NUM +0\.0\n +\+BSL +entity_tracker::set_mini_map_active', fr) is not None, 'guards: enemy marker off right after the spawn and once more when the behaviour script has made it')
+REL = os.path.expanduser('~/.cache/claude-tools/sm3-exp/f2-story/work/all/pretty_theft_5_lost.sxa')
+r5 = funcs(REL); cs = lambda t, f: norm(t[('csi_manager', f)])[1:]
+strip = lambda q: [x for x in q if x.strip()]
+hb = lambda t, o: [re.sub(r'.*(bring_up_3d_dialog\(|csi_tutorial\(\)|#3bd33e16).*', r'\1', x) for x in t[(o, 'hood_mission_success()')] if re.search(r'bring_up_3d_dialog\(|csi_tutorial\(\)|#3bd33e16', x)]
+check(all(strip(cs(B, f)) == strip(cs(r5, f)) for f in ('csi_tutorial()', '#3bd33e16')) and hb(B, CLS)[:3] == hb(r5, '_pretty_theft_5_lost')[:3],
+      'rating windows as in release PT5: the win window, then csi_tutorial (title 636) once per save; order %s' % hb(B, CLS))
 two = []                                      # the engine puts text n at row n and does not count wrapped rows
 for k, v in B.items():
     n = 0

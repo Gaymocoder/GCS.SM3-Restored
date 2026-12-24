@@ -48,7 +48,7 @@ def decode(raw):
 print('== pack'); pk = rd('%s/%s.PCPACK' % (D, N)); r = recs(pk); k = sh(N); s = rd(SX)
 check(set(r) == {(13, k), (54, k)}, 'two records (script, empty APKF) with the key string_hash(name) = 0x%08x' % k)
 check(r.get((13, k)) == s, 'script record = the built script, sha1 %s' % hashlib.sha1(s).hexdigest()); check(len(pk) % 4096 == 0, 'size %d' % len(pk))
-n0 = decode(rd(C + '/sm3-exp/pt10/conv_14df428b.sx')); check(decode(s) == n0 + 15, 'independent parser decodes %d functions (%d converted + 15 new)' % (decode(s), n0))
+n0 = decode(rd(C + '/sm3-exp/pt10/conv_14df428b.sx')); check(decode(s) == n0 + 17, 'independent parser decodes %d functions (%d converted + 17 new)' % (decode(s), n0))
 with tempfile.TemporaryDirectory() as td:
     f = lambda x: os.path.join(td, x)
     sx('dis', SX, '-o', f('a.sxa')); sx('asm', f('a.sxa'), '-o', f('b.sx')); check(rd(f('b.sx')) == s, 'dis -> asm is byte-identical')

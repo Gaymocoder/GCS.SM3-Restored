@@ -28,7 +28,7 @@ def functions(src):
 # script callees: bytes of arguments (this included), bytes returned; read from the listing (parms= and the RETS / DUP of each body)
 RET = {'distance2d(vector3d,vector3d)': (24, 4), 'puppet_play_anim(entity,str,num,num,num)': (20, 4), 'puppet_stop(entity)': (4, 0), 'mission_events(num)': (4, 0),
        'deactivate_maintain_distance_from_player()': (4, 0), 'pt10_start()': (0, 0), 'pt10_arrival()': (0, 0), 'pt10_lights_anim(str)': (4, 0),
-       'pt10_lights_stop()': (0, 0), 'pt10_boss_cheer()': (0, 0), 'pt10_cut(vector3d,vector3d)': (24, 0), 'pt10_hero_to(vector3d)': (12, 0),
+       'pt10_lights_stop()': (0, 0), 'pt10_boss_cheer()': (0, 0), 'pt10_boss_back()': (0, 0), 'pt10_boss_shot()': (0, 0), 'pt10_cut(vector3d,vector3d)': (24, 0), 'pt10_hero_to(vector3d)': (12, 0),
        'pt10_controls(num)': (4, 0), 'pt10_watch()': (0, 0), 'set_hood_gang()': (0, 0), 'pt10_scene_off()': (0, 0), 'pt10_abort()': (0, 0),
        'pt10_count()': (0, 0), 'pt10_anyone_alive()': (0, 4)}
 
@@ -57,9 +57,25 @@ def main():
     print('== sight lines')
     up = lambda p, d: (p[0], p[1] + d, p[2])
     for n, a, b in [('shot 1 -> boss', P.CAM1, up(P.BOSS, .6)), ('shot 1 -> car', P.CAM1, up(P.CAR, .8)), ('shot 2 -> hero', P.CAM2, up(P.HERO, .6)), ('shot 2 -> boss', P.CAM2, up(P.BOSS, .6)),
-                    ('shot 3 -> boss', P.CAM3, up(P.BOSS, .6)), ('chase -> hero', P.CHASE, up(P.HERO, .6))] + [('hero -> light %d' % i, up(P.HERO, .6), up(p, .6)) for i, p in enumerate(P.LIGHTS)]:
+                    ('chase -> hero', P.CHASE, up(P.HERO, .6))] + [('hero -> light %d' % i, up(P.HERO, .6), up(p, .6)) for i, p in enumerate(P.LIGHTS)]:
         check(not g.seg(a, b), '%s free' % n)
-    q = [P.BOSS, P.HERO] + P.LIGHTS; import itertools, math
+    import itertools, math
+    print('== shot 3')
+    add = lambda p, q: tuple(a + b for a, b in zip(p, q))
+    def ray(c, deg, n=60.0):
+        h = g.seg(c, (c[0] + n * math.cos(math.radians(deg)), c[1], c[2] + n * math.sin(math.radians(deg)))); return n if h is None else h[0] * n
+    def shot(cam, aim):
+        v = math.degrees(math.atan2(aim[2] - cam[2], aim[0] - cam[0]))
+        car = math.hypot(max(abs(cam[0] - P.CAR[0]) - 1.1, 0), max(abs(cam[2] - P.CAR[2]) - 2.7, 0))
+        return g.seg(cam, aim) is None, min(ray(cam, a, 5.0) for a in range(0, 360, 15)), [round(ray(cam, v + a), 1) for a in (-30, -20, -10, 0, 10, 20, 30)], car
+    c, t = add(P.BOSS, P.OFF3), add(P.BOSS, P.AIM3); free, room, depth, car = shot(c, t); f = g.floor(*c)
+    print('        camera %s, picture depth at -30..30 degrees: %s m; v1: %s' % (tuple(round(x, 2) for x in c), depth, shot((-1492.0, 1.7, 336.6), (-1488.5, 1.5, 338.5))[2]))
+    check(free and room > 1.5 and car > 1.5, 'camera -> boss free, %.1f m of room around the camera, %.1f m to the car' % (room, car))
+    check(f is not None and c[1] - f > 1.4, 'camera %.2f m above the floor' % (c[1] - f)); check(sum(d > 20 for d in depth) >= 3, 'open street in at least 3 of 7 directions')
+    off = [(x, z) for x in range(-1496, -1487) for z in range(334, 341) for s in [shot(add((x, 1.0, z), P.OFF3), add((x, 1.0, z), P.AIM3))] if not s[0] or s[1] < 0.5 or s[3] < 0.3]
+    near = [q for q in off if q[0] >= -1489 and q[1] <= 336]      # by the porch at z 328..333; the hero is on the other side, she does not walk there
+    check(off == near, 'the same if she is not back at her place, x -1496..-1488, z 334..340 (bad only by the porch behind her: %s)' % near)
+    q = [P.BOSS, P.HERO] + P.LIGHTS
     d = min((math.dist(a, b), i, j) for (i, a), (j, b) in itertools.combinations(enumerate(q), 2)); check(d[0] > 1.8, 'nearest two characters: %.1f m' % d[0])
     d = min(math.hypot(max(abs(p[0] - P.CAR[0]) - 1.1, 0), max(abs(p[2] - P.CAR[2]) - 2.7, 0)) for p in q); check(d > 0.5, 'nearest character to the car body (2.2 x 5.4 m assumed): %.1f m' % d)
     print('RESULT: %s' % ('ALL OK' if not bad else '%d FAILED' % bad)); sys.exit(bool(bad))

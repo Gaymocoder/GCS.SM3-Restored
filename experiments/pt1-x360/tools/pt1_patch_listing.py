@@ -14,7 +14,7 @@ COP_FACES = ['[0.500615, 0.0, -0.86567]', '[-0.447456, 0.0, -0.894306]']
 OWNER, OWNER_FACE = '[-1051.8842, 1.009651, 585.7302]', '[0.139124, 0.0, 0.990275]'
 SKIP_POS = '[-1051.0188, 1.009651, 589.2488]'         # near the owner, for the debug-menu entry only
 WALK_END = '[-1050.3948, 1.009651, 587.50446]'        # last point of the release walk of the second policeman
-CAPTION, HINT_TITLE, HINT = 1288, 1355, 1416          # 1416: red marks on the radar lead to hideouts, the sense of the X360 line
+TITLE, CAPTION, HINT_TITLE, HINT = 356, 1288, 1355, 1416          # 1416: red marks on the radar lead to hideouts, the sense of the X360 line
 
 M = '_pretty_theft_1_burglary'
 log = []
@@ -114,7 +114,7 @@ edit(C, ['"MISSION ACCOMPLISHED"', '"You like, so totally rock."', 'PSH_NL', 'SF
 # --- mission functions -------------------------------------------------------------------------------------------------
 edit('initialize_parameters_and_checkpoints()', ['SDR(0x13, 0x94)', 'setup_mission_instance_parameters'], ['   +BSR            ' + sfr('pt1_local_params_init()')], 'parameters from the script')
 edit('begin_mission()', ['"PRETTY_THEFT_1_BURGLARY"', '"Follow the police car', 'PSH_NL', 'SFR(0x13, 0x67)', 'SPA.0          -4'],
-     ['   +PSH_NL         [%d.0, %d.0]' % (CAPTION, CAPTION), '   +BSR            ' + sfr('pt1_dialog(num,num)')], 'debug dialog -> text %d' % CAPTION)
+     ['   +PSH_NL         [%d.0, %d.0]' % (TITLE, CAPTION), '   +BSR            ' + sfr('pt1_dialog(num,num)')], 'debug dialog -> title %d (short: 1288 does not fit in the title line), text %d' % (TITLE, CAPTION))
 edit('begin_mission()', ['SFR(0x13, 0x6d)', 'SPA.0          -4'], ['   +BST.0          SFR(0x13, 0x6d)', '    SPA.0          -4', '   +BST            ' + sfr('pt1_chase_voice()'), '    SPA            -4'], 'voice GG1_G02A_004A_SPID 4 s after the start')
 edit('begin_mission()', ['SDR(0x13, 0x94)', 'popo(96)', 'popo(8)'], ['   +PSH_NL         ' + CAR_POS], 'clear_traffic point = constant')
 edit('begin_mission()', ['SDR(0x13, 0x94)', 'popo(160)', 'PSH_NUM.4      3.0'],
@@ -142,6 +142,24 @@ edit('police_reached_mission_area()', ['SDR(0x13, 0x80)', 'PSH_NUM.4      0.0', 
 s, e = X.func(M, 'police_reached_mission_area()')
 r = [i for i in range(s, e) if X.L[i].split()[:1] == ['RET.0']]; assert len(r) == 1
 X.L.insert(r[0], '@Lover:')
+# --- marker: the car while it drives, the owner from its arrival until the talk ---------------------------------------------
+CARE, OWNER_E, FLAG = 'SDR(0x13, 0x80)', 'SDR(0x13, 0x8c)', 'SDR(0x13, 0x7c)'       # FLAG: 1 until the hero has reached the owner
+add('pt1_mark_off(entity)', 4, ['   +PSH            sp(-4)', '   +BSL            entity::is_valid()', '    BF             @Lnone', '   +PSH            sp(-4)',
+    '   +BSL            global::entity_has_entity_tracker(entity)', '    BF             @Lnone'] + sum((['   +PSH            sp(-4)', '   +BSL            global::entity_get_entity_tracker(entity)',
+    '    PSH_NUM        0.0', '   +BSL            entity_tracker::%s(num)' % f] for f in ('set_poi_active', 'set_mini_map_active')), []) + ['@Lnone:', '    RETS           -4'])
+add('pt1_mark_owner()', 0, ['   +PSH            ' + FLAG, '    EQ_K           1.0', '    BF             @Lnone', '   +PSH            ' + OWNER_E, '   +BSL            entity::is_valid()', '    BF             @Lnone',
+    '   +PSH            ' + OWNER_E, '   +BSL            global::create_entity_tracker(entity)'] + sum((['   +PSH            sp(-4)', '    PSH_NUM        1.0', '   +BSL            entity_tracker::%s(num)' % f]
+    for f in ('set_poi_icon', 'set_poi_show_distance_info', 'set_poi_active', 'set_mini_map_active')), []) + ['    SPA            -4', '@Lnone:', '    RET'])
+OFF = lambda *who: sum((['   +PSH            ' + w, '   +BSR            ' + sfr('pt1_mark_off(entity)')] for w in who), [])
+TR = ['SDR(0x13, 0x84)', 'PSH_NUM.4      0.0', 'set_poi_active(num)']
+edit('police_reached_mission_area()', TR, OFF(CARE), 'marker of the car off, on the radar too (the X360 script left it there)')
+edit('police_reached_mission_area()', ['SFR(0x13, 0x78)'], ['   +BSR            ' + sfr('pt1_mark_owner()'), '   +BSR.0          SFR(0x13, 0x78)'], 'marker on the owner')
+edit('reached_mission_location()', TR, OFF(CARE), 'marker of the car off, on the radar too')
+edit('reached_mission_location()', ['PSH_NUM.4      0.0', 'POP.4          SDR(0x13, 0x7c)'], ['   +PSH_NUM.4      0.0', '    POP.4          SDR(0x13, 0x7c)'] + OFF(OWNER_E), 'marker of the owner off at the talk')
+for f in ('hood_mission_abandon()', 'hood_mission_failure()'):
+    edit(f, ['SDR(0x13, 0x34)', 'SFR(0x13, 0x5b)'], OFF(CARE, OWNER_E) + ['   +PSH.4          SDR(0x13, 0x34)', '   +BSR.0          SFR(0x13, 0x5b)'], 'both markers off')
+edit(C, ['SFR(0x13, 0x61)', 'SFR(0x13, 0x62)'], sum((['   +PSH_NUM        0.0', '    POP            ' + w] for w in (CARE, OWNER_E)), []) + ['   +BSR.0          SFR(0x13, 0x61)', '   +BSR.0          SFR(0x13, 0x62)'],
+     'no car and no owner yet: an early end must not read an unset entity')
 edit('wait_until_props_are_removed()', ['PSH_NUM.4      0.5', 'delay(num)'], ['   +PSH            SDR(0x13, 0x34)', '   +BSR.0          SFR(0x13, 0x5b)', '   +PSH_NUM        0.5', '   +BSL            global::delay(num)'],
      'SHUT_DOWN_SPAWNER is repeated, so a late entity gets it too')
 Z = ['reads as zero', 'sp(-8)', 'ADD.4', 'write dropped']
