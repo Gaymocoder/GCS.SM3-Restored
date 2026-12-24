@@ -300,6 +300,8 @@ else:
     code += FOR('u', I, CNT, CALL('br_free()')) + CALL('br_timer_on()') + '+PSH_NUM %.1f\nPOP %s\n+PSH_NUM %.1f\nPOP %s\n+PSH_NUM %.1f\nPOP %s\n' % (par['seconds'] - 20, T20, par['seconds'] - 30, T30, par['seconds'] - 35, T35) + stage(2)
     every = CALL('br6_cops()') + GUARD % '@Lend' + CALL('br_scan()') + CALL('br_walk()') + CALL('br6_cars()')
     code += '@Lloop:\n' + GUARD % '@Lend' + every + CALL('br_time()') + '+PSH %s\nGT_K 0.1\nBF @Ltime\n' % TIME + CALL('br6_waves()') + '+PSH %s\nLNT\nBF @Lsaid\n+PSH %s\nLT_K 45.0\nBF @Lsaid\n' % (SAID, TIME) + SETV(SAID, 1) + say('+PSH %s\n' % copy(1), 'CE6_G05A_001A_COP1') + '@Lsaid:\n' + TICK + '+BRA @Lloop\n@Ltime:\n' + stage(3) + CALL('br_timer_off()')
+    # help is here: the two policemen get their full health back. X360 leaves them mortal until the last man is down, and so do we (guard_died stays subscribed)
+    code += ''.join('+PSH %s\n+BSL entity::is_valid()\nBF @Lfull%d\n' % (copy(i), i) + HP(copy(i), par['cop_hp']) + '@Lfull%d:\n' % i for i in (0, 1))
     code += ('+PSH_NUM 1.0\n' + CALL('br6_car(num)') + WAITS(.5)) * 3 + CALL('br6_cops()') + GUARD % '@Lend' + say('+PSH %s\n' % copy(1), 'CE6_G05A_002A_COP1') + text(1271) + SETV(LEFT, 0)
     # until nobody of the gang is left; 180 s at most, the police is here anyway
     code += '@Lrest:\n' + GUARD % '@Lend' + every + ADDT(LEFT, .1) + '+PSH %s\nLT_K 180.0\nBF @Lwin\n+PSH %s\nLT_K 5.0\nLNT\nBF @Lmore\n+PSH %s\nBF @Lwin\n@Lmore:\n' % (LEFT, LEFT, ALIVE) + TICK + '+BRA @Lrest\n@Lwin:\n' + stage(4) + CALL('br6_cops()') + GUARD % '@Lend' + say(HERO, 'CE6_G06A_005A_SPID') + '+PSH_NUM 2.0\nPOP gv(304, 1)\n+PSH_NUM 2.0\nPOP gv(296, 1)\n' + WON + '@Lend:\nRETS -4'

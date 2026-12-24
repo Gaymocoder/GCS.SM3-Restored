@@ -34,6 +34,7 @@ ss = '\n'.join(norm(B[('goal_tracker', 'show_score()')])[1:]); check(re.match(r'
 clean = json.load(open(R + '/%s.sxa.slots.json' % M))['CLEAN']; aw = '\n'.join(norm(B[('entity_utility_main', 'ai_wait_go_away(entity)')])); cl = '\n'.join(norm(B[(CLS, 'br_clean()')])[1:])
 check(re.search(r' +PSH_IM +pair\(-8, 28\)\n +LNT\n@\d+:\n +BF2 +(@\d+)\n +POP\n +PSH +sdr\(%s, %d\)\n +LNT\n\1:\n +BF ' % (CLS, clean), aw) and re.match(r' +\+?PSH +sdr\(%s, %d\)\n +LNT\n +BF +@\d+\n +\+?PSH_NUM +1\.0\n +POP +sdr\(%s, %d\)\n' % (CLS, clean, CLS, clean), cl), 'ai_wait_go_away ends by the flag that br_clean sets before anything else')
 g = lambda f: '\n'.join(norm(B[(CLS, f)])); live = {k for r in (CLS + '(num)', DTOR) for k in reach(B, (CLS, r))} & set(B); txt = {k: '\n'.join(B[k]) for k in live}
+if not BR2: check(len(re.findall(r'"(?:MAX_)?HIT_POINTS"\n +PSH_NUM +%.1f\n' % par['cop_hp'], g('mission_events(num)'))) == 8, 'both policemen: %d HP at the start and again when the timer is over' % par['cop_hp'])
 own = '\n'.join(txt[k] for k in live if k[0] == CLS and (k in ch or k in added)); print('      functions reachable: %d' % len(live))
 check(all(x not in own for x in ('setup_mission_instance_parameters', 'wait_for_mission_district', '_debug(', 'freeze_hero', 'is_far', 'enable_controls')), 'own code: no parameter native, no wait for a district, no debug window, no freeze_hero')
 stub = [k for k in live if '[STUB]' in re.search(r'^\.func \S+ %s [^\n]*' % re.escape(k[1]), open(R + '/%s_conv.sxa' % M).read() + '\n.func 0 %s \n' % k[1], re.M).group(0) and k not in ch]
