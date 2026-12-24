@@ -12,7 +12,7 @@ from hashdict import sh
 M, G, X = '_pretty_theft_8_mirror', 'goal_tracker', 'taxi'
 T = open(sys.argv[1], encoding='utf-8').read()
 NEW = ['pt8_params_init(pretty_theft_8_mirror)', 'pt8_go_to_start()', 'pt8_down(num)', 'pt8_guards()', 'pt8_guard(num)', 'pt8_wake()', 'pt8_look(num)', 'pt8_at_inner_door()',
-       'pt8_at_outer_door()', 'pt8_in_hideout()', 'pt8_door(vector3d,vector3d)', 'pt8_doors()', 'pt8_finish()', 'pt8_props_left()', 'pt8_right_statue()']
+       'pt8_at_outer_door()', 'pt8_near_outer_door()', 'pt8_in_hideout()', 'pt8_door(vector3d,vector3d)', 'pt8_doors()', 'pt8_finish()', 'pt8_props_left()', 'pt8_right_statue()']
 for n in NEW: T = T.replace('#%08x' % sh(n), n)
 F, ob, cur = {}, None, None
 for l in T.split('\n'):
@@ -26,7 +26,7 @@ for l in T.split('\n'):
 assert all((M, n) in F for n in NEW)
 STUB = {'initialize_parameters_and_checkpoints()'} & set() | {'hood_mission_success()', 'award_points(num)', 'puppet_start(entity)', 'set_hood_gang()', '#3b2c6fad', 'camera_reset_to_defaults()', 'enable_controls(num)'}
 SZ = dict(K.SIZE, pretty_theft_8_mirror=4)
-RETV = {'distance2d(vector3d,vector3d)': 1, 'pt8_at_inner_door()': 1, 'pt8_at_outer_door()': 1, 'pt8_in_hideout()': 1, 'pt8_props_left()': 1, 'get_pedestrian(num,str)': 1, 'spawn_it(entity,vector3d,vector3d,num)': 1, 'puppet_start(entity)': 1, 'dialog_box_3d_debug(str,str,num,num)': 1, 'abandonment_check(vector3d,num,num)': 0, 'taxi()': 0}
+RETV = {'distance2d(vector3d,vector3d)': 1, 'pt8_at_inner_door()': 1, 'pt8_at_outer_door()': 1, 'pt8_near_outer_door()': 1, 'pt8_in_hideout()': 1, 'pt8_props_left()': 1, 'get_pedestrian(num,str)': 1, 'spawn_it(entity,vector3d,vector3d,num)': 1, 'puppet_start(entity)': 1, 'dialog_box_3d_debug(str,str,num,num)': 1, 'abandonment_check(vector3d,num,num)': 0, 'taxi()': 0}
 DEAD, STAGE, WARN, PICK, PUT, SHUT = 'psig(0x61e2ac73)', 'psig(0x810162ef)', 'psig(0xf7a62a1c)', 'psig(0xa32b5f14)', 'psig(0xa0b12550)', 'psig(0x085848ba)'
 NAT = K.Natives(); b = lambda x: 1.0 if x else 0.0
 words = lambda sig: sum(SZ[x] for x in sig[sig.index('(') + 1:-1].split(',')) // 4 if not sig.endswith('()') else 0
@@ -187,7 +187,7 @@ class World:
                 if f == 'is_district_loaded(uint)': s.append(b(self.loaded(arg[0]))); continue
                 if f == 'is_blackscreen()': s.append(b(self.black)); continue
                 if f == 'ai_is_carrying()': s.append(b(self.carry)); continue
-                if f == 'create_entity(str,str)': s.append(Ent(arg[1])); continue
+                if f == 'create_entity(str,str)': e = Ent(arg[1]); e.seen = 1.0; self.made = getattr(self, 'made', []) + [e]; s.append(e); continue
                 if f == 'get_member_for_linking(str)': s.append(e); continue
                 if f == 'delay(num)':
                     for _ in range(int(arg[0] * 10)): yield
@@ -202,6 +202,9 @@ class World:
                 elif f == 'ai_carry_pickup(entity)': self.carry = arg[1]; self.trail.append('again ' + arg[1].kind)
                 elif f in ('set_rel_position(vector3d)',): e.pos = arg[1:4]
                 elif f == 'set_inode_param_int(str,str,num)' and arg[1] == 'carry': e.ino[arg[2]] = arg[3]
+                elif f == 'set_visible(num)': e.seen = arg[1]
+                elif f == 'set_spidey_sense_glow_color(vector3d)': e.glow = arg[1:4]
+                elif f == 'set_detectable(num)': e.found = arg[1]
                 elif f == 'set_invulnerable(num)': e.hard = arg[1]
                 elif f == 'save_checkpoint(vector3d,vector3d,num)': self.saved = arg[:3]; self.trail.append('saved')
                 elif f == 'set_immobile(num)': e.fixed = arg[1]
@@ -286,7 +289,12 @@ case('start: hero in the hideout, 5 enemies, 11 statues, window %s' % w.log, [('
 leave(w); case('the door stays closed during the fight', [('pos', w.hero.pos[2] < 380)])
 w = World(); fight(w); case('fight won: both windows %s' % w.log, [('order', w.names() == [INTRO, WHICH, HINT])])
 w.pick(6); leave(w); case('door out with the statue', [('street %s' % w.hero.pos, w.hero.pos[2] > 380.2), ('carried', w.carry is w.s[176]), ('screen', not w.black)])
-enter(w); case('door in', [('inside', w.hero.pos[2] < 380)])
+enter(w); case('a step back right after the way out: the door does not take him in', [('outside', w.hero.pos[2] > 380.2)])
+w.walk(-857.7, 1.0, 386.0); enter(w); case('5 m away and back: still closed', [('outside', w.hero.pos[2] > 380.2)])
+w.walk(-857.7, 1.0, 387.5); enter(w); case('6.6 m away and back: door in', [('inside', w.hero.pos[2] < 380)])
+leave(w); w.walk(-866.0, 1.0, 382.0); enter(w); case('out again, away along the wall and back: door in', [('inside', w.hero.pos[2] < 380)])
+w = World(); fight(w); case('ten cubes on the fakes are hidden', [('10', len(w.made) == 10), ('hidden', all(x.seen == 0 for x in w.made))])
+case('all statues glow yellow in the spidey sense after the fight', [('11', all(getattr(w.s[152 + 4 * i], 'glow', 0) == [1.0, 1.0, 0.0] and w.s[152 + 4 * i].found == 1 for i in range(11)))])
 w = World(); fight(w); carry(w, 6); w.go(20); case('the right statue at once %s' % w.log, END(w, WIN, [('no mistakes', w.names() == [INTRO, WHICH, HINT] + WIN), ('replica = right look', w.peds['replica'][0].look == w.s[176].look), ('curator', len(w.peds['curator']) == 1)]))
 w = World(lose_carried='silent'); fight(w); carry(w, 6); w.go(20); case('the move takes the statue away: it is given back %s' % [x for x in w.trail if 'again' in x], END(w, WIN, [('given back', 'again statue6' in w.trail)]))
 w = World(); fight(w); seen = []

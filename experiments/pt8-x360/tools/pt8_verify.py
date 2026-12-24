@@ -17,7 +17,7 @@ CHANGED = {CLS: {CLS + '(num)', '#ad4fb6c1', '#40028a8d', '#74defbca', '#fd7df7c
                  'hood_mission_success()', 'initialize_parameters_and_checkpoints()', 'place_museum_curator()', 'place_statues()', 'returned_to_hideout()', 'safe_to_leave(num)', 'taxi_complete(num)',
                  'activate_abandonment_check(vector3d,num,num)', 'thugs_defeated()', 'wait_until_props_are_removed()'},
            'csi_manager': {'#b14c1587'}, 'entity_utility_main': {'ai_wait_go_away(entity)'}, 'goal_tracker': {'show_score()'}, 'taxi': {'taxi_complete()', 'safe_to_put_down()'}}
-ADDED = {CLS: {'pt8_params_init(pretty_theft_8_mirror)', 'pt8_go_to_start()', 'pt8_down(num)', 'pt8_guards()', 'pt8_guard(num)', 'pt8_wake()', 'pt8_look(num)', 'pt8_at_inner_door()', 'pt8_at_outer_door()',
+ADDED = {CLS: {'pt8_params_init(pretty_theft_8_mirror)', 'pt8_go_to_start()', 'pt8_down(num)', 'pt8_guards()', 'pt8_guard(num)', 'pt8_wake()', 'pt8_look(num)', 'pt8_at_inner_door()', 'pt8_at_outer_door()', 'pt8_near_outer_door()',
                'pt8_in_hideout()', 'pt8_door(vector3d,vector3d)', 'pt8_doors()', 'pt8_finish()', 'pt8_props_left()', 'pt8_right_statue()', '#a71ae5a0', 'spidey_dead()'}, 'csi_manager': {'#3bd33e16', 'csi_tutorial()'}}
 hx = lambda s: {(o, f if f.startswith('#') else '#%08x' % sh(f)) for o, f in s}
 

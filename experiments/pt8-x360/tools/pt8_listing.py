@@ -77,6 +77,7 @@ HASH = '   +PSH_STR        "%s"\n   +BSL            global::to_string_hash(str)\
 RUN = '   +PSH            gv(44, 0)\n    EQ_K           1.0\n    BF             %s\n'
 # new words at the end of the main object (332 -> 388 B)
 GONE, DIED, DARK, FREE, HELD, REPL, REPGA, BUSY, DOWN = 332, 336, 340, 344, 348, 352, 356, 360, 364
+ARMED = DOWN + 4 * 5            # the outer door works; cleared by the way out, set again when the hero is about 6 m away from it
 SIZE = DOWN + 4 * 5 + 4
 once('.object %s parent=-1 data=332 ' % MAIN, '.object %s parent=-1 data=%d ' % (MAIN, SIZE), 'main object size')
 
@@ -95,7 +96,7 @@ setbody('initialize_parameters_and_checkpoints()', '   +PSH            %s\n   +B
 
 # ---- S, E: the constructor
 OUT, IN = (par['street']['pos'], par['street']['facing']), (par['start']['pos'], par['start']['facing'])
-setbody(MAIN + '(num)', ''.join(SET(x, 0) for x in (4, 88, 92, 296, GONE, DIED, FREE, HELD, BUSY) + tuple(DOWN + 4 * i for i in range(5))) + SET(DARK, 1) + '''   +PSH            obj(eu_go_away)
+setbody(MAIN + '(num)', ''.join(SET(x, 0) for x in (4, 88, 92, 296, GONE, DIED, FREE, HELD, BUSY) + tuple(DOWN + 4 * i for i in range(5))) + SET(DARK, 1) + SET(ARMED, 1) + '''   +PSH            obj(eu_go_away)
     POP            %s
 ''' % S(REPGA) + CALL('initialize_hood_mission()') + CALL('set_hood_functions()') + '''   +BSL            global::hero()
     PSH            psig(0x61e2ac73)
@@ -255,7 +256,9 @@ LOOKS = '    PSH_STR        "%s"\n    PSH_NL         [0.0, 0.0, 0.0, 0.0, 0.0, 0
 fk = [i for i in range(11) if i != RIGHT]; b = ''
 for i in range(11): b += '   +PSH            sp(-4)\n    EQ_K           %.1f\n    BF             @Ln%d\n    PARE_L         sp(-4)\n    PSH            %s\n' % (i, i, S(152)) + LOOKS % (LOOK['right'] if i == RIGHT else LOOK['fakes'][fk.index(i) % 3]) + '    RETS           -4\n@Ln%d:\n' % i
 add_func(MAIN, '.func new pt8_look(num) parms=4 flags=0x9\n' + b + '    RETS           -4')
-edit('place_statues()', [('   +BSL            entity::set_distance_clip(num)\n   +PSH            sp(-4)\n', '   +BSL            entity::set_distance_clip(num)\n    PARE_L         sp(-4)\n    PSH            %s\n    PSH_NUM        1.0\n   +BSL            entity::set_invulnerable(num)\n   +PSH            sp(-4)\n' % S(152)), ('   +PSH            sp(-4)\n    PSH_NUM        6.0\n    NE\n', '   +PSH            sp(-4)\n   +BSR            %s\n   +PSH            sp(-4)\n    PSH_NUM        6.0\n    NE\n' % F('pt8_look(num)'))])
+# nullo carries the test cube of the engine: X360 left it visible on the heads of the ten fakes (and so gave the right one away). Hidden, as in every
+# release script; the yellow glow in the spidey sense is set on the statue itself by taxi.activate_taxi()
+edit('place_statues()', [('    PSH_NUM        1.0\n   +BSL            entity::set_visible(num)\n', '    PSH_NUM        0.0\n   +BSL            entity::set_visible(num)\n'), ('   +BSL            entity::set_distance_clip(num)\n   +PSH            sp(-4)\n', '   +BSL            entity::set_distance_clip(num)\n    PARE_L         sp(-4)\n    PSH            %s\n    PSH_NUM        1.0\n   +BSL            entity::set_invulnerable(num)\n   +PSH            sp(-4)\n' % S(152)), ('   +PSH            sp(-4)\n    PSH_NUM        6.0\n    NE\n', '   +PSH            sp(-4)\n   +BSR            %s\n   +PSH            sp(-4)\n    PSH_NUM        6.0\n    NE\n' % F('pt8_look(num)'))])
 
 # ---- C
 s, e = span(T, MAIN, 'place_museum_curator()'); t = T[s:e]; k = t.rindex('    RET\n')
@@ -330,6 +333,7 @@ def zone(name, conds):
     add_func(MAIN, t + '    RET')
 zone('pt8_at_inner_door()', [('x', 'GT_K', -859.3), ('x', 'LT_K', -856.1), ('z', 'GT_K', 378.7), ('y', 'LT_K', 3.0), ('z', 'LT_K', 380.2)])
 zone('pt8_at_outer_door()', [('x', 'GT_K', -859.3), ('x', 'LT_K', -856.1), ('z', 'GT_K', 380.2), ('y', 'LT_K', 3.0), ('z', 'LT_K', 381.6)])
+zone('pt8_near_outer_door()', [('x', 'GT_K', -863.7), ('x', 'LT_K', -851.7), ('z', 'LT_K', 387.0), ('y', 'LT_K', 7.0)])
 zone('pt8_in_hideout()', [('x', 'GT_K', -886.0), ('x', 'LT_K', -854.6), ('z', 'GT_K', 349.0), ('z', 'LT_K', 380.2), ('y', 'LT_K', 14.0), ('y', 'GT_K', -10.0)])
 STAT = '    PARE_L         sp(%d)\n    PSH            ' + S(152) + '\n'
 add_func(MAIN, '.func new pt8_door(vector3d,vector3d) parms=24 flags=0x9\n' + SET(BUSY, 1) + SET(DARK, 1) + '''   +BSL            global::hero()
@@ -377,7 +381,7 @@ add_func(MAIN, '.func new pt8_doors() parms=0 flags=0x9\n@Lagain:\n' + RUN % '@L
     BSR            %s
 @Lin:
     BF             @Louter
-''' % (S(FREE), F('pt8_at_inner_door()')) + GO(OUT) + CALL('#fd7df7cd') + '   +BRA            @Lnext\n@Louter:\n' + CALL('pt8_at_outer_door()') + '    BF             @Lnext\n' + GO(IN) + CALL('entered_hideout()') + '@Lnext:\n   +WF\n   +BRA            @Lagain\n@Lend:\n    RET')
+''' % (S(FREE), F('pt8_at_inner_door()')) + GO(OUT) + SET(ARMED, 0) + CALL('#fd7df7cd') + '   +BRA            @Lnext\n@Louter:\n   +PSH            %s\n    BF             @Lfar\n' % S(ARMED) + CALL('pt8_at_outer_door()') + '    BF             @Lnext\n' + GO(IN) + CALL('entered_hideout()') + '   +BRA            @Lnext\n@Lfar:\n' + CALL('pt8_near_outer_door()') + '    LNT\n    BF             @Lnext\n' + SET(ARMED, 1) + '@Lnext:\n   +WF\n   +BRA            @Lagain\n@Lend:\n    RET')
 
 # HELD > 0: a statue is carried, no abandonment check then, whatever the order of the pickup and of the late start of the check
 edit('activate_abandonment_check(vector3d,num,num)', [('    PSH            %s\n    EQ_K           1.0\n' % S(4), '    PSH            %s\n    EQ_K           1.0\n    BF2            @Lheld\n    POP\n    PSH            %s\n    EQ_K           0.0\n@Lheld:\n' % (S(4), S(HELD)))])

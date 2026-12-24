@@ -6,6 +6,39 @@ import os, sys; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from m20lib import *
 import env_light_conv as E
 ROT = range(0x34, 0x84, 0x10)
+# A third lamp layout (M20I04 and J08I01, X360 disc only): the head of the ENVIRONMENT is the release one, the lamp words 0x0C..0x5C stand in
+# the OLD order (E.OLD_TO_REL), the matrix and the resource hashes already stand at the release offsets. The three words between them are the
+# release +0x38, +0x3C, +0x40 and the word +0x6C is the junk that the release has at +0x44 (it is set only together with the junk at +0xB0, in both).
+# Read as a release lamp, the float 1.0 at +0x3C became an enum index: crash 0x7F3611 (24.12.2026).
+MID = {d: s for d, s in E.OLD_TO_REL.items() if d < 0x70}
+MID.update({0x38: 0x60, 0x3C: 0x64, 0x40: 0x68, 0x44: 0x6C}); MID.update({o: o for o in range(0x70, E.LIGHT, 4)})
+assert sorted(MID) == sorted(MID.values()) == list(range(0x0C, E.LIGHT, 4))
+FLOATS = [0x0C, 0x10, 0x14, 0x18, 0x1C, 0x20, 0x28, 0x2C, 0x30, 0x38, 0x48, 0x4C, 0x50, 0x58, 0x5C, 0x64, 0x68] + list(range(0x70, 0xA0, 4))
+
+def filled(b, p, offs): return all(b[p + o + 1:p + o + 4] == b'\xa1' * 3 for o in offs)
+
+def light(b, p):
+    """one lamp of either layout; the layout is told by where the byte fields with their A1 fill stand"""
+    rel, mid = filled(b, p, E.L_BYTES), filled(b, p, E.OLD_L_BYTES); assert rel != mid, ('lamp layout', hex(p))
+    if rel: return E.light_release(b, p)
+    out, n, q = E.light_release(b, p); r = bytearray(out)
+    for d, s in MID.items(): r[d:d + 4] = E.word(b, p + s, d in E.L_BYTES)
+    r[0x44:0x48] = r[0xB0:0xB4] = bytes(4)
+    return bytes(r), n, q
+
+def check_env(r):
+    """PC record: every lamp field in the range of the 2074 lamps of the release (what game.exe 0x7F3490 / 0x82FC20 read) -> list of faults"""
+    a, n = E.le32(r, 0x14), E.le32(r, 0x90); q = 0x16C + 0x104 * a + 48 * sum(E.le32(r, o + 4) for o in ROT) + 4 * n; bad = []
+    for i in range(n):
+        w = lambda o: E.le32(r, q + o); f = lambda o: struct.unpack_from('<f', r, q + o)[0]
+        if w(4) != E.BAD or w(8) != E.BAD: bad.append((i, 'name')); break
+        if w(0x0C) not in (0, 0x3F800000): bad.append((i, 'omni flag'))
+        if w(0x1C) != 0x3F800000: bad.append((i, 'alpha'))
+        bad += [(i, hex(o), hex(w(o))) for o in (0x3C, 0x40) if w(o) > 2] + [(i, hex(o), hex(w(o))) for o in (0xA4, 0xAC, 0xB4) if w(o)]
+        bad += [(i, hex(o), hex(w(o))) for o in E.L_BYTES if r[q + o] > (50 if o == 0x60 else 1)]           # 0x60: 0x32 in one release record
+        bad += [(i, hex(o), hex(w(o))) for o in FLOATS if w(o) & 0x7FFFFFFF and not 1e-14 < abs(f(o)) < 1.1e6]
+        q += E.LIGHT + E.name_pad(w(0))
+    return bad
 
 def convert_env(b, info=None):
     a, n = E.be32(b, 0x14), E.be32(b, 0x90); r = [E.be32(b, o + 4) for o in ROT]
@@ -14,7 +47,7 @@ def convert_env(b, info=None):
     q = 0x16C + 0x104 * a + 48 * sum(r) + 4 * n
     out += b''.join(b[o:o + 4][::-1] for o in range(0x16C, q, 4)); names = []; L = []
     for _ in range(n):
-        L.append(q); l, ln, q = E.light_release(b, q); out += l; names.append(ln)
+        L.append(q); l, ln, q = light(b, q); out += l; names.append(ln)
     t2 = [E.be32(b, o + 4) for o in E.T2]; e = q + 4 * sum(c * w for c, w in zip(t2, E.T2_WORDS))
     out += b''.join(b[o:o + 4][::-1] for o in range(q, e, 4))
     assert E.a16(e) == E.be32(b, 8), (hex(e), hex(E.be32(b, 8)))
@@ -46,10 +79,14 @@ if __name__ == '__main__':
             I = {}
             try: new = convert_env(ms, I)
             except AssertionError as e: st['refused %s' % str(e)[:30]] += 1; continue
-            r = equal(new, pc, I); k = 'with rotation keys' if sum(I['rot']) else 'without'
+            st['PC record out of range'] += bool(check_env(pc)); r = equal(new, pc, I); k = 'with rotation keys' if sum(I['rot']) else 'without'
             st[(k, 'equal' if not r else 'different')] += 1
             if r: w[(k, r)] += 1
     print(dict(st)); print('first differing word:', w.most_common(12))
-    X = records(SRC)[2]
-    for (t, h), b in X.items():
-        if t == 62: I = {}; n = convert_env(b, I); print(hex(h), len(b), '->', len(n), I['rot'], 'lights', I['n'])
+    for f in ('M20I04', 'J08I01'):
+        for (t, h), b in records(X360 + 'only_unpacked/%s.XEPACK' % f)[2].items():
+            if t != 62: continue
+            I = {}; n = convert_env(b, I); print(f, hex(h), len(b), '->', len(n), I['rot'], 'lights', I['n'], 'faults', check_env(n))
+            for p in I['lights']:
+                g = lambda o, k=1: ' '.join('%.3g' % v for v in struct.unpack_from('<%df' % k, n, p + o))
+                print('   %-26s point %s rgb %s x%s radii %s..%s cone %s at %s hashes %08x %08x' % (n[p + E.LIGHT:p + E.LIGHT + E.le32(n, p)].decode(), g(0x0C), g(0x10, 3), g(0x48), g(0x58), g(0x5C), g(0x64, 2), g(0x94, 3), E.le32(n, p + 0xA0), E.le32(n, p + 0xA8)))
