@@ -88,6 +88,15 @@ S['br9_bailbnds'] = dict(length=38.0, sound_event='BR9_BailBnds', stream='br9_ba
     shots=[dict(start=t, kind=k, subject=w, **({'from': [0, -1]} if t >= 27 else {'order': ['boss', 'heavy2'], 'other': 'boss'} if t == 10.3 else {})) for t, k, w in [(0, 'wide', 'boss'), (3.8, 'single', 'hero'), (6.4, 'two', 'boss'), (10.3, 'wide', 'heavy2'), (12.8, 'single', 'bondsman'), (15.5, 'two', 'bondsman'), (18.87, 'single', 'bondsman'), (21.33, 'single', 'boss'), (24.43, 'two', 'boss'), (27.0, 'wide', 'boss'), (31.95, 'single', 'hero'), (35.0, 'two', 'boss')]])
 
 SCORP = '62e5dbb7'
+def chain(actor, clips, end):
+    """clips of the whole body one right after another: (name, frames, times). compose.py lays a clip 10 frames over the one before; a later start would let the actor fall back into a human
+    stand between two rounds of a loop (Scorpion jerked up by 0.7 m every 1.6 s)"""
+    t, out = 0., []
+    for n, k, c in clips:
+        for _ in range(c):
+            if t < end: out.append(dict(actor=actor, start=round(t, 2), end=round(min(end, t+(k-10)/30), 2), what='clip', clip=n))
+            t += (k-10)/30
+    return out
 S['mc3_mpa_heypal'] = dict(length=10.3, sound_event='MC3_MPA_HeyPal', stream='mc3_mpa_heypal', origin=[3372.5, 67.81, 75.0], place='MC3I03', hulls=True, script='heypal', districts=['MC3I03'],
     origin_note='where the two stand on the last frame of mc09a_mndcntrl, so the cut from one scene to the other is an ordinary cut',
     place_note='Scorpion 3, laboratory, between mc09a_mndcntrl and the first fight (checkpoint_3). The words are lines 007 and 008 of group G01A of the voice pack voice_MC03_01, which is loaded only until this fight ends; line 009 ("follow me and die") leads out to the chase that comes next',
@@ -95,18 +104,17 @@ S['mc3_mpa_heypal'] = dict(length=10.3, sound_event='MC3_MPA_HeyPal', stream='mc
     baseline=dict(pack='STORY_SCORPION_3', sanm='mc09a_mndcntrl_08', cut='mc09a_mndcntrl', note='last shot of the scene before; the guards are left out'),
     actors=[dict(id='scorpion', skeleton=SCORP, track='scorp1_animroot', mark=[.95, 0, -1.24, -40], role='Scorpion, his mind is under the beam'), dict(id='hero', skeleton=HERO, track='hero', mark=[-.92, 0, .96, 140], role='Spider-Man in the mask')],
     lines=[('hero', 0.0, 2.42, 'Эй, приятель, я просто хочу помочь.', 'calm', 'palm forward, careful'), ('scorpion', 2.80, 9.75, 'Останови! Луч! Или мне придётся тебя убить!', 'angry', 'fights the beam, then gives up to it')],
-    actions=[dict(actor='scorpion', start=0, end=1.9, what='clip', clip='scidlrlx', to=57), dict(actor='scorpion', start=1.9, end=2.35, what='clip', clip='scidl2dizzy'), *[dict(actor='scorpion', start=2.35+1.1*k, end=3.45+1.1*k, what='clip', clip='scdizzy') for k in range(3)], dict(actor='scorpion', start=5.65, end=6.25, what='clip', clip='scdizzy2idl'),
-             *[dict(actor='scorpion', start=6.25+1.6*k, end=7.85+1.6*k, what='clip', clip='scidl') for k in range(3)], dict(actor='scorpion', start=8.3, end=9.8, what='point', target='hero'), dict(actor='scorpion', start=5.0, end=10.3, what='look', target='hero'),
+    actions=[*chain('scorpion', [('scidlrlx', 60, 1), ('scidl2dizzy', 13, 1), ('scdizzy', 33, 5), ('scdizzy2idl', 19, 1), ('scidl', 48, 4)], 10.3), dict(actor='scorpion', start=8.3, end=9.8, what='point', target='hero'), dict(actor='scorpion', start=5.0, end=10.3, what='look', target='hero'),
              dict(actor='hero', start=0, end=10.3, what='stand', target='scorpion'), dict(actor='hero', start=.5, end=2.6, what='offer', target='scorpion'), dict(actor='hero', start=4.6, what='nod', times=1), dict(actor='hero', start=7.6, what='shake', times=2)])
 S['mc3_mpa_mustkill'] = dict(length=7.2667, sound_event='MC3_MPA_MustKill', stream='mc3_mpa_mustkill', origin=[2430.0, 59.07, 1490.0], place='G09', hulls=True, script='mustkill', districts=['G09'],
     place_note='Scorpion 3, the square under the mind control antennas, after the view of the antennas and before the third fight (checkpoint_6). Lines 010 and 011 of G01A follow 009, where Scorpion says that he will guard the antenna: here he does. The sound is a stream, so the voice pack of the first part is not needed',
     replaces='nothing: the release starts the fight right after CAM_MC3_Antennae',
     baseline=dict(pack='STORY_SCORPION_3', sanm='mc09a_mndcntrl_08', cut='mc09a_mndcntrl', note='the same two actors in the laboratory; the guards are left out'),
-    actors=[dict(id='scorpion', skeleton=SCORP, track='scorp1_animroot', mark=[-2.0, 0, 0, 90], role='Scorpion, his mind is under the beam'), dict(id='hero', skeleton=HERO, track='hero', mark=[2.0, 0, 0, -90], role='Spider-Man in the mask')],
+    actors=[dict(id='scorpion', skeleton=SCORP, track='scorp1_animroot', mark=[-1.5, 0, 0, 90], role='Scorpion, his mind is under the beam'), dict(id='hero', skeleton=HERO, track='hero', mark=[1.5, 0, 0, -90], role='Spider-Man in the mask')],
     lines=[('scorpion', 0.10, 4.10, 'Должен убить Человека-паука.', 'angry', 'like a machine'), ('hero', 4.60, 7.0, 'Извини, но на мне это не сработает.', 'calm', 'dry')],
-    actions=[*[dict(actor='scorpion', start=1.1*k, end=1.1+1.1*k, what='clip', clip='scdizzy') for k in range(2)], dict(actor='scorpion', start=2.2, end=2.8, what='clip', clip='scdizzy2idl'), *[dict(actor='scorpion', start=2.8+1.6*k, end=4.4+1.6*k, what='clip', clip='scidl') for k in range(3)], dict(actor='scorpion', start=2.2, end=7.2, what='look', target='hero'),
+    actions=[*chain('scorpion', [('scdizzy', 33, 3), ('scdizzy2idl', 19, 1), ('scidl', 48, 4)], 7.26), dict(actor='scorpion', start=2.2, end=7.2, what='look', target='hero'),
              dict(actor='hero', start=0, end=7.2, what='stand', target='scorpion'), dict(actor='hero', start=4.8, what='shake', times=3)],
-    shots=[dict(start=0, kind='wide', subject='scorpion'), dict(start=2.3, kind='single', subject='scorpion'), dict(start=4.4, kind='single', subject='hero')])
+    shots=[dict(start=0, kind='two', subject='scorpion', size=[.1, .16]), dict(start=2.8, kind='single', subject='scorpion', size=[.14, .2]), dict(start=4.4, kind='two', subject='hero', size=[.1, .2])])
 
 def lines(rows, name, l):
     out = []; src = C+'audio/%s_%s.wav' % (name, l); ws = [w for s in W['%s_%s.wav' % (name, l)] for w in s[3]]+MORE.get(name, []); fix = FIX.get(name, {})

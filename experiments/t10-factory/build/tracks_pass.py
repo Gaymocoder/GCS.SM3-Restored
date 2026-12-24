@@ -23,7 +23,7 @@ HANDS = ('point', 'offer', 'touch', 'take', 'give', 'hold', 'wave', 'chin', 'cli
 def run(name):
     for k in range(14):
         subprocess.run([sys.executable, HERE+'/scenes_src.py', name], check=True, stdout=subprocess.DEVNULL); sc = json.load(open(HERE+'/../scenes/%s.json' % name))
-        o = subprocess.run([sys.executable, 'compose.py', '../../scenes/%s.json' % name, OUT+'body_'+name], cwd=os.environ.get('SM3_BODY', HERE+'/../body')+'/tools', capture_output=True, text=True); assert o.returncode == 0, o.stderr[-900:]
+        o = subprocess.run([sys.executable, HERE+'/gaze.py', 'compose', HERE+'/../scenes/%s.json' % name, OUT+'body_'+name], cwd=os.environ.get('SM3_BODY', HERE+'/../body')+'/tools', capture_output=True, text=True); assert o.returncode == 0, o.stderr[-900:]
         new = set()
         for a in sc['actors']:
             f = close(OUT+'body_%s/%s.npz' % (name, a['id']), sc['frames']); l = next(x for x in o.stdout.splitlines() if x.startswith(a['id']+' ')); g = [(n, float(t)) for n, t in re.findall(r"\('([^']+)', (?:np\.float64\()?([0-9.]+)", l)]
@@ -37,4 +37,4 @@ def run(name):
         E[name] = sorted(set(E.get(name, [])) | add); json.dump(E, open(EX, 'w'), indent=1)
     subprocess.run([sys.executable, 'lips.py', '--scene', '../../scenes/%s.json' % name, OUT+'face_'+name], cwd=HERE+'/../face/tools', check=True)
 if __name__ == '__main__':
-    for n in sys.argv[1:]: print(n); run(n)
+    for n in sys.argv[1:]: print(n); run(n); subprocess.run([sys.executable, HERE+'/gaze.py', 'check', n])
