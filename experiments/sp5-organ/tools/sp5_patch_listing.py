@@ -38,7 +38,9 @@ VARIANTS_V4 = {'m1_b1_pos_v4': dict(music='m1', patches=['v3_helpers.txt', 'v2_f
 VARIANTS_V4['m1_b1_pos_v4cp'] = dict(VARIANTS_V4['m1_b1_pos_v4'], cp=True)
 # v5: v4 with the final dialogue staged (v5_final_scene.txt) and hint 429 shown 1.5 s instead of 3, so it is gone before the scene
 VARIANTS_V5 = {k.replace('v4', 'v5'): dict(v, patches=['v3_helpers.txt', 'v5_final_scene.txt', 'v4_functions.txt'], done=1.5) for k, v in VARIANTS_V4.items()}
-ALL_VARIANTS = dict(VARIANTS, **VARIANTS_V3, **VARIANTS_V4, **VARIANTS_V5)
+# v51: v5 with one camera for the whole scene (v51_final_scene.txt)
+VARIANTS_V51 = {k.replace('v5', 'v51'): dict(v, patches=['v3_helpers.txt', 'v51_final_scene.txt', 'v4_functions.txt']) for k, v in VARIANTS_V5.items()}
+ALL_VARIANTS = dict(VARIANTS, **VARIANTS_V3, **VARIANTS_V4, **VARIANTS_V5, **VARIANTS_V51)
 
 RE_MUSIC_STR = re.compile(r'^(?P<ind>[ ]*\+?)PSH_STR(?P<sp>\s+)"%s"[ ]*$' % MUSIC_OLD, re.M)
 RE_REQ = re.compile(r'^[ ]*\+?BSR\s+sfr\(%s, #9b75dd74\)[ ]*$' % OBJ, re.M)
