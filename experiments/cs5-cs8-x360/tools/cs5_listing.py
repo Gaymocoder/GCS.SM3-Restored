@@ -170,12 +170,12 @@ put('begin_story()', fmt(n_(1) + G('set_disallow_random_mission_override(num)') 
 OFFCAM = '+PSH_NL [1.0, 0.0]\n' + G('letterbox(num,num)') + n_(1) + G('disable_marky_cam(num)') + HERO + E('unsuspend()') + setv(CAM, 0)
 GOTO = C('wait_puppet_goto_complex(entity,vector3d,num,num,num,num,num)') + 'SPA -4\n'
 put('play_pickup_cutscene()', fmt(setv(CAM, 1) + HERO + E('suspend()') + n_(1) + G('enable_marky_cam(num)') + '+' + pt(216) + 'PSH_NL [1058.5045, 2.250329, -758.9004]\n' + C('cut_to(vector3d,vector3d)') + C('reposition_player()')
-    + n_(0.1) + G('blackscreen_off(num)') + setv(DARK, 0) + delay(0.1) + '+PSH_NL [1.0, 95.0]\n' + G('letterbox(num,num)') + ps(S(MAN)) + 'PSH_NL %s\nPSH_NL [3.0, 1.0, 0.0, 1.0, 1.0]\n' % NL(*q['man_car_door']['pos'])
+    + n_(0.1) + G('blackscreen_off(num)') + setv(DARK, 0) + delay(0.1) + '+PSH_NL [1.0, 95.0]\n' + G('letterbox(num,num)') + ps(S(MAN)) + 'PSH_NL %s\nPSH_NL [1.0, 1.0, 0.0, 1.0, 1.0]\n' % NL(*q['man_car_door']['pos'])
     + GOTO + C('cs5_man_in_car()') + delay(0.5) + '+' + pt(228) + 'PSH_NUM 4.0\n' + C('dolly(vector3d,num)') + delay(1.5) + OFFCAM + 'RET'))
 add('cs5_man_in_car()', fmt(OK(MAN, '@Lno') + OK(CAR, '@Lno') + ps(S(MANU)) + 'PSH %s\nPSH_NUM 2.0\n+BSR sfr(entity_utility_main, get_in_vehicle_automatic(entity,num))\n@Lno:\nRET' % S(CAR)))
 # the walk: the original waited for the end of the puppet for ever
 put('wait_puppet_goto_complex(entity,vector3d,num,num,num,num,num)', fmt('+PSH sp(-36)\nPSH.12 sp(-36)\n' + 'PSH sp(-36)\n' * 5 + 'PSH_NUM 0.0\n' + C('puppet_goto_complex(entity,vector3d,num,num,num,num,num,num)') + 'SPA -4\n+PSH_NUM 0.0\n@Lw:\n+PSH sp(-40)\n' + E('is_valid()')
-    + 'BF @Ld\n' + RUN('@Ld') + '+PSH sp(-4)\nLT_K 150.0\nBF @Ls\n+PSH sp(-40)\n' + E('get_abs_position()') + 'PSH.12 sp(-48)\n' + C(D2) + 'GT_K 1.2\nBF @Ls\n' + delay(0.1) + 'INC_L sp(-4)\n+BRA @Lw\n@Ls:\n+PSH sp(-40)\n' + C('puppet_stop(entity)')
+    + 'BF @Ld\n' + RUN('@Ld') + '+PSH sp(-4)\nLT_K 100.0\nBF @Ls\n+PSH sp(-40)\n' + E('get_abs_position()') + 'PSH.12 sp(-48)\n' + C(D2) + 'PSH sp(-28)\nSUB\nGT_K 0.5\nBF @Ls\n' + delay(0.1) + 'INC_L sp(-4)\n+BRA @Lw\n@Ls:\n+PSH sp(-40)\n' + C('puppet_stop(entity)')
     + '@Ld:\n+PSH_NUM 1.0\nDUP sp(-44)\nRETS -40'), locs=True)
 t = body(PL, MAIN, 'reached_money_pickup()')[1]
 t, k = SIG.subn('', t); assert k == 2, k
@@ -193,7 +193,7 @@ add('cs5_car_watch()', fmt('+PSH_NUM 0.0\n+PSH_NUM 0.0\n+PSH_NL [0.0, 0.0, 0.0]\
     + POS(CAR) + 'PSH.12 sp(-24)\n' + C(D2) + 'LT_K 1.0\nBF @Lmoves\nINC_L sp(-16)\n+BRA @Lcheck\n@Lmoves:\n+PSH_NUM 0.0\nPOP sp(-20)\n@Lcheck:\n' + POS(CAR) + 'POP.12 sp(-24)\n'
     + '+PSH sp(-16)\nEQ_K 8.0\nBF @Lnogo\n' + DRIVE(240, 3) + '@Lnogo:\n+PSH sp(-16)\nGT_K 19.0\nBF2 @La\nBRA @Lb\n@La:\nPOP\nPSH sp(-20)\nGT_K 240.0\n@Lb:\nBF @Lnext\n@Llost:\n' + setv(LOST, 1) + C('reached_station()') + '+BRA @Lend\n@Lnext:\n'
     + delay(1) + 'INC_L sp(-20)\n+BRA @Lw\n@Lend:\nRETS -20'), locs=True)
-walk = lambda off: ps(S(MAN)) + pt(off) + 'PSH_NL [3.0, 1.0, 0.0, 1.0, 1.0]\n' + GOTO
+walk = lambda off: ps(S(MAN)) + pt(off) + 'PSH_NL [1.0, 1.0, 0.0, 1.0, 1.0]\n' + GOTO
 trig = lambda off, slot, k: '+' + pt(off) + 'PSH_NUM 5.0\n' + G('create_trigger(vector3d,num)') + 'POP %s\n' % S(slot) + ps(S(slot)) + 'PSH psig(0x0761f77e)\nPSH_NUM %d.0\nSCO lsig_%s\nSPA -4\n' % (k, F('player_finds_man(num)'))
 ATPLATFORM = ps(S(MAN)) + pt(504) + E('set_rel_position(vector3d)') + ps(S(MAN)) + pt(516) + E('set_xz_facing(vector3d)') + ps(S(MAN)) + 'PSH_NUM 1.0\n' + E('set_visible(num)')
 put('reached_station()', fmt(GUARD(2) + SAVE(696, 708, 2) + delay(1) + OK(CAR, '@Lnoexit') + OK(MAN, '@Lnoexit') + ps(S(MANU)) + 'PSH %s\n+BSR sfr(entity_utility_main, get_out_vehicle(entity))\n@Lnoexit:\n' % S(MAN) + delay(2) + ps(S(LOST)) + 'LNT\nBF @Llost\n' + OK(MAN, '@Llost') + C('deactivate_stealth_meter()') + '+WF\nWF\nWF\n' + ps(S(MAN)) + 'PSH_NL [3.0, 160.0, 0.75]\n' + C('stealth_follow_meter(entity,num,num,num)')      # the old meter ends in the frames between
@@ -224,15 +224,20 @@ put('train_arrives()', fmt(setv(TRAIN, 1) + setv(TSTOP, 0) + setv(BOARDED, 0) + 
 #   the station does not stop a train that a script has spawned: it is braked here.  locals: ticks, way left, speed
 SETV = lambda r, f: ps(S(r)) + 'PSH sp(-8)\n' + G(TV % f)
 CLAMP = lambda lo, hi: '+PSH sp(-4)\nGT_K %.1f\nBF @Lhi\n+PSH_NUM %.1f\nPOP sp(-8)\n@Lhi:\n+PSH sp(-4)\nLT_K %.1f\nBF @Llo\n+PSH_NUM %.1f\nPOP sp(-8)\n@Llo:\n' % (hi, hi, lo, lo)
-add('cs5_train_in()', fmt('+PSH_NUM 0.0\n@Lw:\n' + RUN('@Lend') + ps(S(TSTOP)) + 'LNT\nBF @Lend\n+PSH sp(-4)\nLT_K 300.0\nBF @Lstop\n' + OK(CAR0, '@Lstop') + '+PSH_NUM %.1f\n' % q['train_stop_x'] + POS(CAR0) + '+BSL vector3d::x()\nSUB\n'
+CARDOOR = ps(S(CAR0)) + E('get_abs_position()') + ps(S(CAR0)) + E('get_z_facing()') + 'PSH_NUM -9.0\nBSL vector3d::operator_multiply(num)\nBSL vector3d::operator_plus(vector3d)\n'     # as enter_train_and_sit() of the car's script
+CARDO = lambda f: ps(S(CAR0)) + E('get_enx_script_instance()') + '+BSR sfr(enx_v_subwaycara_object, %s)\n' % f
+add('cs5_train_in()', fmt('+PSH_NUM 0.0\n@Lw:\n' + RUN('@Lend') + ps(S(TSTOP)) + 'LNT\nBF @Lend\n+PSH sp(-4)\nLT_K 300.0\nBF @Lstop\n' + OK(CAR0, '@Lstop') + '+PSH_NUM %.1f\n' % q['train_stop_x'] + CARDOOR + '+BSL vector3d::x()\nSUB\n'
     + '+PSH sp(-4)\nGT_K 1.0\nBF @Lat\n+PSH sp(-4)\nPSH_NUM 1.2\nMUL\n' + CLAMP(3, 25) + SETV(TRAIL, 'speed') + SETV(TRAIL, 'target_speed') + 'SPA -8\n' + delay(0.05) + 'INC_L sp(-4)\n+BRA @Lw\n@Lat:\nSPA -4\n@Lstop:\n' + C('train_stops()') + '@Lend:\nRETS -4'), locs=True)
 #   speed of a train, at most 1 m/s more or less than at the last call (10 calls a second)
 STEP = lambda op, k, s: '+PSH sp(-4)\nPSH %s\nSUB\n%s %.1f\nBF @L%s\n+PSH %s\nPSH_NUM %.1f\nADD\nPOP sp(-8)\n@L%s:\n' % (S(SPD), op, k, s, S(SPD), k, s)
 add('cs5_speed(uint,num)', fmt(STEP('GT_K', 1, 'up') + STEP('LT_K', -1, 'down') + '+PSH sp(-4)\nPOP %s\n' % S(SPD) + ''.join('+PSH sp(-8)\nPSH sp(-8)\n' + G(TV % f) for f in ('speed', 'target_speed')) + 'RETS -8'), parms=8, locs=True)
 #   the train keeps with the hero: 32 m/s at 30 m, 20 at 90 m, 5 from 165 m
-add('cs5_pace(uint)', fmt('+PSH_NUM 38.0\n' + HERO + E('get_abs_position()') + POS(CAR0) + C(D2) + 'PSH_NUM 0.2\nMUL\nSUB\n' + CLAMP(5, 32) + '+PSH sp(-8)\nPSH sp(-8)\n' + C('cs5_speed(uint,num)') + 'RETS -8'), parms=4, locs=True)
+add('cs5_pace(uint)', fmt('+PSH_NUM 38.0\n' + HERO + E('get_abs_position()') + POS(MAN) + C(D2) + 'PSH_NUM 0.2\nMUL\nSUB\n' + CLAMP(5, 32) + '+PSH sp(-8)\nPSH sp(-8)\n' + C('cs5_speed(uint,num)') + 'RETS -8'), parms=4, locs=True)
 INCAR = ps(S(CAR0)) + 'PSH %s\n' % S(MAN) + E('add_collision_ignorance(entity)') + ps(S(MAN)) + 'PSH_NUM 0.0\n' + E('set_physical(num)') + ps(S(MAN)) + 'PSH %s\n' % S(CAR0) + E('set_parent(entity)') + ps(S(MAN)) + pt(564) + E('set_rel_position(vector3d)')
-put('train_stops()', fmt(ps(S(TSTOP)) + 'LNT\nBF @Lend\n' + RUN('@Lend') + setv(TSTOP, 1) + drive(TRAIL, 0, 0) + setv(SPD, 0) + '+PSH_NUM 0.0\n@Lw:\n' + ps(S(BOARDED)) + 'EQ_K 0.0\nBF2 @Lb\nPOP\nPSH sp(-4)\nLT_K 50.0\n@Lb:\nBF @Lgo\n' + delay(0.1) + 'INC_L sp(-4)\n+BRA @Lw\n@Lgo:\nSPA -4\n'
+add('cs5_board()', fmt('+PSH_NUM 0.0\n' + CARDO('open_doors()') + delay(0.4) + OK(CAR0, '@Lend') + OK(MAN, '@Lend') + ps(S(CAR0)) + 'PSH %s\n' % S(MAN) + E('add_collision_ignorance(entity)') + ps(S(MAN)) + 'PSH_NUM 0.0\n' + E('set_physical(num)')
+    + ps(S(MAN)) + CARDOOR + 'PSH_NL [0.7, 1.0, 1.0, 1.0, 1.0, 0.0]\n' + C('puppet_goto_complex(entity,vector3d,num,num,num,num,num,num)') + 'SPA -4\n@Lw:\n' + RUN('@Lend') + OK(MAN, '@Lend') + '+PSH sp(-4)\nLT_K 30.0\nBF @Ls\n' + POS(MAN) + CARDOOR + C(D2)
+    + 'GT_K 1.2\nBF @Ls\n' + delay(0.1) + 'INC_L sp(-4)\n+BRA @Lw\n@Ls:\n' + OK(CAR0, '@Lend') + CARDO('close_doors()') + '@Lend:\nRETS -4'), locs=True)
+put('train_stops()', fmt(ps(S(TSTOP)) + 'LNT\nBF @Lend\n' + RUN('@Lend') + setv(TSTOP, 1) + drive(TRAIL, 0, 0) + setv(SPD, 0) + '+PSH_NUM 0.0\n@Lw:\n' + ps(S(BOARDED)) + 'EQ_K 0.0\nBF2 @Lb\nPOP\nPSH sp(-4)\nLT_K 20.0\n@Lb:\nBF @Lgo\n' + delay(0.1) + 'INC_L sp(-4)\n+BRA @Lw\n@Lgo:\nSPA -4\n' + OK(CAR0, '@Lout') + OK(MAN, '@Lout') + C('cs5_board()')
     + OK(CAR0, '@Lout') + OK(MAN, '@Lout') + ps(S(MAN)) + C('puppet_stop(entity)') + INCAR + setv(ONTRAIN, 1) + '+WF\nWF\n'
     + RAIL(TRAIL, 'allow_train_to_leave(uint,num)', 1) + RAIL(TRAIL, 'is_train_at_station(uint)') + 'BF @Lnost\n' + RAIL(TRAIL, 'make_train_leave_station(uint)') + 'SPA -4\n@Lnost:\n+PSH_NUM 0.0\n@Lroll:\n+PSH sp(-4)\nLT_K 40.0\nBF @Lrolled\n' + ps(S(TRAIL)) + 'PSH_NUM 8.0\n' + C('cs5_speed(uint,num)') + delay(0.1) + 'INC_L sp(-4)\n+BRA @Lroll\n@Lrolled:\nSPA -4\n'
     + '@Lout:\n' + C('reset_player_position()') + C('marky_cam_snap_back()') + '+PSH_NL [1.0, 0.0]\n' + G('letterbox(num,num)') + delay(1) + n_(1) + G('disable_marky_cam(num)') + HERO + E('unsuspend()') + setv(CAM, 0) + RUN('@Lend') + C('train_leaves_station()') + '@Lend:\nRET'), locs=True)
@@ -245,10 +250,13 @@ add('cs5_ride_watch()', fmt('+PSH_NUM 0.0\n' + loop('Lmain', TRAIL, FORK, 20, 60
     + 'LT_K 70.0\nBF @Lside0\n' + ps(S(TRAIL)) + 'PSH_NUM 30.0\n' + C('cs5_speed(uint,num)') + delay(0.1) + 'INC_L sp(-4)\n+BRA @Lpass\n@Lside0:\n' + SIDEPOS + ps(S(FORKR)) + 'PSH.12 %s\n' % S(SIDE) + G('spawn_train_car_on_rail(uint,vector3d)') + 'SPA -4\n+WF\n' + setv(TRAIN, 2)
     + RAIL(FORKR, TV % 'forward', 0) + ps(S(FORKR)) + 'PSH.12 %s\n' % S(SIDE) + G('set_train_position(uint,vector3d)') + drive(FORKR, 30, 30) + setv(SPD, 30) + '+' + CARN(FORKR, 0) + E('is_valid()') + 'BF @Lgo\n'
     + OK(MAN, '@Lgo') + '+' + CARN(FORKR, 0) + 'POP %s\n' % S(CAR0) + INCAR + RAIL(TRAIL, TV % 'target_speed', 45) + '+PSH_NUM 0.0\nPOP sp(-8)\n'
-    + loop('Lside', FORKR, END, 14, 3000, '@Lstop', '@Lstop') + '@Lstop:\n' + drive(FORKR, 0, 0) + '@Lgo:\n' + C('cs5_to_hideout()') + '@Lend:\nRETS -4'), locs=True)
+    + '@Lside:\n' + RUN('@Lend') + OK(CAR0, '@Lstop') + OK(MAN, '@Lstop') + '+PSH sp(-4)\nLT_K 3000.0\nBF @Lstop\n' + ''.join(POS(e) + 'PSH_NL %s\n' % END + C(D2) + 'LT_K %d.0\nLNT\nBF @Lstop\n' % d for e, d in ((MAN, 45), (CAR0, 45)))
+    + ps(S(FORKR)) + C('cs5_pace(uint)') + delay(0.1) + 'INC_L sp(-4)\n+BRA @Lside\n'
+    #   from here the hero may be near; then 0 again and again, at most 3 s, so that the car does not turn at the end of the rail
+    + '@Lstop:\n' + C('deactivate_stealth_meter()') + '+PSH_NUM 0.0\nPOP sp(-8)\n@Lbrake:\n' + RUN('@Lend') + '+PSH sp(-4)\nLT_K 30.0\nBF @Lstill\n' + (ps(S(FORKR)) + 'PSH_NUM 0.0\n' + C('cs5_speed(uint,num)')) * 2 + delay(0.1) + 'INC_L sp(-4)\n+BRA @Lbrake\n@Lstill:\n' + drive(FORKR, 0, 0) + '@Lgo:\n' + C('cs5_to_hideout()') + '@Lend:\nRETS -4'), locs=True)
 
 LOC1, LOC2 = '    PSH_NL         [1.0, 1.0, 1.0, 1.0, 1.0]\n', '    PSH_NL         [0.3, 1.0, 1.0, 1.0, 1.0]\n'
-edit('pickup_man_locomotion()', [(LOC1, LOC1.replace('[1.0,', '[2.0,')), (LOC2, LOC2.replace('[0.3,', '[1.0,'))])
+edit('pickup_man_locomotion()', [(LOC1, LOC1.replace('[1.0,', '[0.7,')), (LOC2, LOC2.replace('[0.3,', '[0.7,'))])
 
 # ---- H
 DOOR = NL(*q['door']['pos'])
