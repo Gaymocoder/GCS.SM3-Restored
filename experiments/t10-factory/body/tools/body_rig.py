@@ -76,6 +76,8 @@ def lock(B, q, p, spans, lift=.055):
             if prev is not None and a > prev:
                 k = a-prev; u = smooth((np.arange(k)+1)/(k+1)); D[prev:a] = D[prev-1]*(1-u)[:, None]+D[a]*u[:, None]; T[prev:a] = qslerp(np.repeat(T[prev-1][None], k, 0), np.repeat(T[a][None], k, 0), u)
                 if e.get('step'): d = np.linalg.norm((fp[a]+D[a]-fp[prev-1]-D[prev-1])[[0, 2]]); up[prev:a] += min(lift, .02+.15*d)*np.sin(np.pi*(np.arange(k)+1)/(k+1))**1.3
+                elif np.linalg.norm((fp[a]+D[a]-fp[prev-1]-D[prev-1])[[0, 2]]) > .02 and k > 3:                       # the blend of two clips can drag a foot over the floor: lift it
+                    up[prev:a] += np.maximum(0, .035*np.sin(np.pi*(np.arange(k)+1)/(k+1))**.7-np.maximum(0, y[prev:a]+D[prev:a, 1]))
             elif prev is None and a > 0: k = min(a, 10); u = smooth((np.arange(k)+1)/(k+1)); D[a-k:a] = D[a]*u[:, None]; T[a-k:a] = qslerp(np.tile([0., 0, 0, 1], (k, 1)), np.repeat(T[a][None], k, 0), u)
             prev = z
         if prev is not None and prev < n: k = min(n-prev, 10); u = 1-smooth((np.arange(k)+1)/(k+1)); D[prev:prev+k] = D[prev-1]*u[:, None]; T[prev:prev+k] = qslerp(np.tile([0., 0, 0, 1], (k, 1)), np.repeat(T[prev-1][None], k, 0), u)
@@ -94,6 +96,17 @@ def hold_feet(B, q, p, goal):
 def sway(B, q, p, off):
     """move the pelvis by off [n, 3] (world, metres) over feet that stay where they are"""
     fw = foot_world(B, q, p); p[:, 0] += off; return hold_feet(B, q, p, {s: fw[s][:2] for s in 'lr'})
+
+def lag_behind(B, q, p, off, chest=.91, head=.65, late=1):
+    """the trunk over a moving pelvis: in the release the chest goes .91 and the head .65 of the way of the pelvis, the head a frame later (data/live_rule.json)"""
+    R = B.R; n = len(q); o = qrot(qconj(q[:, 0]), off); k = np.maximum(np.arange(n)-late, 0)
+    for j, top, part in (('spine', 'spine2', (chest-1)*o), ('neck', 'head', (head-chest)*o[k])):
+        i = B.b(j); Q, P = R.fk(q, p); h = np.maximum(P[:, B.b(top)][:, 1]-P[:, i][:, 1], .08); x, z = part[:, 0]/h, part[:, 2]/h; v = np.stack((x, np.ones(n), z), 1); r = qarc(np.tile([0., 1, 0], (n, 1)), v/np.linalg.norm(v, axis=1, keepdims=True)); par = Q[:, R.par[i]]
+        c = {s: Q[:, B.b(s+' clavicle')].copy() for s in 'lr'}; q[:, i] = qmul(qconj(par), qmul(r, Q[:, i]))
+        if j == 'neck':
+            Qn = qmul(r, Q[:, i])
+            for s in 'lr': q[:, B.b(s+' clavicle')] = qmul(qconj(Qn), c[s])
+            hd = B.b('head'); q[:, hd] = qmul(qconj(Qn), Q[:, hd])
 
 # ---- capsules
 def capsules(R, Q, P, C):
@@ -176,14 +189,14 @@ def spring(x, start, half=.10, fps=FPS):
     y = np.empty_like(x); v = np.zeros(3); c = np.array(start, float); w = 1.68/half; dt = 1/fps
     for i in range(len(x)): e = c-x[i]; t = (v+w*e)*dt; k = np.exp(-w*dt); v = (v-w*t)*k; c = x[i]+(e+t)*k; y[i] = c
     return y
-def look(B, q, p, target, weight, keep=1.0, eyes=True):
+def look(B, q, p, target, weight, keep=1.0, eyes=True, late=0, half=.10):
     """turn head, neck and a little of the chest so that the face goes to target (world points, one per frame). The clip's own small head
     movement stays (share `keep`). The arms hang on the neck in this rig, so the collar bones get the turn back."""
     R = B.R; n = len(q); i = {k: B.b(k) for k in ('spine1', 'spine2', 'neck', 'head')}; Q, P = R.fk(q, p); rq, rp = q[:, 0], p[:, 0]; tg = qrot(qconj(rq), target-rp)
     face = qrot(Q[:, i['head']], np.array([0, 0, -1.])); w = np.hanning(33)[1:-1]; w /= w.sum(); mean = np.stack([np.convolve(np.pad(face[:, k], 15, 'edge'), w, 'valid') for k in range(3)], 1); mean = mean*keep+face*(1-keep); mean /= np.linalg.norm(mean, axis=1, keepdims=True)
     eye = P[:, i['head']]+qrot(Q[:, i['head']], np.array([-.12, 0, -.09])); g = tg-eye; g /= np.linalg.norm(g, axis=1, keepdims=True); chest = qrot(Q[:, i['spine2']], np.array([0, 0, -1.])); cy = np.arctan2(chest[:, 0], chest[:, 2])
     yaw = np.arctan2(g[:, 0], g[:, 2])-cy; yaw = (yaw+np.pi) % (2*np.pi)-np.pi; weight = weight*(1-smooth((abs(yaw)-1.75)/.6)); pit = np.arcsin(np.clip(g[:, 1], -1, 1)); over = np.clip(yaw, -1.9, 1.9); twist_ = np.sign(over)*np.maximum(0, abs(over)-.6)*.6; twist_ = np.clip(twist_, -.45, .45); lim = np.clip(over-twist_, -1.05, 1.05)
-    a = cy+twist_+lim; pit = np.clip(pit, -.6, .5); g = np.stack((np.sin(a)*np.cos(pit), np.sin(pit), np.cos(a)*np.cos(pit)), 1); g = spring(g, g[0]); g /= np.linalg.norm(g, axis=1, keepdims=True); w_ = np.convolve(np.pad(weight, 4, 'edge'), np.ones(9)/9, 'valid')
+    a = cy+twist_+lim; pit = np.clip(pit, -.6, .5); g = np.stack((np.sin(a)*np.cos(pit), np.sin(pit), np.cos(a)*np.cos(pit)), 1); g = spring(g[np.maximum(np.arange(n)-late, 0)], g[0], half); g /= np.linalg.norm(g, axis=1, keepdims=True); m = 4 if half <= .1 else 15; k = np.ones(9) if half <= .1 else np.hanning(2*m+3)[1:-1]; w_ = np.convolve(np.pad(weight, m, 'edge'), k/k.sum(), 'valid')
     one = np.tile([0., 0, 0, 1], (n, 1)); tw = np.convolve(np.pad(twist_*w_, 7, 'edge'), np.hanning(17)[1:-1]/np.hanning(17)[1:-1].sum(), 'valid')
     for k in ('spine1', 'spine2'): par = Q[:, R.par[i[k]]]; q[:, i[k]] = qmul(qconj(par), qmul(yawq(tw/2), qmul(par, q[:, i[k]]))); Q, P = R.fk(q, p)
     face2 = qrot(yawq(tw), mean); ya = lambda v: np.arctan2(v[:, 0], v[:, 2]); pa = lambda v: np.arcsin(np.clip(v[:, 1], -1, 1)); dy = (ya(g)-ya(face2)+np.pi) % (2*np.pi)-np.pi; side = np.stack((np.cos(ya(g)), 0*dy, -np.sin(ya(g))), 1); C = qmul(np.concatenate((side*np.sin(-(pa(g)-pa(face2))*w_/2)[:, None], np.cos((pa(g)-pa(face2))*w_/2)[:, None]), 1), yawq(dy*w_))       # turn, then tilt: no roll
