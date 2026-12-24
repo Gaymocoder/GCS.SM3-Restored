@@ -38,24 +38,43 @@ def video(shots, sc, origin, path, size=(640, 360), step=2):
     pr.stdin.close(); assert pr.wait() == 0; sheet([stills[i:i+4] for i in range(0, len(stills), 4)]).save(path.rsplit('.', 1)[0]+'.png')
 PIL_FONT = os.path.expanduser('~/.cache/claude-tools/kurs-py/matplotlib/mpl-data/fonts/ttf/DejaVuSans.ttf')
 
+def things(raw, path, sc, r=9.):
+    """what the mission script may put near the scene: every constant position close to it. The crane of Atomic Punks 1 hid the hero this way, no file of the region knows about it"""
+    from script_edit import listing
+    import re
+    for h, t, o, s in read_file_dir(path)[2]:
+        if t != 13: continue
+        L = listing(raw[o:o+s]).split('\n'); seen = {}
+        for i, l in enumerate(L):
+            m = re.search(r'PSH_NL\s+\[(.*)\]', l)
+            if not m or m.group(1).count(',') < 2: continue
+            v = [float(x) for x in m.group(1).split(',')]
+            for k in range(len(v)-2):
+                d = np.array(v[k:k+3])-sc['origin']
+                if abs(v[k])+abs(v[k+2]) > 60 and abs(d).max() < r:
+                    n = next((re.search('"(.*)"', x).group(1) for x in L[max(0, i-6):i+6] if 'PSH_STR' in x), '-'); seen.setdefault((tuple(np.round(d, 1).tolist()), n), i+1)
+        for (d, n), i in seen.items(): print('  script position %-22s near "%s", line %d of the listing%s' % (d, n[:46], i, '' if any(np.linalg.norm(np.array(p['at'])[[0, 2]]-np.array(d)[[0, 2]]) < 1.5 for p in sc.get('props', ())) else '  <- not in props'))
+
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument('scene')
     for k in ('tracks', 'face', 'pack', 'toc', 'out', 'place'): ap.add_argument('--'+k)
     for k in ('in-place', 'dry', 'no-video'): ap.add_argument('--'+k, action='store_true')
     a = ap.parse_args(); sc = json.load(open(a.scene)); nf = sc['frames']; O = np.array(sc['origin'], float); os.makedirs(a.out, exist_ok=True); bad = []
-    raw = open(a.pack, 'rb').read(); hh, A = load_apkf(a.pack); old = sc['baseline']['sanm']; S0 = A.get('SANM', sh(old)); T0 = tracks(S0); tp = {t.name: (t, p) for t, p in zip(T0, parse(S0).parts)}; order = [t.name for t in T0]; M = {}
+    raw = open(a.pack, 'rb').read(); hh, A = load_apkf(a.pack); old = sc['baseline']['sanm']; tf = sc['baseline'].get('template'); tf = tf and pack_path(tf); S0 = (load_apkf(tf)[1] if tf else A).get('SANM', sh(old));      # template: the release scene with these actors lies in another pack
+    T0 = tracks(S0); tp = {t.name: (t, p) for t, p in zip(T0, parse(S0).parts)}; order = [t.name for t in T0]; M = {}
     for x in sc['actors']:
         k, m = load_motion('%s/%s.npz' % (a.tracks, x['id']), nf, [f for f in ['%s/%s.npz' % (a.face, x['id'])] if a.face and os.path.exists(f)]); assert k == int(x['skeleton'], 16) == tp[x['track']][0].askl, 'skeleton'; M[x['id']] = m
         d = float(np.linalg.norm(m.p[:, 0][:, [0, 2]]-np.array(x['mark'])[[0, 2]], axis=1).min()); print('%-5s %d bones, %d lips channels, nearest to the mark %.2f m' % (x['id'], len(m.given), len(m.morph), d))
-    P = Place(a.place, sc['origin']) if a.place else None; shots, _ = director.direct(sc, M, P, sc.get('shots')); cam = director.camera(shots, nf); bad += director.check(sc, M, cam, shots, P)
-    name = old if a.in_place else sc['name']; tr = {x['track']: M[x['id']] for x in sc['actors']}; order = [n for n in order if n == 'camera' or n in tr]; N = make_shots(name, order, tp, tr, cam, [s['start'] for s in shots]+[nf], O)
+    P = Place(a.place or sc['place'], sc['origin'], props=sc.get('props', ()), hulls=sc.get('hulls', False)) if a.place or sc.get('place') else None; shots, _ = director.direct(sc, M, P, sc.get('shots')); cam = director.camera(shots, nf); bad += director.check(sc, M, cam, shots, P)
+    things(raw, a.pack, sc)
+    name = old if a.in_place else sc['name']; tr = {x['track']: M[x['id']] for x in sc['actors']}; order = [n for n in order if n == 'camera' or n in tr]; new = {x['track']: x['as'] for x in sc['actors'] if 'as' in x}; nm = lambda n: new.get(n, n); N = make_shots(name, order, tp, tr, cam, [s['start'] for s in shots]+[nf], O, new)
     # ---- the finished SANMs in the game's own decoder against the plan
     from test_assemble import game_world
     from emu import Game
     g = Game(); G = [game_world(g, n) for n in N]
     for n in order:
         if n == 'camera': continue
-        w = np.concatenate([x[n] for x in G]); R = tr[n].R; keep = [i for i, z in enumerate(R.names) if z != 'sync' and 'camera' not in z and '_ik_' not in z]; e = 1000*np.linalg.norm(w-O-tr[n].world()[1], axis=-1)[:, keep].max(); print('game decoder: %-18s %d frames, largest distance from the plan %.2f mm' % (n, len(w), e)); e > 3 and bad.append('%s is %.1f mm off' % (n, e))
+        w = np.concatenate([x[nm(n)] for x in G]); R = tr[n].R; keep = [i for i, z in enumerate(R.names) if z != 'sync' and 'camera' not in z and '_ik_' not in z]; e = 1000*np.linalg.norm(w-O-tr[n].world()[1], axis=-1)[:, keep].max(); print('game decoder: %-18s %d frames, largest distance from the plan %.2f mm' % (n, len(w), e)); e > 3 and bad.append('%s is %.1f mm off' % (n, e))
     e = np.linalg.norm(np.concatenate([x['camera'][:, 0] for x in G])-O-cam[1], axis=-1).max(); print('game decoder: camera %.2f mm' % (1000*e)); e > .003 and bad.append('camera off')
     print('shots', [(n.name, tracks(n)[0].nf, len(n.pieces[0])) for n in N], 'sum %.3f s' % sum(tracks(n)[0].nf/30 for n in N))
     json.dump([{k: (v.tolist() if hasattr(v, 'tolist') else v) for k, v in s.items() if k != 'H'} for s in shots], open(a.out+'/shots.json', 'w'), indent=1)
@@ -63,11 +82,14 @@ def main():
     if not a.dry:
         import pack_make, pack_rebuild, toc_patch; sys.path.insert(0, os.path.join(X, 't10-x360/tools')); from check_pack import engine_view
         assert sc['sound_event'].encode()+b'\0' in raw, 'the sound event is not in this pack'
-        rec = {(t, h): raw[o:o+s] for h, t, o, s in read_file_dir(a.pack)[2]}; c = new_cut(rec[45, sh(old)], name, [n.name for n in N], sc['sound_event']); have = {r.key() for r in A.res}
+        rec = {(t, h): raw[o:o+s] for h, t, o, s in read_file_dir(a.pack)[2]}; oc = rec[45, sh(old)] if not tf else next(open(tf, 'rb').read()[o:o+s] for h, t, o, s in read_file_dir(tf)[2] if (t, h) == (45, sh(old))); c = new_cut(oc, name, [n.name for n in N], sc['sound_event'], {n: nm(n) for n in order}, sc.get('districts')); have = {r.key() for r in A.res}
         if a.in_place: A.res.remove(S0); have.discard(S0.key()); rec.pop((45, sh(old)))
         assert not have & {n.key() for n in N} and (45, sh(name)) not in rec; A.res += N; ap_ = W.write(A); assert W.validate(ap_) == [], W.validate(ap_)[:3]; rec[45, sh(name)] = c; rec[54, hh] = ap_
         if not a.in_place:
-            k, = [x for x in rec if x[0] == 13]; s = rec[k]; assert len(name) == len(old) and s.count(old.encode()+b'\0') == 1, 'script'; rec[k] = s.replace(old.encode()+b'\0', name.encode()+b'\0'); pk = bytearray(pack_make.make_pack_real(raw, rec)); struct.pack_into('<I', pk, u32(pk, 0x38)+0x30, u32(pk, 0x44)); pk = bytes(pk)      # the word behind the directory: t10-x360/NOTES.md, crash 0x9CDF2E
+            import script_edit
+            if 'script' not in sc: k, = [x for x in rec if x[0] == 13]; s = rec[k]; assert len(name) == len(old) and s.count(old.encode()+b'\0') == 1, 'script'; rec[k] = s.replace(old.encode()+b'\0', name.encode()+b'\0')
+            else: script_edit.apply(rec, sc)
+            pk = script_edit.pack(raw, rec)
         else: pk = pack_rebuild.rebuild(raw, {(45, sh(old)): c, (54, hh): ap_})
         n = os.path.basename(a.pack); f = os.path.join(a.out, n); open(f, 'wb').write(pk); engine_view(f); B = load_apkf(f)[1]; same = sum(bare(B.get(r.kind, r.hash)) == bare(r) for r in A.res); now = {(t, h): pk[o:o+s] for h, t, o, s in read_file_dir(f)[2]}
         print('pack read back: %d of %d resources, %d of %d records equal; loader view ok' % (same, len(A.res), sum(now[k] == v for k, v in rec.items()), len(rec))); L = parse_cut(now[45, sh(name)]); print('CUT', name, [(s.name, s.event) for s in L.shots]); assert same == len(A.res) and all(now[k] == v for k, v in rec.items()) and len(now) == len(rec)

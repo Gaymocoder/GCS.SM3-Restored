@@ -37,3 +37,146 @@ def save(raw, rec, name, out, toc):
     print(name, len(raw), '->', len(b), hashlib.sha1(b).hexdigest(), '\namalga.toc', hashlib.sha1(t).hexdigest())
     from check_pack import engine_view
     engine_view(f)
+
+# ---- edits of the mission scripts, one function per scene: name of the scene, text -> text
+PLAY = '''    PSH_STR        "%s"
+    BSL            global::create_cut_scene(str)
+    PSH_NUM        %.1f
+    BSL            global::delay(num)
+    PSH_NUM        %.1f
+    BSL            global::blackscreen_off(num)
+   +BSL            global::wait_play(cut_scene)
+    SPA            -4
+'''      # the handle of the scene stays on the stack until wait_play takes it; its answer is dropped
+
+NOBODY = """    DC             1
+    PSH            sp(-4)
+    PSH_NL         [-1451.3, 20.01, 504.03]
+    PSH_NL         [45.0, 1.0]
+   +BSL            global::find_entities_in_radius(dynamic_array,vector3d,num,num)
+    SPA            -4
+    PSH_NUM        0.0
+@N0001:
+    PSH            sp(-8)
+    DSZ
+    LE_L           sp(-8)
+    BF             @N0003
+    PAE_L          sp(-4)
+    PSH            sp(-8)
+    BSL            global::hero()
+    BSL            entity::operator_not_equals(entity)
+    BF             @N0002
+    PAE_L          sp(-4)
+    PSH            sp(-8)
+    PSH_STR        "HIT_POINTS"
+   +BSL            entity::get_ifc_num(str)
+    GT_K           0.0
+    BF             @N0002
+    PAE_L          sp(-4)
+    PSH            sp(-8)
+    PSH_STR        "HIT_POINTS"
+    PSH_NUM        0.0
+   +BSL            entity::set_ifc_num(str,num)
+    PAE_L          sp(-4)
+    PSH            sp(-8)
+    PSH_NUM        0.0
+   +BSL            entity::set_visible(num)
+@N0002:
+    INC_L          sp(-4)
+   +BRA            @N0001
+@N0003:
+    SPA            -4
+    PSH            sp(-4)
+    DD
+    SPA            -4
+"""      # the girls the hero has not beaten: knocked out the way the release removes the strays of this fight (#aea7f8e3: HIT_POINTS = 0) and not drawn
+
+def itsover(t):
+    """Sweet Poison 5, our last conversation (#f6ed869f): the groom gets a name of his own (the groom of the release scene may still exist), then the scene instead of the fixed camera and
+    three voice lines. The hero stays suspended for the whole scene: the counter 1052 (abort_v1) is up from the first line of the function to the last, so a mission taken off gives him back."""
+    F_ = ' #f6ed869f '; s, e = body(t, F_); f = t[s:e]
+    a = f.index('@L0188:'); b = f.index('    BSL            global::is_blackscreen()\n    LNT\n    BF             @L041c'); c = f.index('@L0458:\n')+len('@L0458:\n')
+    f = f[:a]+'@L0188:\n    WF\n    WF\n    WF\n'+PLAY % ('cb5_mpa_itsover', .2, .5)+f[b:c]+'''    BSL            global::hero()
+    PSH_NUM        0.0
+    BSL            entity::set_ai_idle_type(num)
+    BSL            global::hero()
+    BSL            entity::unsuspend()
+'''+f[c:]
+    k = f.index('wait_play'); f = f[:k]+once(f[k:], '    PSH_NUM        0.5\n    BSL            global::blackscreen_on(num)', '    PSH_NUM        0.0\n    BSL            global::blackscreen_on(num)')      # no glimpse of the game camera
+    f = once(f, '[-1449.5, 20.01, 505.63]', '[-1451.3, 20.01, 504.03]'); f = once(f, '[-1.0, 0.0, 0.0]', '[-0.602, 0.0, 0.799]'); f = once(f, '[-1451.5, 20.01, 505.63]\n    PSH_NL         [1.0, 0.0, 0.0]', '[-1452.5, 20.01, 505.63]\n    PSH_NL         [0.602, 0.0, -0.799]')
+    f = once(f, '    PSH_STR        "ch_pedmale"\n', NOBODY+'    PSH_STR        "ch_pedmale"\n')
+    f = once(f, '"Pedmale_animroot"', '"Pedmale01_animroot"'); f = once(f, '    PSH_NUM        1.0\n    BSL            global::disable_marky_cam(num)\n', '')
+    f = once(f, '    PSH            sp(-4)\n    BSL            entity::is_valid()\n    BF             @L0440\n    PSH            sp(-4)\n    BSR            sfr(_gang_gothic_lolita_05, puppet_stop(entity))\n@L0440:\n', '')      # nobody plays an animation on him now
+    return t[:s]+f+t[e:]
+
+def chelsea(t):
+    """Atomic Punks 7, #b9b9623a after the first van: the release puts the hero and the policeman beside the car on a black screen and then plays the radio and the answer over the game"""
+    v = '   +BSL            global::hero()\n    PSH_NUM        %d.0\n   +BSR            sfr(_gang_atomic_punk_07, vo_manager(entity,num))\n'; un = '   +BSR            sfr(_gang_atomic_punk_07, #a92fa26a)\n'
+    return in_func(t, ' #b9b9623a ', '   +PSH_NUM        1.0\n   +BSL            global::blackscreen_off(num)\n'+un+v % 15+v % 16, PLAY % ('ca4_mpa_chelsea', .2, .5)+'   +PSH_NUM        0.0\n   +BSL            global::spiderman_camera_autocorrect(num)\n'+un)
+
+def chensave(t):
+    """Order of the Dragon Tail 5: after the helicopter is caught in the web (#940ec288) the release ends the mission. Chen thanks the hero first. Both are put on the pavement on a black
+    screen; the hero is held by freeze_hero, which mission_success and the destructor of the release (#a92fa26a) both undo."""
+    M = '_gang_pan_asian_05'; a = '   +BSR            sfr(%s, #940ec288)\n' % M; b = '   +BSR            sfr(%s, mission_success())\n' % M; O, Y = (2015.6, 1140.4), 1.0
+    return in_func(t, ' #af2669ed ', a+b, a+"""   +PSH_NUM        0.0
+   +BSL            global::blackscreen_on(num)
+    PSH_NUM        1.0
+    BSL            global::freeze_hero(num)
+    PSH_NL         [%.1f, 1.0, %.1f]
+    PSH_NUM        40.0
+    BSL            global::clear_traffic(vector3d,num)
+    BSL            global::hero()
+    BSL            entity::physical_ifc_cancel_all_velocity()
+    BSL            global::hero()
+    PSH_NL         [%.1f, 1.0, %.1f]
+    BSL            entity::set_rel_position(vector3d)
+    BSL            global::hero()
+    PSH_NL         [-1.0, 0.0, 0.0]
+    BSL            entity::set_xz_facing(vector3d)
+    PSH_STR        "characters\\\\ch_pedmale\\\\ch_pedmale"
+    PSH_NL         [%.1f, 1.0, %.1f]
+    PSH_STR        "pedmale02_animroot"
+   +BSR            sfr(_gang_pan_asian_05, create_entity_at_point_with_id(str,vector3d,str))
+    PSH            sp(-4)
+    PSH_NL         [1.0, 0.0, 0.0]
+    BSL            entity::set_xz_facing(vector3d)
+    PSH            sp(-4)
+    PSH_NUM        1.0
+    BSL            entity::set_invulnerable(num)
+    PSH            sp(-4)
+    PSH_STR        "head22body10legs1"
+    PSH_NL         [0.0, 3.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    BSL            entity::set_variant_and_textures(str,num,num,num,num,num,num,num,num)
+    PSH_NUM        2.0
+   +BSL            global::delay(num)
+""" % (*O, O[0]+2, O[1], *O)+PLAY % ('cd2_mpa_chensave', .2, .5)+"""    PSH_NUM        0.0
+    BSL            global::blackscreen_on(num)
+    BSL            global::destroy_entity(entity)
+    PSH_NUM        0.0
+    BSL            global::spiderman_camera_autocorrect(num)
+    PSH_NUM        0.5
+    BSL            global::blackscreen_off(num)
+"""+b)
+
+def onemore(t):
+    """Atomic Punks 7, #3f16177b after the second van: the policeman and the hero are already placed on a black screen; the warning and the answer were played over the game"""
+    M = '_gang_atomic_punk_07'; un = '   +BSR            sfr(%s, #a92fa26a)\n' % M
+    return in_func(t, ' #3f16177b ', '   +PSH_NUM        1.0\n   +BSL            global::blackscreen_off(num)\n'+un+"""   +PSH            sdr(_gang_atomic_punk_07, 316)
+    PSH_NUM        18.0
+   +BSR            sfr(_gang_atomic_punk_07, vo_manager(entity,num))
+   +BSL            global::hero()
+    PSH_NUM        19.0
+   +BSR            sfr(_gang_atomic_punk_07, vo_manager(entity,num))
+""", PLAY % ('ca4_mpa_onemore', .2, .5)+'   +PSH_NUM        0.0\n   +BSL            global::spiderman_camera_autocorrect(num)\n'+un)
+
+EDITS = dict(onemore=onemore, itsover=itsover, chelsea=chelsea, chensave=chensave)
+
+def script_of(rec, word):
+    """the script record whose listing holds the word (a pack may hold several)"""
+    k = [(x, listing(v)) for x, v in rec.items() if x[0] == 13 and word.encode() in v]; k = [(x, t) for x, t in k if '.func 0 _gang' in t or '.func 0 _story' in t]; assert len(k) == 1, [x for x, _ in k]; return k[0]
+
+def apply(rec, sc, also=()):
+    """changes the script record in place; also: more edits on top (the quick variants)"""
+    k, t = script_of(rec, {'itsover': 'CB5_G01A_009A_STOW', 'chelsea': 'ca5_mpa_theend', 'onemore': 'ca5_mpa_theend', 'chensave': 'cd2_mpa_theplace'}[sc['script']]); n0 = len(rec[k])
+    for f in (EDITS[sc['script']], *also): t = f(t)
+    rec[k] = assemble(t); print('script', '%08x' % k[1], n0, '->', len(rec[k]), 'bytes'); return t

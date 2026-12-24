@@ -13,6 +13,11 @@ class Motion:
 
 def hinge(R, b, q): return twist(qmul(qconj(R.bq[b]), q), R.axis[b])[0]
 
+def face_apply(R, q, r):
+    sys.path.append(os.path.join(X, 't10-factory/face/tools'))
+    from lips import apply
+    return apply(R, q, r)
+
 def load_motion(path, nf, faces=()):
     """npz of `body` plus any npz of `face` -> Motion, exactly nf frames (the last pose is held)"""
     z = np.load(path, allow_pickle=False); askl = z['skeleton'].item(); askl = askl if isinstance(askl, int) else int(str(askl), 16) if not str(askl).isdigit() else int(askl); R = rig_of(askl); n = len(z['local_quat']); ix = np.minimum(np.arange(nf), n-1)
@@ -22,6 +27,8 @@ def load_motion(path, nf, faces=()):
     for f in [path, *faces]:
         y = np.load(f, allow_pickle=False)
         if 'morph' in y: M.update({int(e): y['morph'][np.minimum(np.arange(nf), len(y['morph'])-1), k] for k, e in enumerate(y['morph_ids'])})
+        if f != path and 'head_rot' in y:                                                                   # nods, turns and glances of the speech, on top of the pose of the body
+            r = {k: y[k][np.minimum(np.arange(nf), len(y[k])-1)] for k in ('head_rot', 'neck_rot', 'eye_rot')}; q = face_apply(R, q, r); B += [R.ix[k] for k in ('bip01 head', 'bip01 neck', 'bone l eye', 'bone_l_eye', 'bone r eye', 'bone_r_eye') if k in R.ix]
         if f != path and 'local_quat' in y: q[:, [int(b) for b in y['bones']]] = y['local_quat'][np.minimum(np.arange(nf), len(y['local_quat'])-1)]; B += [int(b) for b in y['bones']]
     return askl, Motion(R, q, p, set(B) | {0}, set(PB) | {0}, M)
 
@@ -72,16 +79,21 @@ def camera_part(tpl, src, q, p, fov, a, b, origin):
 
 def shot_name(base, i): return base if i == 0 else '%s_%s' % (base, 'bcdefghijklmnop'[i-1])
 
-def make_shots(name, order, tpls, motions, cam, cuts, origin):
+def make_shots(name, order, tpls, motions, cam, cuts, origin, rename={}):
     """-> [Res] one SANM per shot. order: track names; tpls: {track: (Track, Part)}; cam = (q, p, fov) in scene space; cuts = first frames of the shots + end"""
     out = []
     for i, (a, b) in enumerate(zip(cuts, cuts[1:])):
-        P = [camera_part(*tpls[n], *cam, a, b, origin) if n == 'camera' else part(*tpls[n], n, motions[n], a, b, origin) for n in order]; out.append(build(Scene(shot_name(name, i), P, (b-a)/FPS)))
+        P = [camera_part(*tpls[n], *cam, a, b, origin) if n == 'camera' else part(*tpls[n], rename.get(n, n), motions[n], a, b, origin) for n in order]; out.append(build(Scene(shot_name(name, i), P, (b-a)/FPS)))
     return out
 
-def new_cut(rec, name, shots, event):
+def new_cut(rec, name, shots, event, tracks=None, districts=None):
     """CUT for the new scene from a release record with the same actors: names of the shots, sound on the first one"""
     import copy
     C = parse_cut(rec); s0 = C.shots[0]; C.shots = []
     for i, n in enumerate(shots): s = copy.deepcopy(s0); set_name(s, n); set_event(s, event if i == 0 else ''); C.shots.append(s)
+    if districts is not None:                                                                     # regions the scene waits for
+        for s in C.shots: keep = [i for i, x in enumerate(s.dist) if x[1] in districts]; s.dist, s.recs = [s.dist[i] for i in keep], [s.recs[i] for i in keep]
+    if tracks: C.slots = [s for s in C.slots if s.name.lower() in tracks]                  # an actor of the release scene who is not in ours
+    for s in C.slots:
+        if tracks and tracks[s.name.lower()] != s.name.lower(): set_slot(s, tracks[s.name.lower()].upper())
     return build_cut(C)

@@ -34,37 +34,49 @@ def talker(sc, a, b):
     """who speaks most in frames a..b, seconds"""
     r = {}
     for l in sc['lines']: r[l['actor']] = r.get(l['actor'], 0)+max(0, min(b/30, l['end'])-max(a/30, l['start']))
+    if not r: return None, 0
     n = max(r, key=r.get); return (n, r[n]) if r[n] > .15 else (None, 0)
 
+def hidden(eye, a, b):
+    """share of the upper body of a (frames, points) that b covers, for every place of the camera"""
+    A = a[:, [0, 1, 2]]; v = A[None]-eye[:, None, None]; L = np.linalg.norm(v, axis=-1, keepdims=True); v = v/L; B = b[:, [0, 1, 2, 5, 6]][None]-eye[:, None, None]     # pelvis, chest, head, forearms
+    t = np.einsum('eafk,eabk->eafb', v, B); d = np.linalg.norm(B[:, :, None]-t[..., None]*v[:, :, :, None], axis=-1); return ((d < .24) & (t > .1) & (t < L-.15)).any(-1).mean((1, 2))
 def candidates(sc, st, a, b, subj, other, kind):
     """[(cost, dict)] of a shot. kind: ots (over the shoulder of other), single, two (both in the frame), wide"""
-    R = RULES; s, o = st.w[subj], st.w[other]; fr = np.unique(np.linspace(a, b-1, min(b-a, 9)).astype(int)); mid = fr[len(fr)//2]; H = s['head'][fr].mean(0); F = s['face'][fr].mean(0); F[1] = 0; line = o['head'][fr].mean(0)-H; line[1] = 0; out = []; axis = yaw(line); fy = yaw(F)
+    R = RULES; s, o = st.w[subj], st.w[other] if other else None; fr = np.unique(np.linspace(a, b-1, min(b-a, 9)).astype(int)); mid = fr[len(fr)//2]; H = s['head'][fr].mean(0); F = s['face'][fr].mean(0); F[1] = 0; line = o['head'][fr].mean(0)-H if o else F.copy(); line[1] = 0; out = []; axis = yaw(line); fy = yaw(F)
     size = R['ots_speaker_size'] if kind == 'ots' else R['speaker_head_share_of_height']; lo, hi = {'ots': (size['p25'], size['p75']), 'single': (size['p50'], size['p90']), 'two': (size['p25']*.8, size['p50']), 'wide': (R['opening_shot_subject_size']['p25'], R['opening_shot_subject_size']['p75'])}[kind]
     grid = [(fov, sz, az, up) for fov in FOVS for sz in np.geomspace(lo, hi, 4) for az in ([x*k for x in (12, 18, 25, 32, 40) for k in (1, -1)] if kind == 'ots' else [x*k for x in (15, 30, 45, 60, 80, 100) for k in (1, -1)]) for up in ((-.45, -.15, .1, .45) if kind != 'wide' else (-.5, .5, 1.5, 4.))]
     fov, sz, az, up = np.array(grid).T; tn = np.tan(np.radians(fov/2)); vt = tn*9/16; d = .25/(2*sz*vt); v = np.radians((fy if kind == 'single' else axis)+az); eye = H+np.stack((np.sin(v), 0*v, np.cos(v)), 1)*np.sqrt(np.maximum(.04, d*d-up*up))[:, None]+UP*up[:, None]
     # put the subject where the release has it: height in the frame and room in front of the face
-    at = H if kind in ('ots', 'single') else (H+o['head'][fr].mean(0))/2; side = np.sign(wrap(yaw(eye-H)-fy)); side[side == 0] = 1; want = np.stack((np.where(az > 0, .28, -.28) if kind == 'ots' else -.2*side, np.full(len(az), R['speaker_screen_y']['p50'])), 1) if kind in ('ots', 'single') else np.repeat([[0, .12]], len(az), 0)
+    at = H if kind in ('ots', 'single') else (H+(o['head'][fr].mean(0) if o else H))/2; side = np.sign(wrap(yaw(eye-H)-fy)); side[side == 0] = 1; want = np.stack((np.where(az > 0, .28, -.28) if kind == 'ots' else -.2*side, np.full(len(az), R['speaker_screen_y']['p50'])), 1) if kind in ('ots', 'single') else np.repeat([[0, .12]], len(az), 0)
     q = np.array([look_q(e, at) for e in eye]); ax = [qrot(q, np.repeat(np.eye(3)[k][None], len(q), 0)) for k in range(3)]; D = ((at-eye)*ax[2]).sum(1); q = np.array([look_q(e, t) for e, t in zip(eye, at-ax[0]*(want[:, 0]*tn*D)[:, None]-ax[1]*(want[:, 1]*vt*D)[:, None])])
     def pr(X): c = qrot(qconj(q)[:, None], X[None]-eye[:, None]); z = np.where(abs(c[..., 2]) < 1e-3, 1e-3, c[..., 2]); return c[..., 0]/z/tn[:, None], c[..., 1]/z/vt[:, None], c[..., 2]
-    hx, hy, hz = pr(s['head'][fr]); ty, cy, oy = pr(s['top'][fr])[1], pr(s['chin'][fr])[1], pr(o['top'][fr])[1]; ox, _, oz = pr(o['head'][fr])
+    hx, hy, hz = pr(s['head'][fr]); ty, cy, oy = pr(s['top'][fr])[1], pr(s['chin'][fr])[1], pr((o or s)['top'][fr])[1]; ox, _, oz = pr((o or s)['head'][fr])
     ok = (eye[:, 1] > .25) & (hz.min(1) > .3) & (abs(hx).max(1) < .82) & (ty.max(1) < .97) & (cy.min(1) > -.8); both = (oz.min(1) > .2) & (abs(ox).max(1) < .85) & (oy.max(1) < .95); c = np.zeros(len(eye))
     if kind in ('two', 'wide'): ok &= both
     if kind == 'ots':
         ok &= (oz.min(1) > .35) & (oz.max(1) < hz.min(1)) & (abs(ox).min(1) > .3) & (abs(ox).max(1) < 1.25) & (np.sign(ox).min(1) == np.sign(ox).max(1)) & (np.sign(ox).min(1) != np.sign(hx).max(1)) & (abs(ox-hx).min(1) > .45)
         c += band(oz.mean(1), R['ots_distance_to_listener'])+band(abs(ox).mean(1), R['ots_listener_screen_x'])
-    if kind == 'single': c += 2*((oz.min(1) > .1) & (abs(ox).min(1) < 1.15) & (oz.mean(1) < hz.mean(1)))      # half a shoulder in a single
+    if kind == 'single' and o: c += 2*((oz.min(1) > .1) & (abs(ox).min(1) < 1.15) & (oz.mean(1) < hz.mean(1)))      # half a shoulder in a single
+    if kind != 'ots':                                                                                       # the other one stands in front of the subject (an over-the-shoulder shot wants that)
+        for x in (w for w in st.w.values() if w is not s): c += 5*hidden(eye, s['body'][fr], x['body'][fr])
+        if o and kind in ('two', 'wide'): c += 2*hidden(eye, o['body'][fr], s['body'][fr])
     near = np.min([np.linalg.norm(w['body'][a:b:4].reshape(1, -1, 3)-eye[:, None], axis=2).min(1) for w in st.w.values()], 0); ok &= near > .5
     to = eye[:, None]-s['head'][fr][None]; ang = np.degrees(np.arccos(np.clip((to*s['face'][fr][None]).sum(2)/np.linalg.norm(to, axis=2), -1, 1))).mean(1); real = .25/(2*np.linalg.norm(eye-H, axis=1)*vt)
     c += .8*band(ang, R['ots_speaker_angle' if kind == 'ots' else 'speaker_angle_from_face'])+(np.maximum(0, ang-75)/20+.6*band(up, R['camera_above_speaker_head']) if kind != 'wide' else 0)
     c += .5*band(hy.mean(1), R['speaker_screen_y'])+.4*band(real, size if kind != 'wide' else R['opening_shot_subject_size'])+.6*band(fov, R['ots_fov' if kind == 'ots' else 'fov_talk'])
-    sd = np.sign(line[0]*(eye-H)[:, 2]-line[2]*(eye-H)[:, 0])*(1 if o is st.w[sorted(st.w)[0]] else -1)      # side of the line, the same sign whoever is the subject
+    if sc.get('key'):                                                                                       # the lamp of the room shines one way: stand on its side, else the faces are black
+        L = -np.array(sc['key'], float); L[1] = 0; L /= np.linalg.norm(L); g = eye-H; g[:, 1] = 0; c += .7*(1-(g@L)/np.maximum(np.linalg.norm(g, axis=1), 1e-6))
+    sd = np.sign(line[0]*(eye-H)[:, 2]-line[2]*(eye-H)[:, 0])*(1 if o is None or o is st.w[sorted(st.w)[0]] else -1)      # side of the line, the same sign whoever is the subject
     for k in sorted(np.flatnonzero(ok), key=lambda k: c[k]):
         if len(out) >= 14: break
-        if st.place is not None and (st.place.depth(eye[k]) < .25 or any(st.place.blocked(eye[k], x['head'][mid]) for x in ((s, o) if both[k] else (s,)))): continue
+        who = (s, o) if both[k] and o else (s,)
+        if st.place is not None and (st.place.depth(eye[k]) < .25 or any(st.place.blocked(eye[k], x['head'][mid]) for x in who) or st.place.seen_near(eye[k]) or any(st.place.covered(eye[k], x[b][mid] if b == 'head' else x['body'][mid][1]) for x in who for b in ('head', 'chest'))): continue
         out.append((float(c[k]), dict(kind=kind, subject=subj, start=a, end=b, fov=float(fov[k]), eye=eye[k], q=q[k], side=float(sd[k]), size=float(real[k]), az=float(yaw(eye[k]-(H+line/2))), angle=float(ang[k]), H=H)))
     return out
 
 def shot_cost(sc, a, b, last, nf, subj, kind):
+    here = {x['id'] for x in sc['actors']}; sc = dict(sc, lines=[l for l in sc['lines'] if l['actor'] in here])      # a voice on the radio is nobody to look at
     R = RULES['length_talk']; n = (b-a)/30; who, sec = talker(sc, a, b); c = 2*(np.log(n/R['p50'])/np.log(R['p90']/R['p50']))**2+(3*(1.5-n) if n < 1.5 else 0)
     total = sum(max(0, min(b/30, l['end'])-max(a/30, l['start'])) for l in sc['lines']); mine = sum(max(0, min(b/30, l['end'])-max(a/30, l['start'])) for l in sc['lines'] if l['actor'] == subj)
     c += 5*(total-mine)/max(.5, total)*{'two': .45, 'wide': .6}.get(kind, 1)                     # the speaker is in the frame in most of the release shots
@@ -91,8 +103,8 @@ def direct(sc, motions, place, forced=None):
             if forced and j != i+1: continue
             if not forced and (n > 7.9 or n < 1.) or not best[a]: continue
             for subj in names:
-                other = min((x for x in names if x != subj), key=lambda x: np.linalg.norm(st.w[x]['head'][a:b].mean(0)-st.w[subj]['head'][a:b].mean(0)))
-                for kind in ('ots', 'single', 'two', 'wide'):
+                other = None if len(names) == 1 else min((x for x in names if x != subj), key=lambda x: np.linalg.norm(st.w[x]['head'][a:b].mean(0)-st.w[subj]['head'][a:b].mean(0)))
+                for kind in ('ots', 'single', 'two', 'wide') if other else ('single', 'wide'):
                     if forced and (forced[i].get('kind', kind) != kind or forced[i].get('subject', subj) != subj): continue
                     c0 = shot_cost(sc, a, b, None, nf, subj, kind)
                     if c0 > 7 and not forced: continue
@@ -123,7 +135,10 @@ def check(sc, motions, cam, shots, place):
         r = slice(s['start'], s['end']); line = []
         for n, w in st.w.items(): v, z = project(q[r], p[r], f[r], w['head'][r]); t, _ = project(q[r], p[r], f[r], w['top'][r]); k = float(((z > .2) & (abs(v) < 1).all(1) & (t[:, 1] < 1)).mean()); line.append('%s %d%%' % (n, 100*k)); n == s['subject'] and k < 1 and bad.append('shot %.2f: head of %s leaves the frame' % (s['start']/30, n))
         wall = min(place.depth(x) for x in p[r][::15]) if place else 99; hid = [n for n, w in st.w.items() if place and any(place.blocked(p[k], w['head'][k]) for k in range(s['start'], s['end'], 10))]; near = min(np.linalg.norm(w['body'][r]-p[r][:, None], axis=2).min() for w in st.w.values())
+        if place and (place.seen_near(p[r][0]) or any(place.covered(p[k], w[1]) for k in range(s['start'], s['end'], 15) for w in [(0, st.w[s['subject']]['head'][k]), (0, st.w[s['subject']]['body'][k][1])])): bad.append('shot %.2f: something drawn hides %s' % (s['start']/30, s['subject']))
         if wall < .2: bad.append('shot %.2f: camera %.2f m from a wall' % (s['start']/30, wall))
+        hd = max([0]+[float(hidden(p[r][::10][i:i+1], st.w[s['subject']]['body'][r][::10][i:i+1], w['body'][r][::10][i:i+1])[0]) for i in range(len(p[r][::10])) for n, w in st.w.items() if n != s['subject']]) if s['kind'] != 'ots' else 0
+        if hd > .4: bad.append('shot %.2f: somebody covers %d%% of %s' % (s['start']/30, 100*hd, s['subject']))
         if s['subject'] in hid: bad.append('shot %.2f: a wall hides %s' % (s['start']/30, s['subject']))
         if near < .4: bad.append('shot %.2f: camera %.2f m from a body' % (s['start']/30, near))
         who = [l['actor']+': '+l['text'][:28] for l in sc['lines'] if l['start'] < s['end']/30 and l['end'] > s['start']/30]
