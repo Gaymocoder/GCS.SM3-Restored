@@ -231,9 +231,10 @@ def graph():
     n, p, l = {}, {}, []
     try: d = json.loads(run('pw-dump')[1])
     except ValueError: d = []
+    owner = {o['id']: ((o.get('info') or {}).get('props') or {}).get('application.process.id') for o in d if o.get('type', '').endswith(':Client')}
     for o in d:
         i = o.get('info') or {}; q = i.get('props') or {}; t = o.get('type', '')
-        if t.endswith(':Node'): n[o['id']] = q
+        if t.endswith(':Node'): n[o['id']] = {'application.process.id': owner.get(q.get('client.id')), **q}   # pw-record keeps its pid in the client only
         elif t.endswith(':Port'): p[o['id']] = (int(q.get('node.id', -1)), i.get('direction'), q.get('audio.channel', ''))
         elif t.endswith(':Link'): l.append((o['id'], i.get('output-node-id'), i.get('input-node-id')))
     return n, p, l
