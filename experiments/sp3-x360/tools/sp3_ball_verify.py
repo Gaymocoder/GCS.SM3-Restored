@@ -110,20 +110,20 @@ def main():
         src = B.x360_records()[B.ENTITY_KEY]
         info = {}; ref = E.convert(src, info)
         wd = lambda i: struct.unpack_from('<I', ent, i)[0]
-        check('entity: equals x360_entity4.convert(X360 record); header hsam/0x12345678, main size unchanged', ent == ref and ent[:4] == b'hsam' and wd(4) == 0x12345678 and wd(8) == info['main_size'] == 0x550, '%d -> %d bytes' % (len(src), len(ent)))
+        check('entity: equals x360_entity4.convert(X360 record); header hsam/0x12345678, main size 0x550 -> 0x560', ent == ref and ent[:4] == b'hsam' and wd(4) == 0x12345678 and info['main_size'] == 0x550 and wd(8) == 0x560, '%d -> %d bytes' % (len(src), len(ent)))
         strs = [(i, wd(i)) for i in range(0x10, wd(8) - 8, 4) if wd(i + 4) == 0x15BADBAD and wd(i + 8) == 0x15BADBAD]
         text13 = ent.find(b'sphere_marble\0'); text20 = ent.find(b'sphere_marble_object\0')
         simple = ent.find(struct.pack('<5I', 6, 0x15BADBAD, 0x15BADBAD, 6, struct.unpack('<I', b'simp')[0]))
-        lens = struct.unpack_from('<4I', ent, simple - 20) if simple > 0 else None
-        check('entity: mStrings (13, 20, 0, 0) with their characters; size stream carries the lengths (13, 20, 0, 0) just before the last bool word',
-              [n_ for _, n_ in strs] == [13, 20, 0, 0] and 0 < text13 < 0x550 and 0 < text20 < 0x550 and lens == (13, 20, 0, 0) and wd(simple - 4) == struct.unpack('<I', b'\0\xaf\xa1\xa1')[0],
-              'stream words: %s' % ' '.join('%x' % wd(i) for i in range(0x550, 0x5A0, 4)))
+        lens = struct.unpack_from('<4I', ent, simple - 28) if simple > 0 else None
+        check('entity: mStrings (13, 20, 0, 0) with their characters; size stream carries the lengths (13, 20, 0, 0) right after the presence bytes 00 00 AF',
+              [n_ for _, n_ in strs] == [13, 20, 0, 0] and 0 < text13 < 0x560 and 0 < text20 < 0x560 and lens == (13, 20, 0, 0) and wd(simple - 4) == struct.unpack('<I', b'\0\xaf\xa1\xa1')[0],
+              'stream words: %s' % ' '.join('%x' % wd(i) for i in range(0x560, 0x5B0, 4)))
         tail = struct.unpack_from('<7I', ent, simple + 24) if simple > 0 else None
-        check('entity: "simple" mString has the inline length word (final layout); tail = [bool][1][mesh hash] + 4 zero words; size = old + 4 (inline 6) + 16 (lengths)',
-              simple > 0x550 and ent[simple + 16:simple + 24] == b'simple\0\xa1' and tail is not None and tail[1] == 1 and tail[2] == mesh_hash and tail[3:] == (0, 0, 0, 0) and len(ent) == len(src) + 4 + 16,
+        check('entity: "simple" mString has the inline length word (final layout); tail = [bool][1][mesh hash] + 4 zero words; size = old + 4 (inline 6) + 16 (lengths) + 16 (new word and alignment)',
+              simple > 0x560 and ent[simple + 16:simple + 24] == b'simple\0\xa1' and tail is not None and tail[1] == 1 and tail[2] == mesh_hash and tail[3:] == (0, 0, 0, 0) and len(ent) == len(src) + 4 + 16 + 16,
               'simple at %#x, tail %s' % (simple, ' '.join('%x' % t for t in tail) if tail else None))
         refs_mesh = ent.find(struct.pack('<I', mesh_hash))
-        check('entity: mesh hash 0xc964a916 (test_md2_s_sphere_mrbl000) is in the entity tail and resolves to the MESH in the merged APKF', refs_mesh > 0x550 and ('MESH', mesh_hash) in m1, 'at %#x' % refs_mesh)
+        check('entity: mesh hash 0xc964a916 (test_md2_s_sphere_mrbl000) is in the entity tail and resolves to the MESH in the merged APKF', refs_mesh > 0x560 and ('MESH', mesh_hash) in m1, 'at %#x' % refs_mesh)
         cb = ent.find(struct.pack('<I', B.COWBELL_KEY[1]))
         check('entity: COWBELL hash 0xafed7f3b at +0x5C is the record (68, 0xafed7f3b) of this pack', cb == 0x5C and ((B.COWBELL_KEY in rec1) == cowbell), 'cowbell record %s' % (B.COWBELL_KEY in rec1))
         lib = F.sh('sphere_marble'); lib_obj = F.sh('sphere_marble_object')

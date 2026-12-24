@@ -22,6 +22,10 @@ What is known (all found by comparing OLD X360 records of the cut packs with the
      records without non-"simple" strings.  Absent in the old build.
  R7  body word 78 (+0x148): old fill 0xA1A1A1A1 -> 0xFFFFFFFF (only where the old fill is there: checkpoint class; the ball body
      has zeros at +0x148, a different layout, so it is left alone).
+ R8  (Claude (Opus 5.6), 24.12.2026) records with the damage component 0xE031584F, read off the loader in game.exe and checked by entity4_emulate.py:
+     the PC component is one word longer: 40A00000 (5.0) at component +0x98; the matrix in component 0x4BF57448 is 16-byte aligned, so 0xA1 fill goes
+     in front of it; the string lengths of the damage component follow its three presence bytes `00 00 AF`, not the next component's.
+     Component 0x5F57DB2D +0xB0 gets the value all 113 retail records have (02268130).
  R6  tail after the "simple" characters: uninitialised words are zeroed (344/372/844 B classes: same length; checkpoint 396 -> 404:
      the last word becomes two zero words).
 
@@ -168,10 +172,34 @@ def convert(rec, log=None):
     simple = [cw(ms + 4 * (idx + j)) for j in range(3)] + [struct.pack('<I', 6)] + [ws[idx + 3], ws[idx + 4]]   # R4: chars raw
     assert ws[idx + 3] + ws[idx + 4] == b'simple\0\xa1', ws[idx + 3] + ws[idx + 4]
     tail = _fix_tail([cw(ms + 4 * k) for k in range(idx + 5, len(ws))])
-    out = out_head + bytes(main) + b''.join(before + simple + tail)
+    out = upgrade_damage(out_head + bytes(main) + b''.join(before + simple + tail))
     if log is not None:
         log.update(dict(main_size=ms, mstrings=strs, lens=lens, simple_at=ms + 4 * idx, old_len=len(rec), new_len=len(out)))
     return out
+
+
+def upgrade_damage(pc):
+    """R8, on the output of the older rules."""
+    ms = struct.unpack_from('<I', pc, 8)[0]
+    w = lambda h, a=0x10: pc.find(struct.pack('<I', h), a, ms)
+    dmg = w(0xE031584F)
+    if dmg < 0:
+        return pc
+    c2, c3 = w(0x5F57DB2D, dmg), w(0x4BF57448, dmg)
+    if c2 < 0 or c3 < 0:                                # LOCATION_CONNORS_2 0x6FA0A8E2 (damage only): its PC twin has the same word at +0x98, one fill word less later
+        return pc                                       # the caller gets the old, incomplete result for such records
+    assert dmg % 4 == 0 and dmg < c2 < c3 and pc[dmg + 0x94:dmg + 0x98] == b'\0\xa1\xa1\xa1', 'damage component of an unknown shape'
+    m = c3 + 0x58                                       # end of component 0x4BF57448, the matrix follows
+    assert pc[m:m + 4] == struct.pack('<f', 1.0) and m % 16 == 0, 'matrix not found'
+    fill = -(m + 4) % 16
+    main = bytearray(pc[:dmg + 0x98] + struct.pack('<I', 0x40A00000) + pc[dmg + 0x98:m] + b'\xa1' * fill + pc[m:ms])
+    struct.pack_into('<I', main, c2 + 4 + 0xB0, 0x02268130)
+    struct.pack_into('<I', main, 8, len(main))
+    old = bytes.fromhex('0000af00 0000a1a1 05000000 0d000000 14000000 00000000 00000000')
+    new = bytes.fromhex('0000afa1 0d000000 14000000 00000000 00000000 000000a1 05000000')
+    st = pc[ms:]
+    assert st.count(old) == 1, 'size stream of an unknown shape'
+    return bytes(main) + st.replace(old, new)
 
 
 # --------------------------------------------------------------------------------------------------------------
