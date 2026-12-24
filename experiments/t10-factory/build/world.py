@@ -4,7 +4,7 @@ from rig import *
 from scene import starts
 CAMERA = 0xEE078129; _rigs = {}; _skels = None
 
-def pack_path(p): return next(PACKS+p+e for e in ('.PCPACK', '.pcpack') if os.path.exists(PACKS+p+e))
+def pack_path(p): return next(d+p+e for d in (os.environ.get('SM3_EXTRA', '/nowhere')+'/', PACKS) for e in ('.PCPACK', '.pcpack') if os.path.exists(d+p+e))      # SM3_EXTRA: folder of packs that the release does not have
 def rig_of(askl):
     """Rig of any skeleton of the release, None when it is not known"""
     global _skels

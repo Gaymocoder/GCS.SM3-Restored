@@ -6,7 +6,7 @@ from world import *
 import sgc_model as G
 BALL = np.array([(x, y, z) for x in (-1, 0, 1) for y in (-1, 0, 1) for z in (-1, 0, 1) if x or y or z], float); BALL /= np.linalg.norm(BALL, axis=1)[:, None]
 class Place:
-    def __init__(self, pack, origin, radius=40, props=(), hulls=False):
+    def __init__(self, pack, origin, radius=40, props=(), hulls=False, seen=14.):
         """boxes nearer than radius to the scene point, in scene space"""
         f = pack_path(pack); C = []; A = []; E = []
         with open(f, 'rb') as fh:
@@ -25,7 +25,7 @@ class Place:
                         if np.linalg.norm(np.maximum(0, abs((lo+hi)/2-origin)-hf)) < radius: C.append((lo+hi)/2-origin); A.append(np.eye(3)); E.append(hf)
         for q in props: C.append(np.array(q['at'], float)); y = np.radians(q.get('yaw', 0)); A.append([[np.cos(y), 0, -np.sin(y)], [0, 1, 0], [np.sin(y), 0, np.cos(y)]]); E.append(np.array(q['half'], float))      # things of the mission: a car, a person
         from gfx import Visible
-        self.gfx = Visible(pack, origin, 14.)      # what is drawn there: not every visible thing has a box
+        self.gfx = Visible(pack, origin, seen)      # what is drawn there: not every visible thing has a box
         self.c, self.a, self.e = np.array(C).reshape(-1, 3), np.array(A).reshape(-1, 3, 3), np.array(E).reshape(-1, 3)
     def depth(self, p):
         """distance from point p to the nearest box (0 or less = inside)"""

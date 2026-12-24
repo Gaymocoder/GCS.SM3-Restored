@@ -9,7 +9,8 @@ PED, HERO = 'ee7eac83', 'cfb154cd'
 NEVER = ['pedfidlcelllaugh', 'pedfidlcellarguing', 'pedmidlcella', 'pedmidlcellb', 'pedmidlcellc']+['ped%sidlcell%s%s' % (a, b, c) for a in 'mf' for b in 'lr' for c in ('friend', 'business', 'argue', 'laugh')]      # phone calls; more are found by tracks_pass.py
 FIX = {'cd2_mpa_chensave': {'человек': 'Человек-', 'Баук,': 'паук,', 'ценное': 'ценные', 'произведение.': 'артефакты.', 'драконных': 'Драконьих', 'востых': 'хвостов', 'беспокойтесь': 'беспокоитесь', 'полицейской': 'полицейское', 'хранилище.': 'хранилище.'},
        'ca1_mpa_ownthanks': {'паук.': 'Паук.', 'Дитка': 'Дитко', 'хроминг.': 'Хроминг?', 'Никуда': 'И куда', 'город.': 'город?'},
-       'cl5_mpa_itsover': {'пучи': 'пути', 'отмены': 'отличной', 'последний': 'последний', 'всё': 'всё', '-ха': 'ха', '-ха!': 'ха!'}, 'ca4_mpa_chelsea': {'апокали': 'Апока-', 'всеса': 'липсиса', '-засеклив': 'засекли в', 'челси,': 'Челси,', 'ведется': 'ведётся'}}
+       'cl5_mpa_itsover': {'пучи': 'пути', 'отмены': 'отличной', 'последний': 'последний', 'всё': 'всё', '-ха': 'ха', '-ха!': 'ха!'}, 'br9_bailbnds': {'все,': 'всё,', 'меняются,': 'меняются.', 'возьмем,': 'возьмём,', 'хотим,': 'хотим.', 'Болчер,': 'молча,'}, 'mc3_mpa_heypal': {'приятели,': 'приятель,', 'Лучь!': 'Луч!', 'придется': 'придётся'}, 'mc3_mpa_mustkill': {'человека': 'Человека-', 'поука.': 'паука.'}, 'ca4_mpa_chelsea': {'апокали': 'Апока-', 'всеса': 'липсиса', '-засеклив': 'засекли в', 'челси,': 'Челси,', 'ведется': 'ведётся'}}
+MORE = {'br9_bailbnds': [[3.95, 4.45, 'Окей,'], [4.78, 5.12, 'это'], [5.12, 5.92, 'сюрприз.']]}      # whisper small on the piece alone (it is quiet under the music); times moved to the syllables of the spectrum
 S = {}
 S['ca1_mpa_ownthanks'] = dict(length=14.2, sound_event='CA1_MPA_OwnThanks', stream='ca1_mpa_ownthanks', origin=[1920.8, 0.0, -591.44], place='H02',
     replaces='ca1_mpa_victhanks in GANG_ATOMIC_PUNK_01 (same pack, place and two actors; its sound index already has the event)',
@@ -41,17 +42,18 @@ S['ca4_mpa_chelsea'] = dict(length=9.0, sound_event='CA4_MPA_Chelsea', stream='c
     shots=[dict(start=0, kind='single', subject='hero'), dict(start=4.87, kind='single', subject='hero')],
     actions=[dict(actor='hero', start=0, end=9, what='stand'), dict(actor='hero', start=.3, end=4.6, what='look', target=[1.9, 1.1, 2.2]), dict(actor='hero', start=3.6, what='nod', times=1), dict(actor='hero', start=5.0, end=9, what='look', target=[14, 2.2, -4.6])])
 
-S['cd2_mpa_chensave'] = dict(length=47.8333, sound_event='CD2_MPA_ChenSave', stream='cd2_mpa_chensave', origin=[2015.6, 0.0, 1140.4], place='H08', hulls=True, script='chensave', districts=['H08'],
+S['cd2_mpa_chensave'] = dict(length=47.8333, sound_event='CD2_MPA_ChenSave', stream='cd2_mpa_chensave', origin=[2015.6, 0.0, 1140.4], place='H08', hulls=True, script='chensave', key=[-1, 0, 0], max_up=.5,
+    light_note='seen in the game: the yard is in shadow, the street behind the fence (-x) is lit. They stand across it and every camera looks that way', districts=['H08'],
     origin_note='the pavement where the bystanders of gce_cd5_webnetvic stand; the helicopter hangs in the web above',
     replaces='nothing: the release ends the mission right after gce_cd5_webnetvic',
     baseline=dict(pack='GANG_PAN_ASIAN_05', sanm='cd2_mpa_theplace', note='opening scene of the same mission with Chen and the hero; the thugs and the rockets are left out'),
-    actors=[dict(id='chen', skeleton=PED, track='pedmale_animroot', mark=[0, 0, 0, 90], role='Chen, look head22body10legs1', **{'as': 'pedmale02_animroot'}), dict(id='hero', skeleton=HERO, track='hero', mark=[2.0, 0, 0, -90], role='Spider-Man in the mask')],
+    actors=[dict(id='chen', skeleton=PED, track='pedmale_animroot', mark=[0, 0, 0, 0], role='Chen, look head22body10legs1', **{'as': 'pedmale02_animroot'}), dict(id='hero', skeleton=HERO, track='hero', mark=[0, 0, 2.0, 180], role='Spider-Man in the mask')],
     lines=[('chen', 1.35, 6.35, 'Спасибо, Человек-паук. Ты спас очень ценные артефакты.', 'calm', 'bows a little'), ('hero', 6.50, 7.95, 'А что в них такого особенного?', 'calm', 'curious'),
            ('chen', 8.45, 10.15, 'Прости, не могу сказать.', 'calm', 'closed'), ('chen', 10.55, 20.25, 'Скажу лишь, что орден Драконьих хвостов уже украл множество каменных статуй, и теперь они пойдут на всё ради этого колокола и молота.', 'calm', 'grave'),
            ('chen', 21.25, 27.36, 'Но этого не должно произойти, потому я оставлю их в банковском хранилище, чтобы уберечь.', 'calm', 'decided'), ('hero', 27.65, 32.25, 'Если беспокоитесь об их сохранности, лучше сдать их в полицейское хранилище.', 'calm', 'practical'),
            ('chen', 32.85, 38.45, 'Да, прекрасная идея. Сопроводишь их до хранилища?', 'happy', 'relieved'), ('chen', 38.80, 42.75, 'Тогда я открою тебе тайну этих артефактов.', 'calm', 'a promise'), ('hero', 43.30, 43.90, 'Я готов.', 'calm', 'short')],
     actions=[dict(actor='chen', start=0, end=47.8, what='stand', target='hero'), dict(actor='hero', start=0, end=47.8, what='stand', target='chen'), dict(actor='chen', start=1.6, what='nod', times=1), dict(actor='chen', start=8.6, what='shake', times=3),
-             dict(actor='hero', start=6.6, end=7.8, what='look', target=[3, .6, 4]), dict(actor='hero', start=14.5, what='nod', times=1), dict(actor='hero', start=19.4, end=21.2, what='look', target=[3, .6, 4]), dict(actor='chen', start=22.0, what='shake', times=3),
+             dict(actor='hero', start=6.6, end=7.8, what='look', target=[4, .6, 5]), dict(actor='hero', start=14.5, what='nod', times=1), dict(actor='hero', start=19.4, end=21.2, what='look', target=[4, .6, 5]), dict(actor='chen', start=22.0, what='shake', times=3),
              dict(actor='chen', start=30.0, what='nod', times=1), dict(actor='chen', start=33.2, what='nod', times=2), dict(actor='hero', start=36.0, what='nod', times=1), dict(actor='hero', start=43.4, what='nod', times=1), dict(actor='chen', start=44.6, what='nod', times=1)])
 
 S['ca4_mpa_onemore'] = dict(length=7.5, sound_event='CA4_MPA_OneMore', stream='ca4_mpa_onemore', origin=[1342.0, -0.2, -302.729], place='J04', hulls=True, script='onemore', districts=[],
@@ -63,8 +65,51 @@ S['ca4_mpa_onemore'] = dict(length=7.5, sound_event='CA4_MPA_OneMore', stream='c
     actions=[dict(actor='cop', start=0, end=7.5, what='stand', target='hero'), dict(actor='hero', start=0, end=7.5, what='stand', target='cop'), dict(actor='cop', start=2.6, end=4.3, what='point', target=[-30, 2, -18]), dict(actor='hero', start=3.0, end=4.6, what='look', target=[-30, 2, -18]),
              dict(actor='cop', start=5.0, what='shake', times=3), dict(actor='hero', start=5.95, what='nod', times=1), dict(actor='hero', start=6.6, end=7.5, what='look', target=[-30, 2, -18])])
 
+S['br9_bailbnds'] = dict(length=38.0, sound_event='BR9_BailBnds', stream='br9_bailbnds', origin=[856.0, 0.26, 569.0], place='K07I02', hulls=True, seen=24., districts=[], alone='BR9_BAILBNDS',
+    origin_note='hall of the bail bonds office (../../br9-x360), floor y = 0.26; the region is in the folder SM3_EXTRA',
+    sound_note='heard in the spectrum: a voice at 3.9-5.9 ("Okay, that is a surprise"), thumps at 10.4-12.3, two hard metal blows at 27.7 and 28.4 right before the joke about Captain America: he has thrown something like a shield. What it was is not known and it is not shown. The music ends at 42 s, the picture at 38',
+    replaces='the stub "CUTSCENE OF GANG MEMBERS AND BOSS ARGUING WITH BAIL BONDS OWNER" of the X360 script (BANK_ROBBERY_9_FINAL, stage 7)',
+    baseline=dict(pack='BANK_ROBBERY_9_FINAL', template='STORY_KINGPIN_1_CUTSCENE2', cut='md02_crthouse', sanm='md02_crthouse_03', note='release scene with bosses, thugs, two passers-by and the hero; the others are left out'),
+    actors=[dict(id='bondsman', skeleton=PED, track='pedmale_animroot', mark=[-2.4, 0, .4, 90], role='owner of the office, who planned the robberies: the entity of the mission', entity='2f74a642', **{'as': 'br9_bondsman'}),
+            dict(id='boss', skeleton='0c399cb9', track='asianboss_animroot', mark=[1.5, 0, 0, -90], role='boss of the Dragon Tails', entity='ee7eabfd', **{'as': 'br9_boss'}),
+            dict(id='heavy1', skeleton='0c399cb9', track='asianlight_animroot', mark=[3.5, 0, -3, -56], role='heavy', entity='a41274a9', **{'as': 'br9_heavy1'}),
+            dict(id='heavy2', skeleton='0c399cb9', track='punklight_animroot', mark=[3.5, 0, 3.5, -128], role='heavy', entity='a41274a9', **{'as': 'br9_heavy2'}),
+            dict(id='hero', skeleton=HERO, track='hero', mark=[11.9, 0, 5.1, -116], role='Spider-Man in the mask, listens from the far end of the hall')],
+    lines=[('hero', 3.85, 6.0, 'Окей, это сюрприз.', 'calm', 'to himself, whisper'), ('bondsman', 17.42, 21.22, 'Эй, не берите всё, мы же договаривались, это был мой план!', 'scared', 'indignant, afraid'),
+           ('boss', 21.4, 26.06, 'Планы меняются. Мы возьмём, что хотим. Скажи спасибо, что жив!', 'angry', 'threat, no hurry'), ('hero', 32.04, 34.98, 'Страдай молча, Капитан Америка!', 'happy', 'joke after the throw')],
+    actions=[dict(actor='bondsman', start=0, end=16, what='stand', target='boss'), dict(actor='boss', start=0, end=26.7, what='stand', target='bondsman'), dict(actor='heavy1', start=0, end=27, what='stand', target='bondsman'), dict(actor='heavy2', start=0, end=27, what='stand', target='bondsman'),
+             dict(actor='heavy1', start=2.0, end=8.0, what='look', target=[5, .8, -7]), dict(actor='heavy2', start=7.0, end=9.5, what='look', target='heavy1'), dict(actor='heavy2', start=10.2, end=12.6, what='walk', target=[1.9, 0, 3.4, -140]), dict(actor='bondsman', start=10.4, end=12.4, what='look', target='heavy2'),
+             dict(actor='bondsman', start=12.8, end=14.4, what='shake', times=4), dict(actor='boss', start=13.5, end=15.5, what='look', target='heavy2'), dict(actor='bondsman', start=15.6, end=17.3, what='walk', target=[.45, 0, .1, 92]),
+             dict(actor='boss', start=25.75, end=26.75, what='touch', target='bondsman.spine2'), dict(actor='bondsman', start=26.15, end=28.0, what='clip', clip='pedmshovefl'), dict(actor='hero', start=6.5, end=26, what='look', target='boss'), dict(actor='hero', start=20.0, what='shake', times=2),
+             dict(actor='hero', start=26.55, end=28.5, what='clip', clip='sm3bombthrow'), dict(actor='boss', start=26.8, end=27.6, what='turn', target='hero'), dict(actor='heavy1', start=27.1, end=28.0, what='turn', target='hero'), dict(actor='boss', start=27.7, end=28.75, what='clip', clip='lthitlevf2'), dict(actor='heavy1', start=28.4, end=29.1, what='clip', clip='lthitlevf1'),
+             dict(actor='boss', start=29.8, end=30.8, what='turn', target='hero'), dict(actor='heavy1', start=30.1, end=31.0, what='turn', target='hero'), dict(actor='heavy2', start=29.6, end=30.6, what='turn', target='hero'), dict(actor='bondsman', start=30.4, end=31.4, what='turn', target='hero'),
+             dict(actor='hero', start=29.4, end=31.8, what='walk', target=[8.8, 0, 3.9, -117]), dict(actor='boss', start=30.8, end=38, what='look', target='hero'), dict(actor='heavy1', start=30.9, end=38, what='look', target='hero'), dict(actor='heavy2', start=30.6, end=38, what='look', target='hero'), dict(actor='bondsman', start=31, end=38, what='look', target='hero'),
+             dict(actor='boss', start=35.2, end=37.4, what='clip', clip='ltpauntaunta')],
+    shots=[dict(start=t, kind=k, subject=w, **({'from': [0, -1]} if t >= 27 else {'order': ['boss', 'heavy2'], 'other': 'boss'} if t == 10.3 else {})) for t, k, w in [(0, 'wide', 'boss'), (3.8, 'single', 'hero'), (6.4, 'two', 'boss'), (10.3, 'wide', 'heavy2'), (12.8, 'single', 'bondsman'), (15.5, 'two', 'bondsman'), (18.87, 'single', 'bondsman'), (21.33, 'single', 'boss'), (24.43, 'two', 'boss'), (27.0, 'wide', 'boss'), (31.95, 'single', 'hero'), (35.0, 'two', 'boss')]])
+
+SCORP = '62e5dbb7'
+S['mc3_mpa_heypal'] = dict(length=10.3, sound_event='MC3_MPA_HeyPal', stream='mc3_mpa_heypal', origin=[3372.5, 67.81, 75.0], place='MC3I03', hulls=True, script='heypal', districts=['MC3I03'],
+    origin_note='where the two stand on the last frame of mc09a_mndcntrl, so the cut from one scene to the other is an ordinary cut',
+    place_note='Scorpion 3, laboratory, between mc09a_mndcntrl and the first fight (checkpoint_3). The words are lines 007 and 008 of group G01A of the voice pack voice_MC03_01, which is loaded only until this fight ends; line 009 ("follow me and die") leads out to the chase that comes next',
+    replaces='nothing: the release goes from mc09a_mndcntrl straight to the fight',
+    baseline=dict(pack='STORY_SCORPION_3', sanm='mc09a_mndcntrl_08', cut='mc09a_mndcntrl', note='last shot of the scene before; the guards are left out'),
+    actors=[dict(id='scorpion', skeleton=SCORP, track='scorp1_animroot', mark=[.95, 0, -1.24, -40], role='Scorpion, his mind is under the beam'), dict(id='hero', skeleton=HERO, track='hero', mark=[-.92, 0, .96, 140], role='Spider-Man in the mask')],
+    lines=[('hero', 0.0, 2.42, 'Эй, приятель, я просто хочу помочь.', 'calm', 'palm forward, careful'), ('scorpion', 2.80, 9.75, 'Останови! Луч! Или мне придётся тебя убить!', 'angry', 'fights the beam, then gives up to it')],
+    actions=[dict(actor='scorpion', start=0, end=1.9, what='clip', clip='scidlrlx', to=57), dict(actor='scorpion', start=1.9, end=2.35, what='clip', clip='scidl2dizzy'), *[dict(actor='scorpion', start=2.35+1.1*k, end=3.45+1.1*k, what='clip', clip='scdizzy') for k in range(3)], dict(actor='scorpion', start=5.65, end=6.25, what='clip', clip='scdizzy2idl'),
+             *[dict(actor='scorpion', start=6.25+1.6*k, end=7.85+1.6*k, what='clip', clip='scidl') for k in range(3)], dict(actor='scorpion', start=8.3, end=9.8, what='point', target='hero'), dict(actor='scorpion', start=5.0, end=10.3, what='look', target='hero'),
+             dict(actor='hero', start=0, end=10.3, what='stand', target='scorpion'), dict(actor='hero', start=.5, end=2.6, what='offer', target='scorpion'), dict(actor='hero', start=4.6, what='nod', times=1), dict(actor='hero', start=7.6, what='shake', times=2)])
+S['mc3_mpa_mustkill'] = dict(length=7.2667, sound_event='MC3_MPA_MustKill', stream='mc3_mpa_mustkill', origin=[2430.0, 59.07, 1490.0], place='G09', hulls=True, script='mustkill', districts=['G09'],
+    place_note='Scorpion 3, the square under the mind control antennas, after the view of the antennas and before the third fight (checkpoint_6). Lines 010 and 011 of G01A follow 009, where Scorpion says that he will guard the antenna: here he does. The sound is a stream, so the voice pack of the first part is not needed',
+    replaces='nothing: the release starts the fight right after CAM_MC3_Antennae',
+    baseline=dict(pack='STORY_SCORPION_3', sanm='mc09a_mndcntrl_08', cut='mc09a_mndcntrl', note='the same two actors in the laboratory; the guards are left out'),
+    actors=[dict(id='scorpion', skeleton=SCORP, track='scorp1_animroot', mark=[-2.0, 0, 0, 90], role='Scorpion, his mind is under the beam'), dict(id='hero', skeleton=HERO, track='hero', mark=[2.0, 0, 0, -90], role='Spider-Man in the mask')],
+    lines=[('scorpion', 0.10, 4.10, 'Должен убить Человека-паука.', 'angry', 'like a machine'), ('hero', 4.60, 7.0, 'Извини, но на мне это не сработает.', 'calm', 'dry')],
+    actions=[*[dict(actor='scorpion', start=1.1*k, end=1.1+1.1*k, what='clip', clip='scdizzy') for k in range(2)], dict(actor='scorpion', start=2.2, end=2.8, what='clip', clip='scdizzy2idl'), *[dict(actor='scorpion', start=2.8+1.6*k, end=4.4+1.6*k, what='clip', clip='scidl') for k in range(3)], dict(actor='scorpion', start=2.2, end=7.2, what='look', target='hero'),
+             dict(actor='hero', start=0, end=7.2, what='stand', target='scorpion'), dict(actor='hero', start=4.8, what='shake', times=3)],
+    shots=[dict(start=0, kind='wide', subject='scorpion'), dict(start=2.3, kind='single', subject='scorpion'), dict(start=4.4, kind='single', subject='hero')])
+
 def lines(rows, name, l):
-    out = []; src = C+'audio/%s_%s.wav' % (name, l); ws = [w for s in W['%s_%s.wav' % (name, l)] for w in s[3]]; fix = FIX.get(name, {})
+    out = []; src = C+'audio/%s_%s.wav' % (name, l); ws = [w for s in W['%s_%s.wav' % (name, l)] for w in s[3]]+MORE.get(name, []); fix = FIX.get(name, {})
     for i, (a, t0, t1, text, mood, note) in enumerate(rows):
         f = C+'scene/%s_%s_%d.wav' % (name, l, i+1); subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', src, '-ss', str(t0), '-to', str(t1), f], check=True)
         out.append(dict(actor=a, wav=f, start=t0, end=t1, text=text, mood=mood, note=note, words=[[x, y, fix.get(z, z)] for x, y, z in ws if t0-.05 <= (x+y)/2 <= t1+.05]))

@@ -86,7 +86,7 @@ def make_shots(name, order, tpls, motions, cam, cuts, origin, rename={}):
         P = [camera_part(*tpls[n], *cam, a, b, origin) if n == 'camera' else part(*tpls[n], rename.get(n, n), motions[n], a, b, origin) for n in order]; out.append(build(Scene(shot_name(name, i), P, (b-a)/FPS)))
     return out
 
-def new_cut(rec, name, shots, event, tracks=None, districts=None):
+def new_cut(rec, name, shots, event, tracks=None, districts=None, entities={}):
     """CUT for the new scene from a release record with the same actors: names of the shots, sound on the first one"""
     import copy
     C = parse_cut(rec); s0 = C.shots[0]; C.shots = []
@@ -95,5 +95,6 @@ def new_cut(rec, name, shots, event, tracks=None, districts=None):
         for s in C.shots: keep = [i for i, x in enumerate(s.dist) if x[1] in districts]; s.dist, s.recs = [s.dist[i] for i in keep], [s.recs[i] for i in keep]
     if tracks: C.slots = [s for s in C.slots if s.name.lower() in tracks]                  # an actor of the release scene who is not in ours
     for s in C.slots:
+        if s.name.lower() in entities: s.entity = entities[s.name.lower()]                  # type of the entity the game makes when nobody has the name of the slot
         if tracks and tracks[s.name.lower()] != s.name.lower(): set_slot(s, tracks[s.name.lower()].upper())
     return build_cut(C)

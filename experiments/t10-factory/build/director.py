@@ -41,10 +41,18 @@ def hidden(eye, a, b):
     """share of the upper body of a (frames, points) that b covers, for every place of the camera"""
     A = a[:, [0, 1, 2]]; v = A[None]-eye[:, None, None]; L = np.linalg.norm(v, axis=-1, keepdims=True); v = v/L; B = b[:, [0, 1, 2, 5, 6]][None]-eye[:, None, None]     # pelvis, chest, head, forearms
     t = np.einsum('eafk,eabk->eafb', v, B); d = np.linalg.norm(B[:, :, None]-t[..., None]*v[:, :, :, None], axis=-1); return ((d < .24) & (t > .1) & (t < L-.15)).any(-1).mean((1, 2))
-def candidates(sc, st, a, b, subj, other, kind):
+def palm(eye, body, face):
+    """is a hand of a person between the lens and the face: (places of the camera, frames). body: points of Stage, 3 and 4 are the wrists, 5 and 6 the elbows"""
+    v = face[None]-eye[:, None]; L = np.linalg.norm(v, axis=2); v = v/L[..., None]; out = np.zeros(L.shape, bool)
+    for h, e in ((3, 5), (4, 6)):
+        for k in (0., .10): p = body[:, h]+k*(body[:, h]-body[:, e])/np.maximum(1e-6, np.linalg.norm(body[:, h]-body[:, e], axis=1))[:, None]; w = p[None]-eye[:, None]; t = (w*v).sum(2); out |= (np.linalg.norm(w-t[..., None]*v, axis=2) < .15) & (t > .1) & (t < L-.05)
+    return out
+def candidates(sc, st, a, b, subj, other, kind, want=None):
     """[(cost, dict)] of a shot. kind: ots (over the shoulder of other), single, two (both in the frame), wide"""
     R = RULES; s, o = st.w[subj], st.w[other] if other else None; fr = np.unique(np.linspace(a, b-1, min(b-a, 9)).astype(int)); mid = fr[len(fr)//2]; H = s['head'][fr].mean(0); F = s['face'][fr].mean(0); F[1] = 0; line = o['head'][fr].mean(0)-H if o else F.copy(); line[1] = 0; out = []; axis = yaw(line); fy = yaw(F)
     size = R['ots_speaker_size'] if kind == 'ots' else R['speaker_head_share_of_height']; lo, hi = {'ots': (size['p25'], size['p75']), 'single': (size['p50'], size['p90']), 'two': (size['p25']*.8, size['p50']), 'wide': (R['opening_shot_subject_size']['p25'], R['opening_shot_subject_size']['p75'])}[kind]
+    if want and 'size' in want: lo, hi = want['size']
+    half = want.get('from') if want else None                                                                # (x, z): the camera stays on this side of the subject
     grid = [(fov, sz, az, up) for fov in FOVS for sz in np.geomspace(lo, hi, 4) for az in ([x*k for x in (12, 18, 25, 32, 40) for k in (1, -1)] if kind == 'ots' else [x*k for x in (15, 30, 45, 60, 80, 100) for k in (1, -1)]) for up in ((-.45, -.15, .1, .45) if kind != 'wide' else (-.5, .5, 1.5, 4.))]
     fov, sz, az, up = np.array(grid).T; tn = np.tan(np.radians(fov/2)); vt = tn*9/16; d = .25/(2*sz*vt); v = np.radians((fy if kind == 'single' else axis)+az); eye = H+np.stack((np.sin(v), 0*v, np.cos(v)), 1)*np.sqrt(np.maximum(.04, d*d-up*up))[:, None]+UP*up[:, None]
     # put the subject where the release has it: height in the frame and room in front of the face
@@ -57,6 +65,9 @@ def candidates(sc, st, a, b, subj, other, kind):
     if kind == 'ots':
         ok &= (oz.min(1) > .35) & (oz.max(1) < hz.min(1)) & (abs(ox).min(1) > .3) & (abs(ox).max(1) < 1.25) & (np.sign(ox).min(1) == np.sign(ox).max(1)) & (np.sign(ox).min(1) != np.sign(hx).max(1)) & (abs(ox-hx).min(1) > .45)
         c += band(oz.mean(1), R['ots_distance_to_listener'])+band(abs(ox).mean(1), R['ots_listener_screen_x'])
+    g = np.arange(a, b, 4); c += 9*palm(eye, s['body'][g], s['head'][g]).mean(1)
+    if half: ok &= ((eye-H)[:, [0, 2]]@np.array(half, float)) > .3
+    if sc.get('max_up'): ok &= up <= sc['max_up']                                                       # dark ground: no view from above
     if kind == 'single' and o: c += 2*((oz.min(1) > .1) & (abs(ox).min(1) < 1.15) & (oz.mean(1) < hz.mean(1)))      # half a shoulder in a single
     if kind != 'ots':                                                                                       # the other one stands in front of the subject (an over-the-shoulder shot wants that)
         for x in (w for w in st.w.values() if w is not s): c += 5*hidden(eye, s['body'][fr], x['body'][fr])
@@ -71,7 +82,7 @@ def candidates(sc, st, a, b, subj, other, kind):
     for k in sorted(np.flatnonzero(ok), key=lambda k: c[k]):
         if len(out) >= 14: break
         who = (s, o) if both[k] and o else (s,)
-        if st.place is not None and (st.place.depth(eye[k]) < .25 or any(st.place.blocked(eye[k], x['head'][mid]) for x in who) or st.place.seen_near(eye[k]) or any(st.place.covered(eye[k], x[b][mid] if b == 'head' else x['body'][mid][1]) for x in who for b in ('head', 'chest'))): continue
+        if st.place is not None and (st.place.depth(eye[k]) < .25 or any(st.place.blocked(eye[k], x['head'][mid]) for x in who) or any(st.place.blocked(eye[k], s['head'][i]) for i in range(a, b, 10)) or st.place.seen_near(eye[k]) or any(st.place.covered(eye[k], x[b][mid] if b == 'head' else x['body'][mid][1]) for x in who for b in ('head', 'chest'))): continue
         out.append((float(c[k]), dict(kind=kind, subject=subj, start=a, end=b, fov=float(fov[k]), eye=eye[k], q=q[k], side=float(sd[k]), size=float(real[k]), az=float(yaw(eye[k]-(H+line/2))), angle=float(ang[k]), H=H)))
     return out
 
@@ -92,6 +103,14 @@ def join_cost(p, s):
     if p['subject'] == s['subject']: c += (3 if sw < 30 and r < 1.6 else 0)+(1. if p['kind'] == s['kind'] else 0)      # otherwise the cut looks like a jump
     return c+.5*band(sw, RULES['swing_between_shots_deg'])
 
+def across(st, s, n, k):
+    """place of a head across the frame, -1 to 1; None: out of the picture"""
+    v, z = project(s['q'][None], s['eye'][None], np.array([s['fov']]), st.w[n]['head'][k:k+1]); return float(v[0, 0]) if z[0] > .2 and abs(v[0, 0]) < 1 else None
+
+def in_order(st, s, names):
+    """the people of the list stand from the left to the right"""
+    x = [across(st, s, n, (s['start']+s['end'])//2) for n in names]; return None not in x and x == sorted(x)
+
 def direct(sc, motions, place, forced=None):
     """-> list of shots with eye, q, fov, start, end (frames)"""
     nf = sc['frames']; st = Stage(motions, place); names = list(motions); T = pieces(sc, nf); best = {0: [(0., None, None)]}; print('  cut points, s:', [round(t/30, 2) for t in T]); cache = {}
@@ -102,14 +121,19 @@ def direct(sc, motions, place, forced=None):
             a, b = T[i], T[j]; n = (b-a)/30
             if forced and j != i+1: continue
             if not forced and (n > 7.9 or n < 1.) or not best[a]: continue
-            for subj in names:
-                other = None if len(names) == 1 else min((x for x in names if x != subj), key=lambda x: np.linalg.norm(st.w[x]['head'][a:b].mean(0)-st.w[subj]['head'][a:b].mean(0)))
-                for kind in ('ots', 'single', 'two', 'wide') if other else ('single', 'wide'):
-                    if forced and (forced[i].get('kind', kind) != kind or forced[i].get('subject', subj) != subj): continue
-                    c0 = shot_cost(sc, a, b, None, nf, subj, kind)
-                    if c0 > 7 and not forced: continue
-                    for c, s in candidates(sc, st, a, b, subj, other, kind):
-                        opts = [(p[0]+c0+c+(join_cost(p[1], s) if p[1] else 0), k) for k, p in enumerate(best[a])]; v, k = min(opts); best[b].append((v, s, (a, k)))
+            for free in range(3 if forced else 1):                                                           # a wanted shot that cannot be had: first any kind of it, then any person
+                if free and any(x[2][0] == a for x in best[b]): break
+                if free: print('  %.2f-%.2f: no place for %s of %s, %s' % (a/30, b/30, forced[i].get('kind'), forced[i].get('subject'), ('', 'another kind', 'another person')[free]))
+                for subj in names:
+                    other = None if len(names) == 1 else min((x for x in names if x != subj), key=lambda x: np.linalg.norm(st.w[x]['head'][a:b].mean(0)-st.w[subj]['head'][a:b].mean(0)))
+                    want = forced[i] if forced and free < 1 else {}; other = want.get('other', other)                 # the scene may name the second person and the size
+                    for kind in ('ots', 'single', 'two', 'wide') if other else ('single', 'wide'):
+                        if forced and (free < 1 and forced[i].get('kind', kind) != kind or free < 2 and forced[i].get('subject', subj) != subj): continue
+                        c0 = shot_cost(sc, a, b, None, nf, subj, kind)
+                        if c0 > 7 and not forced: continue
+                        for c, s in candidates(sc, st, a, b, subj, other, kind, want):
+                            if forced and free < 2 and 'order' in forced[i] and not in_order(st, s, forced[i]['order']): continue
+                            opts = [(p[0]+c0+c+(join_cost(p[1], s) if p[1] else 0), k) for k, p in enumerate(best[a])]; v, k = min(opts); best[b].append((v, s, (a, k)))
         # keep the best of every (kind, subject, side), else the memory fills with neighbours of one camera
         g = {}
         for x in sorted(best[T[j]], key=lambda x: x[0]):
@@ -139,9 +163,20 @@ def check(sc, motions, cam, shots, place):
         if wall < .2: bad.append('shot %.2f: camera %.2f m from a wall' % (s['start']/30, wall))
         hd = max([0]+[float(hidden(p[r][::10][i:i+1], st.w[s['subject']]['body'][r][::10][i:i+1], w['body'][r][::10][i:i+1])[0]) for i in range(len(p[r][::10])) for n, w in st.w.items() if n != s['subject']]) if s['kind'] != 'ots' else 0
         if hd > .4: bad.append('shot %.2f: somebody covers %d%% of %s' % (s['start']/30, 100*hd, s['subject']))
+        g = np.arange(s['start'], s['end']); m = [g[palm(p[g][:1], st.w[n]['body'][g], st.w[n]['head'][g])[0]] for n in ([s['subject']] if s['kind'] != 'wide' else [])]
+        for x in m: len(x) > 3 and bad.append('shot %.2f: a hand is over the face of %s in %d frames, %.1f-%.1f s' % (s['start']/30, s['subject'], len(x), x[0]/30, x[-1]/30))
         if s['subject'] in hid: bad.append('shot %.2f: a wall hides %s' % (s['start']/30, s['subject']))
         if near < .4: bad.append('shot %.2f: camera %.2f m from a body' % (s['start']/30, near))
         who = [l['actor']+': '+l['text'][:28] for l in sc['lines'] if l['start'] < s['end']/30 and l['end'] > s['start']/30]
         print('  %5.2f-%5.2f %-6s %-5s fov %.0f side %+d size %.2f angle %3.0f | heads in frame: %s | wall %.1f m, body %.2f m | %s' % (s['start']/30, s['end']/30, s['kind'], s['subject'], s['fov'], s['side'], s['size'], s['angle'], ', '.join(line), wall, near, '; '.join(who)))
-    if len({s['side'] for s in shots}) > 1: bad.append('the line of 180 degrees is crossed')
+    for n, w in st.w.items():                                                                              # nobody walks through a wall
+        k = [i for i in range(0, len(w['body']), 5) if place and place.depth(w['body'][i][1]) < .12]
+        if k: bad.append('%s goes through a wall, %.1f-%.1f s, %d places' % (n, k[0]/30, k[-1]/30, len(k)))
+    if len(st.w) > 2:                                                                                      # many people have many lines: nobody may change places with another over a cut
+        for s, t in zip(shots, shots[1:]):
+            k = t['start']; A, B = ({n: across(st, x, n, k-d) for n in st.w} for x, d in ((s, 1), (t, 0)))
+            for m in sorted(st.w):
+                for n in sorted(st.w):
+                    if m < n and None not in (A[m], A[n], B[m], B[n]) and (A[m]-A[n])*(B[m]-B[n]) < 0 and min(abs(A[m]-A[n]), abs(B[m]-B[n])) > .15: bad.append('cut %.2f: %s and %s change places in the frame' % (k/30, m, n))
+    elif len({s['side'] for s in shots}) > 1: bad.append('the line of 180 degrees is crossed')
     return bad

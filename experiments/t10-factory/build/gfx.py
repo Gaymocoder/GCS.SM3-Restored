@@ -12,6 +12,7 @@ import x360mesh, units
 PK = os.path.expanduser('~/.cache/claude-tools/sm3-t11/us/full/packs/'); FMT = {'SHORT4N': 8, 'SHORT4': 8, 'FLOAT3': 12}
 
 
+def at(reg): e = os.environ.get('SM3_EXTRA', '/nowhere')+'/%s.PCPACK' % reg; return e if os.path.exists(e) else PK+reg+'.PCPACK'      # SM3_EXTRA: folder of packs that the release does not have
 def recs(f): raw = open(f, 'rb').read(); return {(t, h): raw[o:o+s] for h, t, o, s in read_file_dir(f)[2]}
 
 
@@ -61,8 +62,8 @@ class Visible:
         if k.any(): self.T.append(T[k]); self.src.append(what)
 
     def region(self, reg):
-        R = recs(PK+reg+'.PCPACK'); I = {}
-        for f in [PK+'MEGACITY.PCPACK', *strips(reg), PK+reg+'.PCPACK']:
+        R = recs(at(reg)); I = {}
+        for f in [PK+'MEGACITY.PCPACK', *strips(reg), at(reg)]:
             for q in load_apkf(f)[1].res:
                 if q.kind == 'MESH': I[q.hash] = q
         memo = {}

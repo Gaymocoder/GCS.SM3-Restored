@@ -74,13 +74,15 @@ NOBODY = """    DC             1
     BF             @N0002
     PAE_L          sp(-4)
     PSH            sp(-8)
-    PSH_STR        "HIT_POINTS"
-    PSH_NUM        0.0
-   +BSL            entity::set_ifc_num(str,num)
+   +BSL            entity::suspend()
     PAE_L          sp(-4)
     PSH            sp(-8)
     PSH_NUM        0.0
    +BSL            entity::set_visible(num)
+    PAE_L          sp(-4)
+    PSH            sp(-8)
+    PSH_NL         [-1452.5, -40.0, 505.63]
+   +BSL            entity::set_rel_position(vector3d)
 @N0002:
     INC_L          sp(-4)
    +BRA            @N0001
@@ -89,14 +91,18 @@ NOBODY = """    DC             1
     PSH            sp(-4)
     DD
     SPA            -4
-"""      # the girls the hero has not beaten: knocked out the way the release removes the strays of this fight (#aea7f8e3: HIT_POINTS = 0) and not drawn
+"""      # the girls the hero has not beaten: stopped, not drawn and put 60 m under the church. Taking their HIT_POINTS made them fall in the frame and the mission counted the kills aloud
 
 def itsover(t):
     """Sweet Poison 5, our last conversation (#f6ed869f): the groom gets a name of his own (the groom of the release scene may still exist), then the scene instead of the fixed camera and
     three voice lines. The hero stays suspended for the whole scene: the counter 1052 (abort_v1) is up from the first line of the function to the last, so a mission taken off gives him back."""
     F_ = ' #f6ed869f '; s, e = body(t, F_); f = t[s:e]
     a = f.index('@L0188:'); b = f.index('    BSL            global::is_blackscreen()\n    LNT\n    BF             @L041c'); c = f.index('@L0458:\n')+len('@L0458:\n')
-    f = f[:a]+'@L0188:\n    WF\n    WF\n    WF\n'+PLAY % ('cb5_mpa_itsover', .2, .5)+f[b:c]+'''    BSL            global::hero()
+    f = f[:a]+'@L0188:\n    WF\n    WF\n    WF\n'+'''    PSH_NUM        0.0
+    BSL            global::enable_meters_widget(num)
+    PSH_NUM        0.7
+    BSL            global::delay(num)
+'''+PLAY % ('cb5_mpa_itsover', .2, .5)+f[b:c]+'''    BSL            global::hero()
     PSH_NUM        0.0
     BSL            entity::set_ai_idle_type(num)
     BSL            global::hero()
@@ -131,14 +137,14 @@ def chensave(t):
     PSH_NL         [%.1f, 1.0, %.1f]
     BSL            entity::set_rel_position(vector3d)
     BSL            global::hero()
-    PSH_NL         [-1.0, 0.0, 0.0]
+    PSH_NL         [0.0, 0.0, -1.0]
     BSL            entity::set_xz_facing(vector3d)
     PSH_STR        "characters\\\\ch_pedmale\\\\ch_pedmale"
     PSH_NL         [%.1f, 1.0, %.1f]
     PSH_STR        "pedmale02_animroot"
    +BSR            sfr(_gang_pan_asian_05, create_entity_at_point_with_id(str,vector3d,str))
     PSH            sp(-4)
-    PSH_NL         [1.0, 0.0, 0.0]
+    PSH_NL         [0.0, 0.0, 1.0]
     BSL            entity::set_xz_facing(vector3d)
     PSH            sp(-4)
     PSH_NUM        1.0
@@ -149,7 +155,7 @@ def chensave(t):
     BSL            entity::set_variant_and_textures(str,num,num,num,num,num,num,num,num)
     PSH_NUM        2.0
    +BSL            global::delay(num)
-""" % (*O, O[0]+2, O[1], *O)+PLAY % ('cd2_mpa_chensave', .2, .5)+"""    PSH_NUM        0.0
+""" % (*O, O[0], O[1]+2, *O)+PLAY % ('cd2_mpa_chensave', .2, .5)+"""    PSH_NUM        0.0
     BSL            global::blackscreen_on(num)
     BSL            global::destroy_entity(entity)
     PSH_NUM        0.0
@@ -169,14 +175,42 @@ def onemore(t):
    +BSR            sfr(_gang_atomic_punk_07, vo_manager(entity,num))
 """, PLAY % ('ca4_mpa_onemore', .2, .5)+'   +PSH_NUM        0.0\n   +BSL            global::spiderman_camera_autocorrect(num)\n'+un)
 
-EDITS = dict(onemore=onemore, itsover=itsover, chelsea=chelsea, chensave=chensave)
+def heypal(t):
+    """Scorpion 3, checkpoint_3: right behind mc09a_mndcntrl, whose last frame holds the same two people on the same places"""
+    a = '''   +PSH_STR        "mc09a_mndcntrl"
+   +BSL            global::create_cut_scene(str)
+   +BSL            global::wait_play(cut_scene)
+    SPA            -4
+'''; return in_func(t, ' checkpoint_3() ', a, a+a.replace('mc09a_mndcntrl', 'mc3_mpa_heypal'))
+
+def mustkill(t):
+    """Scorpion 3, checkpoint_6: behind the view of the antennas; the hero has just come from the chase and Scorpion was made and suspended by the lines above"""
+    a = '''   +PSH_STR        "CAM_MC3_Antennae"
+   +BSL            global::create_preregistered_cut_scene(str)
+   +PSH            sp(-4)
+   +BSL            global::wait_play(cut_scene)
+    SPA            -4
+   +PSH_NUM        0.0
+   +BSL            global::spiderman_camera_autocorrect(num)
+   +BSR            sfr(_story_scorpion_3, turn_off_3d_mission_text())
+'''; put = lambda who, p, f: who+'    PSH_NL         [%s]\n    BSL            entity::set_rel_position(vector3d)\n' % p+who+'    PSH_NL         [%s]\n    BSL            entity::set_xz_facing(vector3d)\n' % f; H, S = '    BSL            global::hero()\n', '    PSH            sdr(_story_scorpion_3, 132)\n'
+    return in_func(t, ' checkpoint_6() ', a, a+'''    PSH_NUM        0.0
+    BSL            global::blackscreen_on(num)
+'''+H+'    BSL            entity::suspend()\n'+H+'    BSL            entity::physical_ifc_cancel_all_velocity()\n'+put(H, '2432.0, 60.07, 1490.0', '-1.0, 0.0, 0.0')+put(S, '2428.0, 60.07, 1490.0', '1.0, 0.0, 0.0')+'    WF\n    WF\n    WF\n'+PLAY % ('mc3_mpa_mustkill', .2, .3)+H+'    BSL            entity::unsuspend()\n')
+
+EDITS = dict(heypal=heypal, mustkill=mustkill, onemore=onemore, itsover=itsover, chelsea=chelsea, chensave=chensave)
 
 def script_of(rec, word):
     """the script record whose listing holds the word (a pack may hold several)"""
-    k = [(x, listing(v)) for x, v in rec.items() if x[0] == 13 and word.encode() in v]; k = [(x, t) for x, t in k if '.func 0 _gang' in t or '.func 0 _story' in t]; assert len(k) == 1, [x for x, _ in k]; return k[0]
+    k = [(x, listing(v)) for x, v in rec.items() if x[0] == 13 and word.encode() in v]; k = [(x, t) for x, t in k if '.func 0 _gang' in t or '.func 0 _story' in t or '.func 0 _bank' in t]; assert len(k) == 1, [x for x, _ in k]; return k[0]
+
+def lasers(t):
+    """two lines at the lasers of Scorpion 3: the edit of vo-back/tools/build_vo.py, called, not copied. It goes into the same pack"""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../vo-back/tools')); import build_vo; return build_vo.scorpion2(t)
+EXTRA = {'heypal': (lasers,)}
 
 def apply(rec, sc, also=()):
     """changes the script record in place; also: more edits on top (the quick variants)"""
-    k, t = script_of(rec, {'itsover': 'CB5_G01A_009A_STOW', 'chelsea': 'ca5_mpa_theend', 'onemore': 'ca5_mpa_theend', 'chensave': 'cd2_mpa_theplace'}[sc['script']]); n0 = len(rec[k])
-    for f in (EDITS[sc['script']], *also): t = f(t)
+    k, t = script_of(rec, {'heypal': 'mc3_mpa_sc02_alarm', 'mustkill': 'mc3_mpa_sc02_alarm', 'itsover': 'CB5_G01A_009A_STOW', 'chelsea': 'ca5_mpa_theend', 'onemore': 'ca5_mpa_theend', 'chensave': 'cd2_mpa_theplace'}[sc['script']]); n0 = len(rec[k])
+    for f in (*EXTRA.get(sc['script'], ()), EDITS[sc['script']], *also): t = f(t)
     rec[k] = assemble(t); print('script', '%08x' % k[1], n0, '->', len(rec[k]), 'bytes'); return t
