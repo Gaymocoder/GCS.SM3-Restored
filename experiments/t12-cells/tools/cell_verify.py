@@ -35,7 +35,7 @@ diff = [k for k in b if k not in a or sig(a[k]) != sig(b[k])]
 def skin_only(k):
     """the skin may touch uv of the grey meshes and the texture pointer of the materials that used the developer texture, nothing else"""
     x, y = a[k], b[k]
-    if y.kind == 'MESH': return y.name.startswith('sew_d_') and x.pieces[0] == y.pieces[0] and len(x.pieces[1]) == len(y.pieces[1]) and all(x.pieces[1][i:i + 24] == y.pieces[1][i:i + 24] and x.pieces[1][i + 32:i + 36] == y.pieces[1][i + 32:i + 36] for i in range(0, len(y.pieces[1]) - 35, 36))
+    if y.kind == 'MESH': return y.name.startswith('sew_') and x.pieces[0] == y.pieces[0] and len(x.pieces[1]) == len(y.pieces[1]) and all(x.pieces[1][i:i + 24] == y.pieces[1][i:i + 24] and x.pieces[1][i + 32:i + 36] == y.pieces[1][i + 32:i + 36] for i in range(0, len(y.pieces[1]) - 35, 36))
     return y.kind == 'MAT' and any(r.name == 'temp_placeholder5x5' for r in y.refs) and not any(r.name == 'temp_placeholder5x5' for r in x.refs)
 bad = [(k[0], b[k].name) for k in diff if SKINNED and not skin_only(k)]
 if bad: print('      not skin only:', bad[:12])
@@ -50,7 +50,16 @@ for c in CS:
         for (w,) in struct.iter_unpack('<I', u['raw'][:len(u['raw']) & ~3]):
             if w in MESH and ('MESH', w) not in a and ('MESH', w) not in res: miss['mesh ' + L.nm(w)] += 1
             if w in c19 and (19, w) not in N: miss['collision ' + L.nm(w)] += 1
-        if u['first'] and u['type'] in OWN and ('MESH', struct.unpack_from('<I', u['raw'], 0x184)[0]) not in a: miss['mesh of ' + u['name']] += 1
+        tpl, mesh, x3 = kind(c, u['type'])                               # pieces that are not release names: the words of the unit
+        if u['x3'] != x3: miss['loader word of ' + u['name']] += 1
+        if u['first'] and mesh:
+            want = {0x184: 'M'} if tpl == 'STATIC' else {0x15C: 'M', 0x1A4: 'C'}
+            for o, k in want.items():
+                h, = struct.unpack_from('<I', u['raw'], o)
+                if h != L.sh(mesh) or (('MESH', h) not in a if k == 'M' else (19, h) not in N): miss['%s of %s' % (k, u['name'])] += 1
+    r = recs('%s/%s.PCPACK' % (D, c))[(9, L.sh(c))]; n, m = struct.unpack_from('<I', r, 0x44)[0], struct.unpack_from('<I', r, 0x58)[0]; ms, = struct.unpack_from('<I', r, 8)
+    rm = struct.unpack_from('<%dI' % m, r, 0x80 + 24 * n)
+    if [L.sh(x) for x in region_meshes(c)] != list(rm) or not all(('MESH', h) in a for h in rm) or struct.unpack_from('<2I', r, ms) != (n, m): miss['region mesh list ' + c] += 1
 case('meshes and collision_mesh of the units resolve', not miss, str(dict(miss)))
 case('packs fit their slots', os.path.getsize(sd) <= 0xF80000 and all(os.path.getsize('%s/%s.PCPACK' % (D, c)) <= 0xC71000 for c in CS), 'strip D %d of %d' % (os.path.getsize(sd), 0xF80000))
 
@@ -136,14 +145,63 @@ for p in free:
     elif p['cell'] in PLUGS and p['unit'] == PLUGS[p['cell']]: z = p['n'] * [1, 0, 1]; case('plug at ' + p['unit'], K[p['cell']].ray(p['c'] - z * 6, z / np.linalg.norm(z)) < 7)
     else: print('      OPEN mouth %s %s' % (p['unit'], p['c']))
 case('mouths to the release are clear', not [b for b in blocked if '->' in b[0]], str(blocked))
-for c in ROOMS:
-    if c not in CS: continue
-    lo, hi = map(np.array, ROOMS[c]); g = [(x, z) for x in np.arange(lo[0] + 1, hi[0], 6) for z in np.arange(lo[2] + 1, hi[2], 6)]; r = [K[c].ray(np.array([x, lo[1] + 3, z]), DN) for x, z in g]
-    case('room of %s has a floor' % c, max(r) < 4, '%d points' % len(g)); ce = (lo + hi) / 2
-    for nme, t, M in places(c):                                          # from the room into the tunnel: the way along the axis of the piece
-        if t not in ('TRANSA', 'TRANSC'): continue
-        z = M[2, :3]; print('      %s: clear way along the axis from the room %.1f m' % (nme, min(K[c].ray(M[3, :3] + z * -14 + [0, dy, 0], z) for dy in (2, 5))))
-if {'SEW_B11', 'SEW_B12'} <= set(CS): o = np.array([1863, -248, -455.0]); case('passage between the rooms of B11 and B12', min(K[c].ray(o, np.array([0, 0, 1.0])) for c in ('SEW_B11', 'SEW_B12')) > 15)
+# rooms of December: visible floor (region mesh) = collision floor; the ways between room, transition piece and tunnel by filling a 0.5 m grid
+import dec_art
+ROOMMESH = {c: max(region_meshes(c), key=lambda n: len(dec_art.geom(n)[0])) for c in CS if any(t == 'COL_ROOM' for _, t, _ in places(c))}
+STEP = .5
+def solid(cols, lo, hi):
+    """grid cells touched by a collision triangle or box face"""
+    G = np.zeros(np.ceil((hi - lo) / STEP).astype(int) + 1, bool)
+    def quad(o, u, v, tri):
+        k = [max(1, int(np.ceil(np.linalg.norm(x) / (STEP * .45)))) for x in (u, v)]; s, t = np.meshgrid(np.linspace(0, 1, k[0] + 1), np.linspace(0, 1, k[1] + 1)); s, t = s.ravel(), t.ravel()
+        if tri: m = s + t <= 1 + 1e-9 + 1 / min(k); s, t = np.minimum(s[m], 1), t[m]; e = np.maximum(s + t, 1); s, t = s / e, t / e
+        q = np.floor((o + s[:, None] * u + t[:, None] * v - lo) / STEP).astype(int); q = q[np.all((q >= 0) & (q < G.shape), axis=1)]; G[tuple(q.T)] = True
+    for k in cols:
+        if len(k.F):
+            W3 = k.V[k.F]; keep = np.all(W3.min(1) <= hi, axis=1) & np.all(W3.max(1) >= lo, axis=1)
+            for x in W3[keep]: quad(x[0], x[1] - x[0], x[2] - x[0], True)
+        for c, ax, h in k.B:
+            if np.any(np.abs(c - (lo + hi) / 2) > (hi - lo) / 2 + np.linalg.norm(h)): continue
+            for i in range(3):
+                u, v = ax[(i + 1) % 3] * h[(i + 1) % 3], ax[(i + 2) % 3] * h[(i + 2) % 3]
+                for sg in (-1, 1): quad(c + sg * ax[i] * h[i] - u - v, 2 * u, 2 * v, False)
+    return G
+def fill(G, p):
+    F = np.zeros_like(G); F[tuple(p)] = True; assert not G[tuple(p)]; last = 0
+    while F.sum() != last:
+        last = F.sum()
+        for ax in range(3):
+            for d in (1, -1):
+                R = np.moveaxis(F, ax, 0); S = np.moveaxis(G, ax, 0); r = range(1, len(R)) if d == 1 else range(len(R) - 2, -1, -1)
+                for i in r: R[i] |= R[i - d] & ~S[i]
+    return F
+for c, rm in ROOMMESH.items():
+    V, T = dec_art.geom(rm); lo, hi = V.min(0), V.max(0); vis = Col.__new__(Col); vis.V, vis.F, vis.B = V, T, []; n = bad = 0
+    for x in np.arange(lo[0] + 1.3, hi[0], 5):
+        for z in np.arange(lo[2] + 1.3, hi[2], 5):
+            o = np.array([x, (lo[1] + hi[1]) / 2, z]); r = vis.ray(o, DN)
+            if r < 1e8: n += 1; bad += abs(r - K[c].ray(o, DN)) > 1
+    case('visible floor of the room %s = its collision floor' % c, n > 50 and not bad, '%d points, world %s .. %s' % (n, lo, hi))
+rooms = {c: (dec_art.geom(r)[0].min(0), dec_art.geom(r)[0].max(0)) for c, r in ROOMMESH.items()}
+for grp in (['SEW_B11', 'SEW_B12'], ['SEW_D05'], ['SEW_D09']):
+    if not set(grp) <= set(rooms): continue
+    lo = np.min([rooms[c][0] for c in grp], axis=0) - 45; hi = np.max([rooms[c][1] for c in grp], axis=0) + 45
+    G = solid([K[c] for c in K if np.all(np.abs(np.array(box(c)[0]) - (lo + hi) / 2) <= np.array(box(c)[1]) + (hi - lo) / 2)], lo, hi); g = lambda p: np.floor((np.array(p) - lo) / STEP).astype(int)
+    for c in grp:                                                        # an opening in the ceiling (hatch) leads out of the sewer: closed for this check
+        for p in ports(*dec_art.geom(room_mesh(c)), 3.0):
+            M = next(M for _, t, M in places(c) if t == 'COL_ROOM')
+            if (p['n'] @ M[:3, :3])[1] > .9:
+                q = p['c'] @ M[:3, :3] + M[3, :3]; h = np.array([(p['hi'] - p['lo'])[0] / 2 + 1, 1, (p['hi'] - p['lo'])[2] / 2 + 1]); i, j = g(q - h), g(q + h); G[i[0]:j[0] + 1, i[1]:j[1] + 1, i[2]:j[2] + 1] = True; print('      hatch in the ceiling of %s at %s, %s m' % (c, q, (p['hi'] - p['lo']).round(1)))
+    # TRANSA of December has a slit under 2 cm between its ring and the boxes of the cell, the grid leaks there: the mouth to the release SEW_C01 is closed
+    shut = {p['unit'] for p in free if p['type'] == 'TRANSA' and p['cell'] in grp}
+    for p in free:
+        if p['unit'] in shut: z = np.abs(p['n']) > .5; h = np.where(z, 1.5, 24); i, j = np.maximum(g(p['c'] - h), 0), g(p['c'] + h); G[i[0]:j[0] + 1, i[1]:j[1] + 1, i[2]:j[2] + 1] = True
+    a0, b0 = rooms[grp[0]]; start = [(a0[0] + b0[0]) / 2, a0[1] + 5, (a0[2] + b0[2]) / 2]; F = fill(G, g(start)); out = []
+    for c in grp:
+        a1, b1 = rooms[c]; hit = [q for f in (.3, .5, .7) for y in (3, 20) for q in [g([(a1[0] + b1[0]) / 2, a1[1] + y, a1[2] + f * (b1[2] - a1[2])])] if F[tuple(q)]]; out.append(('room ' + c, bool(hit)))
+        for p in world_ports(c):
+            if p['type'] in ('TRANSA', 'TRANSC'): z = p['n'] * [1, 0, 1]; out.append((p['unit'] + ' mouth', bool(any(F[tuple(g(p['c'] + z * (-3 if p['unit'] in shut else 3) + [0, y, 0]))] for y in (-10, 0, 6)))))
+    case('rooms %s open to their tunnels' % '+'.join(grp), all(v for _, v in out), str(out)); edge = [n for n, q in (('-x', F[0]), ('+x', F[-1]), ('-y', F[:, 0]), ('+y', F[:, -1]), ('-z', F[:, :, 0]), ('+z', F[:, :, -1])) if q.any()]; print('      the fill reaches the sides of the checked block:', edge)
 if H.get('test_teleport'):
     t = H['test_teleport']; r = K[t['cell']].ray(np.array(t['point'], float), DN); case('teleport point stands over a floor', .3 < r < 4, '%s %s, floor %.2f m below' % (t['cell'], t['point'], r))
 print('RESULT', 'all ok' if not BAD else 'BAD: %s' % BAD)

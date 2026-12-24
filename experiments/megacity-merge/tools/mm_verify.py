@@ -150,7 +150,9 @@ def main():
         r = d1.regions[i]
         w = regs[r.name]
         back = all(i in d1.regions[j].neighbours for j in r.neighbours)
-        check([d1.regions[j].name for j in r.neighbours] == w['neighbours'] and back and w.get('index', i) == i and
+        # a later new region that names this one adds itself at the end of the list (links go both ways)
+        later = [q.name for q in d1.regions[i + 1:] if r.name in regs[q.name]['neighbours']]
+        check([d1.regions[j].name for j in r.neighbours] == w['neighbours'] + later and back and w.get('index', i) == i and
               r.name in [d.name for d in s1.strip(w['strip']).districts], 'region #%d %s: neighbours both ways, district in %s' % (i, r.name, w['strip']))
         f = struct.unpack_from('<9f', r.raw, 0x28)                    # half axes of the box, rows; yaw turns x towards z
         yaw = math.radians(w['yaw'])
