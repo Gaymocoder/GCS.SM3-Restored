@@ -10,7 +10,8 @@ import stack_sig as SS
 
 # exact nets where the table solved from the corpus is off by a word: clear_3d_dialog_text() 0, set_3d_dialog_title(num) -1, bring_up_3d_dialog(num,num,num)
 # -3 + 1 (its result is dropped by SPA -4), get_zone(vector3d) -3 + 1 (its result is stored)
-ADD_TEXT = (0, 279); FIX = {(0, 77): 0, (0, 280): -1, (0, 78): -2, (0, 370): -2}
+ADD_TEXT, SET_TEXT = (0, 279), (19, 6); FIX = {(0, 77): 0, (0, 280): -1, (0, 78): -2, (0, 370): -2,
+       (19, 8): -3, (19, 28): -3, (19, 38): -3, (19, 39): -3}      # widget_3d::set_text_font / valign / halign / wordwrap(num,num): game.exe pops 12 bytes, returns nothing
 
 
 def funcs(path):
@@ -31,12 +32,12 @@ def norm(b):
 def conflicts(sx_bytes, nets):
     """functions whose stack depth disagrees between paths or at RETS, with the native nets of the release corpus"""
     p = V.sxmod.parse(sx_bytes); corp = SS.Corpus([SS.script_funcs(p)])
-    for f in corp.funcs:                               # add_3d_dialog_text(id, values ..., n) takes n + 1 words: replace the call by its exact effect
+    for f in corp.funcs:                               # add_3d_dialog_text(id, values ..., n) takes n + 1 words, widget_3d::set_text(field, values ..., n) n + 2 (0x44f5b0): exact effect
         for i, c in enumerate(f['code']):
-            if c[0] == 'BSL' and tuple(c[3]) == ADD_TEXT:
+            if c[0] == 'BSL' and tuple(c[3]) in (ADD_TEXT, SET_TEXT):
                 q = f['code'][i - 1]; assert q[0] == 'PSH_NUM', q
-                n = struct.unpack('<f', struct.pack('<HH', q[3][1], q[3][0]))[0]; assert n in (1, 2, 3, 5), n
-                f['code'][i] = ('SPA', 'WORD', c[2], (-4 * (int(n) + 1),), c[4])
+                n = struct.unpack('<f', struct.pack('<HH', q[3][1], q[3][0]))[0]; assert n in (1, 2, 3, 4, 5), n
+                f['code'][i] = ('SPA', 'WORD', c[2], (-4 * (int(n) + (1 if tuple(c[3]) == ADD_TEXT else 2)),), c[4])
     full = [f['code'] for f in corp.funcs]
     per = []
     for i, f in enumerate(corp.funcs):

@@ -11,7 +11,7 @@ from stack_check import FIX, conflicts, funcs, named, norm, reach
 from pt3_verify import check, packx, run_sx, sha1, sh
 C = os.path.expanduser('~/.cache/claude-tools'); R = C + '/sm3-exp/pt3'; CLS = '_pretty_theft_3_badtiming'; d = sys.argv[1]
 rd = lambda p: open(p, 'rb').read()
-CHANGED = {(CLS, f) for f in (CLS + '(num)', '#7fe85730', 'hood_mission_success()', 'award_points(num)')} | {('csi_manager', f) for f in ('update_csi()', '#b14c1587')}
+CHANGED = {(CLS, f) for f in (CLS + '(num)', '#7fe85730', 'hood_mission_success()', 'award_points(num)', 'init_3d_mission_text_field_03()', 'set_3d_mission_text(num)', 'near_civ(entity,num)', 'set_down_civ()', 'civ_is_saved()', 'drop_civ()', 'civ_picked_up(entity,num)')} | {('goal_tracker', 'show_score()')} | {('csi_manager', f) for f in ('update_csi()', '#b14c1587')}
 ADDED = {(CLS, '#a71ae5a0'), (CLS, 'spidey_dead()'), ('csi_manager', '#3bd33e16'), ('csi_manager', 'csi_tutorial()')}
 
 V.verify_orig(); print('== pack'); data = rd(d + '/%s.PCPACK' % V.NAME); tpl = rd(V.TEMPLATE)
@@ -28,13 +28,24 @@ ch = {k for k in A if k[1] and norm(A[k]) != norm(B[k])}; check(ch == CHANGED, '
 check({k[0] for k in A if not k[1] and A[k] != B[k]} == {CLS}, 'object headers: only the main object grew (244 -> 248)')
 w = '\n'.join(B[(CLS, 'hood_mission_success()')]); check(not re.search(r'PSH_NUM +(53[5-7]|52[5-8])\.0', w) and 'SPA            -16' not in w, 'win window: no text ids 525-528 / 535-537, no lost 16 bytes')
 check('gv(3092, 0)' in '\n'.join(B[(CLS, 'award_points(num)')]) and '\n'.join(B[('csi_manager', 'update_csi()')]).count('tallystat::assign(num)') == 1, 'hero points go to gv(3092, 0), the rating cap uses assign(num)')
+ss = '\n'.join(norm(B[('goal_tracker', 'show_score()')])); wr = re.findall(r'gv\(44, 0\)\n    EQ_K +1\.0\n    BF +@\d+\n   \+PSH_NUM +([23])\.0\n    POP +gv\(44, 0\)', ss)
+check(wr == ['3', '2', '2'] and len(re.findall(r'POP +gv\(44, 0\)', ss)) == 3 and ss.count('POP            gv(304, 1)') == 2, 'show_score: all three status writes only while gv(44) is 1, the counters are still written')
+tx = '\n'.join(B[(CLS, 'set_3d_mission_text(num)')]); every = '\n'.join('\n'.join(v) for k, v in B.items() if k[0] == CLS)
+check(re.search(r'set_text\(num,num\)\n.*sdr\(%s, 0\)\n.*sdr\(%s, 4\)\n.*1\.0\n.*set_text_shown\(num,num\)\n' % (CLS, CLS), tx) and sorted(re.findall(r'PSH_NUM +(\d+)\.0\n[^\n]*set_3d_mission_text\(num\)', every)) == ['743', '744'], 'hints 743 and 744 are set and shown')
+check('_debug(str)' not in every, 'no debug text call in the mission object')
+flat = lambda f: '\n'.join(re.sub(r'\s+', ' ', x).strip(' +') for x in norm(B[(CLS, f)]))
+check(re.search(r'PSH sdr\(%s, 208\)\nBSL global::hero\(\)\nBSL trigger::contains\(entity\)\nBF @\d+\nBSR sfr\(%s, set_down_civ\(\)\)\n@?\S*\n?RETS -8' % (CLS, CLS), flat('civ_picked_up(entity,num)')), 'picked up inside the zone: put down is offered at once')
+check(re.search(r'PSH sdr\(%s, 136\)\nBF @\d+\nPSH_NUM 0\.0\nPOP sdr\(%s, 136\)' % (CLS, CLS), flat('civ_is_saved()')), 'civ_is_saved counts only while a person is carried')
 nets = pickle.load(open(C + '/sm3-x360/work/pc_nets.pkl', 'rb')); nets.update({k: {'net': v} for k, v in FIX.items()})
-ROOTS = ('hood_mission_success()', 'hood_mission_failure()', 'spidey_dead()', '#7fe85730', CLS + '(num)')
+ROOTS = ('hood_mission_success()', 'hood_mission_failure()', 'spidey_dead()', '#7fe85730', 'near_civ(entity,num)', 'set_down_civ()', 'civ_is_saved()', 'drop_civ()', 'civ_picked_up(entity,num)', CLS + '(num)')
 def path(sx, L):
-    _, corp, bad, unk = conflicts(sx, nets); names = named(L, corp); b = {k for i in bad for k in names[i]}
+    _, corp, bad, unk = conflicts(sx, nets); names = named(L, corp)
+    # a callback gets eparms bytes from the engine besides its parms, the model does not count them: off by exactly eparms words is right
+    ep = lambda k: int((re.search(r' eparms=(\d+)', L[k][0]) or [0, 0])[1]) // 4
+    b = {k for i, v in bad.items() for k in names[i] if any(r != -ep(k) for r, _ in v)}
     return b, set().union(*(reach(L, (CLS, f)) for f in ROOTS)), unk, len(bad)
 b1, p1, _, n1 = path(rd(R + '/build/v1_icon/pt3_v1.sx'), A); b2, p2, unk, n2 = path(rec[13], B)
-win2 = set().union(*(reach(B, (CLS, f)) for f in ROOTS[:4]))
+win2 = set().union(*(reach(B, (CLS, f)) for f in ROOTS[:-1]))
 print('      disagreements: v1_icon %d, v2_win %d; whole mission path from the constructor: v1 %s, v2 %s' % (n1, n2, sorted(b1 & p1), sorted(b2 & p2))); print('      natives without a release net: %s' % sorted(unk))
 check((CLS, 'hood_mission_success()') in b1, 'control: the model sees the broken win window of v1_icon')
 check(not b2 & win2 and not b2 & {k for k in B if k in CHANGED or k not in A}, 'stack depth agrees in the %d functions of the win / fail / end path and in every changed one' % len(win2))

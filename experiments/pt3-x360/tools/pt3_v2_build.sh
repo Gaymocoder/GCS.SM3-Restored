@@ -6,7 +6,11 @@ set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"; E=~/.cache/claude-tools/sm3-exp; R=$E/pt3; B=$R/build/v2_win; V=$R/v2_win; A=$E/t1/tools/sxasm.py; N=PRETTY_THEFT_3_BADTIMING
 mkdir -p "$B/header" "$V"
 python3 -I "$A" dis "$R/build/v1_icon/pt3_v1.sx" -o "$B/v1.sxa"
-python3 -I "$HERE/pt3_win_patch.py" "$B/v1.sxa" "$E/pt7/pt7.sxa" "$B/pt3_v2.sxa"
+X="$HERE/../../x360-retail/data"      # maps: the merged ones of the PT7 build (same X360 library key)
+python3 -I "$HERE/../../t2-dec06/tools/convert_dec06.py" convert --sx "$R/pt3_x360.sx" -o "$B/conv.sx" --listing "$B/conv_t2.sxa" --report "$B/conv.tsv" --lfr-map "$E/pt7/lfr.tsv" --gv-map "$E/pt7/gv.tsv" \
+  --weak-map "$X/natives/lfr_weak_771be58d.tsv" --weak-natives --noop-map "$X/natives_manual/lfr_noop_771be58d.tsv" --neutralize --gv-zero --stub-functions > /dev/null
+python3 -I "$A" dis "$B/conv.sx" -o "$B/conv.sxa"
+python3 -I "$HERE/pt3_win_patch.py" "$B/v1.sxa" "$E/pt7/pt7.sxa" "$B/conv.sxa" "$B/pt3_v2.sxa"
 python3 -I "$A" asm "$B/pt3_v2.sxa" -o "$B/pt3_v2.sx"; python3 -I "$A" dis "$B/pt3_v2.sx" -o "$B/pt3_v2_back.sxa"
 python3 -I "$HERE/pt3_pack.py" --sx "$B/pt3_v2.sx" --out-pack "$V/$N.PCPACK" --toc-in ~/.cache/claude-tools/sm3-vm/installed/amalga.toc --toc-out "$B/amalga.toc"
 python3 -I "$HERE/pt3_header.py" --out "$B/header" --toc-in "$B/amalga.toc" --no-district
