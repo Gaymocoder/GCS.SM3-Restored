@@ -10,6 +10,7 @@
 #   m1b_b1            M1b (music request moved after the intro block) + B1
 #   m1_b1_pos         m1_b1 with the groom's 3D lines placed at the hero (24.12.2026)
 #   m1_b1_pos_v4      m1_b1_pos + "done" texts of the three goals + random takes of the Lolita lines (24.12.2026)
+#   m1_b1_pos_v6[cp]  final scene without HUD + hero in the church on a restart; cp: saved goal values set by the script (24.12.2026)
 #   m1_b1_pos_v4cp    m1_b1_pos_v4 + goal tracker set by the script when the mission starts at checkpoint 1 (test aid, 24.12.2026)
 # Every anchor is matched by structure (not by label name) and must be found exactly once, otherwise the script stops.
 import argparse, os, re, sys
@@ -40,7 +41,11 @@ VARIANTS_V4['m1_b1_pos_v4cp'] = dict(VARIANTS_V4['m1_b1_pos_v4'], cp=True)
 VARIANTS_V5 = {k.replace('v4', 'v5'): dict(v, patches=['v3_helpers.txt', 'v5_final_scene.txt', 'v4_functions.txt'], done=1.5) for k, v in VARIANTS_V4.items()}
 # v51: v5 with one camera for the whole scene (v51_final_scene.txt)
 VARIANTS_V51 = {k.replace('v5', 'v51'): dict(v, patches=['v3_helpers.txt', 'v51_final_scene.txt', 'v4_functions.txt']) for k, v in VARIANTS_V5.items()}
-ALL_VARIANTS = dict(VARIANTS, **VARIANTS_V3, **VARIANTS_V4, **VARIANTS_V5, **VARIANTS_V51)
+# v6: v51 with the HUD off and the shot repeated (v6_final_scene.txt) + the hero moved to the church on a restart at checkpoint 1 (edit_restart).
+# v6cp: v6 + the nine saved values written before goal_tracker.checkpoint() reads them (edit_cp_gv) instead of edit_cp: the whole release restart path runs.
+VARIANTS_V6 = {'m1_b1_pos_v6': dict(VARIANTS_V51['m1_b1_pos_v51'], patches=['v3_helpers.txt', 'v6_final_scene.txt', 'v4_functions.txt'], restart=True)}
+VARIANTS_V6['m1_b1_pos_v6cp'] = dict(VARIANTS_V6['m1_b1_pos_v6'], cp_gv=True)
+ALL_VARIANTS = dict(VARIANTS, **VARIANTS_V3, **VARIANTS_V4, **VARIANTS_V5, **VARIANTS_V51, **VARIANTS_V6)
 
 RE_MUSIC_STR = re.compile(r'^(?P<ind>[ ]*\+?)PSH_STR(?P<sp>\s+)"%s"[ ]*$' % MUSIC_OLD, re.M)
 RE_REQ = re.compile(r'^[ ]*\+?BSR\s+sfr\(%s, #9b75dd74\)[ ]*$' % OBJ, re.M)
@@ -165,12 +170,47 @@ def edit_cp(text):
     return text[:a] + once(body, old, ins + old, 'start of the boss group on a restart') + text[b:]
 
 
+def func_span(text, name):
+    a = re.search(r'^\.func \d+ %s .*\n' % re.escape(name), text, re.M).end()
+    return a, text.index('\n.func ', a)
+
+
+def edit_restart(text):
+    """v6: init_at_story_checkpoint, restart branch of checkpoint 1: the hero goes to sdr(272), the start point inside the church, and three frames pass, exactly as
+    the branch of checkpoint 0 does. After a death the engine has already put him 30 m from the boss; after a direct start (F9) he is still in the city, and
+    distance_tracker_score() counts the boss as lost at 300 m, which closes the stage and the mission."""
+    a, b = func_span(text, 'init_at_story_checkpoint()'); body = text[a:b]
+    m = re.findall(r'   \+PSH            sdr\(%s, 112\)\n    BF             @L[0-9a-f]+\n' % OBJ, body)
+    if len(m) != 1:
+        raise SystemExit('v6: restart branch found %d times' % len(m))
+    ins = '   +BSL            global::hero()\n    PSH.12         sdr(%s, 272)\n   +BSL            entity::set_rel_position(vector3d)\n   +WF\n    WF\n    WF\n' % OBJ
+    if body.count(ins) != 1:
+        raise SystemExit('v6: the release branch of checkpoint 0 does not move the hero this way')
+    return text[:a] + body.replace(m[0], m[0] + ins) + text[b:]
+
+
+GV = {4: None, 8: None, 12: 304, 16: 316, 20: 296, 36: None, 40: 324, 44: 328, 48: 332}   # goal_tracker field -> saved variable; the others are not saved
+
+
+def edit_cp_gv(text):
+    """v6cp: initialize_hood_mission, just before goal_tracker.checkpoint(): the saved variables get what save_current_info leaves after stage 0 (bonus counters 0)"""
+    a, b = func_span(text, 'initialize_hood_mission()')
+    old = '   +PSH            sdr(%s, 64)\n   +BSR            sfr(goal_tracker, checkpoint())\n' % OBJ
+    val = [(GV[o], v) for o, v in CP if GV[o]] + [(300, 0), (308, 0), (312, 0)]
+    ins = ''.join('   +PSH_NUM        %d.0\n    POP            gv(%d, 1)\n' % (v, g) for g, v in val)
+    return text[:a] + once(text[a:b], old, ins + old, 'goal_tracker.checkpoint()') + text[b:]
+
+
 def apply_variant(text, variant):
     v = ALL_VARIANTS[variant]
     text = music_m1(text) if v['music'] == 'm1' else music_m1b(text)
     text = add_final(text, v['func'], v['patches'])
     if v.get('v4'):
         text = edit_v4(text, v.get('done', 3.0))
+    if v.get('restart'):
+        text = edit_restart(text)
+    if v.get('cp_gv'):
+        text = edit_cp_gv(text)
     return edit_cp(text) if v.get('cp') else text
 
 
