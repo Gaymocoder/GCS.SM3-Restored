@@ -10,7 +10,7 @@ or  from br9_scene import scene; text = scene(text)
 Needed in the game: BR9_BAILBNDS.PCPACK with its line in amalga.toc; the stream record 52:5f2ef7c3 where the mission has it now."""
 import re, struct, sys
 N = '_bank_robbery_9_final'; NAME = 'br9_bailbnds'; O = (856.0, 1.26, 569.0)      # y: one metre above the floor, as br_spawn takes it
-END = [(-1.08, -2.08), (2.78, -4.63), (1.88, 3.43)]; HERO = (8.85, 3.89)            # where the tracks leave them, from O
+END = [(-0.97, -2.08), (2.77, -4.67), (1.91, 3.34)]; HERO = (8.82, 3.89)            # where the tracks leave them, from O
 V = {}      # places of the variables of the mission, read from its listing: they move when the mission is rebuilt
 WHO = lambda k: f'''    PSH            sdr({N}, {V['first']})
     PSH_NUM        {k}.0
@@ -27,16 +27,17 @@ see = lambda who, v: who+f'    PSH_NUM        {v}.0\n   +BSL            entity::
 valid = lambda who, k, s: who+f'   +BSL            entity::is_valid()\n    BF             @S{k}\n'+s+f'@S{k}:\n'
 
 def scene(t):
-    """the four thugs of the mission and its owner wait 30 m below; the scene makes its own; then they stand where the scene ends"""
+    """the four thugs of the mission wait 30 m below, the scene makes its own; its owner plays himself; then they stand where the scene ends"""
     i = t.index('.func 97 mission_events(num)'); a = t.index(f'   +BSR            sfr({N}, br9_note())\n', i); c = t.index('@Lgo2:\n', a); one = lambda p, x: re.search(p, x).group(1)
     V.update(first=one(r'PSH +sdr\(\w+, (\d+)\)\n +PSH_NUM +0\.0\n +ADD\n[ +]+BSR +sfr\(\w+, br_free', t[c:]), list=one(r'PAE +4\n +PSH +sdr\(\w+, (\d+)\)\n +PSH +popo\(0\)\n', t[i:a]), owner=one(r'"br9_bondsman"\n[ +]+BSL +global::create_entity\(str,str\)\n +POP +sdr\(\w+, (\d+)\)', t), busy=one(r'PSH_NUM +0\.0\n +POP +sdr\(\w+, (\d+)\)', t[a:c])); print('variables', V); OWNER = f"    PSH            sdr({N}, {V['owner']})\n"
     s = f'.func new br9_scene() parms=0 flags=0x9\n   +PSH_STR        "{NAME}"\n   +BSL            global::push_pack(str)\n@Lp:\n   +PSH_STR        "{NAME}"\n    PSH_NUM        3.0\n   +BSL            global::is_pack_ready(str,num)\n    LNT\n    BF             @Lr\n   +WF\n   +BRA            @Lp\n@Lr:\n'
     hide = lambda w: w+'   +BSL            entity::suspend()\n'+see(w, 0)+at(w, 0, 0, O[1]-30)
-    s += ''.join(valid(WHO(k), 'h%d' % k, hide(WHO(k))) for k in range(4))+valid(OWNER, 'ho', hide(OWNER))+H+'   +BSL            entity::suspend()\n'+H+'   +BSL            entity::physical_ifc_cancel_all_velocity()\n    WF\n    WF\n'
+    fixed = lambda v: OWNER+f'    PSH_NUM        {v}.0\n   +BSL            entity::set_immobile(num)\n'         # the owner bears the name of his slot, so the scene moves this very man: hidden, he was missing from it (v3-v5)
+    s += ''.join(valid(WHO(k), 'h%d' % k, hide(WHO(k))) for k in range(4))+valid(OWNER, 'ho', fixed(0))+H+'   +BSL            entity::suspend()\n'+H+'   +BSL            entity::physical_ifc_cancel_all_velocity()\n    WF\n    WF\n'
     s += f'    PSH_STR        "{NAME}"\n    BSL            global::create_cut_scene(str)\n    PSH_NUM        0.2\n    BSL            global::delay(num)\n    PSH_NUM        0.3\n    BSL            global::blackscreen_off(num)\n   +BSL            global::wait_play(cut_scene)\n    SPA            -4\n'
     back = lambda w, p: at(w, *p)+to(w, p, HERO)+see(w, 1)+w+'   +BSL            entity::unsuspend()\n'
     P = END+[(4.2, 5.2)]                     # the fourth is not in the scene: he comes from the side
-    s += ''.join(valid(WHO(k), 'b%d' % k, back(WHO(k), P[k])) for k in range(4))+valid(OWNER, 'bo', back(OWNER, (-1.27, 2.36)))
+    s += ''.join(valid(WHO(k), 'b%d' % k, back(WHO(k), P[k])) for k in range(4))+valid(OWNER, 'bo', at(OWNER, -1.29, 2.35)+to(OWNER, (-1.29, 2.35), HERO)+fixed(1))
     s += at(H, *HERO)+to(H, HERO, END[0])+H+'   +BSL            entity::unsuspend()\n   +WF\n    PSH_NUM        0.0\n   +BSL            global::spiderman_camera_autocorrect(num)\n'
     s += f'   +PSH_STR        "{NAME}"\n   +BSL            global::pop_pack(str)\n    RET\n'
     old = t[a:c]

@@ -3,11 +3,12 @@
 #   --tracks    <actor>.npz of `body` (or of baseline.py); --face: <actor>.npz of `face`, its channels replace those of the body
 #   --pack      mission pack with the release scene named in scene.json (baseline.sanm): actors, masks and CUT settings are taken from it.
 #               It must be the pack of the install the result goes to: a russian pack has its own sound index.
+#   --shots     shots.json of an earlier run: the same camera again, no search
 #   default     a new scene next to the old one: + CUT, + SANM, the mission script calls the new name (same length). --in-place: the old scene is replaced
 # Exit code 1 when a check fails.
 import argparse, hashlib, subprocess, sys
 from assemble import *
-import director
+import director, props
 from place import Place
 from render import *
 
@@ -29,7 +30,9 @@ def video(shots, sc, origin, path, size=(640, 360), step=2):
         W, (cq, cp, fov) = world_of(S); nf = len(cq)
         for f in range((-g) % step, nf, step):
             fc = []
-            for R, q, p in W.values(): fc += faces(boxes(R, q[f], p[f]-origin))
+            for R, q, p in W.values():
+                if 'bip01 head' in R.ix: fc += faces(boxes(R, q[f], p[f]-origin)); continue
+                x = qrot(q[f][0], np.array([.32, 0, 0])); fc += faces([(p[f][0]-origin-x, p[f][0]-origin+x, q[f][0], .02, .32)])      # a carried thing: a square plate
             t = (g+f)/30; im = draw(View(cp[f]-origin, cq[f], fov[f], size), fc, '%5.2f s  %s  fov %.0f' % (t, S.name, fov[f]), (0, 0, 0)); d = ImageDraw.Draw(im); l = next((l for l in sc['lines'] if l['start'] <= t <= l['end']), None)
             if l:
                 words = [w[2] for w in l['words']]; k = sum(w[0] <= t for w in l['words']); s = max(0, (k-1)//7*7); s = l['actor']+': '+' '.join(words[s:s+7]); d.text((size[0]/2-d.textlength(s, font=font)/2, size[1]-26), s, fill=(255, 240, 170), font=font)
@@ -57,7 +60,7 @@ def things(raw, path, sc, r=9.):
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument('scene')
-    for k in ('tracks', 'face', 'pack', 'toc', 'out', 'place'): ap.add_argument('--'+k)
+    for k in ('tracks', 'face', 'pack', 'toc', 'out', 'place', 'shots'): ap.add_argument('--'+k)
     for k in ('in-place', 'dry', 'no-video'): ap.add_argument('--'+k, action='store_true')
     a = ap.parse_args(); sc = json.load(open(a.scene)); nf = sc['frames']; O = np.array(sc['origin'], float); os.makedirs(a.out, exist_ok=True); bad = []
     if sc.get('alone'): a.pack = pack_path('?436ec2b6')                                                          # a pack of its own, like ca4_mpa_cop of the release: only the CUT and the SANMs
@@ -66,9 +69,13 @@ def main():
     for x in sc['actors']:
         k, m = load_motion('%s/%s.npz' % (a.tracks, x['id']), nf, [f for f in ['%s/%s.npz' % (a.face, x['id'])] if a.face and os.path.exists(f)]); assert k == int(x['skeleton'], 16) == tp[x['track']][0].askl, 'skeleton'; M[x['id']] = m
         d = float(np.linalg.norm(m.p[:, 0][:, [0, 2]]-np.array(x['mark'])[[0, 2]], axis=1).min()); print('%-5s %d bones, %d lips channels, nearest to the mark %.2f m' % (x['id'], len(m.given), len(m.morph), d))
-    P = Place(a.place or sc['place'], sc['origin'], props=sc.get('props', ()), hulls=sc.get('hulls', False), seen=sc.get('seen', 14.)) if a.place or sc.get('place') else None; shots, _ = director.direct(sc, M, P, sc.get('shots')); cam = director.camera(shots, nf); bad += director.check(sc, M, cam, shots, P)
+    P = Place(a.place or sc['place'], sc['origin'], props=sc.get('props', ()), hulls=sc.get('hulls', False), seen=sc.get('seen', 14.)) if a.place or sc.get('place') else None; shots = [{k: np.array(v) if isinstance(v, list) else v for k, v in s.items()} for s in json.load(open(a.shots))] if a.shots else director.direct(sc, M, P, sc.get('shots'))[0]; cam = director.camera(shots, nf); bad += director.check(sc, M, cam, shots, P)
     sc.get('alone') or things(raw, a.pack, sc)
-    name = old if a.in_place else sc['name']; tr = {x['track']: M[x['id']] for x in sc['actors']}; order = [n for n in order if n == 'camera' or n in tr]; new = {x['track']: x['as'] for x in sc['actors'] if 'as' in x}; nm = lambda n: new.get(n, n); N = make_shots(name, order, tp, tr, cam, [s['start'] for s in shots]+[nf], O, new)
+    name = old if a.in_place else sc['name']; tr = {x['track']: M[x['id']] for x in sc['actors']}; order = [n for n in order if n == 'camera' or n in tr]; new = {x['track']: x['as'] for x in sc['actors'] if 'as' in x}; things_ = []
+    for c in sc.get('carried', ()):
+        res, recs_ = props.resources(c); tp[c['id']] = props.template(c, res[0]); st = max(s['start'] for s in shots if s['start'] <= round(c['hold'][0]*30)+3); tr[c['id']], say = props.motion(c, M, res[0], nf, st); print('thrown', c['id'], say); order.append(c['id']); new[c['id']] = c['as']; things_.append((c, res, recs_))
+        ln = [w for (k0, p0), (k1, p1) in zip(say['way'], say['way'][1:]) for w in [P and P.covered(np.array(p0), np.array(p1)-.1*(np.array(p1)-p0))] if w]; ln and bad.append('something stands in the way of %s' % c['id'])
+    nm = lambda n: new.get(n, n); N = make_shots(name, order, tp, tr, cam, [s['start'] for s in shots]+[nf], O, new)
     # ---- the finished SANMs in the game's own decoder against the plan
     from test_assemble import game_world
     from emu import Game
@@ -84,7 +91,9 @@ def main():
         import pack_make, pack_rebuild, toc_patch; sys.path.insert(0, os.path.join(X, 't10-x360/tools')); from check_pack import engine_view
         if sc.get('alone'): A.res = []; hh = sh(sc['alone'])
         else: assert sc['sound_event'].encode()+b'\0' in raw, 'the sound event is not in this pack'
-        rec = {(t, h): raw[o:o+s] for h, t, o, s in read_file_dir(a.pack)[2] if not sc.get('alone')}; oldc = sh(sc['baseline'].get('cut', old)); oc = rec[45, oldc] if not tf else next(open(tf, 'rb').read()[o:o+s] for h, t, o, s in read_file_dir(tf)[2] if (t, h) == (45, oldc)); c = new_cut(oc, name, [n.name for n in N], sc['sound_event'], {n: nm(n) for n in order}, sc.get('districts'), {x['track']: int(x['entity'], 16) for x in sc['actors'] if 'entity' in x}); have = {r.key() for r in A.res}
+        rec = {(t, h): raw[o:o+s] for h, t, o, s in read_file_dir(a.pack)[2] if not sc.get('alone')}; oldc = sh(sc['baseline'].get('cut', old)); oc = rec[45, oldc] if not tf else next(open(tf, 'rb').read()[o:o+s] for h, t, o, s in read_file_dir(tf)[2] if (t, h) == (45, oldc)); c = new_cut(oc, name, [n.name for n in N], sc['sound_event'], {n: nm(n) for n in order}, sc.get('districts'), {x['track']: int(x['entity'], 16) for x in sc['actors'] if 'entity' in x}, [(c['as'], sh(c['base'])) for c, _, _ in things_]); have = {r.key() for r in A.res}
+        for x, res, rr in things_: A.res += res; rec.update(rr)
+        if things_ and not any(g.kind == 'ASKL' for g in A.groups): A.groups.insert([g.kind for g in A.groups].index('ANIM'), next(g for g in load_apkf(pack_path(props.DONOR))[1].groups if g.kind == 'ASKL'))      # the writer drops what has no group
         if a.in_place: A.res.remove(S0); have.discard(S0.key()); rec.pop((45, sh(old)))
         assert not have & {n.key() for n in N} and (45, sh(name)) not in rec; A.res += N; ap_ = W.write(A); assert W.validate(ap_) == [], W.validate(ap_)[:3]; rec[45, sh(name)] = c; rec[54, hh] = ap_
         if not a.in_place:

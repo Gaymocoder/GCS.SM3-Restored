@@ -47,16 +47,21 @@ def palm(eye, body, face):
     for h, e in ((3, 5), (4, 6)):
         for k in (0., .10): p = body[:, h]+k*(body[:, h]-body[:, e])/np.maximum(1e-6, np.linalg.norm(body[:, h]-body[:, e], axis=1))[:, None]; w = p[None]-eye[:, None]; t = (w*v).sum(2); out |= (np.linalg.norm(w-t[..., None]*v, axis=2) < .15) & (t > .1) & (t < L-.05)
     return out
+def dark(place, s, top, rows=(.93, .7, .45, .15), cols=(-.9, -.45, 0., .45, .9)):
+    """share of the upper half of the frame with nothing lit in it: the ray leaves the room or meets the wall above the height top, where the walls are black"""
+    tn = np.tan(np.radians(s['fov']/2)); g = np.array([(x*tn, y*tn*9/16, 1) for y in rows for x in cols]); g = qrot(np.repeat(np.asarray(s['q'])[None], len(g), 0), g/np.linalg.norm(g, axis=1)[:, None]); d = place.gfx.cast(np.asarray(s['eye']), g, 60.)[0]
+    return float((~np.isfinite(d) | (s['eye'][1]+np.where(np.isfinite(d), d, 0)*g[:, 1] > top)).mean())
 def candidates(sc, st, a, b, subj, other, kind, want=None):
     """[(cost, dict)] of a shot. kind: ots (over the shoulder of other), single, two (both in the frame), wide"""
     R = RULES; s, o = st.w[subj], st.w[other] if other else None; fr = np.unique(np.linspace(a, b-1, min(b-a, 9)).astype(int)); mid = fr[len(fr)//2]; H = s['head'][fr].mean(0); F = s['face'][fr].mean(0); F[1] = 0; line = o['head'][fr].mean(0)-H if o else F.copy(); line[1] = 0; out = []; axis = yaw(line); fy = yaw(F)
     size = R['ots_speaker_size'] if kind == 'ots' else R['speaker_head_share_of_height']; lo, hi = {'ots': (size['p25'], size['p75']), 'single': (size['p50'], size['p90']), 'two': (size['p25']*.8, size['p50']), 'wide': (R['opening_shot_subject_size']['p25'], R['opening_shot_subject_size']['p75'])}[kind]
     if want and 'size' in want: lo, hi = want['size']
     half = want.get('from') if want else None                                                                # (x, z): the camera stays on this side of the subject
-    grid = [(fov, sz, az, up) for fov in FOVS for sz in np.geomspace(lo, hi, 4) for az in ([x*k for x in (12, 18, 25, 32, 40) for k in (1, -1)] if kind == 'ots' else [x*k for x in (15, 30, 45, 60, 80, 100) for k in (1, -1)]) for up in ((-.45, -.15, .1, .45) if kind != 'wide' else (-.5, .5, 1.5, 4.))]
+    grid = [(fov, sz, az, up) for fov in FOVS for sz in np.geomspace(lo, hi, 4) for az in ([x*k for x in (12, 18, 25, 32, 40) for k in (1, -1)] if kind == 'ots' else [x*k for x in (15, 30, 45, 60, 80, 100) for k in (1, -1)]) for up in ((-.45, -.15, .1, .45) if kind != 'wide' else (-.5, .5, 1.5, 4., *((2.4,) if sc.get('top') else ())))]
     fov, sz, az, up = np.array(grid).T; tn = np.tan(np.radians(fov/2)); vt = tn*9/16; d = .25/(2*sz*vt); v = np.radians((fy if kind == 'single' else axis)+az); eye = H+np.stack((np.sin(v), 0*v, np.cos(v)), 1)*np.sqrt(np.maximum(.04, d*d-up*up))[:, None]+UP*up[:, None]
     # put the subject where the release has it: height in the frame and room in front of the face
     at = H if kind in ('ots', 'single') else (H+(o['head'][fr].mean(0) if o else H))/2; side = np.sign(wrap(yaw(eye-H)-fy)); side[side == 0] = 1; want = np.stack((np.where(az > 0, .28, -.28) if kind == 'ots' else -.2*side, np.full(len(az), R['speaker_screen_y']['p50'])), 1) if kind in ('ots', 'single') else np.repeat([[0, .12]], len(az), 0)
+    if sc.get('top') and kind in ('two', 'wide'): want[:, 1] = .35                                           # the lens looks lower: the room has no ceiling
     q = np.array([look_q(e, at) for e in eye]); ax = [qrot(q, np.repeat(np.eye(3)[k][None], len(q), 0)) for k in range(3)]; D = ((at-eye)*ax[2]).sum(1); q = np.array([look_q(e, t) for e, t in zip(eye, at-ax[0]*(want[:, 0]*tn*D)[:, None]-ax[1]*(want[:, 1]*vt*D)[:, None])])
     def pr(X): c = qrot(qconj(q)[:, None], X[None]-eye[:, None]); z = np.where(abs(c[..., 2]) < 1e-3, 1e-3, c[..., 2]); return c[..., 0]/z/tn[:, None], c[..., 1]/z/vt[:, None], c[..., 2]
     hx, hy, hz = pr(s['head'][fr]); ty, cy, oy = pr(s['top'][fr])[1], pr(s['chin'][fr])[1], pr((o or s)['top'][fr])[1]; ox, _, oz = pr((o or s)['head'][fr])
@@ -80,10 +85,11 @@ def candidates(sc, st, a, b, subj, other, kind, want=None):
         L = -np.array(sc['key'], float); L[1] = 0; L /= np.linalg.norm(L); g = eye-H; g[:, 1] = 0; c += .7*(1-(g@L)/np.maximum(np.linalg.norm(g, axis=1), 1e-6))
     sd = np.sign(line[0]*(eye-H)[:, 2]-line[2]*(eye-H)[:, 0])*(1 if o is None or o is st.w[sorted(st.w)[0]] else -1)      # side of the line, the same sign whoever is the subject
     for k in sorted(np.flatnonzero(ok), key=lambda k: c[k]):
-        if len(out) >= 14: break
+        if len(out) >= (40 if sc.get('top') else 14): break
         who = (s, o) if both[k] and o else (s,)
         if st.place is not None and (st.place.depth(eye[k]) < .25 or any(st.place.blocked(eye[k], x['head'][mid]) for x in who) or any(st.place.blocked(eye[k], s['head'][i]) for i in range(a, b, 10)) or st.place.seen_near(eye[k]) or any(st.place.covered(eye[k], x[b][mid] if b == 'head' else x['body'][mid][1]) for x in who for b in ('head', 'chest'))): continue
         out.append((float(c[k]), dict(kind=kind, subject=subj, start=a, end=b, fov=float(fov[k]), eye=eye[k], q=q[k], side=float(sd[k]), size=float(real[k]), az=float(yaw(eye[k]-(H+line/2))), angle=float(ang[k]), H=H)))
+    if sc.get('top') and st.place is not None: out = sorted([(c+20*max(0, dark(st.place, s, sc['top'])-.03), s) for c, s in out], key=lambda x: x[0])[:14]
     return out
 
 def shot_cost(sc, a, b, last, nf, subj, kind):
@@ -160,6 +166,7 @@ def check(sc, motions, cam, shots, place):
         for n, w in st.w.items(): v, z = project(q[r], p[r], f[r], w['head'][r]); t, _ = project(q[r], p[r], f[r], w['top'][r]); k = float(((z > .2) & (abs(v) < 1).all(1) & (t[:, 1] < 1)).mean()); line.append('%s %d%%' % (n, 100*k)); n == s['subject'] and k < 1 and bad.append('shot %.2f: head of %s leaves the frame' % (s['start']/30, n))
         wall = min(place.depth(x) for x in p[r][::15]) if place else 99; hid = [n for n, w in st.w.items() if place and any(place.blocked(p[k], w['head'][k]) for k in range(s['start'], s['end'], 10))]; near = min(np.linalg.norm(w['body'][r]-p[r][:, None], axis=2).min() for w in st.w.values())
         if place and (place.seen_near(p[r][0]) or any(place.covered(p[k], w[1]) for k in range(s['start'], s['end'], 15) for w in [(0, st.w[s['subject']]['head'][k]), (0, st.w[s['subject']]['body'][k][1])])): bad.append('shot %.2f: something drawn hides %s' % (s['start']/30, s['subject']))
+        if place and sc.get('top'): dk = dark(place, s, sc['top']); print('    dark above the walls: %d%% of the upper half' % (100*dk)); dk > .2 and bad.append('shot %.2f: %d%% of the upper half is black' % (s['start']/30, 100*dk))
         if wall < .2: bad.append('shot %.2f: camera %.2f m from a wall' % (s['start']/30, wall))
         hd = max([0]+[float(hidden(p[r][::10][i:i+1], st.w[s['subject']]['body'][r][::10][i:i+1], w['body'][r][::10][i:i+1])[0]) for i in range(len(p[r][::10])) for n, w in st.w.items() if n != s['subject']]) if s['kind'] != 'ots' else 0
         if hd > .4: bad.append('shot %.2f: somebody covers %d%% of %s' % (s['start']/30, 100*hd, s['subject']))

@@ -11,6 +11,7 @@ class Slot:
     """an actor of the scene besides the camera. raw: 0x14 bytes in front (AF marker ...) + 0x98 bytes"""
     def __init__(self, raw, name): self.raw = bytearray(raw); self.name = name
     entity = property(lambda s: u32(s.raw, 0x18), lambda s, v: struct.pack_into('<I', s.raw, 0x18, v))
+    variant = property(lambda s: u32(s.raw, 0x14+0x1C), lambda s, v: struct.pack_into('<I8i', s.raw, 0x14+0x1C, v, *[-1]*8))      # hash of 'headAbodyBlegsC', then 8 numbers of textures; 0 = the game takes one whose textures are loaded (0x73A3B0)
     has_place = property(lambda s: s.raw[0x14+0x42])
     place = property(lambda s: struct.unpack_from('<6f', s.raw, 0x14+0x44), lambda s, v: struct.pack_into('<6f', s.raw, 0x14+0x44, *v))      # x, y, z, turn, then two numbers that are not understood
     def bytes(self): b = bytearray(self.raw); struct.pack_into('<I', b, 0x14, sh(self.name)); struct.pack_into('<I', b, 0x1C, len(self.name)); return bytes(b)+self.tail

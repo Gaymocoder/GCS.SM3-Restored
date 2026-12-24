@@ -86,7 +86,7 @@ def make_shots(name, order, tpls, motions, cam, cuts, origin, rename={}):
         P = [camera_part(*tpls[n], *cam, a, b, origin) if n == 'camera' else part(*tpls[n], rename.get(n, n), motions[n], a, b, origin) for n in order]; out.append(build(Scene(shot_name(name, i), P, (b-a)/FPS)))
     return out
 
-def new_cut(rec, name, shots, event, tracks=None, districts=None, entities={}):
+def new_cut(rec, name, shots, event, tracks=None, districts=None, entities={}, extra=()):
     """CUT for the new scene from a release record with the same actors: names of the shots, sound on the first one"""
     import copy
     C = parse_cut(rec); s0 = C.shots[0]; C.shots = []
@@ -96,5 +96,7 @@ def new_cut(rec, name, shots, event, tracks=None, districts=None, entities={}):
     if tracks: C.slots = [s for s in C.slots if s.name.lower() in tracks]                  # an actor of the release scene who is not in ours
     for s in C.slots:
         if s.name.lower() in entities: s.entity = entities[s.name.lower()]                  # type of the entity the game makes when nobody has the name of the slot
+        if s.name.lower() in entities: s.variant = 0                                                # the body the template asks for by name may lie in a pack nobody loads: BR9_HEAVY1 was white
         if tracks and tracks[s.name.lower()] != s.name.lower(): set_slot(s, tracks[s.name.lower()].upper())
+    for n, e in extra: x = copy.deepcopy(C.slots[-1]); set_slot(x, n.upper()); x.entity = e; x.variant = 0; C.slots.append(x)      # things with a type of their own
     return build_cut(C)

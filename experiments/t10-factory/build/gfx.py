@@ -97,10 +97,10 @@ class Visible:
         t = self.tri; best = np.full(len(D), np.inf); who = np.full(len(D), -1)
         if not len(t): return best, who
         a, e1, e2 = t[:, 0], t[:, 1]-t[:, 0], t[:, 2]-t[:, 0]; s = np.asarray(o, float)-a; q = np.cross(s, e1); eq = (e2*q).sum(1)
-        for i, d in enumerate(np.asarray(D, float)):
-            p = np.cross(d, e2); det = (e1*p).sum(1); inv = np.where(abs(det) > 1e-9, 1/np.where(abs(det) > 1e-9, det, 1), 0); u = (s*p).sum(1)*inv; v = (q@d)*inv; x = eq*inv
-            x = np.where((inv != 0) & (u >= -1e-4) & (v >= -1e-4) & (u+v <= 1.0001) & (x > 1e-3) & (x < far), x, np.inf); j = int(x.argmin())
-            if x[j] < np.inf: best[i], who[i] = x[j], self.who[j]
+        D = np.asarray(D, float).reshape(-1, 3); dn, un = np.cross(e2, e1), np.cross(e2, s)
+        for i in range(0, len(D), 16):
+            d = D[i:i+16]; det = d@dn.T; inv = np.where(abs(det) > 1e-9, 1/np.where(abs(det) > 1e-9, det, 1), 0); u = (d@un.T)*inv; v = (d@q.T)*inv; x = eq*inv
+            x = np.where((inv != 0) & (u >= -1e-4) & (v >= -1e-4) & (u+v <= 1.0001) & (x > 1e-3) & (x < far), x, np.inf); j = x.argmin(1); m = x[np.arange(len(d)), j]; h = m < np.inf; best[i:i+16][h] = m[h]; who[i:i+16][h] = np.asarray(self.who)[j[h]]
         return best, who
 
     def blocked(self, cam, pts):
