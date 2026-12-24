@@ -12,7 +12,7 @@ from hashdict import sh
 M, G, X = '_voluntary_10_cat_lady', 'goal_tracker', 'find_meter'
 T = open(sys.argv[1], encoding='utf-8').read()
 NEW = ['vo10_%s' % x for x in ('params_init(voluntary_10_cat_lady)', 'move(vector3d,vector3d)', 'go_to_start()', 'fog_off()', 'ent(num)', 'guards(num,num)', 'guard(num)', 'down(num)', 'got(num)', 'item_guard(num)',
-       'check()', 'ambush()', 'owner()', 'enter()', 'leave()', 'at_inner_door()', 'at_outer_door()', 'in_shop()', 'doors()', 'return()', 'talk()', 'streamer()', 'stream()', 'zone()', 'spawn_guard()', 'targets()', 'range()', 'props_left()', 'clean()', 'finish()')]
+       'check()', 'ambush()', 'owner()', 'enter()', 'leave()', 'at_inner_door()', 'at_outer_door()', 'in_shop()', 'doors()', 'return()', 'talk()', 'streamer()', 'stream()', 'zone()', 'spawn_guard()', 'targets()', 'range()', 'props_left()', 'clean()', 'finish()', 'marker()', 'owner_mark_off()')]
 for n in NEW: T = T.replace('#%08x' % sh(n), n)
 F, ob, cur = {}, None, None
 for l in T.split('\n'):
@@ -46,7 +46,7 @@ class World:
         self.hero = Ent('hero', (151.0, 222.0, -71.0)); self.thugs = []; self.peds = {}; self.lose = lose_carried; self.trig = []; self.trail = []; self.late = 0; self.bad = []
         self.s = collections.defaultdict(lambda: -12345.0)                                   # an unset word is garbage, not zero
         self.gt = Obj(G); self.par = Obj('params'); self.fm = Obj(X); self.fm[16] = []; self.late = 0; self.owners = []; self.ndie = collections.Counter(); self.flee = {}; self.trk = 0; self.meter = 0; self.slow = 0; self.stuck = False; self.jam = False; self.noped = False
-        self.s.update({60: self.gt, 112: self.par, 56: [], 104: self.fm, 124: Obj('token'), 188: Obj('fog'), 152: Obj('neighborhood'), 180: Obj('hide'), 168: [], 204: [], 176: [], 200: [], 72: 0.0}); self.items = []; self.fog = 0; self.far = False
+        self.s.update({60: self.gt, 112: self.par, 56: [], 104: self.fm, 124: Obj('token'), 188: Obj('fog'), 152: Obj('neighborhood'), 180: Obj('hide'), 168: [], 204: [], 176: [], 200: [], 72: 0.0}); self.items = []; self.tracks = []; self.fog = 0; self.far = False
         list(self.run(G, 'goal_tracker()', [self.gt])); list(self.run(X, 'find_meter()', [self.fm])); self.fm[16] = []; self.start(self.main())
 
     def main(self):
@@ -71,6 +71,8 @@ class World:
         for _ in range(int(sec * 10 + 0.5)):
             if self.over: return
             self.t += 0.1
+            for q in self.tracks:
+                if getattr(q, 'r', 0) and D(self.hero.pos, q.at) < q.r: q.ino.update(poi=0.0, mini_map=0.0, fog=0.0); q.r = 0
             for e, q in self.flee.items():
                 d = D(e.pos, q); k = min(1, .7 / d) if d else 0; e.pos = [x + (y - x) * k for x, y in zip(e.pos, q)]
             if each: each(self)
@@ -192,7 +194,8 @@ class World:
                 if f == 'create_entity(str,str)': e = Ent('owner'); e.valid = not self.noped; self.owners.append(e); s.append(e); continue
                 if f == 'create_entity_tracker(entity)':
                     if not e.valid: self.bad.append('tracker on a missing entity')
-                    self.trk += 1; s.append(Ent('tracker')); continue
+                    self.trk += 1; q = Ent('tracker'); q.on = e.kind; self.tracks.append(q); s.append(q); continue
+                if c == 'entity_tracker': e.ino[f[4:-12]] = arg[1]
                 if f == 'destroy_entity_tracker(entity_tracker)':
                     if not e.valid: self.bad.append('tracker destroyed twice')
                     e.valid = False; self.trk -= 1; continue
@@ -245,8 +248,9 @@ class World:
                     self.flee[arg[1]] = arg[2:5]
                 elif f == 'place_item_token(vector3d,num)': e = Ent('item', arg[1:4]); self.items.append(e); s.append(e); continue
                 elif f == 'add_entity_to_find(entity,num,num)': arg[0][16].append(arg[1])
-                elif f == 'place_fog(vector3d,num,num)': self.fog += 1; assert arg[4] > 0
-                elif f == 'deactivate_fog()': self.fog -= 1
+                elif f == 'place_fog(vector3d,num,num)':       # a radius makes a trigger: arrived_at_fog() puts the marker out; no radius, no trigger
+                    self.fog += 1; q = Ent('tracker'); q.on = 'door'; q.ino = {'poi': 1.0, 'mini_map': 1.0, 'fog': 1.0}; q.at = arg[1:4]; q.r = arg[4]; self.tracks.append(q); arg[0][8] = q
+                elif f == 'deactivate_fog()': self.fog -= 1; q = arg[0][8]; q.ino.update(poi=0.0, mini_map=0.0); q.r = 0
                 elif f == '#0f6a9cf5':
                     if not arg[0].valid: self.bad.append('path of a missing entity')
                 s += [0.0] * r
@@ -274,6 +278,7 @@ W = {k: tuple(v) for k, v in TX.items() if k not in ('generated', 'notes')}; MIN
 def left(w): return [n for n, v in (('black screen', w.black), ('%d trackers' % w.trk, w.trk), ('fog', w.fog), ('meter', w.meter), ('items', any(x.valid for x in w.items)), ('owner', any(x.valid for x in w.owners)), ('inside the closed shop %s' % w.hero.pos, 664.9 < w.hero.pos[0] < 684.9 and -280.4 < w.hero.pos[2] < -260.3)) if v]
 def END(w, tail, extra=()): return [('log %s' % w.log, w.names()[-len(tail):] == tail), ('ended', w.over), ('left over %s' % left(w), not left(w)), ('bad calls %s' % w.bad[:3], not w.bad), ('one end', sum(str(x).startswith('end') for x in w.names()) == 1)] + list(extra)
 WIN, LOSE, QUIT = ['won', 'end 1'], ['failed', 'end 0'], ['end abandoned']
+def marks(w): return sorted(q.on for q in w.tracks if q.valid and q.ino.get('poi') and q.ino.get('mini_map')) + [q.on + ' fog' for q in w.tracks if q.valid and q.ino.get('fog') and not q.ino.get('poi')]
 def near(w): w.go(6); w.walk(SHOP[0] + 20, 1.0, SHOP[2]); w.go(5)
 def kill(w, e, how=None):
     if how: how(w, e)
@@ -332,6 +337,13 @@ w = World(); near(w); gang(w); collect(w); deliver(w); case('rating: zone of the
 w = World(); w.late = 1e9; near(w); w.go(20); case('K04 not loaded: nothing is made', [('none', not w.s[168]), ('running', not w.over)]); w.late = 0; w.go(6); gang(w); collect(w); deliver(w); case('   loaded later', END(w, WIN))
 w = World(); near(w); w.hero.pos = [900.0, 1.0, -600.0]; w.go(30); case('too far from all enemies: failure with a window %s' % w.names(), END(w, LOSE, [ONCE(w, 'TOO_FAR')]))
 w = World(); near(w); gang(w); collect(w); w.go(6); q = [SHOP[0], 1.0, SHOP[2] - 150]; w.hero.pos = list(q); w.go(4); n = w.names().count(W['RETURN']); w.hero.pos = [SHOP[0], 1.0, SHOP[2] - 260]; w.go(20); case('return stage, walks away: warning, then failure %s' % w.names(), END(w, LOSE, [('warned once', n == 2)]))
+w = World(); near(w); gang(w); collect(w); w.go(6); a = marks(w); q = w.tracks[-1].at; w.walk(689.5, 1.0, -281.5); w.go(60); b1 = marks(w); w.walk(*OUTER); w.go(4); c = marks(w); w.walk(*INNER); w.go(4); d = marks(w); w.walk(SHOP[0] + 6, 1.0, SHOP[2] - 6); w.go(1); w.walk(*OUTER); w.go(4); e = marks(w); w.walk(*OWNER); w.go(3); f = marks(w); w.go(25)
+case('marker: door %s, the same after a minute at 4.5 m %s, owner inside %s, door again outside %s, owner %s, none in the talk %s' % (a, b1, c, d, e, f), END(w, WIN, [('door', a == b1 == d == ['door']), ('place %s' % q, D(q, OUTER) < .1), ('owner', c == e == ['owner']), ('talk', f == [] and marks(w) == [])]))
+w = World(); near(w); gang(w); w.walk(*OUTER); w.go(4)
+for i in range(5): w.fire(w.s[132 + 4 * i], GOTIT); w.s[132 + 4 * i].valid = False
+w.go(6); a = marks(w); w.walk(*OWNER); w.go(25); case('marker: hero is in the room when the stage starts: owner %s' % a, END(w, WIN, [('owner', a == ['owner'])]))
+w = World(); w.noped = True; near(w); gang(w); collect(w); w.go(6); w.walk(*OUTER); w.go(4); a = marks(w); w.walk(*OWNER); w.go(25); case('marker: no owner, the door keeps it %s' % a, END(w, WIN, [('door', a == ['door'])]))
+w = World(); near(w); gang(w); collect(w); w.go(6); w.walk(*OUTER); w.go(4); a = marks(w); w.fire(w.hero, DEAD); w.go(25); case('marker: hero dies in the room: nothing is left', [('owner', a == ['owner']), ('none', marks(w) == []), ('left %s' % left(w), not left(w)), ('bad %s' % w.bad[:3], not w.bad), ('ended', w.over)])
 if '--mutate' in sys.argv:                                                                 # broken listings must be caught by the cases above
     import subprocess, tempfile
     src = open(sys.argv[1], encoding='utf-8').read()
@@ -339,6 +351,7 @@ if '--mutate' in sys.argv:                                                      
         h = '#%08x' % sh(fn); m = re.search(r'\.func \S+ (?:%s|%s) .*\n(?:(?!\.func|\.object).*\n)*' % (re.escape(fn), h), src); t, k = re.subn(pat, new, m.group(0), count=1); assert k == 1, (fn, pat); return src[:m.start()] + t + src[m.end():]
     one = lambda o: r'   \+PSH_NUM +1\.0\n    PARE_L +sp\(-8\)\n    POP +sdr\(%s, %d\)\n' % (M, o)
     for n, t in (('an enemy counts every time', drop('vo10_down(num)', one(312))), ('an item counts every time', drop('vo10_got(num)', one(344))), ('the return stage starts again', drop('vo10_check()', r'   \+PSH_NUM +1\.0\n    POP +sdr\(%s, 284\)\n' % M)),
+                 ('the door marker has a radius again', drop('vo10_return()', r'PSH_NUM +0\.0\n    PSH_NUM +0\.0', 'PSH_NUM        4.5\n    PSH_NUM        0.0')), ('the owner gets no marker', drop('vo10_return()', r'BST +sfr\(%s, \S+\)\n +SPA +-4' % M, 'PSH_NUM        0.0\n    SPA            -4')),
                  ('no win on the talk', drop('vo10_talk()', r'LT_K +3\.0', 'LT_K           0.0')), ('no fog off in the end', drop('vo10_clean()', r'   \+BSR +sfr\(%s, \S+\)\n' % M))):
         with tempfile.NamedTemporaryFile('w', suffix='.sxa') as f:
             f.write(t); f.flush(); q = subprocess.run([sys.executable, '-I', __file__, f.name, '--short'], capture_output=True, text=True); case('control, broken on purpose: %s' % n, [('caught', q.returncode != 0)])

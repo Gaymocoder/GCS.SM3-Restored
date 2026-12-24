@@ -3,7 +3,7 @@
 # Whole build and self-check of Voluntary 10 without the game:  slot.sh bash vo10_build_all.sh      (the interior must be built: build_interior.py)
 # T2 output $R/t1.sxa (vo10_convert.sh) -> hand edits (vo10_listing.py) -> SX -> pack -> MEGACITY + TOC (mm_build.py) -> hook files -> vo10_verify.py -> vo10_flow.py -> mm_verify.py
 set -e
-H="$(cd "$(dirname "$0")" && pwd)"; D="$H/../.."; C=~/.cache/claude-tools/sm3-exp; R=$C/vo10; V="$R/v1_icon"; I="$R/interior/i2_room"; M=VOLUNTARY_10_CAT_LADY; SXA=$C/t1/tools/sxasm.py; O="$H/../data"; P5=$C/f2-story/work/all/pretty_theft_5_lost.sxa
+H="$(cd "$(dirname "$0")" && pwd)"; D="$H/../.."; C=~/.cache/claude-tools/sm3-exp; R=$C/vo10; V="$R/v2_icon"; I="$R/interior/i2_room"; M=VOLUNTARY_10_CAT_LADY; SXA=$C/t1/tools/sxasm.py; O="$H/../data"; P5=$C/f2-story/work/all/pretty_theft_5_lost.sxa
 mkdir -p "$V" "$R/mm"
 python3 -I "$H/vo10_listing.py" "$R/t1.sxa" "$R/vo10.sxa" --pt5 "$P5" --data "$O"
 python3 -I "$SXA" asm "$R/vo10.sxa" -o "$R/vo10.sx" | tail -n 1; python3 -I "$SXA" dis "$R/vo10.sx" -o "$R/vo10_back.sxa" > /dev/null

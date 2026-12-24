@@ -33,7 +33,7 @@ check(hx(added) == hx({(o, f) for o, s in ADDED.items() for f in s}) and not [k 
 want = {(o, f) for o, s in CHANGED.items() for f in s}; check(ch == want, 'changed functions: %d, exactly the planned ones %s' % (len(ch), sorted(ch ^ want)))
 size = {k[0] for k in A if not k[1] and A[k][0] != B[k][0]}; check(size == {CLS}, 'object headers: only the size of the main object changed')
 mt = '\n'.join(x for k, v in B.items() if k[0] == CLS for x in v)
-off = max(int(x) for x in re.findall(r'sdr\(%s, (\d+)\)' % CLS, mt)); dat = int(re.search(r'data=(\d+)', B[(CLS, None)][0]).group(1)); check(off + 4 <= dat and 412 + 4 <= dat, 'every word of the main object is inside its data (last %d of %d)' % (off, dat))
+off = max(int(x) for x in re.findall(r'sdr\(%s, (\d+)\)' % CLS, mt)); dat = int(re.search(r'data=(\d+)', B[(CLS, None)][0]).group(1)); check(off + 4 <= dat and 420 + 4 <= dat, 'every word of the main object is inside its data (last %d of %d)' % (off, dat))
 live = set().union(*(reach(B, (CLS, f)) for f in (CLS + '(num)', '#4c436062'))); lt = '\n'.join('\n'.join(B[k]) for k in live if k in B and k[0] == CLS)
 check('_debug(str)' not in re.sub(r'dialog_box_3d_debug\(str,str', '', lt) and 'setup_mission_instance_parameters' not in lt, 'no debug text and no parameter native in the live code of the main object')
 tab = json.load(open(HERE + '/../data/texts.json')); used = {int(float(x)) for x in re.findall(r'PSH_NUM +(1[37]\d\d|14\d\d)\.0', lt)}; check(used == {i for k, v in tab.items() if k not in ('generated', 'notes') for i in v}, 'text ids %s' % sorted(used))
@@ -73,7 +73,7 @@ ks = [struct.unpack_from('<II', e[0], 0) for e in T1.entries]; check(ks == sorte
 for n_, pr in (('K04I01', 'MEGACITY_STRIP_K'), ('M20I04', 'MEGACITY_STRIP_M'), ('Q04I01', 'MEGACITY_STRIP_Q'), (NAME, 'MEGACITY')): check([struct.unpack_from('<I', E[n_][0], o)[0] for o in (0x24, 0x38)] == [os.path.getsize(d + '/%s.PCPACK' % n_)] * 2 and E[n_][2] == [sh(pr)], '%s: size fields = file size, parent %s' % (n_, pr))
 for n_ in ('MEGACITY', 'K04'): check([struct.unpack_from('<I', E[n_][0], o)[0] for o in (0x24, 0x38)] == [os.path.getsize(d + '/%s.PCPACK' % n_)] * 2, '%s: size fields = file size' % n_)
 
-q = os.popen('sha1sum ' + ' '.join('%s/%s/M20I04.PCPACK' % (R, x) for x in ('v1_icon', 'interior/i1_noens', 'interior/i2_room', 'interior/i3_door'))).read().split()[::2]; check(set(q) == {'1541f4f6485d34712bbcbd03e17070d5e97d88bb'}, 'M20I04 of all four folders = the pack that works in the game (24.12)')
+q = os.popen('sha1sum ' + ' '.join('%s/%s/M20I04.PCPACK' % (R, x) for x in ('v2_icon', 'interior/i1_noens', 'interior/i2_room', 'interior/i3_door'))).read().split()[::2]; check(set(q) == {'1541f4f6485d34712bbcbd03e17070d5e97d88bb'}, 'M20I04 of all four folders = the pack that works in the game (24.12)')
 import subprocess
 env = r'''import sys; sys.path.insert(0, sys.argv[1]); import env8; b = env8.records(sys.argv[2])[2]; L = [env8.check_env(v) for (t, h), v in b.items() if t == 62]; print(len(L), sum(map(len, L)), L)'''
 q = subprocess.run([sys.executable, '-I', '-c', env, EXP + '/pt8-x360/tools', d + '/K04I01.PCPACK'], capture_output=True, text=True); check(q.stdout.startswith('1 0 '), 'lamps of K04I01 are in the range of the release (pt8 env8.check_env): %s %s' % (q.stdout.strip()[:200], q.stderr[-200:]))

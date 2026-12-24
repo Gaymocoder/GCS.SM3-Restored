@@ -87,7 +87,8 @@ ENT = lambda sp: '+PSH sp(%d)\n+BSR %s\n' % (sp, F('vo10_ent(num)'))
 DIED, DARK, FREE, BUSY, GONE, STAGE, FOG, FAR, WARNED, AMB, MADE, METER = range(264, 312, 4)
 DOWN, GOT, TRKD, TRK = 312, 344, 364, 384            # 8 enemies, 5 items collected, 5 marker made, 5 marker handles
 FLOW, SPAWN, LAST = 404, 408, 412                   # streamer is done; a spawn loop is running; targets of the meter seen last
-SIZE = 416
+OMRK, OTRK = 416, 420                              # the owner has a marker; its handle
+SIZE = 424
 m = re.search(r'^\.object %s .*$' % MAIN, T, re.M); assert ' data=264 ' in m.group(0)
 T = T[:m.start()] + m.group(0).replace(' data=264 ', ' data=%d ' % SIZE) + T[m.end():]
 
@@ -111,7 +112,7 @@ edit('dialog_box_3d_debug(str,str,num,num)', [('+BSL global::set_3d_dialog_title
 OUT, IN = par['street'], par['inside']
 STORY = ('begin_story()', 'vo10_return()', 'going_wrong_way()', 'vo10_ambush()', 'vo10_talk()')
 KILS = ''.join('+KIL %s\n' % F(f) for f in STORY)
-ZERO = [4, 116, 120, 160, 184, 196, 208, 212, 216, 220, 128] + list(range(DIED, TRK, 4)) + [FLOW, SPAWN, LAST]
+ZERO = [4, 116, 120, 160, 184, 196, 208, 212, 216, 220, 128] + list(range(DIED, TRK, 4)) + [FLOW, SPAWN, LAST, OMRK, OTRK]
 setbody(MAIN + '(num)', ''.join(SET(o, 0) for o in ZERO) + SET(DARK, 1) + CALL('initialize_hood_mission()') + CALL('set_hood_functions()') + '''+BSL global::hero()
 PSH psig(0x61e2ac73)
 SCO lsig_%s
@@ -168,6 +169,10 @@ new('vo10_go_to_start()', '+BSL global::is_blackscreen()\nLNT\nBF @Ldark\n' + FA
 
 # ---- begin_story
 FOGON = '+PSH %s\nPSH_NL %s\nPSH_NUM 4.0\nPSH_NUM 0.0\n+BSR sfr(finger_of_god, place_fog(vector3d,num,num))\n' % (S(188), vec(par['shop'])) + SET(FOG, 1)
+# marker of the return stage: on the street door itself. Radius 0 = no trigger: with a radius arrived_at_fog() puts the marker out as soon as the hero is that near,
+# and he stands on the pavement before an invisible door (run of 24.12.2026)
+DOORON = '+PSH %s\nPSH_NL %s\nPSH_NUM 0.0\nPSH_NUM 0.0\n+BSR sfr(finger_of_god, place_fog(vector3d,num,num))\n' % (S(188), vec([par['outer_zone'][0], par['shop'][1], par['outer_zone'][1]])) + SET(FOG, 1)
+DOOR = lambda v, fs=('set_poi_active', 'set_mini_map_active', 'set_fog_active'): ''.join('+PSH %s\nPSH popo(8)\nPSH_NUM %.1f\n+BSL entity_tracker::%s(num)\n' % (S(188), v, f) for f in fs)
 setbody('begin_story()', RUN % '@Lover' + WIN('INTRO') + '+PSH_NUM 0.3\n+BSL global::set_traffic_density(num)\n' + RUN % '@Lover' + FOGON + '@Lfar:\n' + RUN % '@Lover' + DIST(par['shop']) + '''LT_K 100.0
 BF2 @La
 POP
@@ -209,7 +214,7 @@ PSH psig(0xe51b0f10)
 SCO isig_%s
 SPA -4
 ''' % (S(104), F('going_wrong_way()')) + ''.join('+BST %s\nSPA -4\n' % F(f) for f in ('vo10_ambush()', 'vo10_talk()', 'vo10_doors()')) + SET(FREE, 1) + '@Lover:\nRET')
-new('vo10_fog_off()', '+PSH %s\nBF @Lnone\n' % S(FOG) + SET(FOG, 0) + '+PSH %s\n+BSR sfr(finger_of_god, deactivate_fog())\n@Lnone:\nRET' % S(188))
+new('vo10_fog_off()', '+PSH %s\nBF @Lnone\n' % S(FOG) + SET(FOG, 0) + '+PSH %s\n+BSR sfr(finger_of_god, deactivate_fog())\n' % S(188) + DOOR(0, ('set_fog_active',)) + CALL('vo10_owner_mark_off()') + '@Lnone:\nRET')
 setbody('going_wrong_way()', RUN % '@Lover' + '+PSH %s\nLT_K 2.0\nBF @Lover\n+PSH %s\nINC\nPOP %s\n' % (S(208), S(208), S(208)) + WIN('WRONG_WAY') + WAITS(20) + RUN % '@Lover' + '+PSH %s\nPSH psig(0xe51b0f10)\nSCO isig_%s\nSPA -4\n@Lover:\nRET' % (S(104), F('going_wrong_way()')))
 edit('stop_running(entity)', [('+PSH sp(-4)\n+BSL entity::ai_reset_morale()', '+PSH sp(-4)\n+BSL entity::is_valid()\nBF @Lgone\n+PSH sp(-4)\n+BSL entity::ai_reset_morale()'), ('RETS -8', '@Lgone:\nRETS -8')], 'run_and_hide')
 
@@ -390,7 +395,12 @@ new('vo10_in_shop()', ''.join(('' if i == 0 else 'BF2 @Lc%d\nPOP\n' % i) + HY % 
 new('vo10_doors()', '@Lagain:\n' + RUN % '@Lend' + CALL('vo10_at_inner_door()') + 'BF2 @Lx\nPOP\n+BSR %s\n@Lx:\nBF @Louter\n' % F('vo10_in_shop()') + CALL('vo10_leave()') + '+BRA @Laway\n@Louter:\n' + CALL('vo10_at_outer_door()') + 'BF @Lnext\n' + CALL('vo10_enter()') + CALL('vo10_in_shop()') + 'BF @Laway\n' + WAITS(2) + '+BRA @Lnext\n@Laway:\n' + RUN % '@Lend' + DIST((par['outer_zone'][0], 0.0, par['outer_zone'][1])) + 'GT_K 4.5\nBF @Lstay\n+BRA @Lnext\n@Lstay:\n+WF\n+BRA @Laway\n' + '@Lnext:\n+WF\n+BRA @Lagain\n@Lend:\nRET')
 
 # ---- R
-new('vo10_return()', '+PSH %s\n+BSR sfr(find_meter, deactivate_find_meter())\n' % S(104) + WAITS(1) + RUN % '@Lend' + SET(184, 1) + WIN('RETURN') + RUN % '@Lend' + CALL('vo10_in_shop()') + 'LNT\nBF @Lfog\n' + FOGON + '@Lfog:\n+PSH_NL %s\n' % vec(par['shop']) + DIST(par['shop']) + '''PSH_NUM 2.5
+# one marker at a time: the street door while the hero is outside, the owner while he is in the room (no owner = the door keeps it); ends with vo10_fog_off()
+new('vo10_owner_mark_off()', '+PSH %s\nBF @Lend\n' % S(OMRK) + SET(OMRK, 0) + '+PSH %s\n+BSL global::destroy_entity_tracker(entity_tracker)\n@Lend:\nRET' % S(OTRK))
+new('vo10_marker()', '@Lagain:\n' + RUN % '@Lend' + '+PSH %s\nBF @Lend\n' % S(FOG) + CALL('vo10_in_shop()') + 'BF2 @Lv\nPOP\n' + OWN + VALID + '@Lv:\nBF @Ldoor\n+PSH %s\nLNT\nBF @Lnext\n' % S(OMRK)
+    + DOOR(0) + OWN + '+BSL global::create_entity_tracker(entity)\nPOP %s\n' % S(OTRK) + ''.join('+PSH %s\nPSH_NUM 1.0\n+BSL entity_tracker::%s(num)\n' % (S(OTRK), f) for f in ('set_poi_active', 'set_mini_map_active')) + SET(OMRK, 1)
+    + '+BRA @Lnext\n@Ldoor:\n+PSH %s\nBF @Lnext\n' % S(OMRK) + CALL('vo10_owner_mark_off()') + DOOR(1) + '@Lnext:\n+WF\n+BRA @Lagain\n@Lend:\nRET')
+new('vo10_return()', '+PSH %s\n+BSR sfr(find_meter, deactivate_find_meter())\n' % S(104) + WAITS(1) + RUN % '@Lend' + SET(184, 1) + WIN('RETURN') + RUN % '@Lend' + DOORON + '+BST %s\nSPA -4\n' % F('vo10_marker()') + '+PSH_NL %s\n' % vec(par['shop']) + DIST(par['shop']) + '''PSH_NUM 2.5
 MUL
 +PSH sp(-4)
 LT_K 200.0
