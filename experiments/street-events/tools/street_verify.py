@@ -10,7 +10,7 @@ from stack_check import FIX, conflicts, funcs, named, norm, reach
 from pt3_verify import check, run_sx, packx, toc_patch, sh
 rd = lambda p: open(p, 'rb').read(); ev, v1, v2, plain = sys.argv[1:5]; E = json.load(open(HERE + '/../events.json'))[ev]; C = os.path.expanduser('~/.cache/claude-tools'); R = C + '/sm3-exp/street/' + ev; ALLSX = C + '/sm3-exp/f2-story/work/all/'
 NAME, BASE = E['pack'], E['base']; new, old = NAME.lower(), BASE.lower(); CLS = '_' + new; tmp = tempfile.mkdtemp()
-WANT = {'sh09': {'_sh09_carjack(num)', '#98d92506', 'sh_car_chase()', 'set_entities()'}}[ev]          # functions of the release that may change, the rest is new
+WANT = {'sh09': {'_sh09_carjack(num)', '#98d92506', 'sh_car_chase()', 'set_entities()'}, 'sh19': {'_sh19_drive_by(num)', '#98d92506', 'sh_car_chase()', 'set_entities()'}, 'sh03': {'_sh03_multi_egg(num)', 'set_entities()', 'destroy_shen_tracker()'}}[ev]          # functions of the release that may change, the rest is new
 print('== script'); sx = rd('%s/%s.sx' % (R, ev)); _, n = V.decode_all(sx); check(True, 'independent parser decodes %d functions' % n)
 hx = lambda f: f if f.startswith('#') else '#%08x' % sh(f); nc = lambda B_: {k: [re.sub(r' *;.*', '', l) for l in b] for k, b in B_.items()}
 base = re.sub(r'(?<![A-Za-z0-9])(_?)%s(?![A-Za-z0-9_])' % old, r'\1' + new, open(ALLSX + old + '.sxa').read()); open(tmp + '/a.sxa', 'w').write(base)

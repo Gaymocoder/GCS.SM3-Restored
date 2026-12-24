@@ -161,4 +161,70 @@ def sh09():
     rewrite(M, '#98d92506', fmt('+PSH %s\nPSH popo(24)\n+BSL global::destroy_trigger(trigger)' % S(108)) + body(M, '#98d92506'))          # the only new thing that outlives the script
 
 
-{'sh09': sh09}[EV](); open(A[3], 'w').write(T); print('%s: %d lines' % (EV, T.count('\n')))
+def sh05_start(M, f, n):
+    """what every event on the frame of SH05 changes in the start"""
+    edit(M, f, '+PSH sdr(%s, 112)\n+BSL global::setup_random_mission_instance_parameters(random_mission_district_instance_base)' % M, '')          # see sh09
+    edit(M, f, '+PSH_NUM 0.2\n+BSL global::set_traffic_density(num)', ''); edit(M, f, '+PSH_NUM 1.0\n+BSL global::enforce_traffic_density_offscreen(num)', ''); score(M, f, n)
+
+
+HIDEOUTS = {0: ((1227.297, -8.987, -70.148), (1934.127, 1.0, -350.403), (1105.0, 1.0, -783.674)), 1: ((-659.0, 1.0, 991.651), (-1450.0, 2.0, 531.179), (-862.0, 1.0, 369.746), (-1329.0, -3.0, -651.479)),
+            2: ((1257.0, 1.0, 866.253), (1946.0, 1.0, 1019.0), (474.48, 1.0, 955.198))}          # gang: the tables of eu_default_vehicle, the same in the X360 script and in the release SH05
+def sh19():
+    """X360 sh_drive_by: a car with four bandits; the hero comes closer than 40 m and it drives to the nearest hideout of the gang, all four shoot at the hero.  The rest is the release SH05"""
+    M, O = '_sh19_drive_by', 'sh_car_chase'; f = '_sh19_drive_by(num)'; CAR = 'sdr(%s, 132)' % M; rename('sh05_car_chase', 'sh19_drive_by'); sh05_start(M, f, 28); e = lambda old, new: edit(O, 'set_entities()', old, new)
+    global T; T = T.replace('"sh05_car"', '"sh19_car"')
+    b = body(O, 'sh_car_chase()'); k = b.rindex('    RETS '); rewrite(O, 'sh_car_chase()', b[:k] + fmt('+PSH_NUM 0.0\nPOP_IM pair(-12, 24)\n+PSH_NUM 0.0\nPOP_IM pair(-12, 28)') + b[k:])          # +28 = 0: the sedan, never a van or a truck
+    e('+PSH_NUM 3.0\n+BSL global::random(num)\nPSH_NUM 2.0\nADD\nPOP sp(-8)', '+PSH_NUM 4.0\nPOP sp(-8)')          # X360: draws 2-4 and overwrites it with 4, one bandit for each seat
+    e('+PSH %s\nPSH_NUM 40.0\n+BSL global::create_trigger(entity,num)\nPOP_IM pair(-12, 24)' % CAR, """+PSH %s
+        PSH_NUM 40.0
+        +BSL global::create_trigger(entity,num)
+        POP_IM pair(-12, 24)
+        PSH_IM pair(-8, 24)
+        PSH psig(0x0761f77e)          // ENTER
+        PSH sp(-16)
+        PSH sp(-20)
+        ECO lsig_sfr(sh_car_chase, drive_off())
+        SPA -4""" % CAR)
+    seat = '+BSR sfr(entity_utility_main, get_in_vehicle_automatic(entity,num))\n'; thug = '+PSH sp(-12)\nPAE_L sp(-12)\nPSH popo(0)\n'
+    e(seat, seat + thug + 'PSH_STR "combat_target"\nPSH_STR "force_target"\n+BSL global::hero()\n+BSL entity::set_inode_param_entity(str,str,entity)\n+WF\n' + thug + 'PSH_STR "ai_car_inode"\nPSH_STR "force_car_shooting"\nPSH_NUM 1.0\n+BSL entity::set_inode_param_int(str,str,num)')
+    e('+WF\nPSH_IM pair(-12, 8)\n+BSR sfr(eu_default_vehicle, endless_getaway())', '+WF')
+    # X360 goto_hideout() looks for the nearest hideout within 600 m and then drives to a field that nothing has filled: here the place itself is kept.  this, best, x, y, z, found
+    code = '+PSH %s\n+BSL entity::is_valid()\nBF @Lend\n+PSH_NUM 0.2\n+BSL global::set_traffic_density(num)\n+PSH_NUM 1.0\n+BSL global::enforce_traffic_density_offscreen(num)\n+PSH_NUM 600.0\n+PSH_NL [0.0, 0.0, 0.0]\n+PSH_NUM 0.0\n' % CAR
+    for g, places in HIDEOUTS.items():
+        code += '+PSH gv(608, 0)\nEQ_K %d.0\nBF @Lgang%d\n' % (g, g + 1)
+        for i, q in enumerate(places):
+            v = '[%s]' % ', '.join(map(repr, q)); code += '+PSH %s\n+BSL entity::get_abs_position()\nPSH_NL %s\n+BSR sfr(%s, distance2d(vector3d,vector3d))\n+PSH sp(-4)\nPSH sp(-28)\nLT\nBF @Lfar%d%d\n+PSH sp(-4)\nPOP sp(-28)\n+PSH_NL %s\nPOP.12 sp(-32)\n+PSH_NUM 1.0\nPOP sp(-12)\n@Lfar%d%d:\nSPA -4\n' % (CAR, v, M, g, i, v, g, i)
+        code += '@Lgang%d:\n' % (g + 1)
+    add(O, 'drive_off()', code + '+PSH sp(-4)\nBF @Lnone\n+PSH %s\nPSH_NUM 3.0\nPSH.12 sp(-24)\nPSH_NUM 15.0\n+BSL entity::set_vehicle_purpose(num,vector3d,num)\nBRA @Lgone\n@Lnone:\nPSH_IM pair(-24, 8)\n+BSR sfr(eu_default_vehicle, endless_getaway())\n@Lgone:\nSPA -20\n@Lend:\nRETS -4' % CAR, 4)
+    rewrite(M, '#98d92506', fmt('+PSH sdr(%s, 108)\nPSH popo(24)\n+BSL global::destroy_trigger(trigger)' % M) + body(M, '#98d92506'))
+
+
+CROSS = ((0.0, 75.0), (0.0, -75.0), (-75.0, 0.0), (75.0, 0.0)); PLACE = (164, 176, 188, 200)          # X360: four places, 75 m from the hero to every side; new slots of the main object
+def sh03():
+    """X360 sh_multi_egg: eight bandits in four places round the hero, two in each.  The rest is the release SH01 (one bandit)"""
+    global T
+    M, O = '_sh03_multi_egg', 'sh_egg'; S = lambda n: 'sdr(%s, %d)' % (M, n); f = '_sh03_multi_egg(num)'; rename('sh01_egg', 'sh03_multi_egg'); HP = '+BSL global::hero()\n+BSL entity::get_abs_position()\n'
+    edit(M, f, '+PSH %s\n+BSL global::setup_random_mission_instance_parameters(random_mission_district_instance_base)' % S(100), ''); score(M, f, 11)
+    h = '.object %s parent=-1 data=164 ' % M; assert T.count(h) == 1; T = T.replace(h, h.replace('164', '212'))
+    # the X360 script puts the four points on the ground with a native that the PC has not; the release search for a place on the pavement, 20-60 m from each point, does the same
+    edit(M, f, HP + '+BSL global::hero()\n+BSL entity::get_facing()\nPSH_NL [30.0, 150.0, 1.0, 1.0]\nPSH %s\n+BSL global::peds_find_any_spawn_point(vector3d,vector3d,num,num,num,num,dynamic_array)\nPOP %s\nMOD_A4_12 0.0\nPSH.12 %s\nPOP.12 %s' % (S(104), S(108), S(104), S(112)), '+BSR sfr(%s, find_places())' % M)
+    # no idle timer: it fails the event when the hero is 60 m away from the FIRST bandit after 30 s, here he may be busy with another group.  Every bandit has his own limit of 300 m, as in the X360 script
+    edit(M, f, '+BSR sfr(%s, #14980986)\n+PSH %s\n+BSR sfr(sh_egg, #4a3c3c68)\nPSH sp(-8)\n+BSR sfr(%s, #542701d2)' % (M, S(124), M), '+BSR sfr(%s, #14980986)\n+PSH_NUM 1.0\nPOP gv(756, 0)' % M)          # the string stays: it is the local the two endings write to
+    rewrite(M, 'destroy_shen_tracker()', 'RET')          # the mark of the one bandit of SH01; here nobody makes it (each bandit has his own on the small map, set_my_place)
+    c = '+PSH_NUM 0.0\nPOP %s\n+SPA0 16\n' % S(108); at = lambda k: 'sp(%d)' % (-16 + 4 * k)
+    for k, (x, z) in enumerate(CROSS):
+        c += HP + 'PSH_NL [%s, 0.0, %s]\nBSL vector3d::operator_plus(vector3d)\n+BSL global::hero()\n+BSL entity::get_facing()\nPSH_NL [20.0, 60.0, 1.0, 1.0]\nPSH %s\n+BSL global::peds_find_any_spawn_point(vector3d,vector3d,num,num,num,num,dynamic_array)\nPOP sp(%d)\n' % (x, z, S(104), -20 + 4 * k)
+        c += '+PSH %s\nBF @Lno%d\nMOD_A4_12 %d.0\nPSH.12 %s\nPOP.12 %s\n+PSH.12 %s\nPOP.12 %s\n+PSH_NUM 1.0\nPOP %s\n@Lno%d:\n' % (at(k), k, 2 * k, S(104), S(PLACE[k]), S(PLACE[k]), S(112), S(108), k)          # the native adds two vectors with each call: place, direction
+    for k in range(4): c += '+PSH %s\nLNT\nBF @Lhas%d\n+PSH.12 %s\nPOP.12 %s\n@Lhas%d:\n' % (at(k), k, S(112), S(PLACE[k]), k)          # nothing there: with another group
+    add(M, 'find_places()', c + 'SPA -16\nRET', 0)
+    q = ''
+    for i in range(8):
+        e = lambda n: '+PSH sp(-4)\nMOD_A4_4 %d.0\nPSH popo(%d)\n' % (i, n); q += 'PSH_IM pair(-4, 0)\nPSH %s\nPSH_STR "egg"\n+BSR sfr(common_thug_manager, get_random_gang_member(str))\nDPS\nPSH_IM pair(-4, 4)\nPSH obj(eu_default_enemy)\nDPS\n' % S(128)
+        q += '+PSH sp(-4)\nMOD_A4_4 %d.0\nPSH popo(4)\nPSH sp(-8)\nMOD_A4_4 %d.0\nPSH popo(0)\nPSH.12 %s\nPSH.12 %s\nPSH_NUM 1.0\n+BSR sfr(eu_default_enemy, spawn_it(entity,vector3d,vector3d,num))\nSPA -4\n' % (i, i, S(PLACE[i % 4]), S(132))
+        q += e(0) + '+BSL entity::is_valid()\nBF @Lgone%d\n' % i + e(0) + 'PSH_STR "radio"\nPSH_STR "frequency_group"\nPSH_NUM %d.0\n+BSL entity::set_inode_param_int(str,str,num)\n' % (1 + i // 4) + e(0) + 'PSH psig(0x255bf2a5)          // ENABLE_DIST_TRACKER\nRAS lsig\n'
+        q += e(0) + 'PSH psig(0x70ab8696)          // HERO_HAS_TRIGGERED_ME\nPSH sp(-12)\nPSH sp(-16)\nECO lsig_sfr(sh_egg, alarm())\nSPA -4\n+WF\n' + e(0) + '+BSL entity::is_valid()\nBF @Lgone%d\n' % i + e(0) + 'PSH_STR "uni_sol_civilian_theft"\nPSH_NUM 0.0\n+BSL entity::ai_UniSol_allow_ability(str,num)\n@Lgone%d:\n' % i
+    rewrite(O, 'set_entities()', q + 'RETS -4')
+    add(O, 'alarm()', '+PSH gv(3260, 0)\nLNT\nBF @Lon\n+BSR sfr(%s, #14980986)\n+BSR sfr(%s, #e99daa2d)\n@Lon:\nRETS -4' % (M, M), 4)          # the music of the event, as at the trigger of SH01
+
+
+{'sh09': sh09, 'sh19': sh19, 'sh03': sh03}[EV](); open(A[3], 'w').write(T); print('%s: %d lines' % (EV, T.count('\n')))

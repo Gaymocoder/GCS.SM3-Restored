@@ -17,7 +17,7 @@ def load(f):
 
 class W:
     def __init__(w, gang=1.0, walk=3.0, dies=None, gone=False, car=True, thug=True, mut=None, stop=None):
-        w.gang, w.walk, w.dies, w.gone, w.car, w.thug, w.mut = gang, walk, dies, gone, car, thug, mut; w.t = 0.0; w.stop = stop; w.me = {0: [], 4: [], 24: 0.0}; w.ev, w.hooks, w.order = [], [], None
+        w.gang, w.walk, w.dies, w.gone, w.car, w.thug, w.mut = gang, walk, dies, gone, car, thug, mut; w.t = 0.0; w.stop = stop; w.me = {0: [], 4: [], 24: 0.0, 28: 0.0}; w.ev, w.hooks, w.order = [], [], None
     def alive(w): return w.thug and not (w.dies is not None and w.t >= w.dies)
     def call(w, f, a):
         w.ev.append(f.split('(')[0])
@@ -32,11 +32,14 @@ class W:
         if f.startswith('set_traffic'): assert a == [0.2]
         return [0.0] * NAT[f][1]
     def run(w, fn):
-        I, L = load(fn); s = ['this']; pc = 0; idx = None; g = {132: 'car' if fn.startswith('jack') else None, 116: 'p', 76: 'd', 136: 'vm', 140: 'tm'}; rel = lambda a: len(s) + int(re.match(r'(?:sp|pair)\((-?\d+)', a).group(1)) // 4
+        I, L = load(fn); s = ['this']; pc = 0; idx = None; g = {132: 'car' if fn.startswith(('jack', 'drive')) else None, 116: 'p', 76: 'd', 136: 'vm', 140: 'tm'}; rel = lambda a: len(s) + int(re.match(r'(?:sp|pair)\((-?\d+)', a).group(1)) // 4
         for step in range(9000):
             op, a = I[pc]; pc += 1
             if w.stop is not None and w.t >= w.stop - 1e-6: return w          # the script is taken away here
             if op == 'PSH' and a.startswith('sdr'): s.append(g[int(a.split(', ')[1][:-1])])
+            elif op == 'PSH.12' and a.startswith('sp'): i = rel(a); s += s[i:i + 3]
+            elif op == 'POP.12': i = rel(a); v = s[-3:]; assert 0 <= i <= len(s) - 6, (fn, pc, a); s[i:i + 3] = v; del s[-3:]
+            elif op == 'LT': v = s.pop(); s.append(float(s.pop() < v))
             elif op == 'PSH.12': k = g[int(a.split(', ')[1][:-1])]; s += [k] * 3
             elif op == 'POP' and a.startswith('sdr'): g[int(a.split(', ')[1][:-1])] = s.pop()
             elif op == 'PSH_STR': s.append(a.strip('"'))
