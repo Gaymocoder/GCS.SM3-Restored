@@ -274,6 +274,119 @@ NEW_CODE = {
 NEW_FUNCS = {n: (8 if ',' in n else 0 if n.endswith('()') else 4, n in ('sp4_actress(num)', 'sp4_say_uid(uint,num)')) for n in NEW_CODE}
 
 
+# ---- v5.1 (24.12.2026, after two runs in the game): select it with use_v51(); without that call this module still builds v5.
+# sp4_say_ear waits for the free voice and only THEN looks at the speaker: a Lolita killed in the queue says nothing and 0 is returned.
+# The sound is not tied to her: it is put on the line from the view camera to her, at most 6 m from the camera (OUR GUESS; the 3D Lolita
+# events are at full volume up to 10 m and silent from 60 m). The (group, event) form of the native needs no living entity.
+# 1 = the event exists and was started (is_active is bit 0 of the sound; trigger sets it only for a valid event).
+V51 = False
+EAR = [(12, 'ch_glh_v1', 'CB4_G01A_007A_ACH1'), (36, 'ch_gll_v1', 'CB4_G05A_001A_ACL1'), (37, 'ch_gll_v1', 'CB4_G05A_001A_ACL2'),
+       (38, 'ch_gll_v1', 'CB4_G05A_001A_ACL3'), (40, 'ch_gll_v1', 'CB4_G02A_001A_ACL2')]
+
+
+def say_ear(uid, line):
+    return say_uid(uid, line, 'BSR').replace('sp4_say_uid(', 'sp4_say_ear(')
+
+
+def ear_func():
+    t = '''
+.func new sp4_say_ear(uint,num) parms=8 flags=0xd
+@busy:
+    PSH sdr(%(O)s, 164)
+    BF @free
+    WF
+    BRA @busy
+@free:
+    PSH sdr(%(O)s, 112)
+    PSH sp(-12)
+    BSR sfr(thug_manager, get_spawned_thug(uint))
+    PSH_IM pair(-4, 8)
+    PSH uint(0x0)
+    NE uint_null
+    BF @no
+    PSH_IM pair(-4, 0)
+    BSL entity::is_valid()
+    BF @no
+    PSH_IM pair(-4, 0)
+    PSH_STR "HIT_POINTS"
+    BSL entity::get_ifc_num(str)
+    GT_K 0.0
+    BF @no
+    PSH_NUM 1.0
+    POP sdr(%(O)s, 164)
+    PSH_IM pair(-4, 0)
+    PSH sp(-12)
+    BSR sfr(%(O)s, sp4_actress(num))
+'''
+    for n, grp, ev in EAR[:-1]:
+        t += 'DUP\nEQ %d.0\nBF @not%d\nPSH_STR "%s"\nPSH_STR "%s"\nBRA @make\n@not%d:\n' % (n, n, grp, ev, n)
+    t += 'PSH_STR "%s"\nPSH_STR "%s"\n' % EAR[-1][1:]
+    return t + '''
+@make:
+    BSL global::create_sound_response(str,str)
+    PSH sp(-4)
+    BSL global::get_current_view_cam_pos()
+    PSH sp(-28)
+    BSL entity::get_abs_position()
+    PSH.12 sp(-24)
+    BSL vector3d::operator_minus(vector3d)
+    PSH.12 sp(-12)
+    BSL vector3d::length()
+    PSH sp(-4)
+    GT_K 6.0
+    BF @close
+    PSH_NUM 6.0
+    PSH sp(-8)
+    DIV
+    POP sp(-8)
+    BRA @place
+@close:
+    PSH_NUM 1.0
+    POP sp(-8)
+@place:
+    BSL vector3d::operator_multiply(num)
+    BSL vector3d::operator_plus(vector3d)
+    BSL sound_response::set_position(vector3d)
+    PSH sp(-4)
+    BSL sound_response::trigger()
+    PSH sp(-4)
+    BSL sound_response::is_active()
+    PSH sp(-8)
+    BSL sound_response::wait()
+    PSH sp(-8)
+    BSL global::destroy_sound_response(sound_response)
+    PSH_NUM 0.0
+    POP sdr(%(O)s, 164)
+    PSH sp(-8)
+    DUP sp(-36)
+    RETS -32
+@no:
+    PSH_NUM 0.0
+    DUP sp(-16)
+    RETS -12
+'''
+
+
+def use_v51():
+    global V51
+    V51 = True
+    NEW_CODE['sp4_say_ear(uint,num)'] = ear_func()
+    NEW_CODE['sp4_ring_line()'] = '\n.func new sp4_ring_line() parms=0 flags=0xd\n' + say_ear((1, 2, 1), 40) + 'BF @second\nRET\n@second:\n' \
+        + say_ear((1, 2, 2), 40) + 'SPA -4\nRET\n'
+    # the hero answers only a line that was started; otherwise she may try again the next time she turns on him
+    NEW_CODE['sp4_kiss_chat(entity)'] = '\n.func new sp4_kiss_chat(entity) parms=4 flags=0xd\n' + say_ear((1, 4, 1), 36) + '''BF @silent
+    BSL global::hero()
+    PSH_NUM 9.0
+    BSR %(SAY)s
+    RETS -4
+@silent:
+    PSH_NUM 0.0
+    POP sdr(%(O)s, 408)
+    RETS -4
+'''
+    NEW_FUNCS['sp4_say_ear(uint,num)'] = (8, True)
+
+
 def patch(L):
     P = Patcher(L)
     call = lambda n: 'BSR sfr(%s, %s)' % (O, n)
@@ -319,7 +432,10 @@ def patch(L):
     f = '#23ade257'
     s, e = func_range(P.L, f)
     assert ws(P.L[e - 1]) in ('RET', '+RET') and ws(P.L[e - 2]) == '+BSR ' + SAY
-    P.replace(f, e - 1, e - 1, code(say_uid((1, 2, 3), 12, 'BSR') + 'BF @v5_other\nRET\n@v5_other:\n' + say_uid((1, 4, 2), 12, 'BSR') + 'SPA -4'),
+    t = say_uid((1, 2, 3), 12, 'BSR') + 'BF @v5_other\nRET\n@v5_other:\n' + say_uid((1, 4, 2), 12, 'BSR') + 'SPA -4'
+    if V51:
+        t = say_ear((1, 2, 3), 12) + 'BF @v5_b\nRET\n@v5_b:\n' + say_ear((1, 4, 2), 12) + 'BF @v5_c\nRET\n@v5_c:\n' + say_ear((1, 4, 3), 12) + 'SPA -4'
+    P.replace(f, e - 1, e - 1, code(t),
               'V7 do not let Spidey spoil the fun')
 
     # G04A / G05A in the turret watcher; frame: sp(-8) = thug_spawn_info, sp(-4) = her entity
