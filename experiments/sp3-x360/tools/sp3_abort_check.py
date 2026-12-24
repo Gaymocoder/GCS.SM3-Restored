@@ -114,8 +114,12 @@ class Sim:
             elif op == 'DUP':
                 if m: st[k] = st[-1]
                 else: st.append(st[-1])
-            elif op in ('ADDR', 'PAE_L', 'PARE_L', 'PAE', 'MOD_A1_4', 'MOD_A4_4'): pass
-            elif op == 'DD': T()
+            elif op in ('ADDR', 'PAE_L', 'PARE_L', 'PAE', 'MOD_A1_4', 'MOD_A4_4', 'MOD_A1_12', 'CASTISTR'): pass
+            elif op == 'DSZ': st[-1] = 0.
+            elif op == 'DPS': del st[-2:]
+            elif op in ('ADD_L', 'SUB_L', 'MUL_L'): st[-1] = {'ADD': st[k] + st[-1], 'SUB': st[k] - st[-1], 'MUL': st[k] * st[-1]}[op[:3]]
+            elif op in ('STR_ADD', 'STR_EQ', 'STR_NE'): y, x = T(), T(); st.append('str' if op == 'STR_ADD' else float((x == y) == (op == 'STR_EQ')))
+            elif op in ('DD', 'DCL'): T()
             elif op == 'SPA0': st += [0.] * (int(a) // 4)
             elif op == 'SPA':
                 if int(a) < 0: del st[len(st) + int(a) // 4:]
@@ -123,7 +127,7 @@ class Sim:
             elif op in ('ADD', 'SUB', 'MUL', 'DIV', 'GE', 'GT', 'LT', 'EQ', 'NE'):
                 y, x = T(), T()
                 st.append(float({'EQ': lambda: x == y, 'NE': lambda: x != y, 'ADD': lambda: x + y, 'SUB': lambda: x - y, 'MUL': lambda: x * y, 'DIV': lambda: x / y, 'GE': lambda: x >= y, 'GT': lambda: x > y, 'LT': lambda: x < y}[op]()))
-            elif op in ('EQ_K', 'GT_K', 'LT_K', 'LE_K'): x = T(); y = float(a); st.append(float({'EQ': lambda: x == y, 'GT': lambda: x > y, 'LT': lambda: x < y, 'LE': lambda: x <= y}[op[:2]]()))
+            elif op in ('EQ_K', 'GT_K', 'LT_K', 'LE_K'): x = T(); x = 1. if isinstance(x, str) else x; y = float(a); st.append(float({'EQ': lambda: x == y, 'GT': lambda: x > y, 'LT': lambda: x < y, 'LE': lambda: x <= y}[op[:2]]()))
             elif op == 'LE_L': x = T(); st.append(float(st[k] < x))
             elif op == 'INC_L': st[k] += 1
             elif op == 'INC': st[-1] += 1
@@ -138,6 +142,7 @@ class Sim:
             elif op == 'RAS':
                 sig = T(); T() if a != 'gsig' else 0
                 if '0x0761f77e' in sig: s.start('checkpoint_1()')
+            elif op == 'SCB': del st[-2:]; st.append('callback')
             elif op == 'SCO': v = [T() for _ in range(3 if re.search(r'\((?!\))[^,]+\)\)$', a) else 2)]; st.append('callback')
             elif op == 'KIL':
                 f = re.match(r'sfr\([^,]+, (.*)\)$', a)
