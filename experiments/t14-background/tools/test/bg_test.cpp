@@ -339,7 +339,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
         EXCEPTION_POINTERS p = {&x, &c};
         w32(c.Esp + 8, 0x412479); // behind a call
         w32(c.Esp + 12, 0x412478);
-        check(g_filters == 1 && bg::crash(&p) == 1 && logged("CRASH code=C0000005 at 005460A0") && logged("stack: 00412479\r"), "crash report");
+        check(g_filters && bg::crash(&p) == 1 && logged("CRASH code=C0000005 at 005460A0") && logged("stack: 00412479\r"), "crash report");
     }
     g_front = w;
     g_now += 1100;

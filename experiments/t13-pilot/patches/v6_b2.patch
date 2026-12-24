@@ -1,0 +1,868 @@
+--- a/experiments/t13-pilot/tools/pilot/pilot_combat.h	2026-12-24 20:11:57.565524889 +0300
++++ b/experiments/t13-pilot/tools/pilot/pilot_combat.h	2026-12-24 20:11:57.581524986 +0300
+@@ -123,6 +123,7 @@
+ {
+     uint32_t handle, state, since, seen, shot_ms, blocked_ms;
+     int hp;
++    uint32_t mine_ms; // lost health while a series of his was running
+     struct
+     {
+         uint16_t type;
+@@ -148,6 +149,8 @@
+         }
+     }
+ };
++enum { I_WAY, I_CHAIN, I_TURN, I_NONE, I_FAR, I_N };  // somebody in the way, a blow has to end first, turning, no series, too far
++enum { C_WAY, C_BLOCK, C_THREAT, C_LAST, C_N };        // the same for a series cut short; C_LAST: she may be falling already
+ struct State
+ {
+     bool inited;
+@@ -193,9 +196,53 @@
+     float s_d; // distance to the target when the series began
+     float floor_y; // where he stood last
+     bool floor_ok, edge;
+-    uint32_t edge_ms, calm_until;
++    uint32_t edge_ms, calm_until, take_ms;
++    uint32_t idle[I_N], cut[C_N]; // ms without a series next to the target and series given up, by reason
++    int silent, strays, people_hit;    // presses no blow came of; series that hurt only somebody else; blows that hurt a person
++    bool began;                        // the state of the hero showed a blow since the press
++    uint32_t strict_ms;
+ };
+ static State g_b;
++
++// Those who are to be defended ("protect"): the one who gives the order tells their places every frame. Then the fight is for
++// all enemies, first for those who strike at them, and the rules about people nearby are less strict: whom they surround is
++// always next to one of them, and with the strict rules he hardly struck at all ("Bank Robbery 6", 24.12.2026).
++#define __GCS_COMBAT_GUARD__ 1
++struct Ward
++{
++    Vec3 pos;
++    uint32_t h, ms;
++};
++static Ward g_ward[6];
++static void guard_at(const View &v, const Vec3 &pos, uint32_t h)
++{
++    Ward *w = &g_ward[0];
++    for (Ward &q : g_ward)
++    {
++        if (q.h == h && q.ms)
++        {
++            w = &q;
++            break;
++        }
++        if ((int32_t)(q.ms - w->ms) < 0 || !q.ms)
++            w = &q;
++    }
++    *w = Ward{pos, h, stamp(v.ms)};
++}
++static float ward_d(const View &v, const Vec3 &p, Vec3 *at = 0) // to the nearest of them
++{
++    float d = 1e9f;
++    for (const Ward &q : g_ward)
++        if (q.ms && v.ms - q.ms < 1000 && dist3(q.pos, p) < d)
++        {
++            d = dist3(q.pos, p);
++            if (at)
++                *at = q.pos;
++        }
++    return d;
++}
++static bool guards(const View &v) { return ward_d(v, v.hero.pos) < 60; }
++static bool strict(const View &v) { return !guards(v) || (g_b.strict_ms && v.ms - g_b.strict_ms < 15000); }
+ static const int LEAD = 60;            // ms between a press and the game's answer (GUESS: two frames of polling and logic)
+ static const int HIT_M = 450, HIT_N = 600, HIT_R = 400; // GUESS: until a blow of an enemy has been measured
+ static const float FOE_REACH = 3.4f;   // GUESS: how far a blow of an enemy goes, its step forward included
+@@ -376,6 +423,9 @@
+     s.s("style=").s(g_b.show ? "show" : "fast").s(" lost_hp=").i(g_b.lost).s(" dodges=").i(g_b.dodged).c('/').i(g_b.dodges).s(" counters=").i(g_b.counters);
+     if (g_b.pulls)
+         s.s(" pulls=").i(g_b.pulls);
++    s.s(" idle_ms=way:").u(g_b.idle[I_WAY]).s(",chain:").u(g_b.idle[I_CHAIN]).s(",turn:").u(g_b.idle[I_TURN]).s(",none:").u(g_b.idle[I_NONE]).s(",far:").u(g_b.idle[I_FAR]);
++    s.s(" cut=way:").u(g_b.cut[C_WAY]).s(",block:").u(g_b.cut[C_BLOCK]).s(",threat:").u(g_b.cut[C_THREAT]).s(",last:").u(g_b.cut[C_LAST]);
++    s.s(" silent=").i(g_b.silent).s(" strays=").i(g_b.strays).s(" people_hit=").i(g_b.people_hit);
+     if (g_b.learn)
+         save_table();
+ }
+@@ -398,6 +448,31 @@
+     return q && q->n >= 2 && q->n * 3 >= q->seen ? &LEARNED : 0;
+ }
+ static bool foe_of(const View &v, const Actor &a) { return alive(a) && (fight_match(v, a) || is_enemy(v, a)); }
++// Does he hurt those he defends? A blow of his has a known damage, those of the enemies in the log had others (45 and more).
++static void watch_people(const View &v)
++{
++    static struct { uint32_t h; int hp; } was[6];
++    for (int i = 0; i < 6; ++i)
++    {
++        const Actor *a = g_ward[i].ms && v.ms - g_ward[i].ms < 1000 ? by_handle(v, g_ward[i].h) : 0;
++        if (!a)
++        {
++            was[i].h = 0;
++            continue;
++        }
++        const int lost = was[i].h == a->handle ? was[i].hp - a->hp : 0;
++        was[i].h = a->handle;
++        was[i].hp = a->hp;
++        if ((lost == 10 || lost == 18 || lost == 25 || lost == 32 || lost == 33) && v.ms - g_b.last_blow_ms < 900 && dist3(a->pos, v.hero.pos) < 4.5f)
++        {
++            ++g_b.people_hit;
++            g_b.strict_ms = stamp(v.ms);
++            Str s;
++            s.s("E ").u(v.ms).s(" fight: he may have hit h=").x(a->handle).s(" lost=").i(lost).s(", careful for 15 s");
++            host_line(s.b);
++        }
++    }
++}
+ static void observe(const View &v)
+ {
+     if (v.hero.state != g_b.hero_state)
+@@ -406,6 +481,9 @@
+         const Blow *b = blow(v.hero.state);
+         g_b.counters += b && b->flags & 4;
+     }
++    if (g_b.s >= 0 && blow(v.hero.state))
++        g_b.began = true;
++    watch_people(v);
+     const int drop = g_b.hero_hp - v.hero.hp;
+     g_b.hero_hp = v.hero.hp;
+     FoeMem *by = 0, *odd = 0; // odd: nobody strikes that we know of, but this one is close
+@@ -428,6 +506,8 @@
+             if (AttackStat *q = foe_attack(a.state) ? 0 : attack_stat(a.state); q && q->seen < 60000)
+                 ++q->seen;
+         }
++        if (a.hp < m->hp && (g_b.s >= 0 || v.ms - g_b.last_blow_ms < 900))
++            m->mine_ms = stamp(v.ms);
+         m->hp = a.hp;
+         const FoeAttack *k = foe_attack(a.state);
+         if (!k)
+@@ -532,6 +612,7 @@
+ 
+ static bool in_the_way(const View &v, const Actor &t) // the game may pick somebody who must not be hit instead of her
+ {
++    const bool easy = !strict(v);
+     const Vec3 to = hnorm(t.pos.x - v.hero.pos.x, t.pos.z - v.hero.pos.z);
+     const float d = hdist(v.hero.pos, t.pos);
+     for (int i = 0; i < v.n; ++i)
+@@ -541,6 +622,12 @@
+         if (k > (d + 0.5f < 8 ? d + 0.5f : 8.0f) || fabs_(a.pos.y - v.hero.pos.y) > 5 || !spared(v, a)) // 5: he may be in the air above them
+             continue;
+         const float c = hdot(to, hnorm(a.pos.x - v.hero.pos.x, a.pos.z - v.hero.pos.z));
++        if (easy) // only one who is nearer in that direction; not the one she strikes at, who stands right behind her
++        {
++            if (k + 3 * (1 - c) < d + 0.3f)
++                return true;
++            continue;
++        }
+         if (k < 0.8f || c > 0.75f || k + 3 * (1 - c) < d + 1) // the last: about as near as she is
+             return true;
+     }
+@@ -548,7 +635,14 @@
+ }
+ static bool series_ok(const View &v, const Actor &t, const Series &s) // for the people around
+ {
+-    if (s.flags & (SF_AREA | SF_AIR) && bystander(v, t, 5)) // in the air he flies past the target
++    if (!strict(v))
++    {
++        if (s.flags & SF_AREA && bystander(v, t, 3.6f)) // the radius of these blows is 3 m
++            return false;
++        if (s.flags & SF_AIR && bystander(v, t, 0.5f))
++            return false;
++    }
++    else if (s.flags & (SF_AREA | SF_AIR) && bystander(v, t, 5)) // in the air he flies past the target
+         return false;
+     if (s.flags & SF_WIDE && bystander(v, t, 10.5f))
+         return false;
+@@ -661,11 +755,12 @@
+     int used = 0;
+     for (int r : g_b.recent)
+         used += r == i;
+-    const float vary = g_b.show ? 0.5f : 0.8f; // no single button all the time
++    const bool show = g_b.show && !guards(v); // whoever defends somebody has no time for that
++    const float vary = show ? 0.5f : 0.8f;    // no single button all the time
+     for (; used; --used)
+         w *= vary;
+     if (g_b.recent[0] == i)
+-        w *= g_b.show ? 0.3f : 0.7f;
++        w *= show ? 0.3f : 0.7f;
+     return w;
+ }
+ static bool learned(const View &v, const Actor &t) // every series that can be tried now was made often enough
+@@ -683,7 +778,7 @@
+     // A press during the end of the last blow continues that chain, and some continuations hit everybody around (X after the
+     // blow 701 is 503): next to people every series begins from a standstill.
+     // The game may also remember a press made while he could not strike and give it to whoever is in front of him later.
+-    if (!counter && bystander(v, t, 8) && (blow(v.hero.state) || (g_b.calm_until && (int32_t)(g_b.calm_until - v.ms) > 0)))
++    if (!counter && bystander(v, t, strict(v) ? 8.0f : 3.6f) && (blow(v.hero.state) || (g_b.calm_until && (int32_t)(g_b.calm_until - v.ms) > 0)))
+         return -1;
+     const Threat h = threat(v);
+     int best = -1;
+@@ -761,6 +856,15 @@
+     const int i = g_b.s;
+     const int now = t ? t->hp : 0, dealt = g_b.s_hp > now ? g_b.s_hp - now : 0;
+     close_step(v, t);
++    if (!g_b.began && v.hero.state && !(SERIES[i].flags & (SF_WEB | SF_AIR)) && v.ms - g_b.s_ms > 200)
++        ++g_b.silent; // the game did not take the press: he was knocked about, or still busy
++    if (t && !dealt)
++        for (int k = 0; k < g_b.n_foe; ++k)
++            if (g_b.foe[k].handle != t->handle && g_b.foe[k].mine_ms && (int32_t)(g_b.foe[k].mine_ms - g_b.s_ms) >= 0)
++            {
++                ++g_b.strays;
++                break;
++            }
+     if (t && (!cut || dealt))
+     {
+         SeriesStat &q = g_b.ser[cls(*t)][i];
+@@ -793,7 +897,7 @@
+     Pad p = {0, 0, 0, 0, 0, 0, 0};
+     world_to_stick(v, hnorm(t.pos.x - v.hero.pos.x, t.pos.z - v.hero.pos.z), 1, &p);
+     const float l = fsqrt(g_b.ls.x * g_b.ls.x + g_b.ls.y * g_b.ls.y);
+-    const bool people = spared_near(v, v.hero.pos, 8); // then the direction has to be right, not roughly right
++    const bool people = spared_near(v, v.hero.pos, strict(v) ? 8.0f : 3.0f); // then the direction has to be right, not roughly right
+     if ((!people && (l < 0.15f || hdist(v.hero.pos, t.pos) < 0.5f)) || (l > 0.15f && ((float)p.lx * g_b.ls.x + (float)p.ly * g_b.ls.y) / 32767 > (people ? 0.9f : 0.6f) * l))
+         return true;
+     g_c.pad.lx = p.lx;
+@@ -819,6 +923,7 @@
+     g_b.s_hp = t.hp;
+     g_b.s_tgt = t.handle;
+     g_b.s_d = hdist(v.hero.pos, t.pos);
++    g_b.began = false;
+     g_b.y0 = v.hero.pos.y;
+     g_b.y1 = 0;
+     if (!(SERIES[i].flags & SF_WEB))
+@@ -874,12 +979,13 @@
+             return end_series(v, &t, false);
+         // a blocked opener: do not feed the block with the rest, except when the rest cannot be blocked
+         if (t.blocking && !raging(v))
+-            return end_series(v, &t, false);
++            return ++g_b.cut[C_BLOCK], end_series(v, &t, false);
+         if (in_the_way(v, t) || !series_ok(v, t, s)) // somebody ran in
+-            return end_series(v, &t, false);
++            return ++g_b.cut[C_WAY], end_series(v, &t, false);
+         // she may be falling already, and the next blow would look for somebody else: next to people wait and see
+-        if (spared_near(v, v.hero.pos, 8) && t.hp <= (step_dmg(q) < 25 ? 25 : step_dmg(q)))
++        if (spared_near(v, v.hero.pos, strict(v) ? 8.0f : 2.5f) && t.hp <= (step_dmg(q) < 25 ? 25 : step_dmg(q)))
+         {
++            ++g_b.cut[C_LAST];
+             g_b.calm_until = stamp(v.ms + 300);
+             return end_series(v, &t, false);
+         }
+@@ -887,7 +993,7 @@
+         const SStep &x = s.s[g_b.at + 1];
+         const Threat h = threat(v);
+         if (h.a && !g_b.learn && worth_dodging() && h.eta > -60 && h.eta < (int)x.hit + LEAD + 60 && !(h.a->handle == t.handle && h.eta > (int)x.hit + LEAD + 20))
+-            return end_series(v, &t, false);
++            return ++g_b.cut[C_THREAT], end_series(v, &t, false);
+         ++g_b.at;
+         begin_step(v, t);
+     }
+@@ -990,7 +1096,7 @@
+ static float cost(const View &v, const Actor &a)
+ {
+     const float dy = fabs_(a.pos.y - v.hero.pos.y);
+-    float c = hdist(v.hero.pos, a.pos) + 3 * (dy > 1 ? dy - 1 : 0);
++    float c = hdist(v.hero.pos, a.pos) * (guards(v) ? 0.5f : 1.0f) + 3 * (dy > 1 ? dy - 1 : 0);
+     const FoeMem *m = mem(a.handle, false, v.ms);
+     const FoeAttack *k = foe_attack(a.state);
+     if (k && c < 5)
+@@ -1005,12 +1111,31 @@
+         c -= 2;
+     if (a.blocking)
+         c += 4;
++    if (guards(v))
++    {
++        // Who takes the most from them comes first, and whoever is begun is finished: one enemy less is worth more than six
++        // scratched ones. (24.12.2026: a new target every 3 s, nine wounded of eleven left alive.)
++        Vec3 at = a.pos;
++        const float w = ward_d(v, a.pos, &at);
++        const Vec3 to = hnorm(at.x - a.pos.x, at.z - a.pos.z), f = hnorm(a.fwd.x, a.fwd.z);
++        if (w < 4)
++            c -= 2.5f;
++        if (w < 4 && attack_of(a.state) && !a.stunned && ((f.x == 0 && f.z == 0) || w < 0.8f || hdot(to, f) > 0.3f))
++            c -= 3; // strikes at one of them right now
++        if (w > 12)
++            c += 6;
++        c -= 3.5f * (1 - (a.max_hp > 0 ? (float)a.hp / (float)a.max_hp : 1));
++        if (m && m->mine_ms && v.ms - m->mine_ms < 4000)
++            c -= 1.5f;
++    }
+     return c;
+ }
+ static const Actor *pick(const View &v, const Actor *now) // same floor only; the rest is the business of tick_fight
+ {
+     const Actor *best = now;
+     float bc = now && !banned(now->handle) ? cost(v, *now) - 1.5f : 1e9f; // staying is worth something
++    if (now && guards(v)) // to the end, unless she ran off
++        bc -= hdist(now->pos, v.hero.pos) < 5 && v.ms - g_b.take_ms < 8000 ? 2.0f : 1.5f;
+     for (int i = 0; i < v.n; ++i)
+     {
+         const Actor &a = v.a[i];
+@@ -1036,6 +1161,7 @@
+     g_c.back_until = v.ms;
+     g_c.nav.reset();
+     reset_melee(t);
++    g_b.take_ms = v.ms;
+     g_b.dry = 0;
+     g_b.close_ms = g_b.rest_ms = 0;
+     Str s;
+@@ -1308,16 +1434,23 @@
+             host_line(s.b);
+             return;
+         }
++        const uint32_t dt = g_b.last_ms && v.ms - g_b.last_ms < 200 ? v.ms - g_b.last_ms : 0;
+         if (!turned_to(v, *t))
++        {
++            g_b.idle[I_TURN] += dt;
+             return;
+-        const int i = in_the_way(v, *t) ? -1 : choose(v, *t, false);
++        }
++        const bool way = in_the_way(v, *t);
++        const int i = way ? -1 : choose(v, *t, false);
++        if (i < 0)
++            g_b.idle[way ? I_WAY : blow(v.hero.state) ? I_CHAIN : I_NONE] += dt;
+         if (i >= 0)
+         {
+             start_series(v, *t, i);
+             world_to_stick(v, hnorm(t->pos.x - v.hero.pos.x, t->pos.z - v.hero.pos.z), 1, &g_c.pad);
+             return run_series(v, *t);
+         }
+-        if (in_the_way(v, *t))
++        if (way)
+         {
+             circle(v, *t, 1.8f);
+             return;
+@@ -1348,6 +1481,7 @@
+     }
+     if (was_in && !g_c.in_range)
+         g_c.nav.reset();
++    g_b.idle[I_FAR] += g_b.last_ms && v.ms - g_b.last_ms < 200 ? v.ms - g_b.last_ms : 0;
+     Nav::Res r = g_c.nav.step(v, aim, g_c.variant ? reach * 0.9f : 2.6f, &g_c.pad, Router::FULL | Router::LOS | (g_c.high ? Router::WHOLE : 0));
+     if (r == Nav::NO_CAMERA)
+         return fight_result(v, "error", "no camera");
+--- a/experiments/t13-pilot/tools/pilot/pilot_core.h	2026-12-24 20:11:57.561524864 +0300
++++ b/experiments/t13-pilot/tools/pilot/pilot_core.h	2026-12-24 20:11:57.585525011 +0300
+@@ -1605,7 +1605,9 @@
+     }
+     // choose or switch: nearest first, height counts triple; no switch while fists fly
+     float tcost = t ? hdist(v.hero.pos, t->pos) + 3 * fabs_(t->pos.y - v.hero.pos.y) : 1e9f;
+-    if (!t || (!g_c.in_range && tcost > 6))
++    // The new fight weighs the targets of this floor by itself; both at once would change the target in every frame.
++    const bool weighs = t && combat::on() && !g_c.high && !g_c.tp_fresh && fabs_(t->pos.y - v.hero.pos.y) <= g_s.max_dy;
++    if (!t || (!g_c.in_range && tcost > 6 && !weighs))
+     {
+         const Actor *best = 0, *high = 0;
+         float bc = t ? tcost * 0.5f : 1e9f, hc = 1e9f;
+--- a/experiments/t13-pilot/tools/pilot/pilot_mission.h	2026-12-24 20:11:57.565524889 +0300
++++ b/experiments/t13-pilot/tools/pilot/pilot_mission.h	2026-12-24 20:11:57.585525011 +0300
+@@ -447,6 +447,7 @@
+     uint32_t held, held_ms, pick_ms, pick_until, pick_h, drop_ms, drop_until;
+     int freed; // how many times somebody was put down since the mission began (again)
+     int carries; // lifts and drops since the last change of the goals: only the first ones are progress
++    uint32_t ward_ms; // when an enemy last stood next to somebody with a life bar
+     uint32_t fight_until; // no fighting before this time: the last attempt led nowhere
+     int go_bad;
+     // walking to a target that moves, see play_walk()
+@@ -1171,6 +1172,15 @@
+     bool threat; // the enemy stands next to somebody with a life bar
+     int alive_n;
+ };
++static bool play_flung(const View &v, const Actor &a, float vy) // knocked up in the brawl, not fallen from a roof: nobody to catch
++{
++    if (vy < -9 || a.pos.y - v.hero.pos.y > 4)
++        return false;
++    for (int i = 0; i < v.n; ++i)
++        if (alive(v.a[i]) && is_enemy(v, v.a[i]) && hdist(v.a[i].pos, a.pos) < 6 && fabs_(v.a[i].pos.y - v.hero.pos.y) < 3)
++            return true;
++    return false;
++}
+ static void play_choose(const View &v, Pick *k)
+ {
+     const Hud &h = g_hud;
+@@ -1182,6 +1192,8 @@
+     {
+         const Marker &m = h.mark[i];
+         const Actor *a = by_handle(v, m.ent);
++        if (m.kind == 2 && m.pos_ok && (!a || (alive(*a) && !is_enemy(v, *a)))) // the fight has to know whom it is for
++            combat::guard_at(v, m.pos, m.ent);
+         if (!m.pos_ok || (!m.poi && !m.map))
+             continue;
+         const float d = dist3(m.pos, v.hero.pos);
+@@ -1231,7 +1243,7 @@
+             k->person = &a;
+         const Mover *m = mover(a.handle);
+         if (m && !k->fall && &a != arms && a.handle != v.hero.handle && !is_enemy(v, a) && m->vy < -3.0f && a.pos.y - v.hero.pos.y > 1.0f && hdist(a.pos, v.hero.pos) < 90 &&
+-            (name_hint(HINT_CATCH, a.name) || (a.max_hp > 1 && k->person == &a) || a.handle == g_play.vic_h ||
++            (name_hint(HINT_CATCH, a.name) || (a.max_hp > 1 && k->person == &a && !play_flung(v, a, m->vy)) || a.handle == g_play.vic_h ||
+              (a.visible && m->vy < -8 && !play_floor(Vec3{a.pos.x, a.pos.y + 0.5f, a.pos.z}, 6.5f, 0)))) // nobody in the street falls like that
+             k->fall = &a;
+     }
+@@ -3207,29 +3219,37 @@
+             return play_child_tick(v, pad);
+         }
+     }
++    if (k.threat)
++        p.ward_ms = stamp(v.ms);
++    // Between two waves he goes to meet the next one instead of picking up a policeman, but not to the other end of the city.
++    const bool wave = combat::on() && !k.threat && k.enemy && p.ward_ms && v.ms - p.ward_ms < 20000 && combat::guards(v) && k.enemy_d < 60;
+     const bool can_fight = !p.hunts && k.enemy && (int32_t)(v.ms - p.fight_until) >= 0;
+     if (p.child == 2 && !p.ended && !p.hunts)
+     {
+-        const bool turn = k.threat && k.enemy->handle != p.child_h && k.enemy->handle != g_c.tgt && v.ms - p.child_ms > 3000;
+-        if (!turn && (k.enemy || v.ms - p.child_ms < 3000))
++        // The new fight weighs its targets itself, with the places of those in danger. Turning it by order to whoever is nearest
++        // cut his series every 3 s and left eleven wounded ("Bank Robbery 6", 24.12.2026); one order for one enemy still gives way.
++        const bool turn = k.threat && (combat::on() ? p.child_h && combat::g_b.s < 0 && v.ms - p.child_ms > 1000
++                                                    : k.enemy->handle != p.child_h && k.enemy->handle != g_c.tgt && v.ms - p.child_ms > 3000);
++        const bool away = combat::on() && !k.threat && !wave && !p.child_h && other && k.enemy_d > 60 && combat::guards(v) && combat::g_b.s < 0;
++        if (!turn && !away && (k.enemy || v.ms - p.child_ms < 3000))
+             return play_child_tick(v, pad);
+         play_drop_child(v);
+     }
+     if (p.child == 2 && p.ended)
+     {
+         if (ieq(p.res, "unreachable") || ieq(p.res, "stuck") || ieq(p.res, "error"))
+-            p.fight_until = v.ms + (other ? 15000 : 5000);
++            p.fight_until = v.ms + (k.threat && p.bad < 2 ? 1000 : other ? 15000 : 5000); // one on a ledge is no reason to leave the others at it
+         else if (ieq(p.res, "no_enemies") || ieq(p.res, "refused"))
+             p.fight_until = v.ms + 2000;
+         p.child = 0;
+     }
+     if (k.enemy && !other && play_fell(v, k.enemy->pos))
+         return play_back_up(v, k.enemy->pos, 2, ieq(p.res, "unreachable") || ieq(p.res, "stuck"), pad); // the fight has looked for a way itself
+-    if (can_fight && (k.threat || k.enemy_d < 14 || !other))
++    if (can_fight && (k.threat || wave || k.enemy_d < 14 || !other))
+     {
+         const bool alone = k.threat || g_hud.n_bar || p.idle_fight;
+-        play_act(v, k.threat ? ACT_PROTECT : ACT_FIGHT);
+-        if (play_fight(v, alone ? k.enemy->handle : 0))
++        play_act(v, k.threat || wave ? ACT_PROTECT : ACT_FIGHT);
++        if (play_fight(v, alone && !((k.threat || wave) && combat::on()) ? k.enemy->handle : 0))
+             return play_child_tick(v, pad);
+         p.fight_until = v.ms + 2000;
+     }
+--- a/experiments/t13-pilot/tools/pilot/test/combat_sim.cpp	2026-12-24 20:11:57.565524889 +0300
++++ b/experiments/t13-pilot/tools/pilot/test/combat_sim.cpp	2026-12-24 20:11:57.589525035 +0300
+@@ -70,6 +70,7 @@
+     float ball = 0, ball_a = 0; // rides on a ball of this height
+     Vec3 home{0, 0, 0};
+     double from = 0; // comes in later
++    double angry = 0; // in the bank: goes for the hero until then, otherwise for a policeman
+ };
+ struct Hero
+ {
+@@ -92,6 +93,9 @@
+ };
+ static bool g_no_dodge, g_no_charge, g_no_read; // what if a guess is wrong: NODODGE, NOCHARGE, NOREAD in the environment
+ static std::vector<En> E;
++static bool g_bank; // the enemies are after the policemen (run_bank)
++static bool g_fair; // the game never picks a person (what the log of 24.12.2026 looks like), otherwise as likely as an enemy
++static double g_dealt, g_ward_lost;
+ static Hero H;
+ static std::vector<Pad> g_pads;
+ static double g_now;
+@@ -116,6 +120,8 @@
+     if (now - e.last_in > 1.2)
+         e.block = 0; // the first blow of a new chain clears an old block
+     e.last_in = now;
++    if (g_bank && R(0, 1) < 0.35f) // in the log a third of the blows near the target hurt nobody (GUESS: she stepped aside)
++        return false;
+     int same = 1;
+     for (auto &m : e.mem)
+         same += m.type == type && now - m.t < 5;
+@@ -149,6 +155,9 @@
+         }
+     if (same >= 3)
+         return block();
++    g_dealt += dmg < e.hp ? dmg : e.hp;
++    if (g_bank && R(0, 1) < 0.3f) // GUESS
++        e.angry = now + 4;
+     e.hp -= dmg;
+     if (e.k != HEAVY || dmg >= 25)
+     {
+@@ -156,7 +165,7 @@
+         e.atk = 0;
+         e.state = 0;
+     }
+-    if (dmg >= 25 && !e.ball && R(0, 1) < 0.3f)
++    if (dmg >= 25 && !e.ball && R(0, 1) < (g_bank ? 0.7f : 0.3f))
+     {
+         Vec3 k = hnorm(e.pos.x - s.pos.x, e.pos.z - s.pos.z);
+         if (!(s.solid && (blocked(s, e.pos.x + k.x * 2, e.pos.y, e.pos.z + k.z * 2) || !holds(s, Vec3{e.pos.x + k.x * 2, e.pos.y, e.pos.z + k.z * 2}))))
+@@ -172,7 +181,7 @@
+     {
+         const En &e = E[i];
+         const float d = hdist(e.pos, s.pos);
+-        if (e.hp <= 0 || e.from > g_now || d > range || fabsf(e.pos.y - s.pos.y) > 4)
++        if (e.hp <= 0 || e.from > g_now || d > range || fabsf(e.pos.y - s.pos.y) > 4 || (g_fair && person(e.k)))
+             continue;
+         const Vec3 k = hnorm(e.pos.x - s.pos.x, e.pos.z - s.pos.z);
+         const float c = web ? d * 0.3f + 10 * (1 - hdot(k, dir)) : d + ((dir.x != 0 || dir.z != 0) && d > 0.3f ? 3 * (1 - hdot(k, dir)) : 0);
+@@ -360,13 +369,36 @@
+             return false;
+     return true;
+ }
++static En *victim(const Sim &s, const En &e) // whom an enemy in the bank goes for, 0 = the hero
++{
++    En *b = 0;
++    if (!g_bank || e.angry > g_now)
++        return b;
++    for (auto &q : E)
++        if (q.k == POLICE && q.hp > 0 && (!b || (q.handle / 3) % 2 == e.handle % 2)) // half of them each, in the log both lost the same
++            b = &q;
++    (void)s;
++    return b;
++}
+ static void enemy_step(Sim &s, En &e, float dt, bool lb)
+ {
+     if (e.hp <= 0 || e.from > g_now)
+         return;
+     if (person(e.k)) // some stand, some run about in fear
+     {
+-        if (e.handle % 3 == 0)
++        if (g_bank) // they fight too: after the nearest enemy, slowly
++        {
++            const En *b = 0;
++            for (auto &q : E)
++                if (!person(q.k) && q.hp > 0 && q.from <= g_now && (!b || hdist(q.pos, e.pos) < hdist(b->pos, e.pos)))
++                    b = &q;
++            if (b && hdist(b->pos, e.pos) > 1.3f && hdist(e.pos, e.home) < 4)
++            {
++                const Vec3 k = hnorm(b->pos.x - e.pos.x, b->pos.z - e.pos.z);
++                e.pos.x += k.x * 1.5f * dt, e.pos.z += k.z * 1.5f * dt;
++            }
++        }
++        else if (e.handle % 3 == 0)
+         {
+             e.ball_a += dt * 0.8f;
+             const Vec3 np{e.home.x + 2.5f * cosf(e.ball_a), e.pos.y, e.home.z + 2.5f * sinf(e.ball_a)};
+@@ -387,9 +419,22 @@
+     }
+     if (e.stun > g_now || e.busy > g_now)
+         return;
+-    const float d = hdist(e.pos, s.pos), dy = fabsf(e.pos.y - s.pos.y);
++    En *w = victim(s, e);
++    const Vec3 at = w ? w->pos : s.pos;
++    const float d = hdist(e.pos, at), dy = fabsf(e.pos.y - at.y);
+     if (e.atk > 0)
+     {
++        if (w && !e.hit_done && g_now >= e.impact)
++        {
++            e.hit_done = true;
++            if (d <= GUESS_FOE_REACH)
++            {
++                w->hp -= e.dmg;
++                g_ward_lost += e.dmg;
++                if (R(0, 1) < 0.3f) // knocked about
++                    w->pos.x += R(-1.5f, 1.5f), w->pos.z += R(-1.5f, 1.5f);
++            }
++        }
+         if (!e.hit_done && g_now >= e.impact)
+         {
+             e.hit_done = true;
+@@ -436,10 +481,19 @@
+     }
+     if (e.ball)
+         return;
+-    const float go = d > want + 0.2f ? 1.0f : e.k == SHOOTER && d < 7 ? -0.7f : 0;
++    float go = d > want + 0.2f ? 1.0f : e.k == SHOOTER && d < 7 ? -0.7f : 0;
++    if (w && d < 4) // in the bank they go round their man between the blows, in and out (GUESS)
++    {
++        const float want_d = e.cool > g_now + 1 ? 1.1f + 0.3f * (float)(e.handle % 5) : 1.1f, side = (e.handle >> 1) & 1 ? 1.0f : -1.0f;
++        const Vec3 k = hnorm(e.pos.x - at.x, e.pos.z - at.z);
++        const float out = (want_d - d) * 1.5f;
++        e.pos.x += (k.x * out + k.z * side * 1.8f) * dt;
++        e.pos.z += (k.z * out - k.x * side * 1.8f) * dt;
++        go = 0;
++    }
+     if (go != 0 && dy < 3)
+     {
+-        const Vec3 k = hnorm(s.pos.x - e.pos.x, s.pos.z - e.pos.z);
++        const Vec3 k = hnorm(at.x - e.pos.x, at.z - e.pos.z);
+         const float sp = (e.k == HEAVY ? 3.0f : 4.0f) * go * dt;
+         Vec3 np{e.pos.x + k.x * sp, e.pos.y, e.pos.z + k.z * sp};
+         if (s.solid && blocked(s, np.x, np.y, np.z)) // slides along
+@@ -491,7 +545,8 @@
+             {
+                 V.a[i].state = g_no_read ? 0 : e.state;
+                 V.a[i].blocking = !g_no_read && e.block > g_now;
+-                const Vec3 k = hnorm(s.pos.x - e.pos.x, s.pos.z - e.pos.z);
++                const En *w = person(e.k) ? 0 : victim(s, e);
++                const Vec3 k = hnorm((w ? w->pos.x : s.pos.x) - e.pos.x, (w ? w->pos.z : s.pos.z) - e.pos.z);
+                 V.a[i].fwd = k;
+             }
+ #endif
+@@ -756,6 +811,138 @@
+     g_st.same_btn = g_presses ? (double)top / g_presses : 0;
+     return g_st;
+ }
++// "Bank Robbery 6" as the log of 24.12.2026 shows it: two policemen with 3500 HP, four enemies with 100 and one with 350 around
++// them, one more every 10.4 s from the 30th second on, 100 and 350 in turn; the policemen have to live for 120 s. The hero is
++// a god there. OLD: the orders of "protect" as they were: "fight h=" at the nearest one, given again after 3 s when another
++// one is nearer. New: one fight for everybody, with the places of the policemen (guard_at).
++struct Bank
++{
++    double t = 0, dealt = 0, ward_lost = 0, busy = 0;
++    int kills = 0, orders = 0, targets = 0, civ = 0;
++    bool won = false;
++};
++static Bank run_bank(int seed, const char *style, bool old)
++{
++    srand((unsigned)(seed * 104729 + 9));
++    g_frame_lo = g_frame_hi = 1000.0f / 30;
++    const float rest = GUESS_REST;
++    GUESS_REST = getenv("REST") ? (float)atof(getenv("REST")) : 2.7f; // fitted: with the old orders one of them falls after 83 s, in the log after 82 and 99
++    Sim s;
++    s.attack = 0;
++    s.latency = 0;
++    s.yaw = (float)seed;
++    s.hero_hp = 1000000;
++    E.clear();
++    H = Hero();
++    g_pads.clear();
++    g_now = 1000;
++    g_st = Stat();
++    g_last_out = Pad{};
++    g_bank = true;
++    g_dealt = g_ward_lost = 0;
++    s.pos = Vec3{-0.7f, 5, -4};
++    static const float P[5][2] = {{-7, -2.5f}, {7, -2.5f}, {-6, 4.5f}, {6, 4.5f}, {0.2f, 2}};
++    for (int i = 0; i < 5; ++i)
++    {
++        E.push_back(en(LIGHT, P[i][0], P[i][1]));
++        E.back().hp = E.back().max = i == 4 ? 350 : 100;
++    }
++    for (int i = 0; i < 9; ++i)
++    {
++        E.push_back(en(LIGHT, i % 2 ? -19.0f : 19.0f, -4 + (float)(i % 3) * 2));
++        E.back().hp = E.back().max = i % 2 ? 350 : 100;
++        E.back().from = g_now + 30 + 10.4 * i;
++    }
++    for (int i = 0; i < 2; ++i)
++    {
++        E.push_back(en(POLICE, i ? 1.8f : -1.8f, 0));
++        E.back().handle = 0x30000u + 3 * (uint32_t)i + 1; // stands
++        E.back().hp = E.back().max = 3500;
++    }
++    g_legacy = false;
++    start(s);
++    s.foes.clear();
++    c_frame(s, 1);
++    Bank r;
++    const double t0 = g_now;
++    uint32_t h = 0;
++    double given = 0;
++    size_t from = s.out.size();
++    bool runs = false;
++    const auto order = [&] {
++        char b[80];
++        if (runs)
++            command(V, "8 stop"), from = s.out.size();
++        if (h)
++            snprintf(b, sizeof(b), "7 fight t=300 h=0x%X style=%s", h, style);
++        else
++            snprintf(b, sizeof(b), "7 fight t=300 style=%s", style);
++        command(V, b);
++        given = g_now;
++        ++r.orders;
++    };
++    bool lost = false;
++    while (!lost && g_now - t0 < 120)
++    {
++        const En *b = 0;
++        for (auto &e : E)
++        {
++            lost = lost || (e.k == POLICE && e.hp <= 0);
++            if (!person(e.k) && e.hp > 0 && e.from <= g_now && (!b || hdist(e.pos, s.pos) < hdist(b->pos, s.pos)))
++                b = &e;
++        }
++        if (old && b && (!runs || (b->handle != h && b->handle != g_c.tgt && g_now - given > 3)))
++            h = b->handle, order(), runs = true;
++        else if (!old && b && !runs)
++            order(), runs = true;
++#ifdef __GCS_COMBAT_GUARD__
++        if (!old)
++            for (auto &e : E)
++                if (e.k == POLICE && e.hp > 0)
++                    combat::guard_at(V, e.pos, e.handle);
++#endif
++        c_frame(s, 1);
++#ifdef __GCS_PILOT_COMBAT_H__
++        r.busy += combat::g_b.s >= 0;
++#endif
++        ++r.t;
++        for (; from < s.out.size(); ++from)
++        {
++            runs = runs && s.out[from].rfind("R 7 ", 0);
++            r.targets += s.out[from].find(" target h=") != std::string::npos;
++        }
++    }
++    command(V, "8 stop"); // the answer of the fight says where the time went
++    r.busy /= r.t;
++    r.t = g_now - t0;
++    r.won = !lost;
++    r.dealt = g_dealt;
++    r.ward_lost = g_ward_lost;
++    r.civ = g_st.civ;
++    for (auto &e : E)
++        r.kills += !person(e.k) && e.hp <= 0;
++    if (getenv("SHOW"))
++        for (auto &l : s.out)
++            puts(l.c_str());
++    g_bank = false;
++    GUESS_REST = rest;
++    return r;
++}
++static Bank bank(int seeds, const char *style, bool old, bool print)
++{
++    Bank a;
++    int won = 0;
++    for (int i = 1; i <= seeds; ++i)
++    {
++        const Bank q = run_bank(i, style, old);
++        a.t += q.t, a.dealt += q.dealt, a.ward_lost += q.ward_lost, a.busy += q.busy, a.kills += q.kills, a.orders += q.orders, a.targets += q.targets, a.civ += q.civ, won += q.won;
++    }
++    if (print)
++        printf("bank %s %-4s people %s: won %3d of %d | %5.1f s | dealt %5.1f HP/s | kills %4.1f | policemen lose %5.1f HP/s | in a series %2.0f%% | orders %4.1f, targets %4.1f | blows at people %.2f\n", old ? "old" : "new", style,
++               g_fair ? "never picked" : "picked", won, seeds, a.t / seeds, a.dealt / a.t, (double)a.kills / seeds, a.ward_lost / a.t, 100 * a.busy / seeds, (double)a.orders / seeds, (double)a.targets / seeds, (double)a.civ / seeds);
++    a.kills = won; // for the checks
++    return a;
++}
+ #ifdef __GCS_PILOT_COMBAT_H__
+ static int checks() // what must hold for this version; exit code for run_tests.sh
+ {
+@@ -796,6 +983,52 @@
+         expect("30 fps, hardly anything is charged by mistake", slips <= 4 ? "ok" : std::to_string(slips), "ok", 0);
+         expect("30 fps, counter attacks", counters >= 20 ? "ok" : std::to_string(counters), "ok", 0);
+     }
++#ifdef __GCS_COMBAT_GUARD__
++    { // "protect" for two policemen among a crowd, see run_bank()
++        const Bank was = bank(30, "show", true, false), now = bank(30, "show", false, false);
++        const auto n = [](double x) { return std::to_string(x); };
++        expect("bank: the policemen live longer than with an order for every target", now.t > was.t * 1.2 ? "ok" : n(was.t / 30) + " " + n(now.t / 30), "ok", 0);
++        expect("bank: a third is won", now.kills >= 10 ? "ok" : n(now.kills), "ok", 0);
++        expect("bank: more damage", now.dealt / now.t > 1.2 * was.dealt / was.t ? "ok" : n(was.dealt / was.t) + " " + n(now.dealt / now.t), "ok", 0);
++        expect("bank: one fight", now.orders <= 60 ? "ok" : n(now.orders), "ok", 0);
++        expect("bank: the policemen are left alone", now.civ <= 20 ? "ok" : n(now.civ), "ok", 0); // blows in 30 fights of 110 s, if the game picked people like enemies
++    }
++    { // who is defended: two places, forgotten after a second; a policeman who loses what a blow of his takes makes him careful
++        Sim s;
++        s.foes.push_back(lolita(0x20000, 3, 6, 0));
++        Foe f{0x30001, name_hash("POLICE"), 0x778, Vec3{1.5f, 6, 0}, 3500, true, true, 0, 0};
++        f.max_hp = 3500;
++        s.foes.push_back(f);
++        start(s);
++        fill(s);
++        command(V, "7 fight t=60");
++        const auto run_ms = [&](int ms, bool tell) {
++            for (int i = 0; i < ms / 16; ++i)
++            {
++                Pad p{};
++                fill(s);
++                if (tell)
++                    combat::guard_at(V, s.foes[1].pos, 0x30001);
++                tick(V, &p);
++                sim_step(s, 16, Pad{});
++            }
++        };
++        run_ms(100, false);
++        expect("nobody is defended", combat::guards(V) ? "yes" : "no", "no", 0);
++        run_ms(100, true);
++        expect("somebody is defended", combat::guards(V) && !combat::strict(V) ? "yes" : "no", "yes", 0);
++        combat::g_b.last_blow_ms = V.ms;
++        s.foes[1].hp -= 150; // an enemy's
++        run_ms(50, true);
++        expect("the blow of an enemy is not his", std::to_string(combat::g_b.people_hit), "0", 0);
++        combat::g_b.last_blow_ms = V.ms;
++        s.foes[1].hp -= 25;
++        run_ms(50, true);
++        expect("a blow of his is", std::to_string(combat::g_b.people_hit) + (combat::strict(V) ? " careful" : ""), "1 careful", 0);
++        run_ms(1300, false);
++        expect("forgotten after a second", combat::guards(V) ? "yes" : "no", "no", 0);
++    }
++#endif
+     { // the lists typed in here against those the generator made for the pilot
+         int bad = 0;
+         for (auto &r : rules::RULES)
+@@ -858,6 +1091,18 @@
+ #endif
+     const int seeds = c > 1 ? atoi(v[1]) : 40;
+     const char *style = c > 2 ? v[2] : "-";
++    if (c > 3 && !strcmp(v[3], "bank"))
++    {
++        for (int fair = 0; fair < 2; ++fair)
++            for (int old = 1; old >= 0; --old)
++            {
++                if (c > 4 && (atoi(v[4]) & 1) != old) // 0: new orders only, 1: old ones only
++                    continue;
++                g_fair = fair;
++                bank(seeds, style, old, true);
++            }
++        return 0;
++    }
+     const int only = c > 3 ? atoi(v[3]) : -1;
+     g_no_dodge = getenv("NODODGE"), g_no_charge = getenv("NOCHARGE"), g_no_read = getenv("NOREAD");
+     if (getenv("HARD"))
+--- a/experiments/t13-pilot/tools/pilot/test/mission_sim.cpp	2026-12-24 20:11:57.565524889 +0300
++++ b/experiments/t13-pilot/tools/pilot/test/mission_sim.cpp	2026-12-24 20:11:57.589525035 +0300
+@@ -1213,6 +1213,64 @@
+                     puts(l.c_str());
+         }
+         {
++            // As "Bank Robbery 6" (part B, 24.12.2026): two policemen with life bars among five enemies, one more from 39 m away
++            // every 10 s, one of the first stands on a ledge nobody gets up to. 120 s, then it is won. The fight must not be ordered
++            // anew all the time, nor left for the policemen (their markers say "a person"). How long they live is the business of
++            // combat_sim.cpp: here every enemy next to one of them takes 4 HP a second.
++            Mission m;
++            common_texts(m);
++            static int born, left_, away;
++            born = left_ = away = 0;
++            m.plan = {[](Mission &m) {
++                if (m.enter())
++                {
++                    m.s.foes.clear();
++                    m.s.pos = Vec3{0, 6, -9};
++                    m.wave(0x20000, 5, 100, false, Vec3{-1, 6, -1});
++                    m.s.foes[4].hp = m.s.foes[4].max_hp = 350;
++                    m.wave(0x20040, 1, 100, false, Vec3{5, 10, 3});
++                    m.s.foes.back().passive = true;
++                    for (int i = 0; i < 2; ++i)
++                    {
++                        Foe f{(uint32_t)(0x30001 + i), name_hash("POLICE"), 0x778, Vec3{i ? 1.8f : -1.8f, 6, 0}, 3500, true, true, 0, 0};
++                        f.max_hp = 3500;
++                        f.hover = true;
++                        f.ai = 0xED39B818;
++                        m.s.foes.push_back(f);
++                    }
++                }
++                if (m.age() > 20000 + 10000.0 * born && born < 9)
++                    m.wave(0x20010 + (uint32_t)born, 1, born % 2 ? 350 : 100, false, Vec3{born % 2 ? 39.0f : -39.0f, 6, 0}), ++born;
++                for (auto &f : m.s.foes)
++                    if (f.handle > 0x30000 && f.handle < 0x30003 && f.hp > 0)
++                    {
++                        m.marker(f.handle, f.pos, 2, (float)f.hp, 3500);
++                        away += m.age() > 3000 && hdist(f.pos, m.s.pos) > 45;
++                    }
++                for (auto &f : m.s.foes) // busy with the policemen while enemies are at them
++                    if (f.name == 0x777 && f.hp > 0 && hdist(f.pos, Vec3{0, 6, 0}) < 5 && f.pos.y < 8)
++                    {
++                        left_ += g_play.act == ACT_PICK || g_play.act == ACT_FOLLOW;
++                        break;
++                    }
++                if (m.age() > 120000)
++                    m.s.foes.clear(), m.s.status = 7, m.next();
++            }, after_success};
++            begin_model(m, seed);
++            const std::string r = play(m, "play retries=0", 300000);
++            const int orders = count(m.s, "A ~f fight"), kills = count(m.s, " died h=");
++            expect("policemen among enemies", r, "play done honest=1", seed);
++            num("policemen among enemies: few orders", orders <= 4, seed, std::to_string(orders) + " orders | " + r);
++            num("policemen among enemies: not left for the policemen", left_ < 15, seed, std::to_string(left_));
++            num("policemen among enemies: he stays with them", away < 60, seed, std::to_string(away));
++            num("policemen among enemies: beaten", kills >= 6, seed, std::to_string(kills));
++            if (getenv("SHOWB6") && atoi(getenv("SHOWB6")) == seed)
++                for (auto &l : m.s.out)
++                    puts(l.c_str());
++            if (getenv("SHOWB6"))
++                printf("B6 seed %d: %d orders, %d beaten, %d pick_up, away %d | %s\n", seed, orders, kills, count(m.s, "play: pick_up"), away, r.substr(0, 60).c_str());
++        }
++        {
+             Mission m; // the marker stays on somebody until the last two enemies are beaten; they stand behind a wall, 27 m away
+             common_texts(m);
+             static double came;

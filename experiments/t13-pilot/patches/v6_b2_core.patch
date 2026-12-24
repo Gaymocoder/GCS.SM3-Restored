@@ -1,0 +1,13 @@
+--- a/experiments/t13-pilot/tools/pilot/pilot_core.h	2026-12-24 20:11:57.561524864 +0300
++++ b/experiments/t13-pilot/tools/pilot/pilot_core.h	2026-12-24 20:11:57.585525011 +0300
+@@ -1605,7 +1605,9 @@
+     }
+     // choose or switch: nearest first, height counts triple; no switch while fists fly
+     float tcost = t ? hdist(v.hero.pos, t->pos) + 3 * fabs_(t->pos.y - v.hero.pos.y) : 1e9f;
+-    if (!t || (!g_c.in_range && tcost > 6))
++    // The new fight weighs the targets of this floor by itself; both at once would change the target in every frame.
++    const bool weighs = t && combat::on() && !g_c.high && !g_c.tp_fresh && fabs_(t->pos.y - v.hero.pos.y) <= g_s.max_dy;
++    if (!t || (!g_c.in_range && tcost > 6 && !weighs))
+     {
+         const Actor *best = 0, *high = 0;
+         float bc = t ? tcost * 0.5f : 1e9f, hc = 1e9f;

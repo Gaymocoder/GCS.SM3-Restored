@@ -17,8 +17,11 @@ import os, re, sys, time
 GAME = os.environ.get('SM3_DIR', '/media/user/Новый Том/WinApps/Games/Spider-Man 3 - The Game')
 TIMES = {'goto': 20, 'fight': 60, 'teleport': 3, 'press': 1, 'stick': 1, 'probe': 90, 'mission': 90, 'until': 60, 'path': 10, 'rage': 6}  # seconds, the DLL's defaults
 QUIET = ('probe', 'until', 'path', 'rage')
+USED = 'this id was already used'  # the DLL has not run the command: it may be sent again
 
 class Pilot:
+    n = 0
+
     def __init__(self, d):
         self.cmd, self.out, self.trk = (os.path.join(d, n) for n in ('pilot_cmd.txt', 'pilot_out.log', 'pilot_track.log'))
         if not os.path.isfile(self.cmd) or not os.path.isfile(self.out):
@@ -26,7 +29,9 @@ class Pilot:
             sys.exit(5)
 
     def send(self, text):
-        ident = '%x' % (time.time_ns() // 1000000 % 0xFFFFFFFF)
+        # time, process, number of the command: two clients may write in the same millisecond. The DLL takes up to 23 characters
+        Pilot.n += 1
+        ident = '%x.%x.%x' % (time.time_ns() // 1000000 % 0xFFFFFFFF, os.getpid() & 0xFFFFFFFF, Pilot.n % 0x1000)
         stamp = int(time.time()) % 86400   # the DLL refuses the command when it reads it more than cmd_max_age (6 s) later
         pos = os.path.getsize(self.out)
         fd = os.open(self.cmd, os.O_WRONLY | os.O_APPEND)
@@ -35,6 +40,15 @@ class Pilot:
         finally:
             os.close(fd)
         return ident, pos
+
+    def ask(self, text, limit, **kw):
+        """send() and follow(); a command refused for its id goes out again under a new one."""
+        for _ in range(3):
+            ident, pos = self.send(text)
+            r = self.follow(ident, pos, limit, **kw)
+            if not r or USED not in r:
+                break
+        return r
 
     def follow(self, ident, pos, limit, until=('R',), show=lambda l: True):
         """Prints lines from pos on; returns the line that starts with one of `until` and this id, or None."""
@@ -104,14 +118,12 @@ def main(a):
         if verb == 'press' and len(a) > 2 and a[2].isdigit(): base = int(a[2]) / 1000
         if verb == 'stick' and len(a) > 3 and a[3].isdigit(): base = int(a[3]) / 1000
         wait = base + 8
-    ident, pos = p.send(' '.join(a))
     if asyn:
-        r = p.follow(ident, pos, 5, until=('R', 'A'))
+        r = p.ask(' '.join(a), 5, until=('R', 'A'))
         return 0 if r and r.startswith('A ') else verdict(r)
-    r = p.follow(ident, pos, wait)
+    r = p.ask(' '.join(a), wait)
     if r and verb in TIMES and not brief and verb not in QUIET:
-        ident, pos = p.send('state')
-        p.follow(ident, pos, 5, show=lambda l: l.startswith('S '))
+        p.ask('state', 5, show=lambda l: l.startswith('S '))
     return verdict(r)
 
 if __name__ == '__main__':

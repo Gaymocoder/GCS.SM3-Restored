@@ -1,0 +1,197 @@
+--- a/experiments/t13-pilot/tools/pilot/pilot_core.h
++++ b/experiments/t13-pilot/tools/pilot/pilot_core.h
+@@ -808 +808,7 @@
+-static bool wants_human_watch() { return active() || g_c.sim_mode != 0 || g_c.slow_on; }
++// ---- part D (pilot_speed.h)
++static bool g_fast;         // the world is accelerated
++static float g_speed_used;  // highest factor since the command began, 0 = none
++struct Args;
++static bool (*g_ext_command)(const View &v, const Args &a); // true = handled; also asked while another command runs
++
++static bool wants_human_watch() { return active() || g_c.sim_mode != 0 || g_c.slow_on || g_fast; }
+@@ -860,6 +866,8 @@
+     if (v.hero_ok)
+         s.s(" pos=").v(v.hero.pos).s(" hp=").i(v.hero.hp);
+     s.s(" status=").i(v.status);
++    if (g_speed_used > 0)
++        s.s(" speed=").f(g_speed_used, 1);
+     const char *verb = MODE_NAME[g_c.mode];
+     g_c.mode = M_IDLE;
+     g_c.pad_on = false;
+@@ -876,6 +884,7 @@
+     g_c.id[i] = 0;
+     g_c.t0 = v.ms;
+     g_c.timeout = timeout;
++    g_speed_used = 0;
+     g_c.start_pos = v.hero.pos;
+     g_c.was_running = running(v);
+     g_c.end_ms = g_c.no_hero_ms = 0;
+@@ -2521,6 +2530,8 @@
+         return result(a.w[0], "?", "refused", "no command; send: <id> <verb> [args]");
+     const char *id = a.w[0], *verb = a.w[1];
+     static const char *const BAD = "bad arguments, see help";
++    if (g_ext_command && g_ext_command(v, a))
++        return;
+ 
+     if (ieq(verb, "ping"))
+         return result(id, "ping", "done", v.hero_ok ? "hero=1" : "hero=0");
+--- a/experiments/t13-pilot/tools/pilot/pilot_game.inc
++++ b/experiments/t13-pilot/tools/pilot/pilot_game.inc
+@@ -97,6 +97,9 @@
+ static bool g_pilot_has_pad;
+ static bool g_watching;
+ static bool g_human;
++static uint32_t speed_clock();         // pilot_speed.h: real time, or 1/30 s per step while the world is accelerated
++static float g_fixed_dt;               // > 0: length of this step
++static bool g_in_advance, g_in_pilot;  // where the game thread is, for the crash report
+ static char g_human_why[64];
+ static bool g_key_prev[256];
+ static View g_view;
+@@ -433,7 +436,7 @@
+     View *v = &g_view;
+     g_reg_n = g_reg_next = 0;
+     v->frame = g_frame;
+-    v->ms = GetTickCount();
++    v->ms = speed_clock();
+     uint32_t world = ptr_at(VA_WORLD_PTR);
+     v->hero_ok = false;
+     if (world)
+@@ -535,7 +538,9 @@
+     ++g_advances;
+     if (g_sim == 1)
+         return;
+-    ((fn_advance_t)0x809AB0)(game, g_sim == 2 ? 0.0f : dt);
++    g_in_advance = true;
++    ((fn_advance_t)0x809AB0)(game, g_sim == 2 ? 0.0f : g_fixed_dt > 0 ? g_fixed_dt : dt);
++    g_in_advance = false;
+ }
+ static bool patch_call(uintptr_t site, uintptr_t target, uintptr_t fn, const char *what)
+ {
+@@ -764,6 +769,11 @@
+     host_line(s.s("P team key in the game ").x(ptr_at(VA_TEAM_NAME)).s(" expected ").x(name_hash("team")).b);
+ }
+ 
++} // namespace pilot
++#include "pilot_speed.h"
++namespace pilot
++{
++
+ // ------------------------------------------------------------------------------------------------- entry points for sm3hook.cpp
+ static void first_frame_setup()
+ {
+@@ -795,6 +805,7 @@
+     open_files();
+     g_pad_hook = g_feat[F_PADHOOK] && patch_call(0x8B00D7, 0x4118C0, (uintptr_t)&hook_pad, "input");
+     g_sim_hook = g_feat[F_SIMHOOK] && patch_call(0x5461B3, 0x809AB0, (uintptr_t)&hook_advance, "frame_advance");
++    speed_setup();
+     int off = 0;
+     for (int f = 0; f < F_COUNT; ++f)
+         off += !g_feat[f];
+@@ -805,9 +816,12 @@
+ {
+     if (!g_on)
+         return;
++    g_in_pilot = true;
++    speed_before_view();
+     watch_keys();
+     const bool full = active() || g_sim || g_frame % (uint32_t)g_scan_every == 0;
+     fill_view(full);
++    speed_after_view(full);
+     if (full)
+         watch(g_view);
+     if (g_cmd != INVALID_HANDLE_VALUE && GetFileSize(g_cmd, NULL) != g_cmd_size)
+@@ -821,8 +835,10 @@
+     g_pilot_has_pad = tick(g_view, &p);
+     if (g_pilot_has_pad)
+         g_pilot_pad = p;
++    speed_end();
+     if (!wants_human_watch())
+         g_human = false;
++    g_in_pilot = false;
+ }
+ 
+ } // namespace pilot
+--- a/experiments/t13-pilot/tools/pilot/pilot_section.ini
++++ b/experiments/t13-pilot/tools/pilot/pilot_section.ini
+@@ -60,6 +60,22 @@
+ human_keys=1
+ human_pad=1
+ human_dead=9000
++; --- speed, repeatability, reports (pilot_speed.h) ---
++; steps of 1/30 s per drawn frame from the start of the game, 0 = off (command "speed N"); 1..10, use 1 for a fixed step only
++speed=0
++; 1 = normal speed by itself while a spoken line is awaited / while the game loads parts of the city
++speed_voice=1
++speed_stream=1
++; loading must last this long (ms) before the speed drops; a drawn frame never takes longer than speed_frame_ms
++speed_stream_ms=120
++speed_frame_ms=100
++; no progress in a mission for this many minutes of game time = event "run no_progress", 0 = off
++hang_min=5
++; 1 = pilot_crash.txt after a crash or a freeze; crash_exit=1 = end the process instead of leaving a dead window
++crash_report=1
++crash_exit=1
++; no step for this many seconds = the place of the game thread goes to pilot_crash.txt, 0 = off
++freeze_s=90
+ ; output: events 0/1, period of pilot_track.log (ms, 0 = off), frames between scans of the actors while idle
+ events=1
+ track_ms=1000
+--- a/experiments/t13-pilot/tools/pilot/test/mock/windows.h
++++ b/experiments/t13-pilot/tools/pilot/test/mock/windows.h
+@@ -106,3 +106,44 @@
+ DWORD GetWindowThreadProcessId(HWND, DWORD *pid);
+ BOOL QueryPerformanceCounter(LARGE_INTEGER *);
+ BOOL QueryPerformanceFrequency(LARGE_INTEGER *);
++
++// ---- part D (pilot_speed.h). The bodies below do nothing; speed_test.cpp defines SM3_MOCK_SPEED and brings its own.
++struct CONTEXT
++{
++    DWORD Eax, Ebx, Ecx, Edx, Esi, Edi, Ebp, Esp, Eip, EFlags, ContextFlags;
++};
++struct EXCEPTION_RECORD
++{
++    DWORD ExceptionCode;
++    void *ExceptionAddress;
++    uintptr_t ExceptionInformation[15];
++    DWORD NumberParameters;
++};
++struct EXCEPTION_POINTERS
++{
++    EXCEPTION_RECORD *ExceptionRecord;
++    CONTEXT *ContextRecord;
++};
++typedef LONG(WINAPI *LPTOP_LEVEL_EXCEPTION_FILTER)(EXCEPTION_POINTERS *);
++#define EXCEPTION_CONTINUE_SEARCH 0
++#define CONTEXT_CONTROL 1
++#define CONTEXT_INTEGER 2
++#define DUPLICATE_SAME_ACCESS 2
++#ifdef SM3_MOCK_SPEED
++#define SM3_MOCK_BODY(x) ;
++#else
++#define SM3_MOCK_BODY(x) { return x; }
++#endif
++#ifndef SM3_MOCK_BG // t14-background has its own three
++inline void WINAPI Sleep(DWORD) SM3_MOCK_BODY(void())
++inline LPTOP_LEVEL_EXCEPTION_FILTER WINAPI SetUnhandledExceptionFilter(LPTOP_LEVEL_EXCEPTION_FILTER) SM3_MOCK_BODY(0)
++inline BOOL WINAPI TerminateProcess(HANDLE, UINT) SM3_MOCK_BODY(1)
++#endif
++inline void *WINAPI AddVectoredExceptionHandler(DWORD, LONG(CALLBACK *)(EXCEPTION_POINTERS *)) SM3_MOCK_BODY((void *)1)
++inline BOOL WINAPI FlushFileBuffers(HANDLE) SM3_MOCK_BODY(1)
++inline HANDLE WINAPI GetCurrentThread() SM3_MOCK_BODY(INVALID_HANDLE_VALUE)
++inline BOOL WINAPI DuplicateHandle(HANDLE, HANDLE, HANDLE, HANDLE *, DWORD, BOOL, DWORD) SM3_MOCK_BODY(0)
++inline HANDLE WINAPI CreateThread(void *, size_t, DWORD(WINAPI *)(LPVOID), LPVOID, DWORD, DWORD *) SM3_MOCK_BODY(0)
++inline DWORD WINAPI SuspendThread(HANDLE) SM3_MOCK_BODY(0)
++inline DWORD WINAPI ResumeThread(HANDLE) SM3_MOCK_BODY(0)
++inline BOOL WINAPI GetThreadContext(HANDLE, CONTEXT *) SM3_MOCK_BODY(0)
+--- a/experiments/t7-launch/tools/sm3hook/sm3hook.cpp
++++ b/experiments/t7-launch/tools/sm3hook/sm3hook.cpp
+@@ -793,6 +793,9 @@
+ 
+ static void __attribute__((fastcall)) hook_on_update(void *app)
+ {
++#ifdef SM3_PILOT
++    pilot::speed_steps(app); // "speed N": the steps that are not drawn run in there, through this same function
++#endif
+     g_orig_update(app); // let the game run its frame first, then act between frames
+     ++g_frame;
+     if (!g_first_done)

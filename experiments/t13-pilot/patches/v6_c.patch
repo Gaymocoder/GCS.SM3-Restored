@@ -1,0 +1,206 @@
+--- a/experiments/t13-pilot/tools/pilot/pilot_core.h
++++ b/experiments/t13-pilot/tools/pilot/pilot_core.h
+@@ -752,6 +752,7 @@
+     uint32_t t0;
+     int timeout;
+     Vec3 start_pos;
++    bool loose;       // given outside of a story mission: the street missions that come and go meanwhile are not its business
+     bool was_running; // the mission was in state 4/5 at some time during this command
+     uint32_t end_ms;      // mission left state 4/5 since (0 = no)
+     uint32_t no_hero_ms;  // hero missing since (0 = present)
+@@ -838,8 +839,23 @@
+     g_c.slow_on = false;
+ }
+ 
++// ---- part C (pilot_mission.h): "play" stands above the commands and gives them itself
++struct Args;
++static bool play_on();
++static bool play_result(const char *id, const char *verb, const char *res, const char *more);
++static void play_stop(const View &v, const char *why);
++static void play_assist(const View &v, const char *what);
++static bool play_tick(const View &v, Pad *pad);
++static bool loose_window(const View &v, Pad *pad);
++static bool play_command(const View &v, const Args &a);
++static void play_help();
++static void hud_dump(const View &v, const char *tag);
++static void hud_watch(const View &v);
++
+ static void result(const char *id, const char *verb, const char *res, const char *more)
+ {
++    if (play_result(id, verb, res, more))
++        return;
+     Str s;
+     s.s("R ").s(id).c(' ').s(verb).c(' ').s(res);
+     if (more && *more)
+@@ -863,7 +879,7 @@
+     const char *verb = MODE_NAME[g_c.mode];
+     g_c.mode = M_IDLE;
+     g_c.pad_on = false;
+-    if (g_s.auto_pause && !v.human && controllable(v))
++    if (g_s.auto_pause && !v.human && !play_on() && controllable(v))
+         set_pause(g_s.pause_mode);
+     result(g_c.id, verb, res, s.b);
+ }
+@@ -879,6 +895,7 @@
+     g_c.start_pos = v.hero.pos;
+     g_c.was_running = running(v);
+     g_c.end_ms = g_c.no_hero_ms = 0;
++    g_c.loose = !play_on() && (v.status == 1 || (v.status >= 5 && v.status <= 7));
+     g_c.gated = false;
+     g_c.pad_on = false;
+     g_c.height_ms = 0;
+@@ -1034,6 +1051,7 @@
+     back = rot(back, k.x, k.z);
+     Vec3 p = {a.pos.x + back.x * k.y, a.pos.y + 0.3f, a.pos.z + back.z * k.y};
+     ++g_c.tp_tries;
++    play_assist(v, "teleport to an enemy");
+     g_c.tp_wait = v.ms;
+     g_c.tp_y = p.y;
+     g_c.tp_fresh = true;
+@@ -2205,6 +2223,7 @@
+         s.s(tag).s(" goal idx=").i(g.idx).s(" cur=").f(g.cur, 1).s(" target=").f(g.target, 1).s(" done=").i(g.done).s(" text=").i(g.text);
+         host_line(s.b);
+     }
++    hud_dump(v, tag);
+     int shown = 0, limit = all ? MAX_ACTORS : 16;
+     for (int i = 0; i < v.n; ++i)
+         used[i] = !all && !(alive(v.a[i]) || is_enemy(v, v.a[i]));
+@@ -2258,6 +2277,7 @@
+     for (int i = 0; i < v.n; ++i)
+         now[n++] = Seen{v.a[i].handle, v.a[i].hp, is_enemy(v, v.a[i]), true};
+     bool say = g_w.init && g_s.events;
++    hud_watch(v);
+     Str p;
+     p.s("E ").u(v.ms).c(' ');
+     if (g_w.init)
+@@ -2548,8 +2568,11 @@
+             Str s;
+             host_line(s.s("S ").s(H[i]).b);
+         }
++        play_help();
+         return result(id, "help", "done", "");
+     }
++    if (play_command(v, a)) // "play", "hint", "look"; while play runs, most others are refused
++        return;
+     if (ieq(verb, "state"))
+     {
+         float near_m = 1e9f;
+@@ -2967,6 +2990,11 @@
+         finish(v, "mission_ended", "the script started, but the status went back to 1");
+ }
+ 
++} // namespace pilot
++#include "pilot_mission.h"
++namespace pilot
++{
++
+ // Called once per frame after the view has been filled and the commands of this frame have been handled.
+ // Result: *pad is what the game must see at its next poll; false = leave the player's own input alone.
+ static bool tick(const View &v, Pad *pad)
+@@ -2979,6 +3007,7 @@
+         host_line(s.s("E ").u(v.ms).s(" human input: ").s(v.human_why ? v.human_why : "?").s(g_c.sim_mode || g_c.slow_on ? ", time is normal again" : "").b);
+         probe_abort();
+         normal_time();
++        play_stop(v, "by=human");
+         if (active())
+             finish_any(v, "cancelled", "by=human");
+         return false;
+@@ -2986,6 +3015,8 @@
+     if (!active())
+         return false;
+     g_c.pad_on = false;
++    if (play_on() && !play_inside())
++        return play_tick(v, pad);
+ 
+     if (g_c.mode == M_MISSION || g_c.mode == M_UNTIL)
+     {
+@@ -3020,7 +3051,10 @@
+     }
+     if (running(v))
+         g_c.was_running = true; // also when it started after the command did
+-    if (g_c.was_running && !running(v) && v.mission_ok)
++    const bool loose = g_c.loose && g_c.mode != M_FIGHT && g_c.mode != M_PROBE && g_c.mode != M_PAD;
++    if (loose && loose_window(v, pad))
++        return active();
++    if (g_c.was_running && !loose && !running(v) && v.mission_ok)
+     {
+         if (!g_c.end_ms)
+             g_c.end_ms = stamp(v.ms);
+--- a/experiments/t13-pilot/tools/pilot/pilot_game.inc
++++ b/experiments/t13-pilot/tools/pilot/pilot_game.inc
+@@ -114,7 +114,24 @@
+ }
+ static void put(HANDLE h, uint32_t *count, const char *text)
+ {
+-    if (h == INVALID_HANDLE_VALUE || *count > MAX_LOG)
++    static const uint32_t FOR_ANSWERS = 8u << 20; // events stop at MAX_LOG, answers go on for this much
++    static int full;
++    if (h == INVALID_HANDLE_VALUE)
++        return;
++    if (*count > MAX_LOG && h == g_out)
++    {
++        const int stage = *count > MAX_LOG + FOR_ANSWERS ? 2 : 1;
++        if (full < stage)
++        {
++            full = stage;
++            const char *t = stage == 1 ? "R log full the log is full: events are not written any more, only answers\n" : "R log full the log is full: NOTHING is written any more, start the game again\n";
++            DWORD n;
++            WriteFile(h, t, (DWORD)cstrlen(t), &n, NULL);
++        }
++        if (stage == 2 || *text == 'E')
++            return;
++    }
++    else if (*count > MAX_LOG)
+         return;
+     static char b[800]; // one WriteFile per line, so the client never sees half a line
+     size_t n = cstrlen(text);
+@@ -428,6 +445,10 @@
+     if (g_feat[F_CAMERA] && m)
+         v->cam_ok = rv(m, &v->cam_r) && rv(m + 0x20, &v->cam_f) && rv(m + 0x30, &v->cam_pos);
+ }
++} // namespace pilot
++#include "pilot_mission_game.inc" // part C: what the player sees on the screen
++namespace pilot
++{
+ static void fill_view(bool full)
+ {
+     View *v = &g_view;
+@@ -447,6 +468,7 @@
+         read_actors(v);
+         read_goals(v);
+         settle_view(*v);
++        read_hud(v);
+         QueryPerformanceCounter(&b);
+         QueryPerformanceFrequency(&f);
+         uint32_t per_us = (uint32_t)f.LowPart / 1000000u;
+@@ -730,6 +752,7 @@
+                 s.s(" mismatch@").x(g_proofs[i].va);
+         host_line(s.b);
+     }
++    mission_dump();
+     for (int i = 0; i < SIG_COUNT; ++i)
+         if (i != SIG_HOOKSITE && !sig_ok(i)) // the hook site is patched by now
+         {
+@@ -787,6 +810,7 @@
+             logf("pilot: MISMATCH at 0x%X (%s): feature \"%s\" is off", e.va, e.what, PF_NAME[e.feature]);
+         }
+     }
++    mission_setup();
+     // HP, ground and stick live behind the interface lookup
+     if (!g_feat[F_IFACE])
+         g_feat[F_HP] = g_feat[F_GROUND] = g_feat[F_STICK] = false;
+--- a/experiments/t13-pilot/tools/pilot/pilot_section.ini
++++ b/experiments/t13-pilot/tools/pilot/pilot_section.ini
+@@ -23,6 +23,12 @@
+ ignore_names=auto
+ ; 1 = the world stops by itself after every command and runs again when the next one starts [0]
+ auto_pause=0
++; play: options added to every movement and "fight" that "play" gives; button that skips cutscenes with style=fast [A]
++;play_go=
++;play_fight=
++play_skip=auto
++; play: 0 = no "travel" and no "follow", only on foot [1]
++play_travel=1
+ ; 1 = "fight" also goes for actors the game does not show at the moment [0]
+ target_hidden=0
+ ; seconds after which a command that the game had no time to read is dropped
