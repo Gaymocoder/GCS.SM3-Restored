@@ -18,6 +18,7 @@ print('== pack'); key = sh(NAME); data = rd(d + '/%s.PCPACK' % NAME); _, _, rr =
 check(rec[13, key] == rd(R + '/ap2.sx') and (54, key) in rec and len(data) % 4096 == 0, 'script = the built one (%d B), key 0x%08x = string_hash(%s), size %d' % (len(rec[13, key]), key, NAME, len(data)))
 import ap2_path; pts = {h: ap2_path.walk(q, '<')[1] for (t, h), q in rec.items() if t == 31}
 names = {sh('atomic_punk_02_stealth_path_0%d' % i) for i in (1, 2, 3)}; check(set(pts) == names and sorted(map(len, pts.values())) == [2, 12, 17], 'three paths under the names of the script: %s points' % sorted(map(len, pts.values())))
+nodes = json.load(open(HERE + '/../data/ap2_nodes.json'))['paths']; check([[tuple(round(c, 3) for c in q) for q in pts[sh('atomic_punk_02_stealth_path_0%d' % (i + 1))]] for i in range(3)] == [[tuple(q) for q in x] for x in nodes], 'data/ap2_nodes.json = the records')
 for n in ('itm_flyer_large', 'itm_flyer', 'human_footprintl', 'human_footprintr'): check((4, sh(n)) in rec, 'entity record %s' % n)
 listing = open(R + '/ap2.sxa').read(); darts = 'GCE_Playing_Darts' in listing.split('.func new ap_darts()')[-1][:400] and '.func new ap_darts()' in listing
 check(((45, sh('GCE_Playing_Darts')) in rec) == darts, 'the scene is in the pack exactly when the script plays it: %s' % darts)
