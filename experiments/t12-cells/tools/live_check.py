@@ -33,7 +33,7 @@ class End(Exception): pass
 
 class Run:
     """interpreter of the opcodes the new code uses; move(world) is called at every WF"""
-    def __init__(s, F, main, hero, move=None, stop=()): s.F, s.ob, s.hero, s.move, s.stop, s.log, s.sd, s.n = F, main, list(hero), move, stop, [], {100: 'INST'}, 0
+    def __init__(s, F, main, hero, move=None, stop=()): s.F, s.ob, s.hero, s.move, s.stop, s.log, s.sd, s.n, s.black = F, main, list(hero), move, stop, [], {100: 'INST'}, 0, 0.0
     def native(s, f, k):
         p = lambda n: [k.pop() for _ in range(n)][::-1]
         if f == 'global::hero()': k.append('HERO')
@@ -41,6 +41,8 @@ class Run:
         elif f in ('vector3d::x()', 'vector3d::y()'): v = p(3); k.append(v['xy'.index(f[10])])
         elif f == 'global::malor(vector3d,num)': v = p(4); assert v[3] == 0.0; s.hero = v[:3]; s.log.append(('malor', tuple(v[:3])))
         elif f == 'entity::set_rel_position(vector3d)': v = p(4); assert v[0] == 'HERO'; s.hero = v[1:]; s.log.append(('set', tuple(v[1:])))
+        elif f == 'vector3d::operator_plus(vector3d)': v = p(6); k += [a + b for a, b in zip(v[:3], v[3:])]
+        elif f == 'global::is_blackscreen()': k.append(s.black)
         elif f == 'global::terminate_script(num)': raise End(('end', p(1)[0]))
         elif f in ('global::blackscreen_on(num)', 'global::blackscreen_off(num)', 'global::delay(num)', 'global::add_to_console(str)'): s.log.append((f[8:f.index('(')], p(1)[0]))
         elif f == 'global::wait_for_streamer_to_reach_equilibrium()': s.log.append(('stream',))
@@ -57,7 +59,7 @@ class Run:
             elif op == 'PSH_NL': k += [float(x) for x in a.strip('[]').split(',')]
             elif op == 'PSH' and m: o = len(k) + int(m.group(1)) // 4; assert o >= 0; k += k[o:o + w]
             elif op == 'PSH' and d: v = s.sd.get(int(d.group(2)), 0.0); k += list(v) if w == 3 else [v]
-            elif op == 'PSH' and a == 'popo(0)' and w == 3: assert k.pop() == 'INST'; k += [7.0, 8.0, 9.0]
+            elif op == 'PSH' and a == 'popo(0)' and w == 3: assert k.pop() == 'INST'; k += [7.0, 8.0 + S.RAISE, 9.0]
             elif op == 'POP' and d: v = k[-w:]; del k[-w:]; s.sd[int(d.group(2))] = tuple(v) if w == 3 else v[0]
             elif op in ('GT_K', 'LT_K'): v = k.pop(); k.append(float(v > float(a) if op == 'GT_K' else v < float(a)))
             elif op == 'CASTISTR': k[-1] = str(k[-1])
@@ -92,9 +94,9 @@ def main():
         T[p] = dis(tmp, p, p.lower()); b = B.rd('%s/%s.PCPACK' % (D, p)); own = [t for h, t, o, s in B.recs(b) if h == B.sh(p)]; case('pack ' + p, sorted(own) == [13, 54] and '.global _%s' % p.lower() in T[p], '%d B' % len(b))
     F = funcs(T['SEWER_MANHOLE']); M = '_sewer_manhole::_sewer_manhole(num)'
     for n, _, st, sw, si, wi in MANHOLES:
-        for start, want in ((si, sw), (wi, st)):
-            r = Run(F, M, start); e = r.go(M, [0.0]); L = [x[0] for x in r.log if x[0] != 'call']; k = math.dist(r.hero, wi if want is sw else si)
-            case('manhole %s from %s' % (n, 'street' if want is sw else 'sewer'), e == ('end', 1.0) and near(r.hero, want) and L == ['blackscreen_on', 'malor', 'stream', 'set', 'blackscreen_off', 'delay'] and 6 < k < 20, '%.1f m from the way back' % k)
+        for start, want, black in ((si, sw, 0.0), (wi, st, 0.0), (si, sw, 1.0), (wi, st, 1.0)):
+            r = Run(F, M, start); r.black = black; e = r.go(M, [0.0]); L = [x[0] for x in r.log if x[0] != 'call']; k = math.dist(r.hero, wi if want is sw else si)
+            case('manhole %s from %s' % (n, 'street' if want is sw else 'sewer'), e == ('end', 1.0) and near(r.hero, want) and L == ([] if black else ['blackscreen_on', 'delay']) + ['malor', 'stream', 'set', 'blackscreen_off', 'delay'] and 6 < k < 20, '%.1f m from the way back' % k)
     F = funcs(T['SHSW03_SEWER_AMBUSH']); M = '_shsw03_sewer_ambush::_shsw03_sewer_ambush(num)'; stop = ('set_entities()',); t0, t1 = S.TRIG
     def walk(path):
         q = list(path)
@@ -107,11 +109,15 @@ def main():
     r = Run(F, M, (0, 0, 0)); pts = []
     for i in range(6): r.run('_shsw03_sewer_ambush::ambush_point(num)', [float(i)]); pts.append(r.sd[112])
     case('ambush: six places', pts == [tuple(map(float, p)) for p in S.THUGS])
+    loop = funcs(T['SHSW03_SEWER_AMBUSH']); loop = next(v[1] for k, v in loop.items() if k.endswith('set_entities()') and any('ambush_point' in x for x in v[1])); at = next(i for i, x in enumerate(loop) if 'ambush_point' in x)
+    case('ambush: the place is picked by the counter of the loop', loop[at - 1].split()[-1] == next(x for x in loop if x.startswith('INC_L')).split()[-1] == 'sp(-8)', loop[at - 1])
     case('ambush: six thugs', re.search(r'set_entities\(\) parms[^\n]*\n   \+PSH_NUM        0\.0\n   \+PSH_NUM        6\.0\n@\w+:\n    PSH            sp\(-4\)\n    LE_L           sp\(-12\)', T['SHSW03_SEWER_AMBUSH']) is not None)      # counter < 6
     for p, ob in (('SHSW01_SEWER_LIZARDS', 'sh_city_lizards'), ('SHSW02_SEWER_GANG_ATTACK', 'sh_egg')):
-        n = p.lower(); F = funcs(T[p]); r = Run(F, '', (0, 0, 0), None, ('set_entities()',)); e = r.go('_%s::_%s(num)' % (n, n), [0.0]); case('place of ' + n, near(r.sd.get(112, (0, 0, 0)), (7, 8, 9)) and r.sd.get(108) == 1.0 and e[0] in ('stop', 'native'), str(e)); case('depth limit of ' + n, 'GT_K           %r' % S.DEPTH in T[p] and '-320.0' not in T[p])
+        n = p.lower(); F = funcs(T[p]); main_ = '_%s::_%s(num)' % (n, n)
+        for what, way, want in (('hero on the place, then steps aside', [(9, 8, 9)] * 5 + [(20, 8, 9)], ('stop', 'set_entities()')), ('hero stays on the place', [(9, 8, 9)] * 5, ('waiting',)), ('hero gone', [(200, 8, 9)], ('end', 0.0))): r = Run(F, '', (9, 8, 9), walk(way), ('set_entities()',)); e = r.go(main_, [0.0]); case('%s: %s' % (n, what), e == want, str(e))
+        r = Run(F, '', (30, 8, 9), None, ('set_entities()',)); e = r.go(main_, [0.0]); case('place of ' + n, near(r.sd.get(112, (0, 0, 0)), (7, 8, 9)) and r.sd.get(108) == 1.0 and e[0] in ('stop', 'native'), str(e)); case('depth limit of ' + n, 'GT_K           %r' % S.DEPTH in T[p] and '-320.0' not in T[p])
     for pack, cell, ev in [(c, c, e) for c, e in EVENTS.items()] + [r for r in RELEASE_EVENTS if os.path.exists('%s/%s.PCPACK' % (D, r[0]))]:
-        t = dis(tmp, pack, '_' + cell); c = cell.lower(); case('district script _' + cell, all('.instance "%s" so=%s id=-2 offset=%d ' % (e[0], e[1], 4 + 4 * i) in t and 'PSH_STR        "%s"' % e[1] in t for i, e in enumerate(ev)) and re.search(r'PSH_NUM        5\.0\n    PSH            sdr\(__%s, 0\)\n    POP            popo\(0\)' % c, t) and '%s_init_all_data()' % c in t)
+        t = dis(tmp, pack, '_' + cell); c = cell.lower(); case('raised points of _' + cell, all(any(near(map(float, q.split(',')), (e[2][0], e[2][1] + S.RAISE, e[2][2])) for q in re.findall(r'PSH_NL +\[([^,\]]*,[^,\]]*,[^,\]]*)\]', t)) for e in ev)); case('district script _' + cell, all('.instance "%s" so=%s id=-2 offset=%d ' % (e[0], e[1], 4 + 4 * i) in t and 'PSH_STR        "%s"' % e[1] in t for i, e in enumerate(ev)) and re.search(r'PSH_NUM        5\.0\n    PSH            sdr\(__%s, 0\)\n    POP            popo\(0\)' % c, t) and '%s_init_all_data()' % c in t)
     base = {'SHSW01_SEWER_LIZARDS': [], 'SHSW02_SEWER_GANG_ATTACK': [], 'SHSW03_SEWER_AMBUSH': ['ambush_thug(entity)'], 'SEWER_MANHOLE': ['_sewer_manhole(num)', 'manhole_go(vector3d)']}
     for p, fs in base.items():
         for f in fs:

@@ -4,6 +4,8 @@ import math, os, struct, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); C = os.path.expanduser('~/.cache/claude-tools/'); sys.path[:0] = [C + 'sm3-exp/unicorn-pylib', C + 'unicorn-pylib', HERE + '/../../t3-icon/tools', HERE]
 import t3i_emu_visit as E                                                 # noqa: E402
 from unicorn.x86_const import *                                           # noqa: E402
+from live_points import EVENTS, RELEASE_EVENTS                            # noqa: E402
+from live_scripts import RAISE                                            # noqa: E402
 uc = E.make_uc(); uc.mem_map(0, 0x1000); H = 0x2000000; SP = 0x3080000
 # ceil() of the C library, the only import on the way (slot 0xA433C0)
 uc.mem_write(H + 0x800, bytes.fromhex('dd44240483ec08d93c24668b0424660d0008668944240 4d96c2404d9fcd92c2483c408c3'.replace(' ', ''))); uc.mem_write(0xA433C0, struct.pack('<I', H + 0x800))
@@ -31,7 +33,13 @@ if __name__ == '__main__':
     print('B12: the frames of the run show the camera 8.6 m behind the hero (his size against the frame of D05): ', 'SEEN = rejected' if seen((1845.89, -206.52, -406.83), (0, -.105, .995), (1860, -207.7, -400)) else 'allowed')
     report([('ambush D05', (1297.97, -219.85, 256.92), (1288.999, -218.646, 257.249)), ('lizards F05', (-1180.4, -324.74, -199.3), (-1180.368, -324.203, -179.276)), ('gang E04', (-135.8, -214.7, -699.8), (-147.836, -214.772, -687.785)),
             ('lizards B12', (1845.89, -207.92, -398.23), (1860, -207.7, -400)), ('gang B11', (1884.94, -250.29, -475), (1885, -250.1, -490))])
-    print('built now, teleport points of variants/v4_live.md')
-    from live_points import EVENTS, RELEASE_EVENTS                        # noqa: E402
-    P = {'SEW_' + c: ev[0][2] for c, ev in [(k[4:], v) for k, v in EVENTS.items()] + [(r[1][4:], r[2]) for r in RELEASE_EVENTS]}
-    report([(n, h, P[n]) for n, h in (('SEW_D05', (1298, -219.6, 257)), ('SEW_F05', (-1180.4, -324.0, -162)), ('SEW_B12', (1860, -207.7, -383)), ('SEW_B11', (1885, -250, -475)))])
+    print('second run of 25.12, camera of the log')
+    for n, c, f, p in (('lizards F05', (-1174.84, -324.48, -158.12), (-.81, .05, -.58), (-1180.368, -324.203, -179.276)), ('lizards B12', (1865.56, -208.26, -379.12), (-.81, .05, -.58), (1860, -207.7, -400))): print('%-12s %s' % (n, 'SEEN = rejected' if seen(c, f, p) else 'not seen = allowed'))
+    print('built now: %g m higher, teleport points of variants/v4_live.md' % RAISE)
+    P = {c: ev[0] for c, ev in EVENTS.items()}; P.update({r[1]: r[2][0] for r in RELEASE_EVENTS}); up = {c: (e[2][0], e[2][1] + RAISE, e[2][2]) for c, e in P.items()}
+    T = {'SEW_D05': (1298, -219.6, 257), 'SEW_F05': (-1180.4, -324.0, -162), 'SEW_B12': (1860, -207.7, -383), 'SEW_B11': (1885, -250, -475), 'SEW_D09': (745, -275, 601), 'SEW_D11': (462.4, -262, 700)}
+    report([(c, h, up[c]) for c, h in T.items()])
+    for c, h in T.items():
+        for q, p in up.items():
+            d = math.dist(h, p)
+            if d < 400: print('hero in %s, event of %s: %.1f m of %d..%d: %s' % (c, q, d, P[q][4], P[q][5], 'can be chosen' if P[q][4] <= d <= P[q][5] else 'too near or too far'))

@@ -33,7 +33,7 @@ A, B = W.parse(N[ak]), W.parse(O[ak]); a, b = {R.key(): R for R in A.res}, {R.ke
 sig = lambda R: (R.name, R.pieces, sorted(repr(x) for x in R.relocs), sorted(repr(x) for x in R.refs))
 diff = [k for k in b if k not in a or sig(a[k]) != sig(b[k])]
 def skin_only(k):
-    """the skin may touch uv of the grey meshes and the texture pointer of the materials that used the developer texture, nothing else"""
+    """the skin may touch uv and material of the grey meshes and the texture pointer of the materials that used the developer texture, nothing else"""
     x, y = a[k], b[k]
     if y.kind == 'MESH': return y.name.startswith('sew_') and x.pieces[0] == y.pieces[0] and len(x.pieces[1]) == len(y.pieces[1]) and all(x.pieces[1][i:i + 24] == y.pieces[1][i:i + 24] and x.pieces[1][i + 32:i + 36] == y.pieces[1][i + 32:i + 36] for i in range(0, len(y.pieces[1]) - 35, 36))
     return y.kind == 'MAT' and any(r.name == 'temp_placeholder5x5' for r in y.refs) and not any(r.name == 'temp_placeholder5x5' for r in x.refs)

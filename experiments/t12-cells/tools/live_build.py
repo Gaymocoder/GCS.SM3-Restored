@@ -63,6 +63,7 @@ def main():
     for cell, ev in EVENTS.items(): files[cell] = with_script(rd('%s/%s.PCPACK' % (v3, cell)), '_' + cell, assemble(tmp, '_' + cell, S.district(stub, k05, cell, ev)))
     import cellkit                                                                                                      # the hatch in the ceiling of B12 gets a lid of collision
     lid, n = cellkit.sgc('SEW_B12', caps=True); assert n == 1; files['SEW_B12'] = pack_order.reorder(pack_rebuild.rebuild(files['SEW_B12'], {(46, sh('SEW_B12')): lid}))
+    import strip_build; files['MEGACITY_STRIP_SEW_D'], _ = strip_build.build(skin=True); assert len(files['MEGACITY_STRIP_SEW_D']) <= 0xF80000, 'strip over its memory slot'
     extra = []
     for pack, cell, ev in RELEASE_EVENTS:
         sx = assemble(tmp, '_' + cell, S.district(stub, k05, cell, ev)); p = '%s/%s.PCPACK' % (ru, pack)      # assembled always, put into the pack only when the Russian original is at hand

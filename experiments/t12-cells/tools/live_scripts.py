@@ -7,6 +7,8 @@ EXP = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, EXP + 't3-mission/tools')
 from t3_newpack import rename_ident, sort_objects                       # noqa: E402
 
+RAISE = 150.0                      # the instance stands this much above the floor: the game rejects an event whose point the camera sees (live_view.py); the enemies come at the floor
+NEAR, FAR = 10.0, 90.0             # lizards and gang appear when the hero is this far from the place, level; farther than FAR the event quietly ends
 DEPTH = -1000.0                    # release events give up below y = -320, the sewer goes down to -371
 TRIG = [(1288.782, -219.853, 252.530), (1302.069, -219.853, 257.691)]   # DEC06, instance shsw_ambush of _SEW_D05
 THUGS = [(1292, -205, 257), (1294, -205, 259), (1290, -205, 260), (1290, -205, 257), (1283, -205, 255), (1282, -205, 261)]
@@ -25,10 +27,10 @@ def func(t, head):
 
 
 def place(t, name):
-    """the event stands where its instance says, not at a spawn point of the street traffic (as in DEC06)"""
+    """the event stands where its instance says (RAISE lower), not at a spawn point of the street traffic (as in DEC06)"""
     a = t.index('   +BSL            global::hero()\n   +BSL            entity::get_abs_position()\n   +BSL            global::hero()\n   +BSL            entity::get_facing()\n    PSH_NL         [30.0, 150.0, 1.0, 1.0]')
     e = '    POP.12         sdr(_%s, 112)\n' % name; b = t.index(e, a) + len(e); assert b - a < 700 and t.count('peds_find_any_spawn_point(vector3d,vector3d,num,num,num,num,dynamic_array)') == 1
-    return t[:a] + ('   +PSH            sdr(_%s, 100)\n    PSH.12         popo(0)\n    POP.12         sdr(_%s, 112)\n   +PSH_NUM        1.0\n    POP            sdr(_%s, 108)\n' % ((name,) * 3)) + t[b:]
+    return t[:a] + ('   +PSH            sdr(_%s, 100)\n    PSH.12         popo(0)\n    PSH_NL         %s\n    BSL            vector3d::operator_plus(vector3d)\n    POP.12         sdr(_%s, 112)\n   +PSH_NUM        1.0\n    POP            sdr(_%s, 108)\n' % (name, nl((0, -RAISE, 0)), name, name)) + t[b:]
 
 
 def depth(t): return one(t, '    GT_K           -320.0\n', '    GT_K           %r\n' % DEPTH)
@@ -37,11 +39,22 @@ def depth(t): return one(t, '    GT_K           -320.0\n', '    GT_K           %
 def rename(t, old, new): return sort_objects(rename_ident(t, old, new))
 
 
-def lizards(sh20): return rename(depth(place(sh20, 'sh20_city_lizards')), 'sh20_city_lizards', 'shsw01_sewer_lizards')
+def distance(n, p): return '   +BSL            global::hero()\n   +BSL            entity::get_abs_position()\n    %s\n   +BSR            sfr(_%s, distance2d(vector3d,vector3d))\n' % (p, n)
+
+
+def apart(t, n, call):
+    """before the enemies are made: the hero must not stand on their place. The least distance of the instance cannot say it, its point is far above"""
+    d = distance(n, 'PSH.12         sdr(_%s, 112)' % n)
+    return one(t, call, '@apart:\n   +WF\n' + d + '    LT_K           %r\n    BF             @apart_quit\n' % FAR + d + '    LT_K           %r\n    BF             @apart_go\n   +BRA            @apart\n' % NEAR
+               + '@apart_quit:\n   +PSH_NUM        0.0\n   +BSL            global::terminate_script(num)\n@apart_go:\n' + call)
+
+
+def lizards(sh20):
+    n = 'sh20_city_lizards'; t = apart(depth(place(sh20, n)), n, '   +PSH            sdr(_%s, 124)\n   +BSR            sfr(sh_city_lizards, set_entities())\n' % n); return rename(t, n, 'shsw01_sewer_lizards')
 
 
 def gang(sh01):
-    t = depth(place(sh01, 'sh01_egg')); f = func(t, 'set_entities() parms')
+    t = apart(depth(place(sh01, 'sh01_egg')), 'sh01_egg', '   +PSH            sdr(_sh01_egg, 124)\n   +BSR            sfr(sh_egg, set_entities())\n'); f = func(t, 'set_entities() parms')
     g = one(f, '   +PSH_NUM        1.0\n    POP            sp(-8)\n', '')                                             # the release cuts random(3) + 2 to one thug
     g = one(g, '    PSH_NUM        1.0\n   +BSR            sfr(_sh01_egg, toggle_egg_abilities(entity,num))', '    PSH_NUM        0.0\n   +BSR            sfr(_sh01_egg, toggle_egg_abilities(entity,num))')
     a = g.index('   +PSH            sp(-12)\n    PAE_L          sp(-8)\n    PSH            popo(0)\n    PSH            psig(0x70ab8696)'); e = 'lsig_sfr(sh_egg, force_egg_stuff(entity))\n    SPA            -4\n'
@@ -56,15 +69,16 @@ def ambush(sh20):
     f = func(t, 'set_entities() parms')
     g = one(f, '   +PSH_NUM        3.0\n   +BSL            global::random(num)\n    PSH_NUM        2.0\n    ADD\n', '   +PSH_NUM        %d.0\n' % len(THUGS))           # the loop runs while counter < limit
     g = one(g, '    PSH_STR        "lizard"\n    PSH_NUM        3.0\n', '    PSH_STR        "sewer_ambush"\n    PSH_NUM        0.0\n')                    # 0 = the light one only
-    g = one(g, '    PSH_IM         pair(-12, 0)\n    PSH            sdr(_%s, 128)\n' % n, '   +PSH            sp(-4)\n   +BSR            sfr(_%s, ambush_point(num))\n    PSH_IM         pair(-12, 0)\n    PSH            sdr(_%s, 128)\n' % (n, n))
+    g = one(g, '    PSH_IM         pair(-12, 0)\n    PSH            sdr(_%s, 128)\n' % n, '   +PSH            sp(-8)\n   +BSR            sfr(_%s, ambush_point(num))\n    PSH_IM         pair(-12, 0)\n    PSH            sdr(_%s, 128)\n' % (n, n))
     g = one(g, '    PSH_NUM        1.0\n   +BSR            sfr(eu_default_enemy, spawn_it(entity,vector3d,vector3d,num))\n    SPA            -4\n',
             '    PSH_NUM        0.0\n   +BSR            sfr(eu_default_enemy, spawn_it(entity,vector3d,vector3d,num))\n    SPA            -4\n'
             '   +PSH            sp(-12)\n    PAE_L          sp(-12)\n    PSH            popo(0)\n   +BSR            sfr(_%s, ambush_thug(entity))\n' % n)
     a = g.index('   +PSH            sp(-12)\n    PAE_L          sp(-12)\n    PSH            popo(0)\n    PSH            psig(0x70ab8696)                          ; HERO_HAS_TRIGGERED_ME\n    PSH            sp(-20)\n    PSH            sp(-24)\n    ECO            lsig_sfr(sh_city_lizards, #fd05ec6b)\n    SPA            -4\n')
     e = 'lsig_sfr(sh_city_lizards, #fd05ec6b)\n    SPA            -4\n'; g = g[:a] + g[g.index(e, a) + len(e):]        # Spider-Man's line about lizards
     t = one(t, f, g)
+    # (sp(-4) = limit of the loop, sp(-8) = its counter)
     # wait for the hero at either of the two points; too far away = the event quietly ends and can be chosen again
-    near = lambda p, r: '   +BSL            global::hero()\n   +BSL            entity::get_abs_position()\n    PSH_NL         %s\n   +BSR            sfr(_%s, distance2d(vector3d,vector3d))\n    %s\n' % (nl(p), n, r)
+    near = lambda p, r: distance(n, 'PSH_NL         ' + nl(p)) + '    %s\n' % r
     high = '   +BSL            global::hero()\n   +BSL            entity::get_abs_position()\n   +BSL            vector3d::y()\n    GT_K           %r\n    BF             @amb_far\n' % (TRIG[0][1] - 10)
     wait = ('@amb_wait:\n   +WF\n' + near(TRIG[0], 'LT_K           90.0') + '    BF             @amb_quit\n' + high + near(TRIG[0], 'LT_K           10.0') + '    LNT\n    BF             @amb_go\n'
             + near(TRIG[1], 'LT_K           10.0') + '    LNT\n    BF             @amb_go\n@amb_far:\n   +BRA            @amb_wait\n@amb_quit:\n   +PSH_NUM        0.0\n   +BSL            global::terminate_script(num)\n@amb_go:\n')
@@ -90,11 +104,12 @@ def manhole(wall, pairs):
             s += '   +PSH_NL         %s\n   +BSR            sfr(%s, manhole_go(vector3d))\n    BRA            @end\n' % (nl(p[col]), n)
             if i + 1 < len(pairs): s += '@%s%d:\n' % (k, i + 1)
         side[k] = s
-    g = (f.split('\n')[0] + '\n   +BSL            global::hero()\n   +BSL            entity::get_abs_position()\n   +BSL            vector3d::y()\n    GT_K           -10.0\n    BF             @up\n'
+    g = (f.split('\n')[0] + '\n   +WF\n    WF\n    WF\n   +BSL            global::hero()\n   +BSL            entity::get_abs_position()\n   +BSL            vector3d::y()\n    GT_K           -10.0\n    BF             @up\n'
          + side['down'] + '@up:\n' + side['up'] + '@end:\n   +PSH_NUM        1.0\n   +BSL            global::terminate_script(num)\n    RETS           -4\n')
-    go = ('.func new manhole_go(vector3d) parms=12 flags=0x9\n   +PSH_NUM        0.0\n   +BSL            global::blackscreen_on(num)\n   +PSH.12         sp(-12)\n    PSH_NUM        0.0\n   +BSL            global::malor(vector3d,num)\n'
+    # the order of calls is that of the X360 missions whose teleport works in the game (pt7_go_to_start, vo6_start)
+    go = ('.func new manhole_go(vector3d) parms=12 flags=0x9\n   +BSL            global::is_blackscreen()\n    LNT\n    BF             @dark\n   +PSH_NUM        0.1\n   +BSL            global::blackscreen_on(num)\n   +PSH_NUM        0.3\n   +BSL            global::delay(num)\n@dark:\n   +PSH.12         sp(-12)\n    PSH_NUM        0.0\n   +BSL            global::malor(vector3d,num)\n'
           '   +WF\n   +BSL            global::wait_for_streamer_to_reach_equilibrium()\n   +WF\n   +BSL            global::hero()\n    PSH.12         sp(-16)\n   +BSL            entity::set_rel_position(vector3d)\n'
-          '   +WF\n   +PSH_NUM        1.0\n   +BSL            global::blackscreen_off(num)\n   +PSH_NUM        0.5\n   +BSL            global::delay(num)\n    RETS           -12\n')
+          '   +WF\n   +PSH_NUM        1.0\n   +BSL            global::blackscreen_off(num)\n   +PSH_NUM        1.5\n   +BSL            global::delay(num)\n    RETS           -12\n')
     t = one(wall, f, g); m = re.search(r'^\.object %s .*?(?=^\.object |^\.instance )' % n, t, re.M | re.S); t = t[:m.end()].rstrip('\n') + '\n' + go + '\n' + t[m.end():]
     return rename(t, 'wallsprinting_tutorial', 'sewer_manhole')
 
@@ -108,7 +123,7 @@ def district(stub, k05, cell, events):
     t = re.sub(r'^(\.object %s parent=-1) data=4 (.*?) flags=0x19' % G, r'\1 data=%d \2 flags=0x11' % (4 + 4 * len(events)), t, flags=re.M); assert 'data=%d' % (4 + 4 * len(events)) in t
     new, inst, call = '', '', ''
     for i, (name, cls, pos, num, lo, hi) in enumerate(events):
-        gen = 'generated_%s_init(%s)' % (name, cls)
+        pos = (pos[0], pos[1] + RAISE, pos[2]); gen = 'generated_%s_init(%s)' % (name, cls)
         new += ('.func new %s parms=4 flags=0x9\n   +PSH            uint(0x8)\n    POP_IM         pair(-8, 92)\n   +PSH_NL         %s\n    POP_IM.12      pair(-16, 0)\n' % (gen, nl(pos))
                 + ''.join('   +PSH_NUM        %r\n    POP_IM         pair(-8, %d)\n' % (float(v), o) for o, v in ((12, lo), (16, hi), (28, 1), (32, num)))
                 + '   +PSH_STR        "%s"\n    POP_IM         pair(-8, 36)\n   +PSH_STR        "%s"\n    POP_IM         pair(-8, 40)\n    RETS           -4\n' % (cls, gen))
