@@ -62,7 +62,7 @@ KEYS = {
     'edit': ({'instance', 'set'}, {'expect', 'notes'}),
     'pack': ({'name', 'file', 'parent', 'template'}, {'notes'}),
     'replaced': ({'name', 'file'}, {'notes'}),
-    'region': ({'name', 'strip', 'template', 'neighbours', 'centre', 'half', 'top', 'groups'}, {'index', 'notes'}),
+    'region': ({'name', 'strip', 'template', 'neighbours', 'centre', 'half', 'top', 'groups'}, {'index', 'yaw', 'notes'}),
     'text': (set(), {'row', 'id', 'expect', 'ru', 'en', 'notes'}),
     'set': ({'format', 'id', 'modules'}, {'generated', 'notes'}),
     'set_module': ({'file'}, {'override', 'pack_dir', 'notes'}),
@@ -260,6 +260,7 @@ def load_module(path, ent, where):
             typed(r['index'], int, w + '.index')
         for k in ('centre', 'half', 'top'):
             r[k] = check_field('position', r[k], w + ' ' + k)
+        r['yaw'] = num(r.get('yaw', 0), w + ' yaw')
         need(r['neighbours'] and r['groups'], '%s: neighbours and groups may not be empty' % w)
     for i, t in enumerate(m['texts']):
         w = '%s texts[%d]' % (where, i)
@@ -570,6 +571,10 @@ def edit_graph(mega, regs, log):
         t = dsg.regions[dsg.index(r['template'])]
         g = region_db.Region(t.raw, r['name'], [dsg.index(x) for x in r['neighbours']], t.name_pad)
         g.set_obb(r['centre'], r['half'], r['top'])
+        if r.get('yaw'):                         # turned about y; .get: the interior builders call this without load_module
+            c, s = math.cos(math.radians(r['yaw'])), math.sin(math.radians(r['yaw']))
+            hx, hy, hz = r['half']
+            struct.pack_into('<9f', g.raw, 0x28, hx * c, 0, hx * s, 0, hy, 0, -hz * s, 0, hz * c)
         struct.pack_into('<f', g.raw, 0x0C, sum((r['centre'][k] - KEY_P0[k]) ** 2 for k in range(3)))
         dsg.regions.append(g)
         for j in g.neighbours:

@@ -14,7 +14,7 @@ OUT9 = HOME + '/.cache/claude-tools/sm3-exp/vo9/'
 WORK9 = OUT9 + 'work/'
 # The city cell must come from the Russian install, not from the US corpus (packx): the US H16 looks for the news stand script S_STAND_NEWS in MEGACITY, the Russian MEGACITY
 # does not have it (crash 7BFEB7 of Voluntary 10 on 24.12.2026, the same defect).  The files are put here by hand, the sums are those of the install on the laptop.
-RU = {'H16': 'aace2cf17ba03c986b1692e528c92621baefd22c'}
+RU = {'H16': 'aace2cf17ba03c986b1692e528c92621baefd22c', 'BROCK_BEATDOWN': '3351127b6ba398704ef0f9f9abb332655a4bf3d7', 'MEGACITY_STRIP_H': '494709c48618191a20eb9f2709a6afaacf198070'}
 
 
 def ru_path(name):

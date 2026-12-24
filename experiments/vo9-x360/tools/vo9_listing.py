@@ -4,7 +4,9 @@
 usage: vo9_listing.py IN.sxa OUT.sxa --vo10 VO10.sxa --data DIR(params.json, texts.json)
 Method and helpers: vo10_listing.py.  Every anchor must exist exactly once.  Functions of the finished script of Voluntary 10 (win window of the
 release PRETTY_THEFT_5_LOST, failure, hero death, move with a limited wait for the streamer, find_meter helpers) are taken from --vo10, slot by slot.
-  P  no parameter instance in any file -> positions from params.json are written into the code, the parameter object is not used
+  P  no parameter instance in any file -> positions from params.json are written into the code, the parameter object is not used;
+     param_wrapper() (constructor of the global PARAM_WRAPPER) asked the engine for that instance: without it setup_mission_instance_parameters
+     (game.exe 0x55C030) sets bit 2 of mission_manager flags = "won", and the mission ended in its first frame (run of 24.12) -> empty constructor
   S  start: hero is always carried to the start of the script; one checkpoint (the original second one, after the talk, is left out)
   D  the shop is closed by collision on PC -> vo9_doors(): door zone = short fade + malor; the owner is a PC pedestrian made on entry
   Q  vo9_talk(): one watch loop asks the question (554) and takes the comics back; nothing is subscribed twice
@@ -90,7 +92,8 @@ SPAWNERS, GOAL, STEXT, METER, DIED, THIEF, BONUS, ENTN, SHOPN, SHOPT, TOKEN, ITE
 # new words at the end of the main object (432 -> SIZE)
 DARK, BUSY, GONE, STAGE, FAR, LOST, METON, FLOW, NDOWN, RUNNING, ITRK, ITRKD, OWNER, LAST, SHOPM, ENTM, ITEMM, ASKED = range(432, 504, 4)
 DOWN, TRKD, TRK, HIT, POS = 504, 516, 528, 540, 552     # 3 thieves: ended, marker made, marker handle, engaged; last place of a thief (vector)
-SIZE = 564
+MNOW, MWANT = 564, 568                                  # shop marker: where it stands, where it has to stand (0 off, 1 street door, 2 owner, 3 door from inside)
+SIZE = 572
 m = re.search(r'^\.object %s .*$' % MAIN, T, re.M); assert ' data=432 ' in m.group(0)
 T = T[:m.start()] + m.group(0).replace(' data=432 ', ' data=%d ' % SIZE) + T[m.end():]
 
@@ -102,6 +105,7 @@ def port(t):
 def imp(func, obj=MAIN):
     h, b = body(V10, M10 if obj == MAIN else obj, func)
     add_func(obj, port(re.sub(r' layout=0x\w+', '', re.sub(r'^\.func \S+', '.func new', h)) + '\n' + b))
+setbody('param_wrapper()', '+RETS -4', obj='param_wrapper')
 for f in ('award_points(num)', 'hood_bonus()', 'points_hood_mission_success()', '#a71ae5a0', 'hood_mission_success()', 'hood_mission_failure()', 'dialog_box_3d_debug(str,str,num,num)', 'wait_until_props_are_removed()',
           'vo10_props_left()', 'vo10_move(vector3d,vector3d)', 'vo10_streamer()', 'vo10_stream()', 'vo10_targets()', 'vo10_range()'): imp(f)
 raw_body('spidey_dead()', port(body(V10, M10, 'spidey_dead()')[1]))
@@ -117,9 +121,9 @@ setbody('set_spidies()', '+RET'); setbody('fail_mission()', '+RET'); setbody('po
 # ---- S, E: constructor
 OUT, IN, ENT = par['street'], par['inside'], par['entrance']
 PATHS = ('puppet_it_zero()', 'puppet_it_one()', 'puppet_it_two()')
-STORY = ('vo9_talk()', 'vo9_hunt()', 'vo9_train()', 'vo9_got()', 'vo9_abort()') + PATHS
+STORY = ('vo9_talk()', 'vo9_hunt()', 'vo9_train()', 'vo9_got()', 'vo9_abort()', 'vo9_marker()') + PATHS
 KILS = ''.join('+KIL %s\n' % F(f) for f in STORY)
-ZERO = [112, 116, DIED, 364, 384] + list(range(432, 504, 4)) + [d + 4 * i for d in (DOWN, TRKD, HIT) for i in range(3)]
+ZERO = [112, 116, DIED, 364, 384] + list(range(432, 504, 4)) + [d + 4 * i for d in (DOWN, TRKD, HIT) for i in range(3)] + [MNOW, MWANT]
 setbody(MAIN + '(num)', '+WF\n' + ''.join(SET(o, 0) for o in ZERO) + '+PSH_NL %s\nPOP.12 %s\n' % (vec((1608.4, 1.0, -122.5)), S(72)) + '+PSH_NL %s\nPOP.12 %s\n' % (vec(ENT), S(POS)) + SET(DARK, 1) + CALL('initialize_hood_mission()') + CALL('set_hood_functions()') + '''+BSL global::hero()
 PSH psig(0x61e2ac73)
 SCO lsig_%s
@@ -157,13 +161,19 @@ new('vo9_go_to_start()', '+BSL global::is_blackscreen()\nLNT\nBF @Ldark\n' + FAD
 # ---- begin_story: marker on the shop door (slot 72 = the outer door zone)
 s, e = span(T, MAIN, 'set_up_store_tracker()'); t = T[s:e]
 o = fmt('+PSH.12 %s\nPSH_NUM 3.85\n+BSL global::create_trigger(vector3d,num)\nPOP %s' % (S(72), S(360))); assert t.count(o) == 1; T = T[:s] + t.replace(o, '') + T[e:]
-MARK = lambda on: '+PSH %s\nBF @Lnomark\n' % S(SHOPM) + ''.join('+PSH %s\nPSH_NUM %.1f\n+BSL entity_tracker::%s(num)\n' % (S(SHOPT), on, f) for f in ('set_poi_active', 'set_mini_map_active')) + '@Lnomark:\n'
-new('vo9_mark_on()', MARK(1) + 'RET'); new('vo9_mark_off()', MARK(0) + 'RET')
-setbody('begin_story()', RUN % '@Lover' + CALL('set_up_store_tracker()') + SET(SHOPM, 1) + CALL('vo9_mark_on()') + ''.join(START(f) for f in ('vo9_doors()', 'vo9_talk()', 'vo9_abort()')) + '@Lover:\nRET')
+# one marker, moved by one thread; no trigger and no place_fog(): with a radius the library puts the marker out as soon as the hero is near (seen in Voluntary 10)
+PUT = lambda p: '+PSH %s\nPSH_NL %s\n+BSL entity::set_rel_position(vector3d)\n' % (S(SHOPN), vec(p))
+POI = lambda on: ''.join('+PSH %s\nPSH_NUM %.1f\n+BSL entity_tracker::%s(num)\n' % (S(SHOPT), on, f) for f in ('set_poi_active', 'set_mini_map_active'))
+new('vo9_marker()', '@Lagain:\n' + RUN % '@Lend' + '+PSH %s\nBF @Lend\n' % S(SHOPM) + CALL('vo9_in_shop()') + 'BF @Lstreet\n+PSH %s\nEQ_K 1.0\nBF @Lowner\n' % S(STAGE) + SET(MWANT, 3) + '+BRA @Lset\n@Lowner:\n' + SET(MWANT, 2) + '+BRA @Lset\n@Lstreet:\n+PSH %s\nEQ_K 1.0\nBF @Lreturn\n' % S(STAGE)
+    + SET(MWANT, 0) + '+BRA @Lset\n@Lreturn:\n' + SET(MWANT, 1) + '@Lset:\n+PSH %s\nPSH %s\nEQ\nLNT\nBF @Lnext\n+PSH %s\nPOP %s\n' % (S(MNOW), S(MWANT), S(MWANT), S(MNOW))
+    + ''.join('+PSH %s\nEQ_K %d.0\nBF @Lp%d\n' % (S(MNOW), k, k) + PUT(q) + '@Lp%d:\n' % k for k, q in ((1, (par['outer_zone'][0], 1.0, par['outer_zone'][1])), (2, par['owner']['pos']), (3, (par['inner_zone'][0], 1.0, par['inner_zone'][1]))))
+    + '+PSH %s\nBF @Loff\n' % S(MNOW) + POI(1) + '+BRA @Lnext\n@Loff:\n' + POI(0) + '@Lnext:\n+WF\n+BRA @Lagain\n@Lend:\nRET')
+setbody('begin_story()', RUN % '@Lover' + CALL('set_up_store_tracker()') + SET(SHOPM, 1) + ''.join(START(f) for f in ('vo9_marker()', 'vo9_doors()', 'vo9_talk()', 'vo9_abort()')) + '@Lover:\nRET')
 new('vo9_abort()', '@Lagain:\n' + RUN % '@Lend' + '+PSH %s\nEQ_K 0.0\nBF @Lend\n' % S(STAGE) + DIST(par['start']['pos']) + 'PSH_NUM 50.0\nGE\nBF @Lnear\n' + RUN % '@Lend' + STATUS(4) + '+BRA @Lend\n@Lnear:\n+WF\n+BRA @Lagain\n@Lend:\nRET')
 
 # ---- D
 OWN = '+PSH %s\n' % S(OWNER); INTERIOR = 'H16I01'
+UNFORCE = HASH % INTERIOR + '+BSL global::unforce_region(uint)\n'      # the hero is on the street again: the city must be streamed, not the shop
 new('vo9_owner()', '+PSH %s\nBF @Lmake\n' % S(ASKED) + OWN + VALID + 'LNT\nBF @Lhave\n@Lmake:\n' + '''+PSH_STR "city_pedmale"
 PSH_NUM 1.0
 +BSL global::is_pack_pushed(str,num)
@@ -183,16 +193,16 @@ BF @Lloaded
 +PSH sp(-4)
 LT_K 50.0
 BF @Lnever
-''' + RUN % '@Lnever' + WAITS(.2) + '+INC_L sp(-4)\n+BRA @Lwait\n@Lnever:\n' + MOVE(OUT) + '+BRA @Lopen\n@Lloaded:\n' + CALL('vo9_owner()') + '@Lopen:\n' + FADE('off', .3, .3) + SET(DARK, 0) + SET(BUSY, 0) + 'RETS -4')
-new('vo9_leave()', SET(BUSY, 1) + SET(DARK, 1) + FADE('on', .2, .3) + MOVE(OUT) + FADE('off', .3, .3) + SET(DARK, 0) + SET(BUSY, 0) + 'RET')
+''' + RUN % '@Lnever' + WAITS(.2) + '+INC_L sp(-4)\n+BRA @Lwait\n@Lnever:\n' + MOVE(OUT) + UNFORCE + '+BRA @Lopen\n@Lloaded:\n' + CALL('vo9_owner()') + '@Lopen:\n' + FADE('off', .3, .3) + SET(DARK, 0) + SET(BUSY, 0) + 'RETS -4')
+new('vo9_leave()', SET(BUSY, 1) + SET(DARK, 1) + FADE('on', .2, .3) + MOVE(OUT) + UNFORCE + FADE('off', .3, .3) + SET(DARK, 0) + SET(BUSY, 0) + 'RET')
 HY = '+BSL global::hero()\n+BSL entity::get_abs_position()\n+BSL vector3d::%s()\n'
 def zone(name, z): new(name, DIST((z[0], 0.0, z[1])) + 'LT_K %.1f\nBF2 @Lc\nPOP\n' % z[2] + HY % 'y' + 'LT_K 3.0\n@Lc:\nRET', '0xd')
 zone('vo9_at_inner_door()', par['inner_zone']); zone('vo9_at_outer_door()', par['outer_zone'])
 # the room stands at 25 degrees: u along the front (+-10 m), w to the street (+-15 m) from its centre
 CX, CZ, CO, SI = 1614.78, -136.94, .9063, .4226
 def proj(a, b): k = a * CX + b * CZ; return HY % 'x' + 'PSH_NUM %.4f\nMUL\n' % a + HY % 'z' + 'PSH_NUM %.4f\nMUL\nADD\nPSH_NUM %.4f\nSUB\n' % (b, k)
-new('vo9_in_shop()', ''.join(('' if i == 0 else 'BF2 @Lc%d\nPOP\n' % i) + q + '%s %.1f\n' % (o, v) + ('' if i == 0 else '@Lc%d:\n' % i) for i, (q, o, v) in enumerate(
-    ((proj(CO, SI), 'GT_K', -10.0), (proj(CO, SI), 'LT_K', 10.0), (proj(-SI, CO), 'GT_K', -15.0), (proj(-SI, CO), 'LT_K', 14.7), (HY % 'y', 'LT_K', 9.0), (HY % 'y', 'GT_K', -10.0)))) + 'RET', '0xd')
+new('vo9_in_shop()', ''.join(('' if i == 0 else 'BF2 @Lc%d\nPOP\n' % i) + q + '%s %.2f\n' % (o, v) + ('' if i == 0 else '@Lc%d:\n' % i) for i, (q, o, v) in enumerate(
+    ((proj(CO, SI), 'GT_K', -10.0), (proj(CO, SI), 'LT_K', 10.0), (proj(-SI, CO), 'GT_K', -15.0), (proj(-SI, CO), 'LT_K', 14.7), (HY % 'y', 'LT_K', 9.95), (HY % 'y', 'GT_K', -10.0)))) + 'RET', '0xd')
 new('vo9_doors()', '@Lagain:\n' + RUN % '@Lend' + CALL('vo9_at_inner_door()') + 'BF2 @Lx\nPOP\n+BSR %s\n@Lx:\nBF @Louter\n' % F('vo9_in_shop()') + CALL('vo9_leave()') + '+BRA @Laway\n@Louter:\n' + CALL('vo9_at_outer_door()') + 'BF2 @Ly\nPOP\n+BSR %s\nLNT\n@Ly:\nBF @Lnext\n' % F('vo9_in_shop()') + CALL('vo9_enter()') + CALL('vo9_in_shop()') + 'BF @Laway\n' + WAITS(1) + '+BRA @Lnext\n@Laway:\n' + RUN % '@Lend' + DIST((par['outer_zone'][0], 0.0, par['outer_zone'][1])) + 'GT_K 4.5\nBF @Lstay\n+BRA @Lnext\n@Lstay:\n+WF\n+BRA @Laway\n' + '@Lnext:\n+WF\n+BRA @Lagain\n@Lend:\nRET')
 
 # ---- Q: STAGE 0 not accepted, 1 hunt, 2 comics are in the hands of the hero
@@ -208,7 +218,7 @@ PSH_NUM 1.0
 +PSH_NL [1.0, 1.0, 0.75]
 +BSL global::bring_up_3d_dialog(num,num,num)
 BF @Lnext
-''' % tuple(texts['QUESTION']) + RUN % '@Lend' + SET(STAGE, 1) + CALL('vo9_mark_off()') + '+PSH_NUM 1.0\n+BSL global::set_disallow_random_mission_override(num)\n' + WIN('ACCEPT') + RUN % '@Lend' + START('vo9_hunt()') + '+BRA @Lnext\n@Laway:\n' + DIST(par['owner']['pos']) + 'GT_K 4.5\nBF @Lnext\n@Larm:\n+PSH_NUM 1.0\nPOP sp(-8)\n@Lnext:\n+WF\n+BRA @Lagain\n@Lend:\nRETS -4')
+''' % tuple(texts['QUESTION']) + RUN % '@Lend' + SET(STAGE, 1) + '+PSH_NUM 1.0\n+BSL global::set_disallow_random_mission_override(num)\n' + WIN('ACCEPT') + RUN % '@Lend' + START('vo9_hunt()') + '+BRA @Lnext\n@Laway:\n' + DIST(par['owner']['pos']) + 'GT_K 4.5\nBF @Lnext\n@Larm:\n+PSH_NUM 1.0\nPOP sp(-8)\n@Lnext:\n+WF\n+BRA @Lagain\n@Lend:\nRETS -4')
 
 # ---- H
 TH = lambda i: '+PSH %s\n' % S(THIEF + 4 * i)
@@ -232,7 +242,7 @@ PSH_NUM 7.5
 +BSR sfr(find_meter, register_entity_to_find(entity,num))
 +PSH %s
 +BSR sfr(find_meter, activate_find_meter())
-''' % (S(METER), S(METER), S(ENTN), S(METER)) + SET(METON, 1) + '@Lfar:\n' + RUN % '@Lend' + DIST(ENT) + 'LT_K 100.0\nBF2 @La\nPOP\n' + HASH % 'H04SE' + '+BSL global::is_district_loaded(uint)\n@La:\nLNT\nBF @Lspawn\n+WF\n+BRA @Lfar\n@Lspawn:\n' + CALL('vo9_thieves()')
+''' % (S(METER), S(METER), S(ENTN), S(METER)) + SET(METON, 1) + '+PSH_NUM 0.0\n@Lfar:\n' + RUN % '@Lcut' + DIST(ENT) + 'LT_K 100.0\nBF @Laway\n' + HASH % 'H04SE' + '+BSL global::is_district_loaded(uint)\nLNT\nBF @Lspawn\n+PSH sp(-4)\nLT_K 60.0\nBF @Lspawn\n' + WAITS(.5) + '+INC_L sp(-4)\n+BRA @Lfar\n@Laway:\n+WF\n+BRA @Lfar\n@Lcut:\nSPA -4\n+BRA @Lend\n@Lspawn:\nSPA -4\n' + CALL('vo9_thieves()')
     + '@Lstairs:\n' + RUN % '@Lend' + '+PSH %s\nPSH %s\nPSH %s\nADD\nADD\nGT_K 0.0\nBF2 @Lb\nBRA @Lc\n@Lb:\nPOP\n' % tuple(S(HIT + 4 * i) for i in range(3)) + DIST3(ENT) + 'LT_K 9.0\n@Lc:\nLNT\nBF @Lgo\n+PSH %s\nLT_K 3.0\nBF @Lend\n+WF\n+BRA @Lstairs\n@Lgo:\n' % S(NDOWN) + METOFF + SET(RUNNING, 1) + HASH % 'SUB_A02' + '+BSL global::force_region(uint)\n'
     + ''.join('+PSH %s\nPSH %s\nADD\nEQ_K 0.0\nBF @Ls%d\n' % (S(HIT + 4 * i), S(DOWN + 4 * i), i) + START(PATHS[i]) + '@Ls%d:\n' % i for i in range(3)) + WIN('SUBWAY') + '@Lend:\nRET')
 
@@ -251,7 +261,7 @@ s, e = span(T, MAIN, 'switch_team(entity)'); t = T[s:e].split('\n', 1)[1]; FIGHT
 FIGHT = FIGHT[:FIGHT.rindex('    RETS')].replace('   +PSH            sp(-4)\n', '    PARE_L         sp(-4)\n    PSH            %s\n' % S(THIEF)); assert FIGHT.count(S(THIEF)) == 5
 add_func(MAIN, '.func new vo9_engage(num) parms=4 flags=0x9\n' + fmt(ARR(-4, DOWN) + ARR(-8, HIT) + 'ADD\nEQ_K 0.0\nBF @Lend\n' + SETA(-4, HIT) + '+PSH sp(-4)\n+BSR %s\n' % F('vo9_kill_path(num)') + ARR(-4, THIEF) + VALID + 'BF @Lend\n' + ARR(-4, THIEF) + '+BSR %s\n' % F('puppet_stop(entity)')) + FIGHT + fmt('@Lend:\nRETS -4'))
 POSY = ARR(-4, THIEF) + '+BSL entity::get_abs_position()\n'
-new('vo9_guard(num)', '@Lagain:\n' + RUN % '@Lend' + ARR(-4, DOWN) + 'LNT\nBF @Lend\n' + ARR(-4, THIEF) + VALID + 'BF @Lgone\n' + POSY + '+BSL vector3d::y()\nGT_K -60.0\nBF @Lfell\n' + POSY + 'POP.12 %s\n' % S(POS) + ARR(-4, HIT) + 'LNT\nBF @Lfar\n' + POSY + HERO + '+BSL global::distance3d(vector3d,vector3d)\nLT_K 3.0\nBF @Lfar\n+PSH sp(-4)\n+BSR %s\n@Lfar:\n+WF\n+BRA @Lagain\n@Lfell:\n' % F('vo9_engage(num)') + ARR(-4, THIEF) + 'PSH psig(0x085848ba)\nRAS lsig\n@Lgone:\n' + WAITS(.5) + RUN % '@Lend' + '+PSH sp(-4)\n+BSR %s\n@Lend:\nRETS -4' % F('vo9_down(num)'), parms=4)
+new('vo9_guard(num)', '@Lagain:\n' + RUN % '@Lend' + ARR(-4, DOWN) + 'LNT\nBF @Lend\n' + ARR(-4, THIEF) + VALID + 'BF @Lgone\n' + POSY + '+BSL vector3d::y()\nGT_K -50.0\nBF @Lfell\n' + POSY + 'POP.12 %s\n' % S(POS) + ARR(-4, HIT) + 'LNT\nBF @Lfar\n' + POSY + HERO + '+BSL global::distance3d(vector3d,vector3d)\nLT_K 3.0\nBF @Lfar\n+PSH sp(-4)\n+BSR %s\n@Lfar:\n+WF\n+BRA @Lagain\n@Lfell:\n' % F('vo9_engage(num)') + HERO + 'POP.12 %s\n' % S(POS) + ARR(-4, THIEF) + 'PSH psig(0x085848ba)\nRAS lsig\n@Lgone:\n' + WAITS(.5) + RUN % '@Lend' + '+PSH sp(-4)\n+BSR %s\n@Lend:\nRETS -4' % F('vo9_down(num)'), parms=4)
 UNMARK = ARR(-4, TRKD) + 'BF @Lmarked\n' + SETA(-4, TRKD, 0) + ARR(-4, TRK) + '+BSL global::destroy_entity_tracker(entity_tracker)\n@Lmarked:\n'
 new('vo9_down(num)', ARR(-4, DOWN) + 'LNT\nBF @Lend\n' + SETA(-4, DOWN) + '+PSH sp(-4)\n+BSR %s\n' % F('vo9_kill_path(num)') + UNMARK + '+PSH %s\nINC\nPOP %s\n' % (S(NDOWN), S(NDOWN)) + RUN % '@Lend' + '+PSH %s\n+BSR sfr(goal_tracker, increment_goal())\n+PSH %s\nEQ_K 3.0\nBF @Lend\n' % (S(GOAL), S(NDOWN)) + '''+PSH %s
 PSH.12 %s
@@ -259,9 +269,9 @@ PSH_NUM 0.0
 +BSR sfr(pickup_token, place_item_token(vector3d,num))
 POP %s
 ''' % (S(TOKEN), S(POS), S(ITEM)) + SET(ITEMM, 1) + '+PSH %s\n' % S(ITEM) + VALID + 'BF @Lnone\n+PSH %s\n+BSL global::create_entity_tracker(entity)\nPOP %s\n' % (S(ITEM), S(ITRK)) + SET(ITRKD, 1) + ''.join('+PSH %s\nPSH_NUM 1.0\n+BSL entity_tracker::%s(num)\n' % (S(ITRK), f) for f in ('set_poi_active', 'set_mini_map_active')) + '+PSH %s\nPSH psig(0x7ffc2fc2)\nSCO lsig_%s\nSPA -4\n' % (S(ITEM), F('vo9_got()')) + '@Lnone:\n' + START('vo9_item_guard()') + '@Lend:\nRETS -4', parms=4)
-new('vo9_item_guard()', '@Lagain:\n' + RUN % '@Lend' + '+PSH %s\nEQ_K 1.0\nBF @Lend\n+PSH %s\n' % (S(STAGE), S(ITEM)) + VALID + 'BF @Lgone\n+PSH %s\n+BSL entity::get_abs_position()\n+BSL vector3d::y()\nGT_K -60.0\nBF @Lgone\n+WF\n+BRA @Lagain\n@Lgone:\n' % S(ITEM) + WAITS(.5) + RUN % '@Lend' + START('vo9_got()') + '@Lend:\nRET')
+new('vo9_item_guard()', '@Lagain:\n' + RUN % '@Lend' + '+PSH %s\nEQ_K 1.0\nBF @Lend\n+PSH %s\n' % (S(STAGE), S(ITEM)) + VALID + 'BF @Lgone\n+PSH %s\n+BSL entity::get_abs_position()\n+BSL vector3d::y()\nGT_K -50.0\nBF @Lgone\n+WF\n+BRA @Lagain\n@Lgone:\n' % S(ITEM) + WAITS(.5) + RUN % '@Lend' + START('vo9_got()') + '@Lend:\nRET')
 UNITEM = '+PSH %s\nBF @Lnoitem\n' % S(ITRKD) + SET(ITRKD, 0) + '+PSH %s\n+BSL global::destroy_entity_tracker(entity_tracker)\n@Lnoitem:\n' % S(ITRK)
-new('vo9_got()', RUN % '@Lend' + '+PSH %s\nEQ_K 1.0\nBF @Lend\n' % S(STAGE) + SET(STAGE, 2) + UNITEM + METOFF + CALL('vo9_mark_on()') + WAITS(1) + RUN % '@Lend' + WIN('RETURN') + '@Lend:\nRET')
+new('vo9_got()', RUN % '@Lend' + '+PSH %s\nEQ_K 1.0\nBF @Lend\n' % S(STAGE) + SET(STAGE, 2) + UNITEM + METOFF + WAITS(1) + RUN % '@Lend' + WIN('RETURN') + '@Lend:\nRET')
 
 # ---- M (as vo10_listing.py)
 edit('distance_to_nearest_object()', [('+PSH sp(-8)\nPAE_L sp(-8)\nPSH popo(16)\n+BSL entity::get_abs_position()\n+BSL global::hero()\n+BSL entity::get_abs_position()\n+BSL global::distance3d(vector3d,vector3d)',
@@ -277,7 +287,7 @@ edit('ai_wait_go_away(entity)', [('PSH_IM pair(-8, 28)\nLNT\n@L0066:', 'PSH_IM p
 edit('show_score()', [('PSH_IM pair(-4, 0)\nBF @L00b8', 'PSH_IM pair(-4, 0)\nBF2 @Lrunning\nPOP\nPSH gv(44, 0)\nEQ_K 1.0\n@Lrunning:\nBF @L00b8')], 'goal_tracker')
 DROP = lambda flag, slot: '+PSH %s\nBF @Ld%d\n' % (S(flag), slot) + SET(flag, 0) + '+PSH %s\n' % S(slot) + VALID + 'BF @Ld%d\n+PSH %s\n+BSL global::destroy_entity(entity)\n@Ld%d:\n' % (slot, S(slot), slot)
 new('vo9_clean()', METOFF + '+PSH %s\nBF @Lshop\n+PSH %s\n+BSL global::destroy_entity_tracker(entity_tracker)\n@Lshop:\n' % (S(SHOPM), S(SHOPT)) + DROP(SHOPM, SHOPN) + DROP(ENTM, ENTN) + UNITEM + DROP(ITEMM, ITEM) + DROP(ASKED, OWNER) + '+PSH_NUM 0.0\n@Lnext:\n+PSH sp(-4)\nLT_K 3.0\nBF @Ldone\n' + UNMARK + '+INC_L sp(-4)\n+BRA @Lnext\n@Ldone:\nSPA -4\nRET')
-new('vo9_finish()', '@Lbusy:\n+PSH %s\nBF @Lfree\n+WF\n+BRA @Lbusy\n@Lfree:\n+PSH %s\nBF @Lalive\n' % (S(BUSY), S(DIED)) + SET(GONE, 1) + CALL('vo9_clean()') + CALL('wait_until_props_are_removed()') + 'RET\n@Lalive:\n' + SET(DARK, 1) + FADE('on', .5, .6) + SET(GONE, 1) + CALL('vo9_clean()') + CALL('vo9_in_shop()') + 'BF @Loutside\n' + MOVE(OUT) + '@Loutside:\n' + CALL('wait_until_props_are_removed()') + CALL('camera_reset_to_defaults()') + FADE('off', .5, .5) + SET(DARK, 0) + 'RET')
+new('vo9_finish()', '@Lbusy:\n+PSH %s\nBF @Lfree\n+WF\n+BRA @Lbusy\n@Lfree:\n+PSH %s\nBF @Lalive\n' % (S(BUSY), S(DIED)) + SET(GONE, 1) + CALL('vo9_clean()') + CALL('wait_until_props_are_removed()') + 'RET\n@Lalive:\n' + SET(DARK, 1) + FADE('on', .5, .6) + SET(GONE, 1) + CALL('vo9_clean()') + CALL('vo9_in_shop()') + 'BF @Loutside\n' + MOVE(OUT) + UNFORCE + '@Loutside:\n' + CALL('wait_until_props_are_removed()') + CALL('camera_reset_to_defaults()') + FADE('off', .5, .5) + SET(DARK, 0) + 'RET')
 setbody('#b68b5d1b', '''+PSH %s
 BF @Lhp
 +BSL global::hero()

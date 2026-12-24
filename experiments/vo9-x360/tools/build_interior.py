@@ -16,7 +16,8 @@ import sgc_model as T5, sgc_tool as T5T                                         
 REGION = json.load(open(HERE + '/../header.json'))['regions'][0]; NB = json.load(open(HERE + '/../data/neighbours.json'))
 NMESH = 26
 BR.NAME = 'H16I01'; BR.STRIP = REGION['strip']; BR.TPL = REGION['template']; BR.CITY = 'H16'; BR.GROUP = H; BR.NEW_INDEX = REGION['index']
-BR.CENTRE, BR.HALF, BR.TOP = tuple(REGION['centre']), tuple(REGION['half']), tuple(REGION['top']); BR.FLOOR_Y = 0.0; BR.TP = (BR.TOP[0], 1.0, BR.TOP[2])
+BR.CENTRE, BR.HALF, BR.TOP = tuple(REGION['centre']), (15.6, 6.0, 18.0), tuple(REGION['top']); BR.FLOOR_Y = 0.0; BR.TP = (BR.TOP[0], 1.0, BR.TOP[2])
+# BR.HALF is the axis-aligned box around the turned room (used to find the matrices of the units); the region itself is written from header.json with its yaw
 OLD_REGION = 0x166; COWB = 68; RESIDENT_COLL = {'s_boxa000': 'MEGACITY_STRIP_H'}
 # textures the disc archive names but does not hold (neither do the PC packs or the other unpacked discs): all of them are our substitutes.
 # ("copy", texture of the room) | ("dark", texture of the room, factor) | ("flat", r, g, b)
@@ -26,6 +27,39 @@ DONOR = {'h16i01_comicbooksc_dif': ('copy', 'h16i01_comicbooksb_dif'), 'h16i01_p
          'h16i01_ceiling_hgt': ('flat', 126, 126, 126), 'h16_robotb_hgt': ('flat', 126, 126, 126), 'h16i01_ufoa_hgt': ('flat', 126, 126, 126),
          'h16i01_ufob_spe': ('flat', 60, 60, 60), 'ch_smstatue_tex3_spe': ('flat', 24, 24, 24), 'ch_smstatue_tex3_spx': ('flat', 18, 18, 18),
          'ch_smstatue_tex2_dif': ('flat', 150, 20, 22), 'h16i01_leathera_dif': ('flat', 70, 45, 30)}
+
+
+# The PC shader multiplies the whole ambient light by w of the vertex position.  Zero there is foreign (black surfaces) only under the old 196-byte X360 layout of
+# the material class 0x99A1E0EC, which has 255 on PC; under every other material the zero is right (531 sections checked against PC, q04i01/NOTES.md)
+OLD_CLASS, OLD_SIZE = 0x99A1E0EC, 196
+
+
+def old_materials():
+    return {R.hash for R in accept_b.load_x360(SRC).res if R.kind == 'MAT' and len(R.pieces[0]) == OLD_SIZE and struct.unpack_from('>I', R.pieces[0], 8)[0] == OLD_CLASS}
+
+
+def ambient(apkf, log):
+    A = W.parse(apkf); n = nv = 0; old = old_materials(); kept = collections.Counter()
+    for R in A.res:
+        if R.kind != 'MESH': continue
+        img = R.pieces[0]; ph = bytearray(R.pieces[1]); u = lambda o: struct.unpack_from('<I', img, o)[0]; rel = {r.off: r for r in R.relocs if r.comp == 0}; mat = {r.off: r.rhash for r in R.relocs if r.kind == 'res' and r.rkind == 'MAT'}
+        for k in range(u(0xC)):
+            rec = rel[0x50 + 8 * k + 4].toff; vs = rel[rec + 0x2C].toff; tail = rel[rec + 0x4C].toff; dcl = rel[tail + 4].toff; stride, cnt = u(tail), u(rec + 0x34)
+            _, off, ty, _, us, _ = struct.unpack_from('<HHBBBB', img, dcl); assert (off, us) == (0, 0)
+            if ty != 7: continue                                                    # SHORT4 only
+            at = [vs + stride * i + 6 for i in range(cnt)]
+            if any(ph[o] | ph[o + 1] for o in at): continue
+            if mat[rec + 0x20] not in old: kept[R.name] += 1; continue
+            for o in at: ph[o] = 255
+            n += 1; nv += cnt
+        R.pieces[1] = bytes(ph)
+    C = x360_to_pc.new_pc_apkf(); C.res = A.res
+    for R in C.res: R.pad_before = {}
+    b = W.write(C); er = W.validate(b); assert not er and len(b) == len(apkf), er[:3]
+    log('ambient: %d mesh sections, %d vertices w 0 -> 255; %d old materials; zero kept in %d sections of other materials: %s' % (n, nv, len(old), sum(kept.values()), dict(kept))); return b
+
+
+STRIP_US_ONLY = ('s_monitor_00_emi',)
 
 
 def apkf(log):
@@ -39,6 +73,8 @@ def apkf(log):
             else: px[:, :, :3] = a
             R = V6.from_pixels(name, px)
         new.append(R); log('texture %s <- %s %s %s' % (name, kind, a, V6.shape(R)))
+    us = open(packx.pc_path('MEGACITY_STRIP_H'), 'rb').read(); lib = {R.name: R for h, t, o, s in packx._m.read_dir(us)[2] if t == 54 for R in W.parse(us[o:o + s]).res if R.kind == 'TEX'}
+    for name in STRIP_US_ONLY: S = lib[name]; new.append(V6.make_tex(name, *V6.shape(S), S.pieces[1])); log('texture %s <- US MEGACITY_STRIP_H %s (the Russian strip does not have it)' % (name, V6.shape(S)))
     have = {R.hash for R in new}
     for m in A.res:
         hit = [r for r in m.refs if m.kind == 'MAT' and r.rtype == 'TEX' and r.hash in have]
@@ -50,7 +86,7 @@ def apkf(log):
     for R in C.res: R.pad_before = {}
     b = W.write(C); er = W.validate(b); assert not er, er[:3]
     bad, _ = refcheck.check(b, set(), log=lambda s: None); assert {x[1] for x in bad} == {'COWB'} and len({x[2] for x in bad}) == 4, bad[:4]
-    log('archive: %d textures added, %d materials re-pointed, open references only to the 4 COWBELL records, %d B' % (len(new), nm, len(b))); return b
+    log('archive: %d textures added, %d materials re-pointed, open references only to the 4 COWBELL records, %d B' % (len(new), nm, len(b))); return ambient(b, log)
 
 
 def box_mesh(base, lo, hi):
@@ -269,7 +305,7 @@ def city(log):
         i = m.add_box(glob(*[(p + q) / 2 for p, q in zip(a, b)]), tuple((q - p) / 2 for p, q in zip(a, b)), axes=AXES, name='vo9_shop_cut', faces=[max(r[0x20:0x26])] * 6, flags2=r[2], flags3=r[3]); log('H16 rest: ' + T5T.describe(m, i))
     for r, c, L, ax in slope: i = m.add_box(c, L, axes=ax, name='vo9_shop_cut', faces=list(r[0x20:0x26]), flags2=r[2], flags3=r[3]); log('H16 rest: ' + T5T.describe(m, i))
     for name, c, L in SHELL:
-        i = m.add_box(glob(*c), L, axes=AXES, name='vo9_shop_' + name, faces=old[0x20:0x26], flags2=old[2], flags3=old[3]); e = extent(m.leaves[i])
+        i = m.add_box(glob(*c), L, axes=AXES, name='vo9_shop_' + name, faces=old[0x20:0x26], flags2=old[2] | T5.F2_NO_OCCLUDER, flags3=old[3]); e = extent(m.leaves[i])
         assert all(abs(e[0][k] - c[k] + L[k]) < .02 and abs(e[1][k] - c[k] - L[k]) < .02 for k in range(3)), (name, e); log('H16 added %-5s: %s' % (name, T5T.describe(m, i)))
     rec = m.write(); assert T5.Model.parse(rec).write() == rec; new = T5T.pack_rebuild.rebuild(d, {(46, h): rec})
     a, b = records(ru_path('H16'))[2], {(t, k): bytes(new[o:o + s]) for k, t, o, s in packx._m.read_dir(new)[2]}
@@ -278,12 +314,6 @@ def city(log):
 
 
 AXES = ((CA, 0.0, SA), (0.0, 1.0, 0.0), (-SA, 0.0, CA))
-_set_obb = MB.region_db.Region.set_obb
-def set_obb(self, centre, half, top=None):
-    """mm_build writes axis-aligned regions only; this room stands at 25 degrees to the axes and its bounding box would cover the pavement"""
-    _set_obb(self, centre, half, top)
-    if self.name.upper() == 'H16I01': struct.pack_into('<9f', self.raw, 0x28, *[AXES[k][j] * (10.4, half[1], 15.6)[k] for k in range(3) for j in range(3)])
-MB.region_db.Region.set_obb = set_obb
 
 
 def boxes_of(rec): S = sgc.SGC(rec); return [S.obb(p, t) for p, t in S.leaves]

@@ -8,7 +8,7 @@ import os, sys; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from build_interior import *
 sys.path.insert(1, HERE + '/../../../research/assets/tools')
 import x360mesh, numpy as np
-V = sys.argv[1] if len(sys.argv) > 1 and __name__ == '__main__' else 'i2_room'
+V = sys.argv[1] if len(sys.argv) > 1 and __name__ == '__main__' else 'i3_full'
 SIZE = {'SHORT4N': 4, 'SHORT4': 4, 'FLOAT3': 3}
 
 
@@ -35,10 +35,10 @@ def world(res, M=None):
     Q = np.concatenate([P[np.unique(T)] for P, T, m, t in S]); half = np.array(f[4:7]); c = np.array(f[:3])
     k = [k for k in (.001, .01, .1, 1) if abs(k * (Q.max(0) - Q.min(0)) / 2 - half).max() < max(.03, 6 * k)]        # big meshes use centimetres, the stored half sizes tell
     if not k: return None
-    k = k[0]; lo, hi = k * Q.min(0), k * Q.max(0); S = [(P * k, T, m) for P, T, m, t in S]
+    k = k[0]                                             # SHORT4: stored centre + k * vertex (the centre is an origin, not the middle of the box); FLOAT3 is not packed
+    S = [(P * k + (c if t != 'FLOAT3' else 0), T, m) for P, T, m, t in S]
     out = []
     for P, T, m in S:
-        P = P + (c - (lo + hi) / 2)
         if M is not None: P = P @ np.array([M[0:3], M[4:7], M[8:11]]) + np.array(M[12:15])
         out.append((P[T], m))
     return out
@@ -79,11 +79,17 @@ if __name__ == '__main__':
         syn = [nm(v) for v in t.values() if v in fake]
         if syn: print('  made-up texture in', nm(h), syn)
     print('  materials drawn:', len(used), ' without a diffuse texture or with a lost one:', none)
+    import f2lib as F; res = {}
+    for n_, b_ in (('MEGACITY', F.load_originals()[0]), ('MEGACITY_STRIP_H', open(ru_path('MEGACITY_STRIP_H'), 'rb').read())):
+        for h_, t_, o_, s_ in packx._m.read_dir(b_)[2]:
+            if t_ == 54: res.update({q.hash: n_ for q in W.parse(b_[o_:o_ + s_]).res if q.kind == 'TEX'})
+    ext = {x.rhash if hasattr(x, 'rhash') else x.hash for q in mats.values() for x in list(q.relocs) + list(q.refs) if getattr(x, 'rkind', None) == 'TEX' or getattr(x, 'rtype', None) == 'TEX'} - tex - {0, None}
+    print('  textures taken from outside the pack:', len(ext), ' not found in the Russian MEGACITY / MEGACITY_STRIP_H:', [nm(h) for h in ext if h not in res])
     up = TR[:, :, 1].mean(1); nrm = np.cross(TR[:, 1] - TR[:, 0], TR[:, 2] - TR[:, 0]); area = np.linalg.norm(nrm, axis=1) / 2; flat = abs(nrm[:, 1]) > 1.9 * area
     ce = collections.Counter()
     for i in np.where(flat & (up > 7))[0]: ce[(nm(WHO[i]), nm(MT[i]), round(float(up[i]), 1), 'down' if nrm[i, 1] < 0 else 'up')] += float(area[i])
     print('== horizontal faces above 7 m (mesh, material, height, side: area m2)'); [print('  ', k, round(v, 1)) for k, v in ce.most_common(14)]
-    print('== rays'); N = 2500; g = np.arange(N) + .5; ph = np.arccos(1 - 2 * g / N); th = math.pi * (1 + 5 ** .5) * g; D = np.stack([np.cos(th) * np.sin(ph), np.cos(ph), np.sin(th) * np.sin(ph)], 1)
+    print('== rays'); N = 1200; g = np.arange(N) + .5; ph = np.arccos(1 - 2 * g / N); th = math.pi * (1 + 5 ** .5) * g; D = np.stack([np.cos(th) * np.sin(ph), np.cos(ph), np.sin(th) * np.sin(ph)], 1)
     col = [b for b in boxes_of(sgc_conv.convert(records(SRC)[2][(46, H)])[0])]
     BC = np.array([b[0] for b in col]); BA = np.array([[list(a) for a in b[1]] for b in col]); BL = np.array([b[2] for b in col])
     def hit_box(o, D):

@@ -11,7 +11,7 @@ sys.path.insert(0, K.V + '/work')
 from hashdict import sh
 M, G, X = '_voluntary_9_collectible', 'goal_tracker', 'find_meter'
 T = open(sys.argv[1], encoding='utf-8').read()
-NEW = ['vo9_%s' % x for x in ('move(vector3d,vector3d)', 'go_to_start()', 'zone()', 'mark_on()', 'mark_off()', 'abort()', 'owner()', 'enter()', 'leave()', 'at_inner_door()', 'at_outer_door()', 'in_shop()', 'doors()', 'talk()', 'thieves()', 'hunt()',
+NEW = ['vo9_%s' % x for x in ('move(vector3d,vector3d)', 'go_to_start()', 'zone()', 'marker()', 'abort()', 'owner()', 'enter()', 'leave()', 'at_inner_door()', 'at_outer_door()', 'in_shop()', 'doors()', 'talk()', 'thieves()', 'hunt()',
        'train()', 'kill_path(num)', 'engage(num)', 'guard(num)', 'down(num)', 'item_guard()', 'got()', 'streamer()', 'stream()', 'targets()', 'range()', 'props_left()', 'clean()', 'finish()')]
 for n in NEW: T = T.replace('#%08x' % sh(n), n)
 F, ob, cur = {}, None, None
@@ -49,6 +49,8 @@ class World:
         self.gt = Obj(G); self.par = Obj('params'); self.fm = Obj(X); self.fm[16] = []; self.late = 0; self.owners = []; self.ndie = collections.Counter(); self.flee = {}; self.trk = 0; self.meter = 0; self.slow = 0; self.stuck = False; self.jam = False; self.noped = False
         self.s.update({64: self.gt, 56: [], 132: self.fm, 388: Obj('token'), 68: 0.0, 176: 0.0, 380: 0.0, 120: 0.0}); self.items = []; self.fog = 0; self.answers = [1.0]; self.title = 0; self.text = 0; self.nopunk = False; self.block = False; self.ents = []
         list(self.run(G, 'goal_tracker()', [self.gt])); list(self.run(X, 'find_meter()', [self.fm])); self.fm[16] = []; self.start(self.main())
+
+    forced = False
 
     def main(self):
         yield from self.run(M, M + '(num)', [0.0]); self.finished = True
@@ -187,6 +189,7 @@ class World:
                 if f == 'get_member_abs_position(str)': s += [0.0, e.pos[1] + (0.1 if arg[1] == 'BIP01 HEAD' else 0.0), 0.0]; continue
                 if f == 'to_string_hash(str)': s.append(arg[0]); continue
                 if f == 'is_district_loaded(uint)': s.append(b(self.loaded(arg[0]))); continue
+                if f in ('force_region(uint)', 'unforce_region(uint)') and arg[0] == 'H16I01': self.forced = f[0] == 'f'; continue
                 if f == 'is_blackscreen()': s.append(b(self.black)); continue
                 if f == 'operator_minus(vector3d)': s += [arg[i] - arg[i + 3] for i in range(3)]; continue
                 if f == 'get_zone(vector3d)': s.append(8.0 if D(arg, SHOP) < 1 else 99.0); continue
@@ -201,11 +204,12 @@ class World:
                 if f == 'create_entity(str,str)': e = Ent('owner'); e.valid = not self.noped; self.owners.append(e); s.append(e); continue
                 if f == 'create_entity_tracker(entity)':
                     if not e.valid: self.bad.append('tracker on a missing entity')
-                    self.trk += 1; s.append(Ent('tracker')); continue
+                    self.trk += 1; q = Ent('tracker'); q.on = 0.0; s.append(q); continue
                 if f == 'destroy_entity_tracker(entity_tracker)':
                     if not e.valid: self.bad.append('tracker destroyed twice')
                     e.valid = False; self.trk -= 1; continue
                 if f == 'destroy_entity(entity)': e.valid = False; continue
+                if f == 'set_poi_active(num)': e.on = arg[1]; continue
                 if f == 'activate_distance_widget()': self.meter += 1; continue
                 if f == 'deactivate_distance_widget()': self.meter -= 1; continue
                 if f == 'get_member_for_linking(str)': s.append(e); continue
@@ -278,12 +282,14 @@ def case(name, checks):
 
 W = {k: tuple(v) for k, v in TX.items() if k not in ('generated', 'notes')}; MIN = tuple(P['inside']['pos']); INNER, OUTER = [(z[0], 1.0, z[1]) for z in (P['inner_zone'], P['outer_zone'])]
 OWNER = (P['owner']['pos'][0] + 1.0, 1.0, P['owner']['pos'][2] + 1.0); STREET = (SHOP[0] - 4, 1.0, SHOP[2] + 4); FARP = (ENT[0], 1.0, ENT[2] + 60)
-def inroom(p): x, z = p[0] - 1614.78, p[2] + 136.94; return abs(.9063 * x + .4226 * z) < 10 and -15 < -.4226 * x + .9063 * z < 14.7
-def left(w): return [n for n, v in (('black screen', w.black), ('%d trackers' % w.trk, w.trk), ('meter', w.meter), ('item', any(x.valid for x in w.items)), ('owner', any(x.valid for x in w.owners)), ('nullo', any(x.valid for x in w.ents if x.kind == 'nullo')), ('thieves', any(x.valid and not getattr(x, 'dead', 0) for x in w.ents if x.kind != 'nullo')), ('inside the closed shop %s' % w.hero.pos, inroom(w.hero.pos))) if v]
+def inroom(p): x, z = p[0] - 1614.78, p[2] + 136.94; return abs(.9063 * x + .4226 * z) < 10 and -15 < -.4226 * x + .9063 * z < 14.7 and p[1] < 9.95
+def left(w): return [n for n, v in (('black screen', w.black), ('%d trackers' % w.trk, w.trk), ('meter', w.meter), ('item', any(x.valid for x in w.items)), ('owner', any(x.valid for x in w.owners)), ('nullo', any(x.valid for x in w.ents if x.kind == 'nullo')), ('thieves', any(x.valid and not getattr(x, 'dead', 0) for x in w.ents if x.kind != 'nullo')), ('inside the closed shop %s' % w.hero.pos, inroom(w.hero.pos)), ('shop region still forced', w.forced)) if v]
 def END(w, tail, extra=()): return [('log %s' % w.log, w.names()[-len(tail):] == tail), ('ended', w.over), ('left over %s' % left(w), not left(w)), ('bad calls %s' % w.bad[:3], not w.bad), ('one end', sum(str(x).startswith('end') for x in w.names()) == 1)] + list(extra)
 WIN, LOSE, QUIT = ['won', 'end 1'], ['failed', 'end 0'], ['end abandoned']
 ONCE = lambda w, *k: ('windows once %s' % w.names(), all(w.names().count(W[x]) == 1 for x in k))
 def shop(w): w.walk(*OUTER); w.go(4)
+def mark(w): p = w.s[380].pos; return 'off' if not w.s[120].on else next((n for n, q in (('street door', OUTER), ('owner', P['owner']['pos']), ('door from inside', INNER)) if math.dist(p, q) < .1), str(p))
+def AT(w, n): return 'marker: %s, wanted %s' % (mark(w), n), mark(w) == n
 def out(w): w.walk(*INNER); w.go(3); w.walk(*STREET); w.go(1)
 def accept(w): w.go(6); shop(w); w.walk(*OWNER); w.go(6); out(w)
 def station(w): w.walk(*FARP); w.go(4); w.walk(*ENT); w.go(5)
@@ -301,18 +307,18 @@ def fall(w, e): e.pos = [e.pos[0], -75.0, e.pos[2]]; w.flee.pop(e, None); w.go(.
 def late(w, e): e.valid = False; w.go(1); w.die(e)
 def whole(w, how=None): accept(w); station(w); chase(w, how); w.take(); w.go(5); back(w)
 
-w = World(); w.go(6); case('start: hero at the script point %s' % w.names(), [('pos %s' % w.hero.pos, D(w.hero.pos, P['start']['pos']) < .1), ('no window', w.names() == []), ('screen', not w.black), ('shop marker', w.trk == 1)])
-w = World(); w.go(6); shop(w); case('door: inside, one owner', [('inside %s' % w.hero.pos, D(w.hero.pos, MIN) < .1), ('owner', len(w.owners) == 1), ('screen', not w.black)]); w.walk(*OWNER); w.go(6); case('talk: question, accepted, goal %s' % w.names(), [('log', w.names() == [W['QUESTION'], W['ACCEPT']]), ('stage', w.s[444] == 1), ('meter', w.meter == 1), ('shop marker', w.trk == 1)])
-w.go(20); case('   standing at the owner: nothing repeats', [('log', len(w.names()) == 2)]); out(w); case('   out to the street', [('street %s' % w.hero.pos, D(w.hero.pos, STREET) < .1), ('no thieves', not [x for x in w.ents if x.kind != 'nullo'])])
+w = World(); w.go(6); case('start: hero at the script point %s' % w.names(), [('pos %s' % w.hero.pos, D(w.hero.pos, P['start']['pos']) < .1), ('no window', w.names() == []), ('screen', not w.black), ('shop marker', w.trk == 1), AT(w, 'street door')])
+w = World(); w.go(6); shop(w); case('door: inside, one owner', [('inside %s' % w.hero.pos, D(w.hero.pos, MIN) < .1), ('owner', len(w.owners) == 1), ('screen', not w.black), AT(w, 'owner')]); w.walk(*OWNER); w.go(6); case('talk: question, accepted, goal %s' % w.names(), [('log', w.names() == [W['QUESTION'], W['ACCEPT']]), ('stage', w.s[444] == 1), ('meter', w.meter == 1), ('shop marker', w.trk == 1), AT(w, 'door from inside')])
+w.go(20); case('   standing at the owner: nothing repeats', [('log', len(w.names()) == 2)]); out(w); case('   out to the street', [('street %s' % w.hero.pos, D(w.hero.pos, STREET) < .1), ('region released', not w.forced), AT(w, 'off'), ('no thieves', not [x for x in w.ents if x.kind != 'nullo'])])
 w.walk(*FARP); w.go(4); case('60 m from the station: three thieves stand', [('3', len([x for x in w.ents if x.kind != 'nullo']) == 3), ('stand', not w.flee), ('markers', w.trk == 4), ('meter', w.meter == 1)]); w.walk(*ENT); w.go(5); case('at the stairs: they run, window, meter off %s' % w.names(), [('run', len(w.flee) == 3), ('meter', w.meter == 0), ONCE(w, 'SUBWAY')])
-chase(w); case('three down: comics lie there, once', [('item', len(w.items) == 1), ('count', w.s[464] == 3), ('goals %g' % w.gt[12], w.gt[12] == 3), ('markers', w.trk == 2)]); w.take(); w.go(5); back(w); case('whole mission %s' % w.names(), END(w, WIN, [ONCE(w, 'ACCEPT', 'SUBWAY', 'RETURN'), ('one owner', len(w.owners) == 1), ('zone %s' % (w.zone,), w.zone == (2.0, 8.0))]))
+chase(w); case('three down: comics lie there, once', [('item', len(w.items) == 1), ('count', w.s[464] == 3), ('goals %g' % w.gt[12], w.gt[12] == 3), ('markers', w.trk == 2), AT(w, 'off')]); w.take(); w.go(5); w.walk(OUTER[0] - 1.0, 1.0, OUTER[2] + 2.0); w.go(1); case('comics taken: the marker stays on the street door next to it', [AT(w, 'street door')]); back(w); case('whole mission %s' % w.names(), END(w, WIN, [ONCE(w, 'ACCEPT', 'SUBWAY', 'RETURN'), ('one owner', len(w.owners) == 1), ('zone %s' % (w.zone,), w.zone == (2.0, 8.0))]))
 w = World(); w.answers = [0.0, 1.0]; w.go(6); shop(w); w.walk(*OWNER); w.go(20); case('refused: no second question while he stands there', [('log', w.names() == [W['QUESTION']]), ('stage', w.s[444] == 0)]); w.walk(*INNER); w.go(3); shop_out = list(w.hero.pos); w.walk(*STREET); w.go(1); shop(w); w.walk(*OWNER); w.go(6); case('   comes again: asked again, accepted', [('log', w.names().count(W['QUESTION']) == 2), ('stage', w.s[444] == 1), ('out %s' % shop_out, D(shop_out, SHOP) < .1)])
 w = World(); w.go(6); w.walk(SHOP[0] + 60, 1.0, SHOP[2]); w.go(12); case('walks away before the talk: abandoned %s' % w.names(), END(w, QUIT))
 w = World(); accept(w); station(w); w.go(120); case('nobody stops thief 1: he escapes by train %s' % w.names(), END(w, LOSE, [ONCE(w, 'ESCAPED')]))
 w = World(); accept(w); station(w); w.fire(th(w, 0), 'psig(0xfbef83a3)'); w.go(1); q = list(th(w, 0).pos); kill(w, 1); kill(w, 2); w.go(150); case('thief 1 is engaged: no escape', [('running', w.gv[44] == 1 and not w.over), ('stands', not w.flee and th(w, 0).pos == q)]); kill(w, 0); w.take(); w.go(5); back(w); case('   then finished', END(w, WIN))
 w = World(); accept(w); station(w); w.go(4); e = th(w, 2); w.hero.pos = [e.pos[0] + 1, e.pos[1], e.pos[2]]; w.go(.2); case('hero within 3 m of a runner: he turns to fight', [('hit', w.s[548] == 1), ('somebody still runs', 0 < len(w.flee) < 3)])
 w = World(); accept(w); w.block = True; station(w); w.go(200); case('paths do not work: thieves stay, no escape, no hang', [('running', w.gv[44] == 1 and not w.over)]); chase(w); w.take(); w.go(5); back(w); case('   then finished', END(w, WIN))
-for how in (vanish, fall, late): w = World(); whole(w, how); case('thieves 1 and 3: %s, counted once' % how.__name__, END(w, WIN, [('count %g' % w.s[464], w.s[464] == 3), ONCE(w, 'RETURN'), ('comics above the floor %s' % w.items[0].pos, w.items[0].pos[1] > -60), ('one item', len(w.items) == 1)]))
+for how in (vanish, fall, late): w = World(); whole(w, how); case('thieves 1 and 3: %s, counted once' % how.__name__, END(w, WIN, [('count %g' % w.s[464], w.s[464] == 3), ONCE(w, 'RETURN'), ('comics above the floor %s' % w.items[0].pos, w.items[0].pos[1] > -48), ('one item', len(w.items) == 1)]))
 w = World(); accept(w); station(w); [w.die(th(w, i)) for i in range(3)]; w.go(1); [vanish(w, th(w, i)) for i in range(3)]; w.go(8); case('all three fall in one frame: one item', [('1', len(w.items) == 1)]); w.take(); w.go(5); back(w); case('   then finished', END(w, WIN, [ONCE(w, 'RETURN')]))
 w = World(); accept(w); station(w); chase(w); w.items[0].valid = False; w.go(6); back(w); case('the comics vanish: written off', END(w, WIN, [ONCE(w, 'RETURN')]))
 w = World(); accept(w); w.nopunk = True; station(w); w.go(5); case('the thieves cannot be made: comics at the station', [('item', len(w.items) == 1 and w.items[0].pos == list(ENT))]); w.take(); w.go(5); back(w); case('   then finished', END(w, WIN))
@@ -320,9 +326,12 @@ w = World(); accept(w); w.walk(*FARP); w.go(4); [kill(w, i) for i in range(3)]; 
 w = World(); accept(w); w.walk(ENT[0] + 40, 1.0, ENT[2]); w.go(3); w.hero.pos = [ENT[0] + 700, 1.0, ENT[2]]; w.go(30); case('too far from the station: failure with a window %s' % w.names(), END(w, LOSE, [ONCE(w, 'TOO_FAR')]))
 w = World(); w.go(6); w.late = 1e9; w.walk(*OUTER); w.go(30); case('shop never loads: back on the street', [('street', D(w.hero.pos, SHOP) < 1), ('screen', not w.black), ('no owner', not w.owners)]); w.late = 0; w.walk(*STREET); w.go(1); shop(w); w.walk(*OWNER); w.go(6); out(w); station(w); chase(w); w.take(); w.go(5); back(w); case('   next try works', END(w, WIN))
 w = World(); accept(w); w.late = 1e9; w.walk(*ENT); w.go(20); case('H04SE not loaded: nothing is made', [('none', not [x for x in w.ents if x.kind != 'nullo']), ('running', not w.over)]); w.late = 0; w.go(5); chase(w); w.take(); w.go(5); back(w); case('   loaded later', END(w, WIN))
+w = World(); accept(w); w.late = 1e9; w.walk(*FARP); w.go(20); a = len([x for x in w.ents if x.kind != 'nullo']); w.go(20); case('H04SE never loads: the thieves come after 30 s near it', [('not at once', a == 0), ('3', len([x for x in w.ents if x.kind != 'nullo']) == 3)]); w.walk(*ENT); w.go(3); [fall(w, th(w, i)) for i in range(3)]; w.go(6); case('   all fall through: the comics come to the hero', [('item %s' % [i.pos for i in w.items], len(w.items) == 1 and D(w.items[0].pos, w.hero.pos) < .1)]); w.late = 0; w.take(); w.go(5); back(w); case('   then finished', END(w, WIN))
+w = World(); accept(w); station(w); chase(w); w.items[0].pos = [w.items[0].pos[0], -52.0, w.items[0].pos[2]]; w.go(6); back(w); case('the comics under the lowest floor: written off', END(w, WIN, [ONCE(w, 'RETURN')]))
+w = World(); accept(w); station(w); chase(w); w.take(); w.go(5); w.walk(*STREET); w.go(1); shop(w); w.hero.pos = [SHOP[0] + 6.5, 9.7, SHOP[2] - 14.0]; assert inroom(w.hero.pos); w.gv[44] = 3.0; w.go(60); case('mission ends while he hangs under the ceiling: carried to the street', END(w, LOSE))
 w = World(); w.go(6); w.jam = True; w.walk(*OUTER); w.go(75); case('streamer never settles: the screen opens', [('screen', not w.black), ('busy', w.s[436] == 0)])
 w = World(); w.noped = True; whole(w); case('no owner: coming to his place counts', END(w, WIN))
-w = World(); accept(w); station(w); w.walk(*STREET); w.go(1); shop(w); w.walk(*OWNER); w.go(6); case('back in the shop without the comics: nothing happens', [('log', W['RETURN'] not in w.names()), ('running', not w.over)])
+w = World(); accept(w); station(w); w.walk(*STREET); w.go(1); shop(w); w.walk(*OWNER); w.go(6); case('back in the shop without the comics: nothing happens', [AT(w, 'door from inside'), ('log', W['RETURN'] not in w.names()), ('running', not w.over)])
 if '--mutate' in sys.argv:                                                                 # broken listings must be caught by the cases above
     import subprocess, tempfile
     src = open(sys.argv[1], encoding='utf-8').read()

@@ -6,8 +6,9 @@ import os, struct, sys
 sys.path.insert(0, os.path.expanduser('~/.cache/claude-tools/sm3-vm/level/tools'))
 import packx, pack_rebuild
 from hashdict import sh
-# US corpus: the Russian pack has the same size but another sum (3351127b...). Every script it names is in it or in the Russian MEGACITY (vo9_verify.py), so it is used as it is
-SRC = os.path.expanduser('~/.cache/claude-tools/sm3-t11/us/full/packs/BROCK_BEATDOWN.PCPACK')
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from h16lib import ru_path                      # original of the Russian install, sum checked (the US pack has another sound index, record type 52)
+SRC = ru_path('BROCK_BEATDOWN')
 
 
 def build(src, sx, name):
@@ -22,4 +23,4 @@ def build(src, sx, name):
 
 
 if __name__ == '__main__':
-    d = build(open(SRC, 'rb').read(), open(sys.argv[1], 'rb').read(), sys.argv[3]); open(sys.argv[2], 'wb').write(d); print('pack %d B, %d records' % (len(d), len(packx.read_dir(d)[2])))
+    d = build(open(SRC, 'rb').read(), open(sys.argv[1], 'rb').read(), sys.argv[3]); os.path.exists(sys.argv[2]) and os.remove(sys.argv[2]); open(sys.argv[2], 'wb').write(d); print('pack %d B, %d records' % (len(d), len(packx.read_dir(d)[2])))

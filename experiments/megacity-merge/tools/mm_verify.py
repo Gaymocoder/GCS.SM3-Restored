@@ -15,6 +15,7 @@ import argparse
 import contextlib
 import hashlib
 import io
+import math
 import os
 import struct
 import sys
@@ -151,6 +152,11 @@ def main():
         back = all(i in d1.regions[j].neighbours for j in r.neighbours)
         check([d1.regions[j].name for j in r.neighbours] == w['neighbours'] and back and w.get('index', i) == i and
               r.name in [d.name for d in s1.strip(w['strip']).districts], 'region #%d %s: neighbours both ways, district in %s' % (i, r.name, w['strip']))
+        f = struct.unpack_from('<9f', r.raw, 0x28)                    # half axes of the box, rows; yaw turns x towards z
+        yaw = math.radians(w['yaw'])
+        want = [w['half'][k] * u for k, row in enumerate(((math.cos(yaw), 0, math.sin(yaw)), (0, 1, 0), (-math.sin(yaw), 0, math.cos(yaw)))) for u in row]
+        check(max(abs(x - y) for x, y in zip(f, want)) < 1e-3 and max(abs(x - y) for x, y in zip(struct.unpack_from('<3f', r.raw, 0x1C), w['centre'])) < 1e-3,
+              'region #%d %s: box half %s, yaw %g, centre as described' % (i, r.name, w['half'], w['yaw']))
     t0_, t1_ = B.toc_patch.TOC(t0), B.toc_patch.TOC(t1)
     packs = {p['name']: p for m in mods for p in m['packs'] + m['replaced_packs']}
     e0, e1 = {e[1]: e for e in t0_.entries}, {e[1]: e for e in t1_.entries}
