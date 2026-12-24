@@ -21,7 +21,7 @@ def convert_resources(X, selection, tex_mips=None, log=None):
     A = new_pc_apkf(); infos = []
     for key in sel:
         XR = xnames[key]
-        if XR.kind == 'MESH': R = meshconv.convert_mesh(XR); info = {}
+        if XR.kind == 'MESH': R = meshconv.convert_mesh(XR, X); info = {}
         elif XR.kind == 'MAT': R, info = matconv.convert_mat(XR, xnames, have)
         elif XR.kind == 'TEX':
             hdr, chain, info = texconv.convert_tex(XR.pieces[0], XR.pieces[1], XR.name, XR.hash, mips=(tex_mips or {}).get(key))

@@ -12,9 +12,15 @@ import apkf_write as W
 def al(v, a): return (v + a - 1) & ~(a - 1)
 
 def convert_mesh(xres, xapkf=None):
-    """xres: parsed X360 Res (kind MESH, pieces {0: IMG, 1: PHYS}, relocs).  Returns a PC Res."""
+    """xres: parsed X360 Res (kind MESH, pieces {0: IMG, 1: PHYS}, relocs).  xapkf: its X360 APKF, tells the converter the
+    materials (ambient in w of the position, see x360_to_pc_mesh.fix_ambient).  Returns a PC Res."""
     img, phys = xres.pieces[0], xres.pieces[1]
-    nimg, nphys, so = M.convert(img, phys)
+    mats = None
+    if xapkf is not None:
+        size = {r.hash: (struct.unpack_from('>I', r.pieces[0], 8)[0], len(r.pieces[0])) for r in xapkf.res if r.kind == 'MAT'}
+        at = {r.off: r.rhash for r in xres.relocs if r.kind == 'res' and r.rkind == 'MAT'}
+        mats = [size.get(at.get(s['_xrec'] + 0x20)) for s in M.parse(img, phys, True)]
+    nimg, nphys, so = M.convert(img, phys, mats)
     nimg = bytearray(nimg)
     n = len(so)
     xr = {r.off: r for r in xres.relocs}

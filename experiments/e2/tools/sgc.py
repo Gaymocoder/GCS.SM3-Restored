@@ -113,11 +113,11 @@ class CVX:
         assert c[:4] == b'APKF'
         n = struct.unpack_from('<I', c, 0x2C)[0]
         self.ents = [struct.unpack_from('<3I', c, 0x38 + 12 * i) for i in range(n)]
-        k = c.find(b'IMG\0')
+        k = c.find(b'IMG\0', 0x38 + 12 * n)
         assert k > 0
         self.img_size = struct.unpack_from('<I', c, k + 0x10)[0]
         assert self.img_size == sum(e[2] for e in self.ents)
-        self.first = k + 0x1C                 # first hull
+        self.first = (k + 0x18 + 15) & ~15    # first hull: IMG + 0x18, aligned to 16 (fixed 24.12.2026, was k + 0x1C)
         self.hulls = []                       # (record offset, size, nv, ntri)
         p = self.first
         for no, h, sz in self.ents:

@@ -4,7 +4,7 @@
 #   K04I01_w      vo10-x360 build_apkfk + build_interior (i2_room)        old: vo10/v1_icon
 #   M16I01_w      m16i01 build_v1_shell + build_v2 (v2_env)               old: m16i01/v2_env
 #   M20I04_flag   leaf byte +2 |= 0x08 on the 17 boxes of the occluder list   old: vo10/v1_icon
-# usage: ulimit -v 3000000; python3 -I build_rooms_w.py K04I01_w|M16I01_w|M20I04_flag        (one per process)
+# usage: ulimit -v 3000000; python3 -I build_rooms_w.py K04I01_w|M16I01_w|M20I04_flag [OUT]        (one per process)
 import os, sys, struct
 HERE = os.path.dirname(os.path.abspath(__file__)); EX = HERE + '/../../'; what = sys.argv[1]; SM = os.path.expanduser('~/.cache/claude-tools/sm3-exp/')
 if what == 'K04I01_w': sys.path.insert(0, EX + 'vo10-x360/tools')
@@ -12,20 +12,9 @@ elif what == 'M16I01_w': sys.path.insert(0, EX + 'm16i01/tools')
 sys.path.append(HERE); sys.path.append(EX + 't5-colgeom/tools'); sys.path.append(EX + 't4-apkf/tools')
 OLD = {'K04I01_w': 'vo10/v1_icon/K04I01.PCPACK', 'M16I01_w': 'm16i01/v2_env/M16I01.PCPACK', 'M20I04_flag': 'vo10/v1_icon/M20I04.PCPACK'}[what]
 OLD_SHA = {'K04I01_w': '9f75780241f6deaf2ecd975c3341ba6c2135d46b', 'M16I01_w': 'c9dbdaa6314ac394c2945a098984add2afbd7e7e', 'M20I04_flag': '1541f4f6485d34712bbcbd03e17070d5e97d88bb'}[what]
-D = SM + 'q04i01_v7/rooms/' + what + '/'; os.makedirs(D, exist_ok=True); name = what.split('_')[0]
-if what != 'M20I04_flag':
-    # the T4 glue does not name the materials to the mesh converter yet (rooms/t4_ambient.patch): do it here
-    import x360_to_pc, x360_to_pc_mesh as XM
-    MATS = {}; conv, res = XM.convert, x360_to_pc.convert_resources
-    def convert_resources(X, *a, **k):
-        size = {r.hash: (struct.unpack_from('>I', r.pieces[0], 8)[0], len(r.pieces[0])) for r in X.res if r.kind == 'MAT'}
-        for r in X.res:
-            if r.kind != 'MESH': continue
-            at = {q.off: q.rhash for q in r.relocs if q.kind == 'res' and q.rkind == 'MAT'}; img, ph = bytes(r.pieces[0]), bytes(r.pieces[1])
-            try: MATS[hash((img, ph))] = [size.get(at.get(s['_xrec'] + 0x20)) for s in XM.parse(img, ph, True)]
-            except Exception: pass                                                  # a mesh the parser refuses is refused by the converter as well
-        return res(X, *a, **k)
-    x360_to_pc.convert_resources = convert_resources; XM.convert = lambda img, ph, mats=None: conv(img, ph, mats or MATS[hash((bytes(img), bytes(ph)))])
+D = (sys.argv[2] if len(sys.argv) > 2 else SM + 'q04i01_v7/rooms/' + what) + '/'; os.makedirs(D, exist_ok=True); name = what.split('_')[0]
+# the ambient itself: t4-apkf names the materials to x360_to_pc_mesh.convert since 24.12.2026
+import x360_to_pc
 if what == 'K04I01_w':
     import k04lib; k04lib.WORKK = SM + 'q04i01_v7/rooms/work/'; os.makedirs(k04lib.WORKK, exist_ok=True)
     import build_apkfk as AK, apkf_write as W

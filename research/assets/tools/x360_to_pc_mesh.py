@@ -4,7 +4,7 @@
 # resource of its APKF); an APKF writer must rebase them. Material references are kept as in the X360 file
 # (offsets of MAT records in the X360 APKF) and must be remapped when the mesh is placed into a PC APKF.
 # Vertex conversion: DEC3N -> SHORT4N (w = 0), UBYTE4N weights -> SHORT4N (sum forced to 32767), other types copied
-# after the 8-in-32 endian swap; strips with 0xFFFF restart -> one strip with degenerate joins (winding kept).
+# after the 8-in-32 endian swap (24.12.2026: position w 0 -> 255 for sections of the old 196 B materials when `mats` is given, see fix_ambient); strips with 0xFFFF restart -> one strip with degenerate joins (winding kept).
 import sys, os, struct
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from x360mesh import parse, X_DECL
@@ -48,14 +48,25 @@ def join_strips(ix):
             if len(out) % 2: out.append(r[0])
         out += r
     return out
-def convert(img, phys):
+OLD_MAT = (0x99A1E0EC, 196)          # class word (+8) and size of the old X360 material layout
+def fix_ambient(ph, vstart, stride, n, decl):
+    """The PC shader of the class 0x99A1E0EC multiplies the ambient light by w of the position (baked occlusion, 255 = none). The old
+    X360 layout of its materials (196 B) kept the occlusion in a texture and left w = 0 in every vertex, which is black on PC: such a
+    section gets 255. Other classes have w = 0 on PC too (531 of 531 sections compared), so the caller must name the material."""
+    at = [vstart + d[4] + 6 for d in decl if d[2] == 'POSITION' and d[1] == 'SHORT4']
+    if not at or any(ph[a + stride * i] | ph[a + stride * i + 1] for a in at for i in range(n)): return False
+    for a in at:
+        for i in range(n): ph[a + stride * i] = 255
+    return True
+def convert(img, phys, mats=None):
+    """mats: (class, size) of the X360 material of each section, None = unknown; only a section with OLD_MAT gets its ambient fixed."""
     E = '>'
     u = lambda o: struct.unpack_from(E + 'I', img, o)[0]
     secs = parse(img, phys, True)
     n = len(secs)
     # --- build PHYS
     ph = bytearray(); sec_out = []
-    for s in secs:
+    for k, s in enumerate(secs):
         vb = phys[s['vb_off']:s['vb_off'] + s['vb_size']]
         vb = b''.join(vb[i:i + 4][::-1] for i in range(0, len(vb), 4))
         decl = []; stride = 0
@@ -65,6 +76,7 @@ def convert(img, phys):
         for i in range(s['nverts']):
             for off, ty, usage, uidx, poff, t in decl:
                 ph += conv_elem(vb, i * s['stride'] + off, ty, usage)
+        if mats and mats[k] == OLD_MAT: fix_ambient(ph, vstart, stride, s['nverts'], decl)
         ix = join_strips(struct.unpack_from('>%dH' % s['nidx'], phys, s['ib_off']))
         istart = len(ph)
         ph += struct.pack('<%dH' % len(ix), *ix)
