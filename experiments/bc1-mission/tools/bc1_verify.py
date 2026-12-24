@@ -56,7 +56,7 @@ for f in os.listdir(allsx):
 nat = {x for t in txt.values() for x in re.findall(r'BSL +(\w+::[^\n]*?\))$', t, re.M)}; check(not nat - rel, 'all %d natives in reach are called by release scripts %s' % (len(nat), sorted(nat - rel)))
 ct = g(CLS + '(num)'); cl = g('bc1_clean()'); zeroed = {int(x) for x in re.findall(r'\+PSH_NUM        0\.0\n    POP            sdr\(%s, (\d+)\)' % CLS, ct[:ct.index('initialize_hood_mission')])}
 used = {int(x) for x in re.findall(r'sdr\(%s, (\d+)\)' % CLS, '\n'.join(txt[k] for k in txt if 'bc1_' in k[1]))}
-check(used - set(range(528, 616)) - {0, 4, 8, 12, 72} <= zeroed, 'every slot of ours is zeroed in the constructor %s' % sorted(used - zeroed - set(range(528, 616))))
+need = (used | set(range(528, 708, 4))) - {0, 4, 8, 12, 72}; check(need <= zeroed, 'every slot of ours (the array of 22 mercenaries too) is zeroed in the constructor %s' % sorted(need - zeroed))
 check(ct.count('sfr(%s, mission_events(num))' % CLS) == 3 and sum(t.count('mission_events(num))') for t in txt.values()) == 3, 'the mission thread: one start per checkpoint branch, one KIL, nowhere else')
 check('set_invulnerable' not in re.sub(r'\+PSH +sdr\(%s, 492\)\n[^\n]*\n[^\n]*set_invulnerable' % CLS, '', own) and 'freeze_hero' not in own, 'only the Cat is invulnerable; freeze_hero is not used')
 ids = sorted({int(float(x)) for k in txt if k in mine and k[0] == CLS for x in re.findall(r'PSH_NUM +(\d+\.0)\n[^\n]*set_3d_mission_text', txt[k]) + [y for m_ in re.findall(r'PSH_NL +\[([\d., ]+)\]\n[^\n]*dialog_box_3d', txt[k]) for y in m_.split(', ')[:2]]})
@@ -64,7 +64,7 @@ check(ids == ([730, 789, 1397, 1824] if STAND else [730, 789, 1309, 1397, 1824])
 idx = json.load(open(EXP + '/../research/planning/agents/IM/work/pc_res_hashes.json'))['4']
 for e, w in (('ch_sml_v1', 'CITY_SPARTALIGHT'), ('ch_smh_v1', 'CITY_SPARTAHEAVY'), ('marker', 'MEGACITY')): check(w in idx.get('%08x' % sh(e), []), 'entity %s is in %s' % (e, w))
 
-print('== points (static collision boxes; hulls are not tested)')
+print('== points (static collision boxes; the hulls follow below)')
 import cs_floor as CF
 fl = {c: CF.Floors(c) for c in (['L05'] if STAND else ['K08', 'K19,K20,L07', 'K20,K21', 'K20,L08', 'K19'])}
 pts = [('Cat', 'L05', P.STAND['pos']), ('Cat, walks to', 'L05', P.STAND['walk'])] if STAND else [('hero, start', 'K08', P.START['pos'])] + [('patrol 1.%d' % i, 'K08', q) for i, q in enumerate(P.P1)] + [('trail', 'K20,K21', P.TRAIL[0][0]), ('trail', 'K20,L08', P.TRAIL[1][0])] \
@@ -78,6 +78,49 @@ if not STAND:
         k = int(dist(q, p) / .4) + 1; bad += [[round(c, 1) for c in r] for r in ([a + (b - a) * i / k for a, b in zip(q, p)] for i in range(k + 1)) if 220.0 not in [round(t, 1) for t in fl['K19'].floors(r[0], r[2])] or not fl['K19'].free(r[0], r[2], 220.0, .3)]; q = p
     check(not bad, 'the walk of the Cat crosses no box %s' % bad[:4])
     for n_, L in (('first patrol', P.P1), ('second patrol', P.P2), ('roof', [P.CAT['pos'], P.CARRIER] + P.LIGHT + P.HEAVY)): m = min(dist(a, b) for i, a in enumerate(L) for b in L[:i]); check(m >= 1.4, '%s: people at least %.1f m apart' % (n_, m))
+
+# convex hulls (record 20) of the same cells: a person is probed as 9 columns, 0.5 .. 1.8 m above the floor
+from pt7_ground import cell_pack
+sys.path.append(EXP + '/e2/tools'); import sgc
+class CVX(sgc.CVX):                             # sgc.py takes the first hull at IMG + 0x1C; it stands at IMG + 0x18 aligned to 8 (K08, K19, K20 fail there)
+    def __init__(self, c):
+        self.c = c; n, = struct.unpack_from('<I', c, 0x2C); self.hulls = []; p_ = (c.find(b'IMG\0') + 0x18 + 7) & ~7
+        for i in range(n):
+            sz, = struct.unpack_from('<I', c, 0x38 + 12 * i + 8); nt, = struct.unpack_from('<I', c, p_ + 0xC); rem = sz - 0x20 - 0x18 * nt
+            assert rem > 0 and rem % 12 == 0, 'hull at 0x%x: bad size' % p_
+            self.hulls.append((p_, sz, rem // 12, nt)); p_ += sz
+        assert p_ <= len(c)
+def hull_set(cells):
+    H = []
+    for c in cells.split(','):
+        _, _, q_ = packx.load(cell_pack(c)); b_ = rd(cell_pack(c))
+        for h, t, o, s in q_:
+            if t != 20: continue
+            x = CVX(bytes(b_[o:o + s]))
+            for p_, sz_, nv, nt in x.hulls:
+                _, vs, pl = x.hull_geom(p_, nv, nt); H.append((c if h == sh(c) else None, vs, [(n_, k_) for n_, k_ in pl if all(abs(v) < 1e6 for v in (*n_, k_))]))
+    return H
+def in_hull(h, p):
+    _, vs, pl = h
+    if not all(min(v[k] for v in vs) - .01 <= p[k] <= max(v[k] for v in vs) + .01 for k in range(3)): return False
+    m = [sum(v[k] for v in vs) / len(vs) for k in range(3)]
+    for n_, k_ in pl:
+        a, b = sum(n_[k] * p[k] for k in range(3)) - k_, sum(n_[k] * m[k] for k in range(3)) - k_
+        if a * b < 0 and abs(a) > .01: return False
+    return True
+HU = {c: hull_set(c) for c in fl}
+stat = lambda c: [h for h in HU[c] if h[0]]
+for c in HU:
+    v = [q for h in stat(c) for q in h[1]]; print('      %s: %d hulls of the cell, x %.0f..%.0f y %.0f..%.0f z %.0f..%.0f' % (c, len(stat(c)), *[f_(q[k] for q in v) for k in range(3) for f_ in (min, max)]) if v else '      %s: no hulls of the cell' % c)
+hullhit = lambda c, x, y, z: [i for i, h in enumerate(stat(c)) if any(in_hull(h, (x + dx, y + dy, z + dz)) for dx in (-.35, 0, .35) for dz in (-.35, 0, .35) for dy in (-.5, 0, .4, .8))]
+bad = [(w, hullhit(c, *q)) for w, c, q in pts if hullhit(c, *q)]; check(not bad, 'none of the %d points is inside a hull %s' % (len(pts), bad))
+if not STAND:
+    q = P.CAT['pos']; bad = []
+    for p in P.PATH:
+        k = int(dist(q, p) / .4) + 1; bad += [[round(a + (b - a) * i / k, 1) for a, b in zip(q, p)] for i in range(k + 1) if hullhit('K19', *[a + (b - a) * i / k for a, b in zip(q, p)])]; q = p
+    check(not bad, 'the walk of the Cat crosses no hull %s' % bad[:4])
+    near_ = [h for h in stat('K19') if any(330 < v[0] < 380 and 480 < v[2] < 540 and v[1] > 219 for v in h[1])]; print('      K19 hulls on the roof: %d %s' % (len(near_), [[round(f_(v[k] for v in h[1]), 1) for k in range(3) for f_ in (min, max)] for h in near_][:12]))
+    vs = stat('K19')[0][1]; check(in_hull(stat('K19')[0], [sum(v[k] for v in vs) / len(vs) for k in range(3)]), 'control: the middle of a hull is found inside it')
 
 print('== amalga.toc'); T0, T1 = toc_patch.TOC(rd(V.INST + '/amalga.toc')), toc_patch.TOC(rd(d + '/amalga.toc')); mega = rd(d + '/MEGACITY.PCPACK')
 old = {e[1]: e for e in T0.entries}; df = sorted(e[1] for e in T1.entries if e[1] not in old or bytes(e[0]) != bytes(old[e[1]][0]) or e[2] != old[e[1]][2])

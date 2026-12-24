@@ -17,7 +17,7 @@ for _a, _b in (("                elif f == 'terminate_script(num)'", '''        
                ("a.startswith('obj('): s.append(", "a == 'obj(marky)': s.append(self.marky)\n            elif op == 'PSH' and a.startswith('obj('): s.append(")):
     assert _s.count(_a) == 1, _a; _s = _s.replace(_a, _b)
 V = types.ModuleType('vo8_flow'); V.__file__ = _f; exec(compile(_s, _f, 'exec'), V.__dict__)
-M = V.M = '_location_black_cat_1'; DEAD = V.DEAD; DTOR = '#5924526a'; V.STUB = V.STUB | {'camera_reset_to_defaults()', 'breakdown_hood_mission()'}
+M = V.M = '_location_black_cat_1'; DEAD = V.DEAD; DTOR = '#5924526a'; V.STUB = V.STUB | {'camera_reset_to_defaults()', 'breakdown_hood_mission()', 'distance2d(vector3d,vector3d)'}
 V.K.SIZE['location_black_cat_1'] = 4
 CATPOS = P.CAT['pos']
 
@@ -51,6 +51,7 @@ class World(V.World):
         if f == 'malor(vector3d,num)': self.say('malor'); self.hero.pos = list(a[:3]); return []
         return super().call(f, a)
     def stub(self, f, a):
+        if f.startswith('distance2d'): return [math.hypot(a[0] - a[3], a[2] - a[5])]
         if f.startswith('create_entity_at_point'):
             e = V.Ent('cat', a[1:4]); e.valid = not self.player.nocat; self.ents.append(e); self.cat = e; assert 'blackcat' in a[0]; return [e]
         if f.startswith('puppet_goto'): self.moves[a[0]] = (a[1:4], 1.3); return super().stub(f, a)
@@ -114,17 +115,18 @@ def check(src, show=True):
         try: f()
         except (V.Bad, AssertionError, KeyError, TypeError, IndexError) as e: out(n, False, repr(e)[:200])
     def full(name, want, win=None, **kw):
+        box = []
         def f():
             w = play(F, Player(**kw)); x = leftovers(w); end = w.end; d = dtor(w) if w.end is not None else ['no end']
             ok = end == want and w.did('WIN') == bool(want) and w.did('FAIL') == (not want) and not x and not d and (not want or w.rate == 10) and (win is None or logs(w, 'window')[-1:] == [win])
-            out(name, ok, 'end %s at %.0f s, stage %d, texts %s, windows %s, left %s %s' % (end, w.t, w.stg(), logs(w, 'shown'), logs(w, 'window'), x, d)); return w
-        tryit(name, f)
+            box.append(w); out(name, ok, 'end %s at %.0f s, stage %d, texts %s, windows %s, left %s %s' % (end, w.t, w.stg(), logs(w, 'shown'), logs(w, 'window'), x, d)); return w
+        tryit(name, f); return box[0] if box else None
     if show: print('== whole mission')
     full('fair play', 1)
     for k in ('vanish', 'fall', 'webbed', 'quiet'): full('enemies end by: ' + k, 1, kill=k)
     full('the Cat cannot walk (pulled)', 1, stuck=True)
-    full('slow on the roof: she is taken away', 0, '730/1824', pace=14.0)
-    full('slow, and she cannot walk by herself', 0, '730/1824', pace=14.0, stuck=True)
+    full('12 s for each enemy is enough', 1, pace=12.0); full('slow on the roof: she is taken away', 0, '730/1824', pace=20.0)
+    full('slow, and she cannot walk by herself', 0, '730/1824', pace=20.0, stuck=True)
     if show: print('== something never comes')
     full('the streamer never settles', 0, '1397/730', stall=True); full('the Cat is not created', 0, '1397/730', nocat=True)
     for n in (0, 3, 4): full('no mercenary pack in stage %d' % n, 0, '1397/730', nopack=n)
@@ -140,7 +142,25 @@ def check(src, show=True):
     def nocat(p, w):
         if w.stg() == 5 and w.cat: w.cat.valid = False
     def lazy(p, w): return w.stg() == 4 and w.t < 300
-    full('leaves the roof for good', 0, '730/789', trick=leave); full('leaves to 170 m and comes back', 1, trick=warn); full('beats the kidnapper first', 1, trick=carrier, pace=14.0)
+    def fall(p, w):                       # thrown off, lands in the street at the foot of the house, climbs back
+        if w.stg() != 5: return
+        p.q = getattr(p, 'q', w.t); dt = w.t - p.q
+        if 3 < dt < 20: p.step(w, [380.0, 1.0, 510.0], 60.0); return True
+        if dt >= 20 and w.hero.pos[1] < 220: p.step(w, P.ROOF, 25.0); return True
+    def catfall(both):
+        def f(p, w):                      # the roof is unloaded while the hero is in the street
+            if w.stg() == 4 and w.cat and len(w.gang) == 9 and not w.susp and not hasattr(p, 'q'):
+                p.q = 1; w.cat.pos[1] = 0.0
+                if both: w.gang[8].alive = False; w.fire(w.gang[8], DEAD)
+                else: w.gang[8].pos[1] = 0.0
+            return False
+        return f
+    def catlate(p, w):
+        if w.stg() == 5 and w.cat and w.gang[8].alive and w.t > 60 and not hasattr(p, 'q'): p.q = 1; w.gang[8].alive = False; w.fire(w.gang[8], DEAD); w.cat.pos[1] = 0.0
+    w = full('falls to the street by the house, climbs back', 1, trick=fall, pace=8.0); out('  no warning on the way', w is None or '789' not in logs(w, 'shown'))
+    for n_, t_ in (('the Cat falls, hero in the street', catfall(False)), ('the same, the kidnapper is dead', catfall(True)), ('the Cat falls in the fight, no kidnapper', catlate)):
+        w = full(n_, 1, trick=t_, pace=3.0); out('  she is on the roof at the end', w is None or w.cat.pos[1] > 200, w and str(w.cat.pos))
+    full('leaves the roof for good', 0, '730/789', trick=leave); full('leaves to 170 m and comes back', 1, trick=warn); full('beats the kidnapper first', 1, trick=carrier, pace=20.0)
     full('the Cat vanishes on the roof', 0, '1397/730', trick=nocat); full('stays in the street for a long time', 1, trick=lazy)
     if show: print('== hero dies / mission taken down at any moment')
     def moments():
@@ -180,6 +200,8 @@ if __name__ == '__main__':
                      ('no limit for the streamer', cut('bc1_stream()', r'LT_K +200\.0', 'LT_K 99999.0')), ('fallen enemies are waited for', cut('bc1_wait_thugs(num,num)', r'PSH +sdr\(%s, 512\)' % M, 'PSH_NUM -999.0')),
                      ('vanished enemies are waited for', cut('bc1_wait_thugs(num,num)', r'(is_valid\(\)\n +)BF +@Lskip', r'\1POP')), ('the beaten kidnapper goes on', re.sub(r'(@Lfree:\n   \+PSH_NUM +)1\.0', r'\g<1>0.0', src)),
                      ('life bars stay', cut('bc1_clean()', r'   \+BSR +sfr\(\w+, bc1_bars_off\(\)\)\n')),
+                     ('area measured with the height', re.sub(r'\+BSR +sfr\(\w+, distance2d\(vector3d,vector3d\)\)', '+BSL            global::distance3d(vector3d,vector3d)', src)),
+                     ('the fallen Cat is left below', cut('bc1_cat()', r'LT_K +200\.0', 'LT_K -999.0')),
                      ('the Cat is not removed', cut('bc1_clean()', r'   \+PSH +sdr\(%s, 492\)\n   \+BSL +global::destroy_entity\(entity\)\n' % M))):
             got = check(m, False); ok = bool(got); print('  %s  %-46s %s' % ('ok  ' if ok else 'FAIL', n, got[:4]), flush=True); bad += [] if ok else [n]
     print('RESULT: %s' % ('ALL OK' if not bad else '%d FAILED %s' % (len(bad), bad))); sys.exit(bool(bad))

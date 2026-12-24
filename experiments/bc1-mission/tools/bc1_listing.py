@@ -108,7 +108,7 @@ new('bc1_start()', '+BSL global::is_blackscreen()\nLNT\nBF @Ldark\n+PSH_NUM 0.1\
     + HERO + '\nPSH_NL %s\n+BSL entity::set_xz_facing(vector3d)\n+PSH_NUM 1.0\n+BSL global::spiderman_camera_autocorrect(num)\n' % vec(P.START['facing']) + CALL('bc1_zone()')) + '@Lout:\nRET')
 
 # ---- constructor: slots, no parameters and voices, the windows of this mission
-zero = ''.join(SETV(S(o), 0) for o in list(range(492, 528, 4)) + list(range(616, 708, 4)))
+zero = ''.join(SETV(S(o), 0) for o in list(range(492, 528, 4)) + list(range(528, 708, 4)))
 edit(MAIN + '(num)', [('+PSH_STR "voice_CI09"\nPSH_NUM 1.0\n+BSL global::load_voice_pack(str,num)\n+PSH %s\n+BSR %s' % (S(92), F('bc1_params_init(location_black_cat_1)')), zero + SETV(FLOOR, -20)),
     ('PSH_NUM 10.0\n+BSR sfr(goal_tracker, register_stage_num(num))', 'PSH_NUM 7.0\n+BSR sfr(goal_tracker, register_stage_num(num))'), (CALL('my_init_mission()'), None),
     ('+KIL %s\n' % F('mission_events(num)'), '+KIL %s\n' % F('mission_events(num)') + CALL('bc1_cam_off()')),
@@ -163,7 +163,10 @@ new('bc1_cam_off()', '+PSH %s\nBF @Lno\n' % CAMON + SETV(CAMON, 0) + '+PSH_NL [0
 ANIM = lambda name, loop=1: '+PSH %s\nPSH_STR "%s"\nPSH_NUM %.1f\n' % (CAT, name, loop) + CALL('puppet_play_anim(entity,str,num)') + 'SPA -4\n'
 GOTO = CALL('puppet_goto_complex(entity,vector3d,num,num,num,num,num)') + 'SPA -4\n'
 place = P.STAND if STAND else P.CAT
-new('bc1_cat()', '+PSH %s\nBF @Lmake\n+PSH %s\n+BSL entity::is_valid()\nBF @Lmake\n+BRA @Lend\n@Lmake:\n+PSH_STR "characters\\\\ch_blackcat\\\\ch_blackcat"\nPSH_NL %s\nPSH_NL %s\n' % (CAT, CAT, vec(place['pos']), vec(place['facing'])) + CALL('create_entity_at_point_facing(str,vector3d,vector3d)') + 'POP %s\n+WF\n+PSH %s\n+BSL entity::is_valid()\nBF @Lend\n' % (CAT, CAT)
+# fell off the roof (the collision of K19 was away, or she was pushed): back to her place
+LOW = lambda who, lab: who + POS + '+BSL vector3d::y()\nLT_K 200.0\nBF %s\n' % lab
+BACK = LOW('+PSH %s\n' % CAT, '@Lend') + '+PSH %s\nPSH_NL %s\n+BSL entity::set_rel_position(vector3d)\n+WF\n' % (CAT, vec(P.CAT['pos'])) + ANIM('Ped_F_Cower')
+new('bc1_cat()', '+PSH %s\nBF @Lmake\n+PSH %s\n+BSL entity::is_valid()\nBF @Lmake\n%s+BRA @Lend\n@Lmake:\n+PSH_STR "characters\\\\ch_blackcat\\\\ch_blackcat"\nPSH_NL %s\nPSH_NL %s\n' % (CAT, CAT, '' if STAND else BACK, vec(place['pos']), vec(place['facing'])) + CALL('create_entity_at_point_facing(str,vector3d,vector3d)') + 'POP %s\n+WF\n+PSH %s\n+BSL entity::is_valid()\nBF @Lend\n' % (CAT, CAT)
     + '+PSH %s\nPSH_NUM 1.0\n+BSL entity::set_invulnerable(num)\n+PSH %s\nPSH_STR "biped_layer"\nPSH_STR "default_allow_nonpath_goto"\nPSH_NUM 1.0\n+BSL entity::set_inode_param_int(str,str,num)\n' % (CAT, CAT) + ('' if STAND else ANIM('Ped_F_Cower')) + '@Lend:\nRET')
 LEFT = OKENT('+PSH %s\n' % CAT, '@Lgone')
 # the walk to the stair house: 0 = go on, STOP or the end of the mission break it
@@ -176,12 +179,13 @@ new('bc1_leg(vector3d,num)', CHECK + go('+PSH %s\n' % CAT, -20) + go(fixed(CARR)
     + '+BRA @Lloop\n@Lpull:\n+PSH %s\nPSH.12 sp(-20)\nPSH_NUM 2.0\n+BSL entity::wait_translate_abs(vector3d,num)\n' % CAT + TAIL + 'RETS -16', parms=16)
 dist = lambda a, b: sum((x - y) ** 2 for x, y in zip(a, b)) ** .5
 walk = '+PSH_NUM %.1f\n' % P.LEAD + CALL('bc1_rest(num)'); q = P.CAT['pos']
+LEG = '+PSH %s\nLNT\nBF @L{0}\n+PSH %s\nLNT\nBF @L{0}\n' % (WARN, STOP)      # not over the warning of bc1_area
 for i, p in enumerate(P.PATH):
-    walk += '+PSH_NL %s\nPSH_NUM %.1f\n' % (vec(p), round(dist(q, p) / P.PACE + 4, 1)) + CALL('bc1_leg(vector3d,num)'); q = p
+    walk += GUARD % '@Lend' + LEG.format('a%d' % i) + text(1824) + '@La%d:\n' % i + '+PSH_NL %s\nPSH_NUM %.1f\n' % (vec(p), round(dist(q, p) / P.PACE + 4, 1)) + CALL('bc1_leg(vector3d,num)') + GUARD % '@Lend' + '+PSH %s\nLNT\nBF @Lb%d\n' % (WARN, i) + OFF + '@Lb%d:\n' % i; q = p
     if i < len(P.PATH) - 1: walk += '+PSH_NUM %.1f\n' % P.REST + CALL('bc1_rest(num)')
 new('bc1_walk()', walk + GUARD % '@Lend' + '+PSH %s\nLNT\nBF @Lend\n' % STOP + SETV(LOST, 1) + '+PSH_NUM 3.0\nPOP gv(44, 0)\n@Lend:\nRET')
 # the hero leaves: a warning at 150 m from the roof, the end at 200 m
-FAR = HERO + '\n' + POS + 'PSH_NL %s\n' % vec(P.ROOF) + DIST
+FAR = HERO + '\n' + POS + 'PSH_NL %s\n' % vec(P.ROOF) + CALL('distance2d(vector3d,vector3d)')      # on the map only: the roof is 220 m above the street
 new('bc1_area()', '@Lloop:\n' + GUARD % '@Lend' + FAR + 'GT_K 200.0\nBF @Lin\n' + SETV(LOST, 2) + '+PSH_NUM 3.0\nPOP gv(44, 0)\n+BRA @Lend\n@Lin:\n' + FAR + 'GT_K 150.0\nBF @Lback\n+PSH %s\nLNT\nBF @Lnext\n' % WARN + SETV(WARN, 1) + text(789) + '+BRA @Lnext\n@Lback:\n+PSH %s\nBF @Lnext\n' % WARN + SETV(WARN, 0) + OFF
     + '@Lnext:\n' + WAITS(.5) + '+BRA @Lloop\n@Lend:\nRET')
 new('bc1_on_roof()', '@Lloop:\n' + GUARD % '@Lend' + HERO + '\n' + POS + '+BSL vector3d::y()\nGT_K 217.0\nBF @Lno\n' + FAR + 'GT_K 35.0\nBF @Lend\n@Lno:\n' + WAITS(.1) + '+BRA @Lloop\n@Lend:\nRET')
@@ -199,11 +203,11 @@ else:
     code += stage(1) + MARK(P.TRAIL[0][0]) + NEAR(*P.TRAIL[0]) + stage(2) + MARK(P.TRAIL[1][0]) + NEAR(*P.TRAIL[1])
     code += stage(3) + MARK(P.P2C) + NEAR(P.P2C, 60) + ''.join(SPAWN(N1 + i, p, i > 2) for i, p in enumerate(P.P2)) + GUARD % '@Lend' + say(1397) + KILLED(N1, N2)
     code += stage(4) + CALL('bc1_mark_off()') + CALL('bc1_cat()') + SPAWN(CARR, P.CARRIER, 0) + GUARD % '@Lend' + SETV(FLOOR, 200)
-    code += OKENT(fixed(CARR), '@Lnoman') + fixed(CARR) + 'PSH_NUM 0.0\n+BSL entity::set_detectable(num)\n' + fixed(CARR) + CALL('puppet_start(entity)') + 'SPA -4\n@Lnoman:\n'
+    code += OKENT(fixed(CARR), '@Lnoman') + fixed(CARR) + CALL('puppet_start(entity)') + 'SPA -4\n@Lnoman:\n'
     code += CALL('bc1_cam_on()') + CALL('bc1_cam_off()') + '+PSH_NL [1309.0, 1824.0, 1.0, 0.0]\n' + CALL('dialog_box_3d(num,num,num,num)') + MARK(P.CAT['pos']) + NEAR(P.ROOF, 90)
-    code += CALL('bc1_cat()') + ''.join(SPAWN(R0 + i, p, i >= len(P.LIGHT)) for i, p in enumerate(P.LIGHT + P.HEAVY)) + CALL('bc1_on_roof()')
-    code += stage(5) + BST('bc1_walk()') + BST('bc1_area()') + say(1309) + KILLED(R0, R1) + GUARD % '@Lend' + SETV(STOP, 1) + OKENT(fixed(CARR), '@Lalone') + fixed(CARR) + CALL('puppet_stop(entity)') + fixed(CARR) + 'PSH_NUM 1.0\n+BSL entity::set_detectable(num)\n' + KILLED(CARR, CARR + 1) + '@Lalone:\n'
-    code += stage(6) + LEFT + ANIM('Ped_F_Hurt_Knee_Ground') + CATP + CALL('bc1_mark(vector3d)') + '@Lcome:\n' + GUARD % '@Lend' + LEFT + HERO + '\n' + POS + CATP + DIST + 'GT_K 3.5\nBF @Lcame\n' + WAITS(.1) + '+BRA @Lcome\n@Lcame:\n' + CALL('bc1_mark_off()') + ANIM('Ped_F_Talk_Mellow_A') + WAITS(4) + GUARD % '@Lend'
+    code += CALL('bc1_cat()') + OKENT(fixed(CARR), '@Lup') + LOW(fixed(CARR), '@Lup') + fixed(CARR) + 'PSH_NL %s\n+BSL entity::set_rel_position(vector3d)\n@Lup:\n' % vec(P.CARRIER) + ''.join(SPAWN(R0 + i, p, i >= len(P.LIGHT)) for i, p in enumerate(P.LIGHT + P.HEAVY)) + CALL('bc1_on_roof()')
+    code += stage(5) + BST('bc1_walk()') + BST('bc1_area()') + say(1309) + KILLED(R0, R1) + GUARD % '@Lend' + SETV(STOP, 1) + OKENT(fixed(CARR), '@Lalone') + fixed(CARR) + CALL('puppet_stop(entity)') + KILLED(CARR, CARR + 1) + '@Lalone:\n'
+    code += stage(6) + LEFT + CALL('bc1_cat()') + ANIM('Ped_F_Hurt_Knee_Ground') + CATP + CALL('bc1_mark(vector3d)') + '@Lcome:\n' + GUARD % '@Lend' + LEFT + HERO + '\n' + POS + CATP + DIST + 'GT_K 3.5\nBF @Lcame\n' + WAITS(.1) + '+BRA @Lcome\n@Lcame:\n' + CALL('bc1_mark_off()') + ANIM('Ped_F_Talk_Mellow_A') + WAITS(4) + GUARD % '@Lend'
     code += OFF + '+PSH %s\nPSH_NUM 0.0\n+BSR sfr(goal_tracker, set_multi_stage(num))\n+PSH_NUM 2.0\nPOP gv(44, 0)\n+BRA @Lend\n@Lgone:\n' % S(72) + GUARD % '@Lend' + '+PSH_NUM 3.0\nPOP gv(44, 0)\n@Lend:\nRETS -4'
 body('mission_events(num)', code)
 
