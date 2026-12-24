@@ -10,10 +10,11 @@ PT5 = sxasm dis of the release PRETTY_THEFT_5_LOST (source of the transplanted b
   T  windows: debug strings -> ids of the PC table (texts.json), windows without a line are left out
   M  marker on the curator until the talk
   W  win window: body of release PRETTY_THEFT_5_LOST (rating texts 609-611 / 618-620) + the hero points call of the original; the
-     health bonus is left out, as in the release. After it pt7_hint(): the two lines about the next mission, in a window titled HINT
+     health bonus is left out, as in the release. After it pt7_hint(): the two lines about the next mission, one window
+     each: the engine puts every added text one row lower than the last one, so a text that wraps is overprinted by the next
   E  end: the win does not wait until the hero walks 60 m away; the props go behind a short fade (flag read by ai_wait_go_away), every
      wait for them ends after 5 s; hero death (spidey_dead of PT5) = failure, health restored in the destructor; the district for the
-     rating is read again after the teleport  R  csi_manager: #b14c1587, #3bd33e16, csi_tutorial() of the release"""
+     rating is read from the museum point before the win window: the start lies in M18, which has no rating zone  R  csi_manager: #b14c1587, #3bd33e16, csi_tutorial() of the release"""
 import json, re, sys
 MAIN = '_pretty_theft_7_museum'
 A = sys.argv
@@ -213,7 +214,8 @@ edit(MAIN + '(num)', [
     ('   +PSH_NUM        0.0\n    POP            %s\n' % S(188), ''.join('   +PSH_NUM        0.0\n    POP            %s\n' % x for x in (S(188), GONE, DIED)) + '   +PSH_NUM        1.0\n    POP            %s\n' % DARK),
     ('@L00ce:\n', '@L00ce:\n   +PSH_NUM        0.0\n    POP            %s\n' % DARK),
     ('   +BSR            %s\n' % F('set_hood_functions()'), '   +BSR            %s\n   +BSL            global::hero()\n    PSH            psig(0x61e2ac73)\n    SCO            lsig_sfr(%s, spidey_dead())\n    SPA            -4\n' % (F('set_hood_functions()'), MAIN)),
-    (WIN, '   +BSR            %s\n   +BSR            %s\n   +BSR            %s\n   +PSH_NUM        1.0\n   +BSL            global::terminate_script(num)\n' % (F('hood_mission_success()'), F('pt7_hint()'), F('pt7_props_away()')))])
+    (WIN, ''.join('   +PSH            %s\n    PSH.12         popo(116)\n   %s\n    POP            gv(%d, 0)\n' % (S(128), c, g) for c, g in (('+BSR            ' + F('get_neighborhood(vector3d)'), 608), ('+BSL            global::get_zone(vector3d)', 612)))
+     + '   +BSR            %s\n   +BSR            %s\n   +BSR            %s\n   +PSH_NUM        1.0\n   +BSL            global::terminate_script(num)\n' % (F('hood_mission_success()'), F('pt7_hint()'), F('pt7_props_away()')))])
 edit('ai_wait_go_away(entity)', [('    PSH_IM         pair(-8, 28)\n    LNT\n@L0066:\n', '    PSH_IM         pair(-8, 28)\n    LNT\n@L0066:\n    BF2            @Lgone\n    POP\n    PSH            %s\n    LNT\n@Lgone:\n' % GONE)], 'entity_utility_main')
 s, e = span(T, MAIN, 'wait_until_props_are_removed()'); h = T[s:e].split('\n', 1)[0]; assert h.count('flags=0x9') == 1
 T = T[:s] + h.replace('flags=0x9', 'flags=0xd') + '''
@@ -235,9 +237,9 @@ T = T[:s] + h.replace('flags=0x9', 'flags=0xd') + '''
     RETS           -4
 ''' % S(52) + T[e:]
 ht, hl = texts['hint']['title'], texts['hint']['lines']; assert len(hl) == 2
-add_func(MAIN, '.func new pt7_hint() parms=0 flags=0x9\n   +BSL            global::clear_3d_dialog_text()\n   +PSH_NUM        %.1f\n   +BSL            global::set_3d_dialog_title(num)\n' % ht
-         + ''.join('   +PSH_NUM        %.1f\n    PSH_NUM        1.0\n   +BSL            global::add_3d_dialog_text(num)\n' % x for x in hl)
-         + '   +PSH_NL         [1.0, 0.0, 1.0]\n   +BSL            global::bring_up_3d_dialog(num,num,num)\n    SPA            -4\n    RET')
+add_func(MAIN, '.func new pt7_hint() parms=0 flags=0x9\n' + ''.join('   +BSL            global::clear_3d_dialog_text()\n   +PSH_NUM        %.1f\n   +BSL            global::set_3d_dialog_title(num)\n' % ht
+         + '   +PSH_NUM        %.1f\n    PSH_NUM        1.0\n   +BSL            global::add_3d_dialog_text(num)\n' % x
+         + '   +PSH_NL         [1.0, 0.0, 1.0]\n   +BSL            global::bring_up_3d_dialog(num,num,num)\n    SPA            -4\n' for x in hl) + '    RET')
 add_func(MAIN, '''.func new pt7_props_away() parms=0 flags=0x9
    +PSH_NUM        1.0
     POP            %s

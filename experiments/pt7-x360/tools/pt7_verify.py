@@ -46,6 +46,17 @@ check('setup_mission_instance_parameters' not in allb and ''.join(B[(CLS, 'hood_
       'no parameter native; the win path adds hero points to gv(3092, 0)')
 upd = '\n'.join(B[('csi_manager', 'update_csi()')]); check('set_save_tracking' not in upd and upd.count('tallystat::assign(num)') == 1, 'update_csi: the rating is capped with tallystat::assign(num)')
 ct = B[(CLS, CLS + '(num)')]; check(sum('wait_until_props_are_removed()' in l for l in ct) == 1 and sum('spidey_dead()' in l for l in ct) == 1, 'constructor: only the abandon branch waits for the props directly; hero death is watched')
+ct1 = ' '.join(re.sub(r'\s+', ' ', re.sub(r'\s;.*', '', l)).strip(' +') for l in ct)
+check(re.search(r'PSH sdr\(%s, 128\) PSH\.12 popo\(116\) BSL global::get_zone\(vector3d\) POP gv\(612, 0\) BSR sfr\(%s, hood_mission_success\(\)\)' % (CLS, CLS), ct1), 'rating zone is read from the museum point (N05 = zone 7) right before the win window')
+two = []                                      # the engine puts text n at row n and does not count wrapped rows
+for k, v in B.items():
+    n = 0
+    for l in v:
+        if re.search(r'clear_3d_dialog_text|bring_up_3d_dialog\(|\bBRA |\bRETS? ?', l): n = 0
+        elif re.search(r'BSL +global::add_3d_dialog_text', l):
+            n += 1
+            if n == 2: two.append(k)
+check(not two and ''.join(B[(CLS, '#%08x' % sh('pt7_hint()'))]).count('bring_up_3d_dialog(') == 2, 'no window gets two texts in a row; the hint is two windows %s' % two)
 nets = pickle.load(open(C + '/sm3-x360/work/pc_nets.pkl', 'rb')); nets.update({k: {'net': v} for k, v in FIX.items()})
 p, corp, bad, unknown = conflicts(rec[13], nets)
 _, c2, bad5, _ = conflicts(rd(R + '/pt5.sx'), nets)
