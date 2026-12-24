@@ -147,15 +147,33 @@ SHELL = [('E', (684.81, 5.0, -270.34), (.1, 5.0, 10.0)), ('S', (674.91, 5.0, -28
          ('roof', (674.91, 8.77, -270.34), (10.0, 1.23, 10.0)), ('floor', (674.91, -0.31, -270.34), (10.0, .31, 10.0)), ('door', (683.75, 2.75, -279.2), (1.75, 2.75, .1))]
 
 
+# The city cell must come from the Russian install, not from the US corpus (packx): the US K04 keeps the news stand script S_STAND_NEWS in MEGACITY, the Russian one in K04 itself.
+# With the US K04 over the Russian MEGACITY the script is nowhere and the game dies at 7BFEB7 as soon as the cell loads (run of 24.12.2026).
+K04_RU, K04_SHA = OUTK + 'ru/K04.PCPACK', '829afe79adea88a0988367d3a5796ab892ccd69f'
+
+
+def k04_original():
+    b = open(K04_RU, 'rb').read(); assert sha(b) == K04_SHA, 'not the Russian K04'
+    return b
+
+
+def scripts_found(pack, name, mega):
+    """every entity script (type 13) named by the units of the pack lies in the pack or in the MEGACITY of the install; returns the names"""
+    R = packx._m.read_dir(pack)[2]; r = next(pack[o:o + s] for h, t, o, s in R if (t, h) == (9, sh(name.lower()))); have = {h for h, t, o, s in list(R) + list(packx._m.read_dir(mega)[2]) if t == 13}
+    known = have | {h for h, t, o, s in packx._m.read_dir(open(packx.pc_path('MEGACITY'), 'rb').read())[2] if t == 13}; W = struct.unpack_from('<%dI' % (len(r) // 4), r)
+    used = {a for a, b in zip(W, W[1:]) if b == 13 and a in known}; assert used <= have, (name, 'scripts not found', [hex(a) for a in used - have])
+    return sorted(hashdict.name(a) or hex(a) for a in used)
+
+
 def city(log):
     """K04: the solid box over the shop -> thin walls with the same outer faces, roof, floor + a plug in the corner doorway; the porch box that enters the room goes too"""
-    d, h, m = T5T.load(packx.pc_path('K04')); assert h == sh('k04'); find = lambda c, L: [i for i, r in enumerate(m.leaves) if all(abs(a - b) < .02 for a, b in zip((*T5.leaf_obb(r)[0], *T5.leaf_obb(r)[2]), (*c, *L)))]
+    d, h, m = T5T.load(K04_RU); assert h == sh('k04'); find = lambda c, L: [i for i, r in enumerate(m.leaves) if all(abs(a - b) < .02 for a, b in zip((*T5.leaf_obb(r)[0], *T5.leaf_obb(r)[2]), (*c, *L)))]
     big, = find((674.91, 5.0, -270.34), (10.0, 5.0, 10.0)); log('K04 removed: ' + T5T.describe(m, big)); old = m.leaves[big]; m.remove_box(big)
     porch, = find((672.41, 2.5, -277.84), (2.5, 2.5, 2.5)); log('K04 removed: ' + T5T.describe(m, porch)); m.remove_box(porch)
     for name, c, L in SHELL:
         i = m.add_box(c, L, yaw=-45 if name == 'door' else None, name='vo10_shop_' + name.lower(), faces=old[0x20:0x26], flags2=old[2], flags3=old[3]); log('K04 added %-5s: %s' % (name, T5T.describe(m, i)))
     rec = m.write(); assert T5.Model.parse(rec).write() == rec; new = T5T.pack_rebuild.rebuild(d, {(46, h): rec})
-    a, b = records(packx.pc_path('K04'))[2], {(t, k): bytes(new[o:o + s]) for k, t, o, s in packx._m.read_dir(new)[2]}
+    k04_original(); a, b = records(K04_RU)[2], {(t, k): bytes(new[o:o + s]) for k, t, o, s in packx._m.read_dir(new)[2]}
     assert {k for k in a if a[k] != b[k]} == {(46, h)} and set(a) == set(b); log('K04.PCPACK %d -> %d B, only record 46 differs' % (len(d), len(new)))
     return new, rec
 
@@ -186,18 +204,21 @@ WHAT = {'i1_noens': ('только оболочка: стены, пол, кол�
 
 def main():
     log = print; art = apkf(log); k04, crec = city(log); X = records(SRC)[2]; room = sgc_conv.convert(X[(46, H)])[0]; x, y, z = BR.TP
-    assert not solid(records(packx.pc_path('K04'))[2][(46, sh('k04'))], (0, 0, 0)) and solid(records(packx.pc_path('K04'))[2][(46, sh('k04'))], (x, 2, z)) == 1
+    assert not solid(records(K04_RU)[2][(46, sh('k04'))], (0, 0, 0)) and solid(records(K04_RU)[2][(46, sh('k04'))], (x, 2, z)) == 1
     for q in ((x, 1, z), (x, 2, z), (672, 1.5, -278), (682.5, 1.5, -278), (674, 3, -264)): assert not solid(crec, q), q
     for q in ((x, 1, z), (x, 2, z)): assert not solid(room, q), q
     for q in ((674, 3, -280.3), (684.8, 3, -270), (665, 3, -270), (674, 3, -260.4), (674, 9, -270), (683.75, 2, -279.2)): assert solid(crec, q), q
     log('the teleport point and four more room points are free in both collisions; the shell is closed')
     packs = {n['name']: open(os.path.expanduser(n['file']), 'rb').read() for n in NB['packs']}; first = pack('i2_room', art, log)[1][(9, H)]
     mega0, toc0 = F.load_originals(); assert sha(mega0) == BR.ORIG_SHA['MEGACITY.PCPACK'] and sha(toc0) == BR.ORIG_SHA['amalga.toc']
+    log('entity scripts of K04, all found: %s' % scripts_found(k04, 'K04', mega0))
+    try: scripts_found(open(packx.pc_path('K04'), 'rb').read(), 'K04', mega0); raise SystemExit('the script check misses the US K04')
+    except AssertionError as e: log('control, the US K04 is rejected: %s' % e)
     fl = sgc.floor_under(sgc.SGC(room), None, x, 3.0, z); assert abs(fl[0][0] - BR.FLOOR_Y) < .02, fl; log('floor under the teleport point: %.2f' % fl[0][0])
     regs = [(r['name'].lower(), dict(r, ens={(t, k): bytes(packs[r['name']][o:o + s]) for k, t, o, s in packx._m.read_dir(packs[r['name']])[2]}[(9, sh(r['name'].lower()))])) for r in NB['regions']] + [('vo10', dict(REGION, ens=first))]
     mega, toc, L = BR.teleport_script(MB.edit_graph(mega0, regs, log), toc0, log); shared = None
     for v in ('i1_noens', 'i2_room', 'i3_door'):
-        b, rec, kept = pack(v, art, log); verify(v, b, rec, kept); D = OUTK + 'interior/' + v; os.makedirs(D, exist_ok=True)
+        b, rec, kept = pack(v, art, log); verify(v, b, rec, kept); scripts_found(b, 'K04I01', mega0) if (9, H) in {(t, k) for k, t, o, s in packx._m.read_dir(b)[2]} else None; D = OUTK + 'interior/' + v; os.makedirs(D, exist_ok=True)
         t = toc_patch.TOC(BR.toc_with_entry(toc, len(mega), len(b), log)); t.set_size('K04', len(k04))
         for n in NB['packs']: e = t.add_pack(n['name'], len(packs[n['name']]), [], template=n['template']); e[2] = [sh(n['parent'])]
         t.entries.sort(key=lambda e: struct.unpack_from('<II', e[0], 0))
