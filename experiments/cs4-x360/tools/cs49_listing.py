@@ -157,8 +157,11 @@ new('br_goto(num,num)', OK(I, '@Lend') + THUG(I) + '+BSL entity::is_alive()\nBF 
     + THUG(I) + 'PSH sp(-12)\nPAE 12\nPSH.12 %s\nPSH sp(-20)\nPSH_NL [1.0, 1.0, 1.0, 0.0]\n' % PT + GOTO + '@Lend:\nRETS -8', 8)
 go = lambda pt, speed: '+PSH_NL [%.1f, %.1f]\n' % (pt, speed) + CALL('br_goto(num,num)')
 LOW = '%.1f' % par['low']             # below this height an enemy fell out of the world
+# cs9: the pit under the grating of the engine room (run of 24.12.2026: two enemies fell in and the marker showed them there): 2 s below 'pit' -> back to the place he started from
+RISE = '' if 'pit' not in par else THUG(I) + '+BSL entity::get_abs_position()\n+BSL vector3d::y()\nLT_K %.1f\nBF @Lup\n+' % par['pit'] + at(TFAR, I) + 'PSH_NUM 0.1\nADD\n' + put(TFAR, I) + '+' + at(TFAR, I) + 'GT_K 2.0\nBF @Lkept\n+PSH_NUM 0.0\n' + put(TFAR, I) \
+    + THUG(I) + at(HOMEP, I, 3) + '+BSL entity::set_rel_position(vector3d)\n+BRA @Lkept\n@Lup:\n+PSH_NUM 0.0\n' + put(TFAR, I) + '@Lkept:\n'
 new('br_scan()', SETV(ALIVE, 0) + FOR('t', I, CNT, '+' + at(TST, I) + 'EQ_K 1.0\nBF @Ltn\n+' + at(TFLAG, I) + 'LNT\nBF @Ldead\n' + OK(I, '@Ldead') + THUG(I) + '+BSL entity::is_alive()\nBF @Ldead\n'
-    + THUG(I) + '+BSL entity::get_abs_position()\n+BSL vector3d::y()\nGT_K ' + LOW + '\nBF @Ldead\n' + THUG(I) + '+BSL entity::get_abs_position()\n' + put(TPOS, I, 3) + '+PSH %s\nINC\nPOP %s\n+BRA @Ltn\n@Ldead:\n+PSH_NUM 2.0\n' % (ALIVE, ALIVE) + put(TST, I)) + 'RET')
+    + THUG(I) + '+BSL entity::get_abs_position()\n+BSL vector3d::y()\nGT_K ' + LOW + '\nBF @Ldead\n' + RISE + THUG(I) + '+BSL entity::get_abs_position()\n' + put(TPOS, I, 3) + '+PSH %s\nINC\nPOP %s\n+BRA @Ltn\n@Ldead:\n+PSH_NUM 2.0\n' % (ALIVE, ALIVE) + put(TST, I)) + 'RET')
 new('br_free()', OK(I, '@Lend') + '+PSH_NUM 1.0\n' + put(TFREE, I) + THUG(I) + CALL('puppet_stop(entity)') + '@Lend:\nRET')
 # walkers: the hero within 15 m (the radius of give_me_hero_trigger) or the point reached -> they fight; no progress for 25 s counts as reached
 new('br_walk()', FOR('w', I, CNT, '+' + at(TST, I) + 'EQ_K 1.0\nBF @Lwn\n+' + at(TFREE, I) + 'LNT\nBF @Lwn\n' + OK(I, '@Lwn') + '+' + at(TWT, I) + 'PSH_NUM 0.1\nADD\n' + put(TWT, I)

@@ -324,7 +324,7 @@ class Player:
     def step(self, w, to, v=30.0):
         d = math.dist(w.hero.pos, to); k = 1 if d < v / 10 else v / 10 / d; w.hero.pos = [a + (b - a) * k for a, b in zip(w.hero.pos, to)]; return d < 2
     def fight(self, w, only=None, v=30.0):
-        foes = [e for e in w.gang if e.valid and e.alive and e.pos[1] > par['low'] and not e.beaten]
+        foes = [e for e in w.gang if e.valid and e.alive and e.pos[1] > par.get('pit', par['low']) and not e.beaten]
         if self.first and len(w.gang) > 21: foes = [e for e in foes if e.hpmax > 200] or foes
         else: foes = [e for e in foes if e.hpmax <= 200] or foes
         if not foes: return False
@@ -337,6 +337,9 @@ class Player:
         elif k == 'vanish': e.valid = False
         elif k == 'fall': e.pos[1] = -100; e.goal = None
         elif k == 'quiet': e.alive = False
+        elif k == 'pit':                       # the first blow throws him into the pit of the engine room, out of reach; the next one after his return beats him
+            if getattr(e, 'fell', 0): e.alive = False; w.fire(e, DEAD)
+            else: e.fell = 1; e.pos[1] = -58.5
         return True
     def __call__(self, w):
         if w.black or not w.stage or w.held: return
@@ -413,7 +416,7 @@ def fulls(F, out, quick=False):
     ways = [('plain', {}), ('enemies vanish without DESTROYED', dict(kill='vanish')), ('enemies fall through the floor', dict(kill='fall')), ('enemies webbed, HP left, DESTROYED sent', dict(kill='webbed')), ('enemies dead without DESTROYED', dict(kill='quiet')),
             ('nobody can walk or fly', dict(stuck=True)), ('the timer widget does not count', dict(notimer=True)), ('no enemy could be made', dict(nobody=True))]
     if CS4: ways += [('the owner is shot 3 s after the enemies turn to him', dict(mercy=3)), ('shot at once, the pickup of the engine never works', dict(mercy=.1, grab=None)), ('no helicopter', dict(noheli=True)), ('no cars', dict(nocar=True)), ('owner shot, one frame of black for the timer', dict(mercy=3, notimer=True))]
-    else: ways += [('the Hammer first', dict(first=True))]
+    else: ways += [('the Hammer first', dict(first=True)), ('everybody falls into the pit once, nobody goes down', dict(kill='pit'))]
     want = [0, 1, 2, 3] if CS4 else [0, 1, 2, 3, 4, 5]
     for name, kw in ways[:3] + ways[-3:] if quick else ways:
         w = play(F, Player(**kw)); x = leftovers(w); ok = w.end == 1 and w.did('WIN') and not x and w.stage == want and w.rate == 7 and w.gv[44] == 2 and w.score == ((8.0, 8.0) if CS4 else (1.0, 1.0))
@@ -484,6 +487,7 @@ if __name__ == '__main__':
                 ('timer stays', cut('br_timer_off()', r'   \+BSR +sfr\(local_timer, hide_timer\(\)\)\n', '    POP\n')), ('destructor leaves the screen black', cut(DTOR, r'   \+BSL +global::blackscreen_off\(num\)\n', '    POP\n'))]
         t = fun('show_score()'); q = t.replace('    POP\n    PSH            gv(44, 0)\n    EQ_K           1.0\n@Lrunning', '    POP\n    PSH_NUM        1.0\n@Lrunning'); assert q != t; muts += [('show_score as on X360', src.replace(t, q))]
         muts += [('ai_wait_go_away as on X360', src.replace('    BF2            @Lgone\n    POP\n    PSH            sdr(%s, %d)\n    LNT\n@Lgone:\n' % (M, SL['CLEAN']), ''))]; assert muts[-1][1] != src
+        if not CS4: muts += [('nobody comes back from the pit', src.replace(fun('br_scan()'), re.sub(r'GT_K +2\.0', 'GT_K 99999.0', fun('br_scan()'))))]; assert muts[-1][1] != src
         if CS4: muts += [('the hero stays in the shop', cut('cs4_out()', r'   \+BSL +global::malor\(vector3d,num\)\n', '    POP\n    POP\n    POP\n    POP\n')), ('the shop stays forced', cut('br_clean()', r'   \+BSL +global::unforce_region\(uint\)\n', '    POP\n')), ('the owner stays in the hands', cut('br_clean()', r'   \+BSL +entity::ai_carry_putdown\(entity\)\n', '    POP\n    POP\n'))]
         for n, m in muts: got = check(m, False, True); ok = bool(got); print('  %s  %-46s %s' % ('ok  ' if ok else 'FAIL', n, got[:3]), flush=True); bad += [] if ok else [n]
     print('RESULT: %s' % ('ALL OK' if not bad else '%d FAILED %s' % (len(bad), bad))); sys.exit(bool(bad))

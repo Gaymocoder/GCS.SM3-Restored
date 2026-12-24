@@ -7,7 +7,7 @@
 import json, os, sys; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from k18lib import *
 EX = HERE + '/../../'; sys.path += [EX + 'megacity-merge/tools', EX + 't5-colgeom/tools']
-import build_v6 as V6, apkf_write as W, build_apkf18 as AK, units, hashdict, ens_conv, ens_upgrade, cvx_conv, sgc, sgc_conv, pack_make                      # noqa: E402
+import build_v6 as V6, apkf_write as W, build_apkf18 as AK, units, hashdict, ens_conv, ens_upgrade, cvx_conv, sgc, sgc_conv, pack_make, pack_align                      # noqa: E402
 import lego_conv, x360_to_pc, m16_pack as M, ens_layout_check as LC, accept_b, env_light_conv as E                                                          # noqa: E402
 import sgc_model as T5, sgc_tool as T5T                                                                                                                      # noqa: E402
 REGION = json.load(open(HERE + '/../header.json'))['regions'][0]; INDEX = int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].isdigit() else REGION['index']
@@ -120,7 +120,7 @@ def pack(variant, art, log=print):
         lg = lego_conv.convert(X[(47, H)]); ms = {R.hash for R in W.parse(art).res if R.kind == 'MESH'}; nm = struct.unpack_from('<I', lg, 0x3C)[0]; assert all(struct.unpack_from('<I', lg, 0x58 + 32 * i)[0] in ms for i in range(nm)); rec[(47, H)] = lg; log('lego_map: %d meshes' % nm)
         for (t, h), v in rec.items(): assert t != 19 or not cvx_conv.check(v), (hashdict.name(h), cvx_conv.check(v))
     log('left out: %s' % sorted({(t, hashdict.name(h) or hex(h)) for t, h in X if (t, h) not in rec and t != 54}))
-    rec[(11, H)] = bytes(eb); b = pack_make.make_pack_real(d, rec); assert len(b) <= BR.SLOT_DISTRICT, len(b)
+    rec[(11, H)] = bytes(eb); b = pack_align.make_pack_real(d, rec); assert len(b) <= BR.SLOT_DISTRICT, len(b)
     log('%s: %d records %s, %d units, %d B' % (variant, len(rec), dict(sorted(collections.Counter(t for t, h in rec).items())), len(kept), len(b))); return b, rec, kept
 
 
