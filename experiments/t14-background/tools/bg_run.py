@@ -390,6 +390,17 @@ def install(d):
     c = subprocess.run(['bash', GAMEFILES, 'install', d], stdin=subprocess.DEVNULL).returncode
     if c: raise Refuse('gamefiles.sh install не справился (код %d), верни прежнее: restore-prev' % c)
     log('поставлено, прежние файлы в %s: %s' % (m['dir'], ', '.join(m['files'])))
+def share(d):
+    "The copies in d that are equal to those of the last runs become hard links: a run took 300 MB, the disk got full (24.12.2026)"
+    old = [x for x in sorted(glob.glob(P('prev') + '/*/'), reverse=True) if os.path.realpath(x) != os.path.realpath(d)][:4]
+    for n in os.listdir(d):
+        f = os.path.join(d, n)
+        if not os.path.isfile(f) or os.path.getsize(f) < 65536: continue
+        for x in old:
+            q = os.path.join(x, n)
+            if os.path.isfile(q) and os.path.getsize(q) == os.path.getsize(f) and filecmp.cmp(q, f, shallow=False):
+                if not os.path.samefile(q, f): os.link(q, f + '.bgtmp'); os.replace(f + '.bgtmp', f)
+                break
 def restore_prev():
     no_game()
     m = get(P('prev.json'))
@@ -406,6 +417,8 @@ def restore_prev():
         if re.fullmatch(r'pilot_.*|bg_.*\.(bmp|tmp)', n) and n not in m['list']: shutil.move(G + '/' + n, os.path.join(m['dir'], 'ours_' + n))
     a, b = m['list'], listing(); diff = sorted(k for k in set(a) | set(b) if a.get(k) != b.get(k))
     os.replace(P('prev.json'), os.path.join(m['dir'], 'prev.json'))
+    try: share(m['dir'])
+    except OSError as x: log('копии не связаны: %s' % x)
     log('прежние файлы вернулись и сверены: %s; остальное в папке игры %s' % (', '.join(m['files']), 'ИЗМЕНИЛОСЬ: ' + ', '.join(diff) if diff else 'как до установки'))
 def set_ini(render, fps):
     """The numbers of this start go into our installed sm3hook.ini; the window gets the size of the picture."""
