@@ -1212,6 +1212,233 @@ static int missions(int seeds)
                 for (auto &l : m.s.out)
                     puts(l.c_str());
         }
+        for (int deaf = 0; deaf < 2; ++deaf)
+        {
+            // As "Atomic Punks 1" (24.12.2026, from its script): a crane lets a man down into the water in 30 s, the lever at its foot
+            // takes him up again. While he goes down it can be used from 2.5 m; 5 s after the hero has used it an enemy goes there and
+            // switches it back. Three waves of three. The first version fought and lost him twice. deaf: the lever never answers, the
+            // mission cannot be won, and play has to say so instead of standing there.
+            Mission m;
+            common_texts(m);
+            static const Vec3 LEVER{20, 5.1f, 10};
+            static float low;
+            static int used, back, born, dead_;
+            static bool down, dead_lever;
+            static double since;
+            low = 0, used = back = born = dead_ = 0, down = true, since = 0, dead_lever = deaf;
+            m.plan = {[](Mission &m) {
+                if (m.enter())
+                {
+                    m.s.foes.clear();
+                    m.goals.clear();
+                    m.goal(0, 412, 1);
+                    m.s.pos = Vec3{-24, 6, -14};
+                    low = 0, down = true, born = 3, since = m.s.t;
+                    m.wave(0x20000, 3, 100, false, Vec3{-14, 6, -8});
+                }
+                for (size_t i = 0; i < m.s.foes.size();)
+                    if (m.s.foes[i].hp <= 0)
+                        m.s.foes.erase(m.s.foes.begin() + (long)i), ++dead_;
+                    else
+                        ++i;
+                if (!m.enemies() && born < 9)
+                    m.wave(0x20000 + (uint32_t)born, 3, 100, false, Vec3{LEVER.x + 10, 6, LEVER.z}), born += 3;
+                low = down ? low + 1 / 30.0f * (float)(m.s.t - since) / 1000 : low - 1 / 10.0f * (float)(m.s.t - since) / 1000;
+                low = low < 0 ? 0 : low;
+                static double used_t;
+                since = m.s.t;
+                if (down && !dead_lever && hdist(m.s.pos, LEVER) < 2.5f && m.s.ground && m.pressed(B_X))
+                    down = false, ++used, used_t = m.s.t;
+                if (!down && m.s.t - used_t > 5000)
+                    for (auto &f : m.s.foes)
+                        if (f.hp > 0 && f.stun <= 0)
+                        {
+                            const Vec3 u = hnorm(LEVER.x - f.pos.x, LEVER.z - f.pos.z);
+                            f.pos.x += u.x * 0.12f, f.pos.z += u.z * 0.12f;
+                            if (hdist(f.pos, LEVER) < 1.5f)
+                                down = true, ++back;
+                            break;
+                        }
+                m.hud.n_sw = 1;
+                m.hud.sw[0] = Switch{0x3700, LEVER, down, !down, 2.5f};
+                if (low >= 1)
+                    m.stage = 2, m.entered = false, m.t0 = m.s.t, m.s.status = 12;
+                else if (born == 9 && !m.enemies() && !down)
+                    m.done(0), m.s.status = 7, m.next();
+            }, after_success, [](Mission &m) { m.fail(); }};
+            begin_model(m, seed);
+            const std::string r = play(m, "play retries=2", 600000);
+            if (!deaf)
+            {
+                expect("a man on a crane", r, "play done honest=1", seed);
+                num("a man on a crane: not lost", !m.restarts, seed, std::to_string(m.restarts) + " times | " + r);
+                num("a man on a crane: the lever", used >= 1 && used <= back + 1, seed, std::to_string(used) + " used, " + std::to_string(back) + " switched back");
+            }
+            else
+                num("a lever that does not answer: an end with a reason", r.find("play failed") != std::string::npos, seed, r);
+            if (getenv("SHOWCRANE") && atoi(getenv("SHOWCRANE")) == seed)
+                for (auto &l : m.s.out)
+                    puts(l.c_str());
+            if (getenv("SHOWCRANE"))
+                printf("crane seed %d deaf %d: used %d, back %d, dead %d, lost %d, %.0f s | %s\n", seed, deaf, used, back, dead_, m.restarts, m.s.t / 1000, r.substr(0, 60).c_str());
+        }
+        for (int stiff = 0; stiff < 2; ++stiff)
+        {
+            // As "Crime Spree 4": the owner of a shop lies wounded among eight who shoot, a marker (a place, not he himself) is laid on
+            // him, 60 s to carry him to the door. Then the rest of them. stiff: he cannot be taken before half of them are beaten.
+            Mission m;
+            common_texts(m);
+            static const Vec3 LIES{22, 6, 8}, EXIT{-34, 6, 14};
+            static bool out_, hard;
+            static double got_;
+            out_ = false, got_ = 0, hard = stiff;
+            m.plan = {[](Mission &m) {
+                if (m.enter())
+                {
+                    m.s.foes.clear();
+                    m.goals.clear();
+                    m.goal(0, 413, 1);
+                    m.held = out_ = false;
+                    m.s.pos = Vec3{-20, 6, 0};
+                    m.add_person(LIES);
+                    m.s.foes.back().hp = m.s.foes.back().max_hp = 5000;
+                    m.wave(0x20000, 4, 240, true, Vec3{-10, 6, 5});
+                    m.wave(0x20010, 4, 240, false, Vec3{25, 6, 18});
+                }
+                Foe *p = m.person();
+                const double limit = hard ? 150000 : 60000;
+                if (!out_)
+                {
+                    m.hud.timer_on = m.hud.timer_run = true, m.hud.timer = (float)(limit - m.age()) / 1000;
+                    m.marker(PLACE, m.held ? EXIT : p->pos);
+                    if (!m.held && hdist(p->pos, m.s.pos) < 2.2f && m.s.ground && m.pressed(B_X) && (!hard || m.enemies() < 5))
+                        m.held = true, m.held_t = m.s.t, got_ = got_ ? got_ : m.age();
+                    else if (m.held && m.s.t - m.held_t > 500 && m.pressed(B_X) && m.s.ground)
+                    {
+                        m.held = false;
+                        p->ai = 0xED39B818;
+                        p->pos = Vec3{m.s.pos.x + 0.5f, 6, m.s.pos.z};
+                        out_ = hdist(m.s.pos, EXIT) < 3;
+                    }
+                    if (m.age() > limit)
+                        m.stage = 2, m.entered = false, m.t0 = m.s.t, m.s.status = 12;
+                }
+                else if (!m.enemies())
+                    m.done(0), m.s.status = 7, m.next();
+            }, after_success, [](Mission &m) { m.fail(); }};
+            begin_model(m, seed);
+            const std::string r = play(m, "play retries=0", 600000);
+            expect(stiff ? "wounded, cannot be taken yet" : "wounded, against the clock", r, "play done honest=1", seed);
+            if (getenv("SHOWOWNER") && atoi(getenv("SHOWOWNER")) == seed * 2 + stiff)
+                for (auto &l : m.s.out)
+                    puts(l.c_str());
+            if (getenv("SHOWOWNER"))
+                printf("owner seed %d stiff %d: taken at %.0f s, out %d, left %d, %.0f s | %s\n", seed, stiff, got_ / 1000, out_, m.enemies(), m.s.t / 1000, r.substr(0, 90).c_str());
+        }
+        for (int kind = 0; kind < 3; ++kind)
+        {
+            // 0: as "Pretty Theft 3" (24.12.2026): nothing is marked, waves of four without end until four women who cower are brought to
+            // a corner nobody marks. Coming up to one lets her be taken, she can be put down in the corner only. X in the fight takes one too.
+            // 1: as "Pretty Theft 8" right after it: one of them is still in his arms, nobody lets him put her down, five enemies.
+            // 2: he may put her down anywhere, the place is marked, enemies hold the door to it.
+            static const Vec3 WOMAN[4] = {{12, 6, 8}, {18, 6, -6}, {-4, 6, 14}, {24, 6, 12}}, CORNER{-26, 6, -8}, OTHER[2] = {{4, 6, -12}, {-14, 6, 10}};
+            static int kind_, saved, waves, drops_out;
+            static uint32_t held;
+            static double held_t, dead_t;
+            static bool allow[4], gone[4], blocked;
+            kind_ = kind, saved = waves = drops_out = 0, held = 0, held_t = dead_t = 0, blocked = false;
+            for (int i = 0; i < 4; ++i)
+                allow[i] = gone[i] = false;
+            Mission m;
+            common_texts(m);
+            m.plan = {[](Mission &m) {
+                const int women = kind_ == 0 ? 4 : 1;
+                if (m.enter())
+                {
+                    m.s.foes.clear();
+                    m.goals.clear();
+                    m.s.pos = Vec3{0, 6, 0};
+                    for (int i = 0; i < women; ++i)
+                    {
+                        Foe f{PERSON + (uint32_t)i, name_hash("CIVILIAN"), PERSON_NAME + (uint32_t)i, WOMAN[i], 10000, true, true, 0, 0};
+                        f.hover = true, f.ai = 0xED39B818, f.max_hp = 10000;
+                        m.s.foes.push_back(f);
+                    }
+                    if (kind_ == 1)
+                        held = PERSON;
+                    if (kind_ != 2)
+                        m.wave(0x20000, kind_ == 1 ? 5 : 4, 80, false, Vec3{6, 6, 6});
+                }
+                auto who = [&](uint32_t h) {
+                    for (auto &f : m.s.foes)
+                        if (f.handle == h)
+                            return &f;
+                    return (Foe *)nullptr;
+                };
+                const bool x = m.pressed(B_X), corner = dist3(m.s.pos, CORNER) < 5;
+                if (held)
+                {
+                    Foe *w = who(held);
+                    const bool may = kind_ == 2 || (kind_ == 0 && corner);
+                    m.hud.lift_ok = true, m.hud.lift_down = may;
+                    if (may && x && m.s.t - held_t > 500 && m.s.ground)
+                    {
+                        w->ai = 0xED39B818;
+                        w->pos = Vec3{m.s.pos.x + 0.6f, 6, m.s.pos.z};
+                        if (corner)
+                            ++saved, gone[held - PERSON] = true, allow[held - PERSON] = false;
+                        else
+                            ++drops_out;
+                        held = 0, held_t = m.s.t;
+                    }
+                    else
+                        w->ai = 0xE813F358, w->pos = Vec3{m.s.pos.x, m.s.pos.y + 0.7f, m.s.pos.z};
+                }
+                for (int i = 0; i < women && !held; ++i)
+                {
+                    Foe *w = who(PERSON + (uint32_t)i);
+                    allow[i] = !gone[i] && (allow[i] || kind_ == 2 || dist3(w->pos, m.s.pos) < 3);
+                    if (allow[i] && x && m.s.t - held_t > 700 && dist3(w->pos, m.s.pos) < 2.5f && m.s.ground)
+                        held = w->handle, held_t = m.s.t;
+                }
+                if (kind_ == 2)
+                    m.marker(held ? PLACE : PERSON, held ? CORNER : who(PERSON)->pos);
+                for (int i = 0; i < women; ++i)
+                {
+                    if (allow[i] && held != PERSON + (uint32_t)i)
+                        m.hud.lift[m.hud.n_lift++] = PERSON + (uint32_t)i;
+                    if (kind_ == 0)
+                        m.hud.zone[m.hud.n_zone++] = Zone{0x5000u + (uint32_t)i, PERSON + (uint32_t)i, who(PERSON + (uint32_t)i)->pos, 3};
+                }
+                for (int i = 0; i < 2; ++i)
+                    m.hud.zone[m.hud.n_zone++] = Zone{0x5010u + (uint32_t)i, 0, OTHER[i], 3};
+                if (kind_ == 0)
+                    m.hud.zone[m.hud.n_zone++] = Zone{0x5020u, 0, CORNER, 5};
+                if (kind_ == 2 && held && !waves && m.s.pos.x < -9)
+                    waves = 1, m.wave(0x20000, 4, 80, false, Vec3{-15, 6, -4});
+                if (kind_ == 2 && m.enemies() && m.s.pos.x < -12) // they hold the door
+                    m.s.pos.x = -12, blocked = true;
+                if (m.enemies())
+                    dead_t = m.s.t;
+                else if (saved >= (kind_ == 0 ? 4 : 1))
+                    m.s.status = 7, m.next();
+                else if (kind_ == 0 && m.s.t - dead_t > 10000)
+                    m.wave(0x20000 + 16 * (uint32_t)++waves, 4, 80, false, Vec3{6, 6, 6});
+            }, after_success, [](Mission &m) { m.fail(); }};
+            begin_model(m, seed);
+            const std::string r = play(m, "play retries=0", 900000);
+            static const char *const NAME[3] = {"women to a corner without a mark", "in the arms from the last mission", "enemies in the door, somebody in the arms"};
+            expect(NAME[kind], r, kind == 1 ? "play stuck reason=arms" : "play done honest=1", seed);
+            if (kind == 1)
+                num("in the arms from the last mission: soon", m.s.t < 60000, seed, std::to_string((int)m.s.t) + " ms");
+            if (kind == 2)
+                num("enemies in the door: puts her down", !blocked || drops_out > 0, seed, "blocked and never put down");
+            if (getenv("SHOWARMS") && atoi(getenv("SHOWARMS")) == seed * 3 + kind)
+                for (auto &l : m.s.out)
+                    puts(l.c_str());
+            if (getenv("SHOWARMS"))
+                printf("arms seed %d kind %d: saved %d, waves %d, put down on the way %d, blocked %d, %.0f s | %s\n", seed, kind, saved, waves + 1, drops_out, blocked, m.s.t / 1000, r.substr(0, 230).c_str());
+        }
         {
             // As "Bank Robbery 6" (part B, 24.12.2026): two policemen with life bars among five enemies, one more from 39 m away
             // every 10 s, one of the first stands on a ledge nobody gets up to. 120 s, then it is won. The fight must not be ordered

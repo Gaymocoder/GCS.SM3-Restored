@@ -1,0 +1,121 @@
+--- a/experiments/t13-pilot/tools/pilot/pilot_core.h
++++ b/experiments/t13-pilot/tools/pilot/pilot_core.h
+@@ -240,6 +240,8 @@
+     Actor hero;
+     bool ground_ok, on_ground;
+     int move_state; // player_interface +0x1D8: 2 crawling, 3 swinging, -1 unknown
++    bool up_ok;
++    Vec3 hero_up;   // the normal of the surface he stands or hangs on
+     bool stick_ok;
+     Vec3 stick_dir; // what the game itself made of the left stick, world space
+     bool cam_ok;
+@@ -699,9 +701,10 @@
+     M_PATH,
+     M_RAGE,
+     M_TRAVEL,
+-    M_FOLLOW
++    M_FOLLOW,
++    M_CRAWL
+ };
+-static const char *const MODE_NAME[] = {"idle", "goto", "fight", "press", "teleport", "probe", "mission", "until", "path", "rage", "travel", "follow"};
++static const char *const MODE_NAME[] = {"idle", "goto", "fight", "press", "teleport", "probe", "mission", "until", "path", "rage", "travel", "follow", "crawl"};
+ 
+ // ---- melee: what is pressed and when
+ enum Move
+@@ -892,6 +895,8 @@
+ static bool loose_window(const View &v, Pad *pad);
+ static bool play_command(const View &v, const Args &a);
+ static void play_help();
++static bool crawl_command(const View &v, const Args &a); // pilot_crawl.h
++static void crawl_help();
+ static void hud_dump(const View &v, const char *tag);
+ static void hud_watch(const View &v);
+ 
+@@ -2730,9 +2735,12 @@
+             host_line(s.s("S ").s(H[i]).b);
+         }
+         play_help();
++        crawl_help();
+         return result(id, "help", "done", "");
+     }
+     if (play_command(v, a)) // "play", "hint", "look"; while play runs, most others are refused
++        return;
++    if (crawl_command(v, a))
+         return;
+     if (ieq(verb, "state"))
+     {
+@@ -3198,6 +3206,7 @@
+ 
+ } // namespace pilot
+ #include "pilot_mission.h"
++#include "pilot_crawl.h" // along points over walls and the ceiling
+ namespace pilot
+ {
+ 
+@@ -3222,6 +3231,9 @@
+     if (!active())
+         return false;
+     g_c.pad_on = false;
++    bool pressed;
++    if (crawl_play(v, pad, &pressed)) // a stealth mission with points: pilot_crawl.h
++        return pressed;
+     if (play_on() && !play_inside())
+         return play_tick(v, pad);
+ 
+@@ -3346,6 +3358,9 @@
+         case M_PATH:
+             tick_path(v);
+             break;
++        case M_CRAWL:
++            tick_crawl(v);
++            break;
+         case M_RAGE:
+             g_c.pad_on = true;
+             if (g_c.rage.step(v))
+--- a/experiments/t13-pilot/tools/pilot/pilot_game.inc
++++ b/experiments/t13-pilot/tools/pilot/pilot_game.inc
+@@ -204,6 +204,19 @@
+         g_cmd_size = g_cmd_pos; // more is waiting: look again next frame
+ }
+ 
++static int read_text_file(const char *name, char *out, int cap) // for pilot_crawl.h; -1 = no such file
++{
++    char p[MAX_PATH];
++    path_in_dir(p, name);
++    HANDLE f = CreateFileA(p, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, 3 /* OPEN_EXISTING */, 0, NULL);
++    if (f == INVALID_HANDLE_VALUE)
++        return -1;
++    DWORD got = 0;
++    const bool ok = ReadFile(f, out, (DWORD)cap, &got, NULL) != 0;
++    CloseHandle(f);
++    return ok ? (int)got : -1;
++}
++
+ // ------------------------------------------------------------------------------------------------- settings
+ static bool host_setting(const char *key, char *out, int cap)
+ {
+@@ -352,7 +365,7 @@
+ {
+     uint32_t h = ptr_at(world + WORLD_HERO);
+     v->hero_ok = false;
+-    v->ground_ok = v->on_ground = v->stick_ok = false;
++    v->ground_ok = v->on_ground = v->stick_ok = v->up_ok = false;
+     v->combo_full = v->rage_ok = v->raging = false;
+     v->rage_pts = v->rage_max = 0;
+     v->move_state = -1;
+@@ -371,6 +384,7 @@
+         if (s && ph && rf(s + 0x14, &ny) && r32(ph + 0x2C, &fl))
+         {
+             v->ground_ok = true;
++            v->up_ok = rv(s + 0x10, &v->hero_up); // the same row of the matrix as ny
+             v->on_ground = ny > 0.7f && ((fl >> 1) & 1) && v->move_state != 7;
+         }
+     }
+@@ -857,6 +871,7 @@
+     g_pad_hook = g_feat[F_PADHOOK] && patch_call(0x8B00D7, 0x4118C0, (uintptr_t)&hook_pad, "input");
+     g_sim_hook = g_feat[F_SIMHOOK] && patch_call(0x5461B3, 0x809AB0, (uintptr_t)&hook_advance, "frame_advance");
+     speed_setup();
++    g_file_reader = &read_text_file;
+     int off = 0;
+     for (int f = 0; f < F_COUNT; ++f)
+         off += !g_feat[f];

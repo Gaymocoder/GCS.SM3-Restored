@@ -3,6 +3,7 @@
 //   travel_sim ground LEVEL_DIR [seeds]     the same foot routes in box worlds, the library and the church; prints the measures
 //   travel_sim city LEVEL.txt|boxes [runs] [metres] [first seed]   "travel" between random places (not in a -DV5 build)
 //   travel_sim one LEVEL.txt x y z X Y Z [travel|goto] [seed]      one way with every event
+//   travel_sim stuck CITY.txt [runs] [name]  the closed yard of PT1 and the gallery of CS8, city.txt with convex hulls
 //   travel_sim follow [runs]                 a runner and cars on the streets of the box city, jumping onto a car
 // The flight in the simulator. FACT = read from game.exe / CH_SPIDERMAN.PCPACK, GUESS = chosen by hand:
 //   FACT  web 12..130 m long, only to real collision; wanted incline 45 degrees, wanted distance 30 m; the swinging length is
@@ -531,6 +532,7 @@ static int one(int c, char **v)
     s.level = &l;
     W = &s;
     city_start(s, c > 10 ? atoi(v[10]) : 1);
+    s.foot = getenv("FOOT") ? 1.0f : 0;
     s.pos = Vec3{(float)atof(v[3]), (float)atof(v[4]), (float)atof(v[5])};
     s.ground = false;
     F.state = 4;
@@ -1294,8 +1296,101 @@ static int fights(int c, char **v)
     return 0;
 }
 
+#ifndef V5
+// [STATION=file] [LAIR=file] stuck CITY.txt [seeds] [filter]: places of the game where the pilot stood still, on their real collision. A run is good if he arrives
+// in time and never stays within 3 m for longer than 4 s. The build v6_abcd_bg5 passes 0 of 32 in PT1 and in the gallery of CS8.
+// STATION: H04SE + H04 + SUB_A02 + SUB_A03 + H16; the platform at z = -42 is missing in the export and was put in by hand after its twin at z = -66.
+static Vec3 still_p;
+static double still_t, still_max;
+static int stuck(int c, char **v)
+{
+    static const struct
+    {
+        const char *name;
+        Vec3 a, b;
+        float limit;
+        int file;     // 1: the station; 2: the lair, 20 m higher than in the game (the model takes every floor below -50 for the sea)
+        bool fly;     // as "play" does on the way out of a station: part A is told not to stay on foot
+    } PLACE[] = {
+        {"VO9: rails, the goal on the platform", {1905, -46, -52}, {1913.17f, -42.66f, -39.23f}, 45, 1, false},
+        {"VO9: the same, out of play_leave", {1905, -46, -52}, {1913.17f, -42.66f, -39.23f}, 45, 1, true},
+        {"VO9: rails, 30 m along", {1882, -46, -50}, {1913.17f, -42.66f, -39.23f}, 45, 1, false},
+        {"VO9: the far track", {1920, -46, -57.5f}, {1913.17f, -42.66f, -39.23f}, 45, 1, true},
+        {"CS9: hall, up to the passage", {1712.7f, -36, -92.8f}, {1717, -30.56f, -89}, 45, 2, false},
+        {"CS9: hall, from its middle", {1703, -36, -104}, {1717, -30.56f, -89}, 45, 2, false},
+        {"PT1: closed yard, the goal behind the house", {-1055, 1, 545}, {-1056, 0.8f, 592}, 45},
+        {"PT1: the same, at the wall", {-1055, 1, 550}, {-1056, 0.8f, 592}, 45},
+        {"CS8: gallery under the house, inner corner", {731.37f, 3.5f, -358.77f}, {719.54f, 36, -361.51f}, 45},
+        {"CS8: gallery, its other end", {727.4f, 3.5f, -359}, {719.54f, 36, -361.51f}, 45},
+        {"CS8: from the street", {699, 1, -343}, {719.54f, 36, -361.51f}, 45},
+    };
+    static Level level[3];
+    if (c < 3 || !level[0].load(v[2]))
+        return 2;
+    const bool have[3] = {true, getenv("STATION") && level[1].load(getenv("STATION")), getenv("LAIR") && level[2].load(getenv("LAIR"))};
+    static bool fly;
+    const int runs = c > 3 ? atoi(v[3]) : 20;
+    int bad = 0, n = 0;
+    for (auto &q : PLACE)
+    {
+        if ((c > 4 && !strstr(q.name, v[4])) || !have[q.file])
+            continue;
+        fly = q.fly;
+        int ok = 0;
+        double sum = 0, worst = 0, still = 0;
+        for (int k = 1; k <= runs; ++k)
+        {
+            static Sim s;
+            s = Sim();
+            s.level = &level[q.file];
+            W = &s;
+            city_start(s, k);
+            s.pos = q.a;
+            s.foot = k % 2 ? 1.0f : 0; // in the game his origin is 1 m above his feet
+            s.ground = false;
+            F.state = 4;
+            for (int i = 0; i < 30; ++i)
+                city_frame(s, nullptr);
+            char cmd[120];
+            snprintf(cmd, sizeof(cmd), "travel %g %g %g t=%g", q.b.x, q.b.y, q.b.z, q.limit);
+            still_p = s.pos;
+            still_t = still_max = 0;
+            const double t0 = s.t;
+            const std::string r = city_run(s, cmd, nullptr, 900000, [](Sim &w, double t) {
+                if (fly)
+                    g_tr.fly_until = V.ms + 1500;
+                if (dist3(w.pos, still_p) > 3)
+                    still_p = w.pos, still_t = t;
+                if (t - still_t > still_max)
+                    still_max = t - still_t;
+            });
+            if (getenv("LOG") && atoi(getenv("LOG")) == k)
+                for (auto &l : s.out)
+                    puts(l.c_str());
+            const double t = (s.t - t0) / 1000;
+            const bool good = r.find("done") != std::string::npos && still_max <= 4000;
+            ok += good;
+            sum += t;
+            worst = t > worst ? t : worst;
+            still = still_max > still ? still_max : still;
+            if (!good && getenv("SHOW"))
+                printf("   seed %d: %.1f s, still %.1f s, %s\n", k, t, still_max / 1000, r.c_str());
+        }
+        printf("%-46s %2d/%d  mean %5.1f s  worst %5.1f s  longest stand %4.1f s\n", q.name, ok, runs, sum / runs, worst, still / 1000);
+        bad += runs - ok;
+        n += runs;
+    }
+    printf("stuck: %d runs, %d failed\n", n, bad);
+    return bad != 0;
+}
+#endif
+
 int main(int c, char **v)
 {
+#ifndef V5
+    if (c > 1 && !strcmp(v[1], "stuck"))
+        return stuck(c, v);
+#endif
     if (c > 1 && !strcmp(v[1], "edges"))
         return edges(c, v);
     if (c > 1 && !strcmp(v[1], "fights"))

@@ -43,6 +43,14 @@ struct BossBar
     uint32_t ent;
     int hp, max;
 };
+struct Switch // a thing that is used with a button: a lever, a console, a man who is tied up
+{
+    uint32_t ent;
+    Vec3 pos;
+    bool usable; // by the hero, now
+    int state;
+    float r;     // the hero uses it from that near
+};
 enum MenuKind
 {
     MENU_NONE,
@@ -50,7 +58,13 @@ enum MenuKind
     MENU_COMPLETE,
     MENU_OTHER
 };
-static const int MAX_MARKERS = 16, MAX_QTE = 4, MAX_BARS = 4, MAX_DLG = 4;
+static const int MAX_MARKERS = 16, MAX_QTE = 4, MAX_BARS = 4, MAX_DLG = 4, MAX_SWITCH = 8, MAX_LIFT = 12, MAX_ZONE = 16;
+struct Zone // a sphere a script waits for somebody in: a place to bring people to, a door, somebody to come up to
+{
+    uint32_t id, owner; // owner: it goes with this entity, 0 = it stays
+    Vec3 pos;
+    float r;
+};
 struct Hud
 {
     bool ok; // the front end was found and its layout is the known one
@@ -72,6 +86,12 @@ struct Hud
     Marker mark[MAX_MARKERS];
     QteButton qte[MAX_QTE];
     BossBar bar[MAX_BARS];
+    int n_sw; // the nearest ones
+    Switch sw[MAX_SWITCH];
+    bool lift_ok, lift_down; // the one in the arms: known whether he can be put down here; he can
+    int n_lift, n_zone;
+    uint32_t lift[MAX_LIFT]; // who can be taken now
+    Zone zone[MAX_ZONE];
 };
 static Hud g_hud;
 
@@ -120,7 +140,10 @@ static void hud_line(const View &v, const char *tag)
         if (h.dist_max > 0)
             s.s(" allowed=").f(h.dist_min, 0).s("..").f(h.dist_max, 0);
     }
-    host_line(s.s(" carrying=").i(carried(v) != 0).b);
+    s.s(" carrying=").i(carried(v) != 0);
+    if (h.lift_ok)
+        s.s(" putdown=").i(h.lift_down);
+    host_line(s.s(" can_take=").i(h.n_lift).s(" zones=").i(h.n_zone).b);
 }
 static void hud_dump(const View &v, const char *tag)
 {
@@ -162,6 +185,23 @@ static void hud_dump(const View &v, const char *tag)
         put_marker(s, v, h.mark[i]);
         host_line(s.b);
     }
+    for (int i = 0; i < h.n_sw; ++i)
+    {
+        Str s;
+        s.s(tag).s(" switch ent=").x(h.sw[i].ent).s(" pos=").v(h.sw[i].pos).s(" d=").f(hdist(v.hero.pos, h.sw[i].pos), 1);
+        host_line(s.s(" usable=").i(h.sw[i].usable).s(" state=").i(h.sw[i].state).s(" r=").f(h.sw[i].r, 1).b);
+    }
+    for (int i = 0; i < h.n_lift; ++i)
+    {
+        Str s;
+        host_line(s.s(tag).s(" can_take h=").x(h.lift[i]).b);
+    }
+    for (int i = 0; i < h.n_zone; ++i)
+    {
+        Str s;
+        s.s(tag).s(" zone id=").x(h.zone[i].id).s(" pos=").v(h.zone[i].pos).s(" d=").f(dist3(v.hero.pos, h.zone[i].pos), 1).s(" r=").f(h.zone[i].r, 1);
+        host_line(s.s(" with=").x(h.zone[i].owner).b);
+    }
     for (int i = 0; i < h.n_bar; ++i)
     {
         Str s;
@@ -187,6 +227,8 @@ struct HudWatch
     int n_bar;
 };
 static HudWatch g_hw;
+static Switch g_hw_sw[MAX_SWITCH]; // as they were at the last look
+static int g_hw_n;
 static uint32_t text_key(const HudText &t) { return t.shown ? name_hash(t.t) * 31u + (uint32_t)t.id + 1u : 0; }
 static bool has32(const uint32_t *l, int n, uint32_t v)
 {
@@ -202,6 +244,7 @@ static void hud_say(const View &v, const char *what, const HudText &t)
     put_text(s, t);
     host_line(s.b);
 }
+static const float LEDGE = 3.2f; // GUESS: nobody runs up that much in one step; the platform of a station is 3.9 m above its tracks
 // His own steps, a point every 4 m on the ground, whatever command runs. "from" = here he was put (a door, the start of a mission).
 struct Steps
 {
@@ -231,7 +274,7 @@ struct Steps
                 fell = true, hole = h;
             return;
         }
-        const bool f = fell && top.y - h.y > 4;
+        const bool f = fell && top.y - h.y > LEDGE;
         const Vec3 e = top;
         top = h;
         fell = false;
@@ -325,6 +368,20 @@ static void hud_watch(const View &v)
             Str s;
             host_line(s.s("E ").u(v.ms).s(" screen menu=").s(MENU_NAME[n.menu & 3]).s(" loading=").i(n.loading).b);
         }
+        for (int i = 0; i < g_hud.n_sw; ++i)
+        {
+            const Switch *was = 0;
+            for (int k = 0; k < g_hw_n; ++k)
+                was = g_hw_sw[k].ent == g_hud.sw[i].ent ? &g_hw_sw[k] : was;
+            if (hdist(g_hud.sw[i].pos, v.hero.pos) > 200 || (was ? was->usable == g_hud.sw[i].usable && was->state == g_hud.sw[i].state : !g_hud.sw[i].usable))
+                continue;
+            Str s;
+            s.s("E ").u(v.ms).s(" switch ").s(was ? "changed" : "new").s(" ent=").x(g_hud.sw[i].ent).s(" pos=").v(g_hud.sw[i].pos);
+            host_line(s.s(" d=").f(hdist(g_hud.sw[i].pos, v.hero.pos), 1).s(" usable=").i(g_hud.sw[i].usable).s(" state=").i(g_hud.sw[i].state).b);
+        }
+        g_hw_n = g_hud.n_sw;
+        for (int i = 0; i < g_hud.n_sw; ++i)
+            g_hw_sw[i] = g_hud.sw[i];
     }
     g_hw = n;
 }
@@ -517,6 +574,19 @@ struct Play
     float save_t;
     int vic_tps;
     int run_side;
+    // something to be used before the one who has to be saved is lost: see play_use()
+    uint32_t use_h, use_off, use_ms, use_near_ms, use_at_ms;
+    int uses, use_fails, use_n; // use_n: presses at this one now
+    float use_best;
+    // somebody in the arms whom the mission lets him put down only at its place: see play_zone()
+    uint32_t zone_old[MAX_ZONE], zone_seen[24], zone_h, zone_ms, zone_in, zone_none, bar_ms, place_off, lay_h, lay_who, lay_until, lay_ms;
+    int n_zone_old, n_zone_seen, zone_round, zone_tried, lays;
+    float zone_best, lay_best;
+    bool held_before, ticked; // he had somebody in the arms when "play" began
+    uint32_t call_seen[16], call_h, call_ms, lift_h; // people who may let themselves be taken once he comes up to them
+    int n_call_seen, lift_tries;
+    // a person against the clock: see "rescue" in play_decide()
+    uint32_t hunt_who, hunt_last;
     // a way out from under the ground or out of a room, by his own steps
     bool leaves, covered, leave_blind, leave_up, leave_foot, leave_jump, leave_hole;
     Vec3 hole_at, edge_at; // leave_foot: he has been at the place below the hole
@@ -711,7 +781,9 @@ static bool play_under(const View &v, const Vec3 &to)
         if (p.under != was)
         {
             Str s;
-            host_line(s.s("E ").u(v.ms).s(p.under ? " play: under the ground, on foot" : " play: not under the ground, the usual ways again").b);
+            const bool here = v.hero.pos.y < -15 && me; // where he is, and where the target is, are two things ("Voluntary 9", 24.12.2026)
+            host_line(s.s("E ").u(v.ms).s(p.under ? (here ? " play: under the ground, on foot" : " play: the target is under a roof or under the ground, on foot")
+                                                  : here ? " play: still under the ground, but the target is not: a way out is needed" : " play: not under the ground, the usual ways again").b);
         }
     }
     return p.under;
@@ -1239,6 +1311,13 @@ static void play_choose(const View &v, Pick *k)
     }
     if (k->suspect && k->person == k->suspect) // another marker says what he is
         k->suspect = 0;
+    if (h.timer_on && k->place && !k->person && !arms) // a marker laid on somebody who lies there, against the clock ("Crime Spree 4")
+        for (int i = 0; i < v.n && !k->person; ++i)
+        {
+            const Actor &a = v.a[i];
+            if (alive(a) && a.max_hp > 1 && a.handle != v.hero.handle && !is_enemy(v, a) && hdist(a.pos, k->place->pos) < 1.2f && fabs_(a.pos.y - k->place->pos.y) < 2.5f)
+                k->person = &a;
+        }
     static Mover ent; // speed of the marked thing that is not an actor (a car)
     if (k->place)
     {
@@ -2477,7 +2556,10 @@ static const Actor *play_victim(const View &v) // no enemy, next to one, nothing
         return 0;
     p.vic_n_ms = stamp(v.ms);
     const bool goal = play_saves(v);
-    for (int i = 0; i < v.n; ++i)
+    bool lever = false; // a switch lets him down ("Atomic Punks 1"): nobody drops him
+    for (int i = 0; i < g_hud.n_sw; ++i)
+        lever = lever || hdist(g_hud.sw[i].pos, v.hero.pos) < 150;
+    for (int i = 0; i < v.n && !lever; ++i)
     {
         const Actor &a = v.a[i];
         if (is_enemy(v, a) || !a.visible || a.handle == v.hero.handle || a.handle == p.held || hdist(a.pos, v.hero.pos) > 120 || (!goal && !name_hint(HINT_CATCH, a.name)))
@@ -2725,6 +2807,113 @@ static bool play_save(const View &v, Pad *pad, bool *out)
     *out = play_child_tick(v, pad);
     return true;
 }
+// A goal tells to save somebody, and what saves him is a switch: a crane lets a man down into the water, its lever takes him up
+// again ("Atomic Punks 1", 24.12.2026: failed twice in 32 and 38 s of fighting). The game says itself which switch can be used
+// now: one that can comes before the fight, one that cannot (it has been used) leaves him to the fight. Enemies switch it back,
+// then it can be used again and he goes back to it.
+static const float USE_D = 2.0f, USE_FAR = 150; // the game takes 2.5 m
+static const int USE_CYCLE = 1100, USE_TRIES = 8;
+static bool play_use(const View &v, const Pick &k, Pad *pad, bool *out)
+{
+    Play &p = g_play;
+    const Hud &h = g_hud;
+    const Switch *t = 0;
+    const bool want = h.n_sw && !carried(v) && p.use_fails < 4 && play_saves(v) && !k.threat && !combat::guards(v);
+    for (int i = 0; i < h.n_sw; ++i)
+    {
+        const Switch &s = h.sw[i];
+        if (s.ent == p.use_h && !s.usable && p.use_n) // that was his press
+        {
+            if (++p.uses <= 12)
+                play_progress(v);
+            Str q;
+            host_line(q.s("E ").u(v.ms).s(" play: the switch is used, press ").i(p.use_n).s(", time ").i(p.uses).b);
+            p.use_h = 0;
+            p.use_fails = 0;
+        }
+        if (want && s.usable && hdist(s.pos, v.hero.pos) < USE_FAR && (!t || s.ent == p.use_h || (t->ent != p.use_h && hdist(s.pos, v.hero.pos) < hdist(t->pos, v.hero.pos))))
+            t = &s;
+    }
+    if (!t || (int32_t)(v.ms - p.use_off) < 0)
+    {
+        if (p.use_ms && p.child == 1)
+            play_drop_child(v);
+        p.use_h = p.use_ms = 0;
+        p.use_n = 0;
+        return false;
+    }
+    const float d = hdist(t->pos, v.hero.pos), dy = t->pos.y - v.hero.pos.y;
+    if (t->ent != p.use_h || !p.use_ms)
+    {
+        play_drop_child(v);
+        p.use_h = t->ent;
+        p.use_ms = p.use_near_ms = stamp(v.ms);
+        p.use_best = 1e9f;
+        p.use_at_ms = 0;
+        p.use_n = 0;
+        p.go_bad = 0;
+        Str s;
+        host_line(s.s("E ").u(v.ms).s(" play: somebody is to be saved and a switch can be used, first that: ent=").x(t->ent).s(" at ").v(t->pos).s(" d=").f(d, 1).b);
+    }
+    if (d < p.use_best - 0.7f)
+        p.use_best = d, p.use_near_ms = v.ms;
+    float foe = 1e9f;
+    for (int i = 0; i < v.n; ++i)
+        if (alive(v.a[i]) && is_enemy(v, v.a[i]) && dist3(v.a[i].pos, v.hero.pos) < foe)
+            foe = dist3(v.a[i].pos, v.hero.pos);
+    const bool here = d < (t->r - 0.4f < USE_D ? t->r - 0.4f : USE_D) && dy > -1.4f && dy < 1.9f;
+    const char *why = 0;
+    int off = 0;
+    if (!here && foe < 4 && v.ms - p.use_near_ms > 2500)
+        why = "somebody is in the way", off = 4000;
+    else if (!here && (v.ms - p.use_near_ms > 20000 || (p.child == 1 && p.ended && !ieq(p.res, "done") && p.go_bad > 2)))
+        why = "no way to it", off = 10000, ++p.use_fails;
+    else if (here && foe < 3 && p.use_n >= 3)
+        why = "he is not let do it", off = 4000;
+    else if (here && p.use_n >= USE_TRIES)
+        why = "it does not answer", off = 8000, ++p.use_fails;
+    if (why)
+    {
+        Str s;
+        host_line(s.s("E ").u(v.ms).s(" play: leaves the switch for ").i(off / 1000).s(" s, ").s(why).s(p.use_fails > 3 ? ", for good" : "").b);
+        p.use_off = v.ms + (uint32_t)off;
+        play_drop_child(v);
+        p.use_h = p.use_ms = 0;
+        p.use_n = 0;
+        return false;
+    }
+    if (!here)
+    {
+        p.use_at_ms = 0;
+        play_act(v, ACT_GO, "to a switch, the fight waits");
+        play_nearer(v, t->ent, d);
+        float y;
+        Vec3 to = t->pos;
+        if (play_floor(Vec3{to.x, to.y + 1.6f, to.z}, 4, &y))
+            to.y = y;
+        play_walk(v, to, 1.2f);
+        *out = play_child_tick(v, pad);
+        return true;
+    }
+    if (!p.use_at_ms || p.child)
+    {
+        play_drop_child(v);
+        play_act(v, ACT_PICK, "uses the switch");
+        p.use_at_ms = stamp(v.ms);
+    }
+    const uint32_t e = v.ms - p.use_at_ms, q = e % (uint32_t)USE_CYCLE;
+    p.use_n = (int)(e / (uint32_t)USE_CYCLE);
+    if (q < 150 && d > 0.6f)
+        world_to_stick(v, hnorm(t->pos.x - v.hero.pos.x, t->pos.z - v.hero.pos.z), 0.4f, &g_c.pad);
+    else if (q >= 260 && q < 390)
+        g_c.pad.buttons |= p.use_n % 4 == 2 ? (uint16_t)B_B : g_s.attack;
+    if (q >= 260)
+        ++p.use_n; // counts from the press on
+    g_c.pad_on = true;
+    *pad = g_c.pad;
+    *out = true;
+    return true;
+}
 // The marker went out within 10 m of him and nothing else is to be seen: up to the very point, then round it. False = nothing (more) to try.
 static bool play_feel(const View &v, Pad *pad, bool *out)
 {
@@ -2918,12 +3107,16 @@ static bool play_leave(const View &v, const Vec3 &to, Pad *pad, bool *out)
         bool drop = false; // he jumped down here: a flight of stairs has a step at least every 4 m
         for (const int step = p.go_bad ? 1 : 4; i > first && i > p.leave_i - step && !drop;)
         {
-            drop = g_steps.s[i - 1].p.y - g_steps.s[i].p.y > 4;
+            drop = g_steps.s[i - 1].p.y - g_steps.s[i].p.y > LEDGE;
             i -= !drop || i == p.leave_i;
         }
+        // He came down in several jumps. What he stood on between them may be gone, the roof of a train ("Voluntary 9"): then on to the
+        // floor before it.
+        while (drop && i > first && (g_steps.s[i - 1].p.y - g_steps.s[i].p.y > LEDGE || !play_floor(Vec3{g_steps.s[i].p.x, g_steps.s[i].p.y + 1, g_steps.s[i].p.z}, 2.8f, 0)))
+            --i;
         drop = drop && i < p.leave_i;
         const Vec3 &b = g_steps.s[first].p, &q = g_steps.s[i].p;
-        drop = drop || (p.go_bad && q.y - v.hero.pos.y > 4); // up there already, and down again
+        drop = drop || (p.go_bad && q.y - v.hero.pos.y > LEDGE); // up there already, and down again
         if (drop && !p.no_travel && !p.leave_up)
         {
             p.leave_up = true;
@@ -2939,10 +3132,11 @@ static bool play_leave(const View &v, const Vec3 &to, Pad *pad, bool *out)
         {
             const Vec3 *hole = 0;
             Vec3 q = g_steps.s[i].p;
+            const float top = q.y; // the floor he wants back to; a hole that leads elsewhere is of no use
             for (int k = 0; k < g_steps.n; ++k)
             {
                 const Vec3 &w = g_steps.s[k].hole;
-                if (g_steps.s[k].fell && w.y > v.hero.pos.y - 3 && w.y < q.y + 3 && hdist(w, v.hero.pos) < 60 && (!hole || hdist(w, v.hero.pos) < hdist(*hole, v.hero.pos)))
+                if (g_steps.s[k].fell && w.y > v.hero.pos.y - 3 && w.y < top + 3 && fabs_(g_steps.s[k].edge.y - top) < 4 && hdist(w, v.hero.pos) < 60 && (!hole || hdist(w, v.hero.pos) < hdist(*hole, v.hero.pos)))
                     hole = &w, q = g_steps.s[k].edge;
             }
             if (hole && p.leave_hole)
@@ -3249,6 +3443,127 @@ static const Actor *play_people(const View &v, const Pick &k)
     }
     return t;
 }
+// ---- somebody in the arms who cannot be put down just anywhere
+// The scripts forbid it (allow_putdown = 0) until the hero stands in the trigger of the place they are to be brought to, and that place
+// need not have a marker: "Pretty Theft 3" and "8", 24.12.2026, X pressed for 60 s on the spot. The game's list of triggers has it. Those
+// made since he took the person come first, then the nearest; the ones that go with somebody last. True = *out is the answer.
+static bool play_zone(const View &v, const Actor &arms, Pad *pad, bool *out)
+{
+    Play &p = g_play;
+    const Hud &h = g_hud;
+    const Zone *t = 0;
+    float best = 1e9f;
+    for (int i = 0; i < h.n_zone; ++i)
+    {
+        const Zone &z = h.zone[i];
+        if (z.owner == arms.handle || has32(p.zone_seen, p.n_zone_seen < 24 ? p.n_zone_seen : 24, z.id))
+            continue;
+        const float w = dist3(z.pos, v.hero.pos) + (z.owner ? 200.0f : 0) - (has32(p.zone_old, p.n_zone_old, z.id) ? 0 : 5000.0f);
+        if (z.id == p.zone_h || w < best)
+            best = z.id == p.zone_h ? -1e9f : w, t = &z;
+    }
+    *out = false;
+    if (!t)
+    {
+        play_drop_child(v);
+        p.zone_h = 0;
+        if (!p.zone_none)
+            p.zone_none = stamp(v.ms);
+        if (v.ms - p.zone_none < 5000) // the script may still be busy
+            return true;
+        p.zone_none = 0;
+        if (!p.zone_round++ && p.zone_tried)
+        {
+            p.n_zone_seen = 0;
+            return true;
+        }
+        Str s;
+        s.s("reason=arms the mission does not let him put down h=").x(arms.handle).s(" (allow_putdown=0) and with somebody in the arms he cannot fight; places tried: ").i(p.zone_tried);
+        s.s(p.held_before ? ", he had this person in the arms before \"play\" began, " : ", ");
+        play_see(s, v);
+        play_end(v, "stuck", s.b);
+        return true;
+    }
+    p.zone_none = 0;
+    const float d = dist3(t->pos, v.hero.pos);
+    if (t->id != p.zone_h)
+    {
+        play_drop_child(v);
+        p.zone_h = t->id;
+        p.zone_ms = stamp(v.ms);
+        p.zone_in = 0;
+        p.zone_best = 1e9f;
+        p.go_bad = 0;
+        ++p.zone_tried;
+        Str s;
+        s.s("E ").u(v.ms).s(" play: h=").x(arms.handle).s(" cannot be put down here, to a place the mission waits at: ").v(t->pos).s(" d=").f(d, 1).s(" r=").f(t->r, 1);
+        host_line(s.s(has32(p.zone_old, p.n_zone_old, t->id) ? "" : " new").b);
+    }
+    if (d < p.zone_best - 1)
+        p.zone_best = d, p.zone_ms = v.ms;
+    const bool in = d < t->r - 0.2f || (hdist(t->pos, v.hero.pos) < 0.7f && fabs_(t->pos.y - v.hero.pos.y) < 3);
+    if (in && !p.zone_in)
+        p.zone_in = stamp(v.ms);
+    if (in ? v.ms - p.zone_in > 1200 : v.ms - p.zone_ms > 20000 || (p.child == 1 && p.ended && !ieq(p.res, "done") && p.go_bad > 2))
+    {
+        p.zone_seen[p.n_zone_seen++ % 24] = t->id;
+        p.zone_h = 0;
+        play_drop_child(v);
+        return true;
+    }
+    play_nearer(v, t->id, d);
+    float y;
+    Vec3 to = t->pos;
+    if (play_floor(Vec3{to.x, to.y + 1, to.z}, 5, &y))
+        to.y = y;
+    play_walk(v, to, t->r * 0.4f < 0.8f ? 0.8f : t->r * 0.4f > 1.5f ? 1.5f : t->r * 0.4f);
+    *out = play_child_tick(v, pad);
+    return true;
+}
+// Nothing is marked: somebody the game would let him take now, else somebody a script waits for him at (then it may let him).
+static const Actor *play_lift(const View &v)
+{
+    const Play &p = g_play;
+    const Actor *t = 0;
+    for (int i = 0; i < g_hud.n_lift; ++i)
+    {
+        const Actor *a = by_handle(v, g_hud.lift[i]);
+        if (!a || !alive(*a) || a->max_hp <= 1 || is_enemy(v, *a) || (a->handle == p.lift_h && p.lift_tries > 2) || (a->handle == p.pick_h && v.ms < p.pick_until))
+            continue;
+        if (!t || dist3(a->pos, v.hero.pos) < dist3(t->pos, v.hero.pos))
+            t = a;
+    }
+    return t;
+}
+static const Actor *play_call(const View &v)
+{
+    Play &p = g_play;
+    const Zone *t = 0;
+    const Actor *who = 0;
+    for (int i = 0; i < g_hud.n_zone; ++i)
+    {
+        const Zone &z = g_hud.zone[i];
+        const Actor *a = z.owner ? by_handle(v, z.owner) : 0;
+        if (!a || !alive(*a) || a->max_hp <= 1 || is_enemy(v, *a) || dist3(a->pos, v.hero.pos) > 60 || has32(p.call_seen, p.n_call_seen < 16 ? p.n_call_seen : 16, z.id))
+            continue;
+        if (z.id == p.call_h || !t || (t->id != p.call_h && dist3(a->pos, v.hero.pos) < dist3(who->pos, v.hero.pos)))
+            t = &z, who = a;
+    }
+    if (!t)
+        return 0;
+    if (t->id != p.call_h)
+        p.call_h = t->id, p.call_ms = v.ms, p.go_bad = 0;
+    if (dist3(who->pos, v.hero.pos) > t->r - 0.3f && !(p.child == 1 && p.ended && p.go_bad > 2))
+    {
+        if (v.ms - p.call_ms < 30000)
+            return who;
+    }
+    else if (dist3(who->pos, v.hero.pos) <= t->r - 0.3f && v.ms - p.call_ms < 1500)
+        return who;
+    p.call_seen[p.n_call_seen++ % 16] = t->id;
+    p.call_h = 0;
+    return 0;
+}
 static bool play_decide(const View &v, Pad *pad)
 {
     Play &p = g_play;
@@ -3362,6 +3677,13 @@ static bool play_decide(const View &v, Pad *pad)
         p.vic_seen = p.vic_tp = false;
         p.vic_tps = 0;
         p.leaves = false;
+        p.use_h = p.use_off = 0;
+        p.uses = p.use_fails = 0;
+        p.zone_h = p.lay_h = p.lay_who = p.call_h = p.lift_h = 0;
+        p.lays = 0;
+        p.n_call_seen = p.lift_tries = 0;
+        p.held_before = false;
+        p.hunt_off = 0;
         p.roof_h = p.roof_new = p.roof_down = 0;
         p.n_roof_foe = p.roof_vain = 0;
         p.leave_off = 0;
@@ -3523,6 +3845,12 @@ static bool play_decide(const View &v, Pad *pad)
     }
     Pick k;
     play_choose(v, &k);
+    if (!p.ticked)
+        p.ticked = true, p.held_before = carried(v) != 0;
+    if (p.lay_h && k.person && k.person->handle == p.lay_h && (int32_t)(v.ms - p.lay_until) < 0 && k.enemy && k.enemy_d < 15)
+        k.person = 0; // put down for the fight
+    if (!k.person && !k.place && !k.enemy && !k.fall && !k.guard && !k.suspect && !carried(v) && !h.dist_on && !next_place(v, HINT_GO))
+        k.person = play_lift(v);
     play_stand(v, k);
     if (k.place && !k.moving)
     {
@@ -3538,6 +3866,7 @@ static bool play_decide(const View &v, Pad *pad)
     else if (k.place || k.person)
         p.mark_ok = p.feels = false;
     // at the marker for 6 s, nothing changes and enemies are left: they come first, for 40 s at a time
+    const bool rescue = h.timer_on && k.person && !carried(v) && !k.threat && !combat::guards(v) && (int32_t)(v.ms - p.hunt_off) >= 0;
     const Vec3 *at = k.person ? &k.person->pos : k.place && !k.moving ? &k.place->pos : 0;
     if (at && (!p.idle_ms || dist3(*at, p.idle_at) < 5) && ((hdist(*at, v.hero.pos) < 4 && fabs_(at->y - v.hero.pos.y) < 3) || p.idle_fight))
     {
@@ -3548,7 +3877,14 @@ static bool play_decide(const View &v, Pad *pad)
     }
     else if (!at || v.ms - p.idle_near > 1500 || dist3(*at, p.idle_at) >= 5)
         p.idle_ms = p.idle_fight = 0;
-    if (p.idle_ms && !carried(v) && !k.threat)
+    if (rescue && p.idle_ms && v.ms - p.idle_ms > 12000) // he cannot be taken yet
+    {
+        Str s;
+        host_line(s.s("E ").u(v.ms).s(" play: he cannot be taken, the fight first").b);
+        p.hunt_off = v.ms + 15000;
+        p.idle_ms = 0;
+    }
+    if (p.idle_ms && !carried(v) && !k.threat && !rescue)
     {
         const bool left = k.enemy && dist3(k.enemy->pos, v.hero.pos) < 60;
         if (!p.idle_fight && v.ms - p.idle_ms > 6000 && left && (int32_t)(v.ms - p.fight_until) >= 0)
@@ -3577,7 +3913,14 @@ static bool play_decide(const View &v, Pad *pad)
         if (++p.carries <= 12)
             play_progress(v);
         play_drop_child(v);
+        p.n_zone_seen = p.zone_round = p.zone_tried = 0;
+        p.zone_h = p.zone_none = p.bar_ms = p.place_off = p.lay_h = 0;
+        p.lay_best = 1e9f;
+        p.lay_ms = v.ms;
     }
+    if (!arms) // the triggers there were before he took somebody
+        for (p.n_zone_old = 0; p.n_zone_old < h.n_zone; ++p.n_zone_old)
+            p.zone_old[p.n_zone_old] = h.zone[p.n_zone_old].id;
     if (!arms && p.held)
     {
         if (++p.carries <= 12)
@@ -3595,15 +3938,50 @@ static bool play_decide(const View &v, Pad *pad)
     if (arms)
     {
         const Hint *hd = next_place(v, HINT_DROP);
-        const bool place = k.place || hd;
+        const bool barred = h.lift_ok && !h.lift_down; // the game would not take the X
+        const bool place = (k.place || hd) && !(barred && p.place_off && (int32_t)(v.ms - p.place_off) < 0);
+        if (barred && !place)
+        {
+            play_act(v, ACT_CARRY, "cannot be put down here, looks for the place");
+            bool answer = false;
+            if (play_zone(v, *arms, pad, &answer))
+                return answer;
+        }
         const Vec3 to = k.place ? k.place->pos : hd ? hd->pos : v.hero.pos;
         const float r = k.place ? 1.5f : hd ? hd->r : 1.0f;
         play_act(v, ACT_CARRY, place ? "to the marked place" : "puts down");
         const float d = hdist(to, v.hero.pos);
-        const bool here = !place || (d <= r + 0.5f && fabs_(to.y - v.hero.pos.y) <= g_s.max_dy);
+        bool here = !place || (d <= r + 0.5f && fabs_(to.y - v.hero.pos.y) <= g_s.max_dy);
         if (place)
             play_nearer(v, 1, d);
-        if (here && v.ms - p.held_ms > 900 && v.ms >= p.drop_until)
+        if (barred && here) // the marker is not the place, or the script is not ready
+        {
+            if (!p.bar_ms)
+                p.bar_ms = stamp(v.ms);
+            if (v.ms - p.bar_ms > 4000)
+                p.bar_ms = 0, p.place_off = stamp(v.ms + 30000);
+        }
+        else
+            p.bar_ms = 0;
+        // Enemies do not let him through and he may put the person down: that, the fight, and then on.
+        if (d < p.lay_best - 1 || here)
+            p.lay_best = d, p.lay_ms = v.ms;
+        const bool again = p.lay_who == arms->handle && (int32_t)(v.ms - p.lay_until) < 0 && k.enemy_d < 10; // an X of the fight took the person
+        if (h.lift_ok && h.lift_down && !here && k.enemy && (again || (k.enemy_d < 5 && v.ms - p.lay_ms > 3000 && p.lays < 6)))
+        {
+            if (!again)
+            {
+                ++p.lays;
+                p.lay_until = v.ms + 40000;
+                p.walls = 0; // no wall: they stood there
+
+                Str s;
+                host_line(s.s("E ").u(v.ms).s(" play: enemies do not let him through, puts h=").x(arms->handle).s(" down and fights").b);
+            }
+            p.lay_h = p.lay_who = arms->handle;
+            here = true;
+        }
+        if (here && !barred && v.ms - p.held_ms > 900 && v.ms >= p.drop_until)
         {
             play_drop_child(v);
             play_tap(v, g_s.attack, 110, 700);
@@ -3618,8 +3996,8 @@ static bool play_decide(const View &v, Pad *pad)
         bool leave = false;
         if (!here && place && play_leave(v, to, pad, &leave))
             return leave;
-        if (!here)
-            play_walk(v, to, r);
+        if (!here || barred)
+            play_walk(v, to, barred ? 0.5f : r);
         return play_child_tick(v, pad);
     }
     // The state of a carried person was measured on the groom only. When the game itself shows "put down: X", that counts too.
@@ -3640,6 +4018,9 @@ static bool play_decide(const View &v, Pad *pad)
     }
     bool saves = false;
     if (play_save(v, pad, &saves))
+        return saves;
+
+    if (play_use(v, k, pad, &saves))
         return saves;
 
     // enemies: those near, those next to somebody with a life bar, those the marker points at, or all when there is nothing else to do
@@ -3665,13 +4046,29 @@ static bool play_decide(const View &v, Pad *pad)
         p.scale_at = h.dist_to;
     }
     p.hunts = scale && h.timer_on && !hint_go && !arms && !k.threat && !k.person && (!k.place || dist3(k.place->pos, h.dist_to) < 5) && (int32_t)(v.ms - p.hunt_off) >= 0;
+    // The same when somebody is to be fetched against the clock: first he, then the fight; only who stands in the way is beaten.
+    if (rescue && !p.hunts)
+    {
+        if (p.hunt_who != k.person->handle || v.ms - p.hunt_last > 3000)
+        {
+            Str s;
+            if (p.hunt_who != k.person->handle)
+                host_line(s.s("E ").u(v.ms).s(" play: a person and a clock, ").f(h.timer, 0).s(" s: h=").x(k.person->handle).s(" comes before the fight").b);
+            p.hunt_who = k.person->handle;
+            p.hunt_best = 1e9f;
+            p.block_off = 0;
+        }
+        p.hunt_last = v.ms;
+        p.hunts = true;
+    }
     if (p.hunts)
     {
-        const float d = hdist(h.dist_to, v.hero.pos);
+        const Vec3 want = k.person ? k.person->pos : h.dist_to;
+        const float d = hdist(want, v.hero.pos);
         if (d < p.hunt_best - 1)
             p.hunt_best = d, p.hunt_ms = v.ms;
         const bool held = v.ms - p.hunt_ms > 2500;
-        const Vec3 u = hnorm(h.dist_to.x - v.hero.pos.x, h.dist_to.z - v.hero.pos.z);
+        const Vec3 u = hnorm(want.x - v.hero.pos.x, want.z - v.hero.pos.z);
         const Actor *carrier = 0, *block = 0;
         float cd = 2.5f, bd = held ? 5.0f : 2.5f;
         for (int i = 0; i < v.n; ++i)
@@ -3679,14 +4076,14 @@ static bool play_decide(const View &v, Pad *pad)
             const Actor &a = v.a[i];
             if (!alive(a) || !is_enemy(v, a))
                 continue;
-            const float c = dist3(a.pos, h.dist_to), q = dist3(a.pos, v.hero.pos);
+            const float c = dist3(a.pos, want), q = dist3(a.pos, v.hero.pos);
             const Vec3 w = hnorm(a.pos.x - v.hero.pos.x, a.pos.z - v.hero.pos.z);
             if (c < cd)
                 cd = c, carrier = &a;
             if (q < bd && (held || w.x * u.x + w.z * u.z > 0.7f))
                 bd = q, block = &a;
         }
-        if (carrier && d > 14)
+        if (carrier && (d > 14 || k.person))
             carrier = 0;
         if (carrier || (int32_t)(v.ms - p.block_off) < 0)
             block = 0;
@@ -3831,6 +4228,8 @@ static bool play_decide(const View &v, Pad *pad)
             *pad = g_c.pad;
             return true;
         }
+        p.lift_tries = p.lift_h == a.handle ? p.lift_tries + 1 : 1;
+        p.lift_h = a.handle;
         p.pick_until = v.ms + 2500; // the mission may allow it later ("Sweet Poison 5": 45 and 65 s after the last delivery)
     }
     if (k.place || hint_go || (h.dist_on && !k.person))
@@ -3935,6 +4334,14 @@ static bool play_decide(const View &v, Pad *pad)
     }
     if (!k.enemy && !by_handle(v, p.suspect) && play_feel(v, pad, &answer))
         return answer;
+    if (!k.enemy && !h.dist_on && !k.guard)
+        if (const Actor *a = play_call(v))
+        {
+            play_act(v, ACT_GO, "to somebody the mission waits for him at");
+            play_nearer(v, a->handle, hdist(a->pos, v.hero.pos));
+            play_walk(v, a->pos, 1.4f);
+            return play_child_tick(v, pad);
+        }
     if (const Actor *a = play_people(v, k))
     {
         play_act(v, ACT_GO, a->handle == p.suspect ? "to the one who was marked, the fight has not begun" : "to the people of the mission, nothing is marked");

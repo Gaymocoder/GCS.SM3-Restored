@@ -93,6 +93,9 @@ struct Stat
 };
 static bool g_no_dodge, g_no_charge, g_no_read; // what if a guess is wrong: NODODGE, NOCHARGE, NOREAD in the environment
 static std::vector<En> E;
+static int g_bank_hp; // health of the hero there, very much = "god"
+static bool g_split; // in the bank every second enemy is after the hero only: nearest to him, no danger to the policemen
+static bool g_deaf; // the pilot knows none of their attacks by name
 static bool g_bank; // the enemies are after the policemen (run_bank)
 static bool g_fair; // the game never picks a person (what the log of 24.12.2026 looks like), otherwise as likely as an enemy
 static double g_dealt, g_ward_lost;
@@ -372,10 +375,10 @@ static bool can_dodge()
 static En *victim(const Sim &s, const En &e) // whom an enemy in the bank goes for, 0 = the hero
 {
     En *b = 0;
-    if (!g_bank || e.angry > g_now)
+    if (!g_bank || e.angry > g_now || (g_split && e.handle % 2))
         return b;
     for (auto &q : E)
-        if (q.k == POLICE && q.hp > 0 && (!b || (q.handle / 3) % 2 == e.handle % 2)) // half of them each, in the log both lost the same
+        if (q.k == POLICE && q.hp > 0 && (!b || (q.handle / 3) % 2 == e.handle / 2 % 2)) // half of them each, in the log both lost the same
             b = &q;
     (void)s;
     return b;
@@ -536,6 +539,8 @@ static void c_frame(Sim &s, int lat)
             s.foes.push_back(f);
         }
     fill(s);
+    if (g_bank)
+        V.hero.max_hp = g_bank_hp;
 #ifdef __GCS_PILOT_COMBAT_H__
     V.combo_full = getenv("FULL") != nullptr; // runs the code of the super attacks, says nothing about their worth
     V.hero.state = g_no_read ? 0 : hero_state();
@@ -543,7 +548,7 @@ static void c_frame(Sim &s, int lat)
         for (auto &e : E)
             if (e.handle == V.a[i].handle)
             {
-                V.a[i].state = g_no_read ? 0 : e.state;
+                V.a[i].state = g_no_read ? 0 : g_deaf && e.state ? e.state ^ 0x5A5A5A5A : e.state;
                 V.a[i].blocking = !g_no_read && e.block > g_now;
                 const En *w = person(e.k) ? 0 : victim(s, e);
                 const Vec3 k = hnorm((w ? w->pos.x : s.pos.x) - e.pos.x, (w ? w->pos.z : s.pos.z) - e.pos.z);
@@ -818,7 +823,7 @@ static Stat run_world(int w, int seed, const char *style)
 struct Bank
 {
     double t = 0, dealt = 0, ward_lost = 0, busy = 0;
-    int kills = 0, orders = 0, targets = 0, civ = 0;
+    int kills = 0, orders = 0, targets = 0, civ = 0, grabs = 0, area = 0, webs = 0;
     bool won = false;
 };
 static Bank run_bank(int seed, const char *style, bool old)
@@ -831,7 +836,7 @@ static Bank run_bank(int seed, const char *style, bool old)
     s.attack = 0;
     s.latency = 0;
     s.yaw = (float)seed;
-    s.hero_hp = 1000000;
+    s.hero_hp = g_bank_hp = getenv("HP") ? atoi(getenv("HP")) : 1000000;
     E.clear();
     H = Hero();
     g_pads.clear();
@@ -915,10 +920,13 @@ static Bank run_bank(int seed, const char *style, bool old)
     command(V, "8 stop"); // the answer of the fight says where the time went
     r.busy /= r.t;
     r.t = g_now - t0;
-    r.won = !lost;
+    r.won = !lost && s.hero_hp > 0;
     r.dealt = g_dealt;
     r.ward_lost = g_ward_lost;
     r.civ = g_st.civ;
+    r.grabs = g_st.grabs;
+    for (auto &l : s.out)
+        r.area += l.find(" blow X,Y,Y*") != std::string::npos || l.find(" blow Y,Y,Y*") != std::string::npos, r.webs += l.find(" blow web pull") != std::string::npos;
     for (auto &e : E)
         r.kills += !person(e.k) && e.hp <= 0;
     if (getenv("SHOW"))
@@ -935,11 +943,13 @@ static Bank bank(int seeds, const char *style, bool old, bool print)
     for (int i = 1; i <= seeds; ++i)
     {
         const Bank q = run_bank(i, style, old);
-        a.t += q.t, a.dealt += q.dealt, a.ward_lost += q.ward_lost, a.busy += q.busy, a.kills += q.kills, a.orders += q.orders, a.targets += q.targets, a.civ += q.civ, won += q.won;
+        a.t += q.t, a.dealt += q.dealt, a.ward_lost += q.ward_lost, a.busy += q.busy, a.kills += q.kills, a.orders += q.orders, a.targets += q.targets, a.civ += q.civ, a.grabs += q.grabs, a.area += q.area, a.webs += q.webs, won += q.won;
     }
+    if (print && getenv("HP"))
+        printf("(hero not a god) ");
     if (print)
-        printf("bank %s %-4s people %s: won %3d of %d | %5.1f s | dealt %5.1f HP/s | kills %4.1f | policemen lose %5.1f HP/s | in a series %2.0f%% | orders %4.1f, targets %4.1f | blows at people %.2f\n", old ? "old" : "new", style,
-               g_fair ? "never picked" : "picked", won, seeds, a.t / seeds, a.dealt / a.t, (double)a.kills / seeds, a.ward_lost / a.t, 100 * a.busy / seeds, (double)a.orders / seeds, (double)a.targets / seeds, (double)a.civ / seeds);
+        printf("bank %s %-4s people %s: won %3d of %d | %5.1f s | dealt %5.1f HP/s | kills %4.1f | policemen lose %5.1f HP/s | in a series %2.0f%% | orders %4.1f, targets %4.1f | people hit %.2f grabbed %.2f | area %.1f web %.1f\n", old ? "old" : "new", style,
+               g_fair ? "never picked" : "picked", won, seeds, a.t / seeds, a.dealt / a.t, (double)a.kills / seeds, a.ward_lost / a.t, 100 * a.busy / seeds, (double)a.orders / seeds, (double)a.targets / seeds, (double)a.civ / seeds, (double)a.grabs / seeds, (double)a.area / seeds, (double)a.webs / seeds);
     a.kills = won; // for the checks
     return a;
 }
@@ -993,6 +1003,14 @@ static int checks() // what must hold for this version; exit code for run_tests.
         expect("bank: one fight", now.orders <= 60 ? "ok" : n(now.orders), "ok", 0);
         expect("bank: the policemen are left alone", now.civ <= 20 ? "ok" : n(now.civ), "ok", 0); // blows in 30 fights of 110 s, if the game picked people like enemies
     }
+    { // half of the enemies are after the hero only: whoever is at the policemen comes before the nearest
+        g_split = true;
+        const Bank was = bank(20, "show", true, false), now = bank(20, "show", false, false);
+        g_split = false;
+        const auto n = [](double x) { return std::to_string(x); };
+        expect("bank, a half of them at the hero: won", now.kills >= 19 ? "ok" : n(now.kills), "ok", 0);
+        expect("bank, a half of them at the hero: the policemen lose little", now.ward_lost / now.t < 18 ? "ok" : n(was.ward_lost / was.t) + " " + n(now.ward_lost / now.t), "ok", 0);
+    }
     { // who is defended: two places, forgotten after a second; a policeman who loses what a blow of his takes makes him careful
         Sim s;
         s.foes.push_back(lolita(0x20000, 3, 6, 0));
@@ -1027,6 +1045,71 @@ static int checks() // what must hold for this version; exit code for run_tests.
         expect("a blow of his is", std::to_string(combat::g_b.people_hit) + (combat::strict(V) ? " careful" : ""), "1 careful", 0);
         run_ms(1300, false);
         expect("forgotten after a second", combat::guards(V) ? "yes" : "no", "no", 0);
+    }
+    { // the order of the targets, the far web and the blows at everybody around, on one still picture
+        const auto hit = [](char kind) -> uint32_t { for (const auto &a : combat::FOE_ATTACKS) if ((a.kind == 'R') == (kind == 'R')) return a.state; return 0; };
+        const auto pose = [&](float ward_x, float far_x, uint32_t far_state) {
+            Sim s;
+            s.pos = Vec3{0, s.pos.y, 0};
+            const float y = s.pos.y;
+            s.foes.push_back(lolita(0x20000, 2, y, 0)); // the nearest, does nothing
+            s.foes.push_back(lolita(0x20001, far_x, y, 0));
+            Foe f{0x30001, name_hash("POLICE"), 0x778, Vec3{ward_x, y, 0}, 3500, true, true, 0, 0};
+            f.max_hp = 3500;
+            s.foes.push_back(f);
+            start(s);
+            fill(s);
+            command(V, "7 fight t=60");
+            Pad p{};
+            tick(V, &p);
+            fill(s);
+            for (int i = 0; i < V.n; ++i)
+            {
+                V.a[i].state = V.a[i].handle == 0x20001 ? far_state : 0;
+                V.a[i].fwd = Vec3{V.a[i].handle == 0x20001 && far_x > ward_x ? -1.0f : 1.0f, 0, 0};
+            }
+            combat::guard_at(V, f.pos, 0x30001);
+        };
+        const auto by = [](uint32_t h) -> const Actor * { for (int i = 0; i < V.n; ++i) if (V.a[i].handle == h) return &V.a[i]; return nullptr; };
+        const auto first = [&](const Actor *now) { const Actor *b = combat::pick(V, now); return std::string(!b ? "nobody" : b->handle == 0x20001 ? "at the policeman" : "nearest"); };
+        pose(12, 13.5f, hit('M'));
+        expect("target: who strikes the policeman, not the nearest", first(nullptr), "at the policeman", 0);
+        expect("target: also when the nearest was begun", first(by(0x20000)), "at the policeman", 0);
+        expect("web: from afar to him", combat::web_ok(V, *by(0x20001)) ? "yes" : "no", "no", 0); // the policeman stands in the way
+        pose(12.8f, 12, hit('M'));
+        expect("web: he is in front of the policeman, too close behind him", combat::web_ok(V, *by(0x20001)) ? "yes" : "no", "no", 0);
+        pose(15, 12, hit('M'));
+        expect("web: the policeman is well behind him", combat::web_ok(V, *by(0x20001)) ? "yes" : "no", "yes", 0);
+        pose(4, 12, hit('M'));
+        expect("web: never with a policeman next to the hero", combat::web_ok(V, *by(0x20001)) ? "yes" : "no", "no", 0);
+        pose(12, 25, hit('R'));
+        expect("target: who aims at the policeman", first(nullptr), "at the policeman", 0);
+        pose(-12, 13.5f, 0);
+        expect("target: one far from everybody is no reason to leave", first(by(0x20000)), "nearest", 0);
+    }
+    { // three around him: the blow at everybody is allowed, but not with a policeman within its reach
+        for (const float ward : {8.0f, 2.5f})
+        {
+            Sim s;
+            const float y = s.pos.y;
+            s.pos = Vec3{0, y, 0};
+            for (int i = 0; i < 3; ++i)
+                s.foes.push_back(lolita(0x20000 + (uint32_t)i, 1.2f - (float)i * 0.9f, y, i == 1 ? 1.3f : 0));
+            Foe f{0x30001, name_hash("POLICE"), 0x778, Vec3{0, y, -ward}, 3500, true, true, 0, 0};
+            s.foes.push_back(f);
+            start(s);
+            fill(s);
+            command(V, "7 fight t=60");
+            Pad p{};
+            tick(V, &p);
+            fill(s);
+            combat::guard_at(V, f.pos, 0x30001);
+            const Actor *t = 0;
+            for (int i = 0; i < V.n; ++i)
+                if (V.a[i].handle == 0x20000)
+                    t = &V.a[i];
+            expect(ward > 5 ? "area: three around him" : "area: a policeman within reach", std::to_string(t ? combat::area_n(V, *t) : -1), ward > 5 ? "3" : "0", 0);
+        }
     }
 #endif
     { // the lists typed in here against those the generator made for the pilot
@@ -1093,6 +1176,7 @@ int main(int c, char **v)
     const char *style = c > 2 ? v[2] : "-";
     if (c > 3 && !strcmp(v[3], "bank"))
     {
+        g_deaf = getenv("DEAF"), g_split = getenv("SPLIT");
         for (int fair = 0; fair < 2; ++fair)
             for (int old = 1; old >= 0; --old)
             {

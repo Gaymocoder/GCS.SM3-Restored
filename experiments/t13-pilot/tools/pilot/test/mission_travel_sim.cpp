@@ -144,10 +144,16 @@ static void train(Sim &q, double now)
 // in the street 320 m away. LEVEL: H04, SUB_A02, SUB_A03 and H16.
 static int AT;
 static double OPEN;
+static Level::Box *TRAIN_ROOF;
 static void leave(Sim &q, double now)
 {
-    static const Vec3 WAY[] = {{1880, -9.3f, -24.8f}, {1890, -9.3f, -57.5f}, {1920, -9.3f, -72.5f}, {1946.4f, -25.2f, -60}, {1926.5f, -26.6f, -50}, {1914.8f, -26.6f, -50.1f}, {1930.8f, -30.7f, -41.7f}, {1903, -46.2f, -53.7f}};
-    static const int N = sizeof(WAY) / sizeof(*WAY);
+    // the second time (24.12.2026, bg5) he came down on the roof of a train and went on from there, 3.9 m lower; the train left, and for
+    // 66 s he tried to get back to where its roof had been
+    static const Vec3 TRACKS[] = {{1880, -9.3f, -24.8f}, {1890, -9.3f, -57.5f}, {1920, -9.3f, -72.5f}, {1946, -22.4f, -66}, {1908, -26.6f, -60}, {1930.8f, -30.7f, -41.7f}, {1918, -43.7f, -41}, {1912.5f, -47.6f, -49.5f}, {1940, -47.1f, -51}};
+    static const Vec3 MARKER[] = {{1880, -9.3f, -24.8f}, {1890, -9.3f, -57.5f}, {1920, -9.3f, -72.5f}, {1946.4f, -25.2f, -60}, {1926.5f, -26.6f, -50}, {1914.8f, -26.6f, -50.1f}, {1930.8f, -30.7f, -41.7f}, {1903, -46.2f, -53.7f}};
+    static const bool tracks = getenv("TRACKS");
+    const Vec3 *const WAY = tracks ? TRACKS : MARKER;
+    static const int N = tracks ? sizeof(TRACKS) / sizeof(*TRACKS) : sizeof(MARKER) / sizeof(*MARKER);
     Vec3 to = AT < N ? WAY[AT] : Vec3{1608.4f, 1, -122.5f};
     static double said;
     if (getenv("SHOW") && fabs(now - said) > 500)
@@ -155,6 +161,8 @@ static void leave(Sim &q, double now)
     to.y += RAISE;
     if (AT < N && dist3(q.pos, to) < (AT == N - 1 ? 8 : 4))
         ++AT, OPEN = now;
+    if (tracks && AT == N)
+        TRAIN_ROOF->c.y = -300; // it leaves
     if (AT == N && (q.pos.y > RAISE - 1.5f && q.ground) && now - OPEN > 1000)
         q.status = 7, AT = 99, OPEN = now - OPEN;
     memset((void *)&g_hud, 0, sizeof(g_hud));
@@ -171,12 +179,16 @@ static int exits(const char *file, int seeds)
         b.c.y += RAISE;
     for (auto &t : l.tri)
         t.a.y += RAISE, t.lo.y += RAISE, t.hi.y += RAISE;
+    l.box.push_back({{1921, -300, -41.5f}, {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}, {14, 0.2f, 3.5f}});
+    l.index();
+    TRAIN_ROOF = &l.box.back();
     for (int seed = 1; seed <= seeds; ++seed)
     {
         static Sim s;
         s = Sim();
         W = &s;
         s.level = &l;
+        TRAIN_ROOF->c.y = getenv("TRACKS") ? -43.9f + RAISE : -300;
         s.floor_y = -200;
         s.void_x = 1e9f;
         s.foes.resize(1);
@@ -192,6 +204,7 @@ static int exits(const char *file, int seeds)
         AT = OPEN = 0;
         const std::string r = city_run(s, "play retries=0", nullptr, 400000, leave);
         printf("seed %d: %s, out after %.0f s, points %d | %s\n", seed, AT == 99 ? "out" : "NOT OUT", AT == 99 ? OPEN / 1000 : 0, AT, r.substr(0, 170).c_str());
+        fflush(stdout);
         if (getenv("SHOW") && atoi(getenv("SHOW")) == seed)
             for (auto &q : s.out)
                 puts(q.c_str());

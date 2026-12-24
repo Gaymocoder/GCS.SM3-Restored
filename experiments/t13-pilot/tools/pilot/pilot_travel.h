@@ -595,6 +595,277 @@ struct City
 static City g_city;
 
 // ------------------------------------------------------------------------------------------------- flight
+// ------------------------------------------------------------------------------------------------- out from under a roof
+// Flood over the floor round the hero: the nearest place on foot where the sky is open up to `top`, at least `least` metres off.
+// With a goal on a roof: the foot of a wall that goes up without a ledge and ends about where the goal is.
+struct Exit
+{
+    enum
+    {
+        N = 45,
+        CELL = 2
+    };
+    float y[N * N];
+    uint8_t seen[N * N];
+    int16_t q[N * N];
+    int head, tail;
+    int stage; // 0 off, 1 at work, 2 found, 3 there is none
+    Vec3 o, at;
+    float top, least;
+    bool climb, wall; // climb: such a wall is wanted; wall: there is one, at `foot`
+    Vec3 goal, foot, face; // face: which way that wall looks
+    float cost;       // of the best place, in metres on foot
+    uint8_t deep[N * N];
+    int16_t from[N * N];
+    int goal_c;
+    Vec3 way[N * 2];  // cells from the hero to `at`
+    int nw, wi;
+
+    // The way there by the stick alone: the flood went over it without a jump. False = he does not see any of it.
+    bool follow(const Vec3 &h, float foot_, Vec3 *next)
+    {
+        for (int i = nw - 1 < wi + 4 ? nw - 1 : wi + 4; i >= wi && i >= 0; --i)
+        {
+            const Vec3 &w = way[i], a = {h.x, h.y - foot_, h.z}, d = hnorm(w.x - h.x, w.z - h.z);
+            const float up = w.y > a.y ? w.y : a.y;
+            bool ok = true;
+            for (int s = -1; s <= 1 && ok; s += 2)
+            {
+                const Vec3 e = {d.z * 0.4f * (float)s, 0, -d.x * 0.4f * (float)s};
+                ok = g_rays.free(Vec3{a.x + e.x, a.y + 1.2f, a.z + e.z}, Vec3{w.x + e.x, up + 1.2f, w.z + e.z});
+            }
+            if (!ok)
+                continue;
+            wi = i;
+            *next = w;
+            return true;
+        }
+        return false;
+    }
+    void trace()
+    {
+        nw = 0;
+        wi = 0;
+        for (int c = goal_c; nw < N * 2; c = from[c])
+        {
+            way[nw++] = mid(c);
+            if (from[c] == c)
+                break;
+        }
+        for (int i = 0; i < nw / 2; ++i)
+        {
+            const Vec3 t = way[i];
+            way[i] = way[nw - 1 - i];
+            way[nw - 1 - i] = t;
+        }
+    }
+
+    // The edge of a floor of the goal's height, too high for the route follower and low enough for a held jump: a platform.
+    // `ledge`: any step of up to 4 m on the way there, the goal is not higher (the kerb of a tunnel, higher than the follower takes).
+    bool shelf;       // looks for that and for nothing else
+    bool ledge;
+    float gap;        // how far in front of the edge he jumps
+    Vec3 been[6];     // where he jumped up already
+    int n_been;
+    void shelves(const Vec3 &a, float way_, int c0)
+    {
+        static const float C8[8][2] = {{1, 0}, {0, 1}, {-1, 0}, {0, -1}, {0.71f, 0.71f}, {-0.71f, 0.71f}, {-0.71f, -0.71f}, {0.71f, -0.71f}};
+        for (auto &c : C8)
+        {
+            RayHit r;
+            const float g = way_ + hdist(a, goal) * 0.8f;
+            if (g >= cost || !g_rays.cast(Vec3{a.x, a.y + 0.9f, a.z}, Vec3{a.x + c[0] * 3, a.y + 0.9f, a.z + c[1] * 3}, &r) || fabs_(r.n.y) > 0.3f)
+                continue;
+            const Vec3 n = hnorm(r.n.x, r.n.z), in = {r.p.x - n.x, 0, r.p.z - n.z};
+            Vec3 f = {r.p.x + n.x * 1.1f, 0, r.p.z + n.z * 1.1f};
+            RayHit t;
+            float from_y = goal.y + 1.2f;
+            if (ledge)
+            {
+                from_y = a.y + 5.0f;
+                if (g_rays.cast(Vec3{f.x, a.y + 0.9f, f.z}, Vec3{f.x, from_y, f.z}, &t))
+                    from_y = t.p.y - 0.1f;
+                bool old = false;
+                for (int i = 0; i < n_been && i < 6; ++i)
+                    old = old || hdist(been[i], r.p) < 5;
+                if (old)
+                    continue;
+            }
+            if (!g_rays.cast(Vec3{in.x, from_y, in.z}, Vec3{in.x, a.y + 0.9f, in.z}, &t) || t.n.y < 0.6f || (ledge ? t.p.y < a.y + 1.2f || t.p.y > a.y + 4 : t.p.y < goal.y - 2.8f))
+                continue;
+            float upper = t.p.y;
+            RayHit rim; // a kerb on the edge
+            if (g_rays.cast(Vec3{r.p.x - n.x * 0.25f, upper + 1.3f, r.p.z - n.z * 0.25f}, Vec3{r.p.x - n.x * 0.25f, upper, r.p.z - n.z * 0.25f}, &rim) && rim.p.y > upper)
+                upper = rim.p.y;
+            const float over = upper + 1.4f;
+            float off = 0; // how far in front of it he goes up: clear of the lip under the edge, with his shoulders
+            for (int k = 0; k < 3 && off == 0; ++k)
+            {
+                const float w = 1.1f + 0.6f * (float)k;
+                f = Vec3{r.p.x + n.x * w, 0, r.p.z + n.z * w};
+                const Vec3 b = {f.x - n.x * 0.5f, 0, f.z - n.z * 0.5f};
+                if (!g_rays.free(Vec3{r.p.x + n.x * 0.3f, a.y + 0.9f, r.p.z + n.z * 0.3f}, Vec3{f.x, a.y + 0.9f, f.z}))
+                    break;
+                if (g_rays.free(Vec3{f.x, a.y + 0.9f, f.z}, Vec3{f.x, over, f.z}) && g_rays.free(Vec3{b.x, a.y + 0.9f, b.z}, Vec3{b.x, over, b.z}))
+                    off = w;
+            }
+            if (off == 0 || !g_rays.free(Vec3{f.x, over, f.z}, Vec3{in.x, over, in.z}))
+                continue;
+            bool wide = true; // no pillar on the edge beside him
+            for (int s = -1; s <= 1 && wide; s += 2)
+                for (int k = 0; k < 2 && wide; ++k)
+                {
+                    const float w = (k ? 0.45f : 0.9f) * (float)s;
+                    const Vec3 b = {f.x + n.z * w, upper + 0.6f, f.z - n.x * w};
+                    wide = g_rays.free(b, Vec3{b.x - n.x * (off + 1), b.y, b.z - n.z * (off + 1)});
+                }
+            if (!wide)
+                continue;
+            cost = g;
+            at = a;
+            goal_c = c0;
+            foot = Vec3{r.p.x, upper, r.p.z}; // y: of the upper floor
+            face = n;
+            gap = off;
+            wall = true;
+        }
+    }
+    void begin(const Vec3 &feet, float t, float l, const Vec3 &to, bool up)
+    {
+        shelf = ledge = false;
+        goal = to;
+        climb = up;
+        wall = false;
+        cost = 1e9f;
+        deep[N / 2 * N + N / 2] = 0;
+        from[N / 2 * N + N / 2] = (int16_t)(N / 2 * N + N / 2);
+        __builtin_memset(seen, 0, sizeof(seen));
+        head = 0;
+        tail = 1;
+        o = feet;
+        top = t > feet.y + 24 ? t : feet.y + 24;
+        least = l;
+        q[0] = N / 2 * N + N / 2;
+        y[q[0]] = feet.y;
+        seen[q[0]] = 1;
+        stage = 1;
+    }
+    Vec3 mid(int c) const { return Vec3{o.x + (float)((c % N - N / 2) * CELL), y[c], o.z + (float)((c / N - N / 2) * CELL)}; }
+    bool sky(const Vec3 &a) const // a wall beside it is welcome, a roof is not
+    {
+        if (!g_rays.free(Vec3{a.x, a.y + 1.2f, a.z}, Vec3{a.x, top, a.z}))
+            return false;
+        static const float C4[4][2] = {{2, 0}, {-2, 0}, {0, 2}, {0, -2}};
+        int roofs = 0;
+        for (auto &c : C4)
+        {
+            const Vec3 b = {a.x + c[0], a.y + 1.4f, a.z + c[1]};
+            roofs += g_rays.free(Vec3{a.x, a.y + 1.2f, a.z}, b) && !g_rays.free(b, Vec3{b.x, top, b.z});
+        }
+        return roofs == 0;
+    }
+    // the walls beside an open place: how good is the best of them
+    void walls(const Vec3 &a, float way_, int c0)
+    {
+        static const float C4[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        for (auto &c : C4)
+        {
+            RayHit r;
+            if (!g_rays.cast(Vec3{a.x, a.y + 1.2f, a.z}, Vec3{a.x + c[0] * 3, a.y + 1.2f, a.z + c[1] * 3}, &r) || fabs_(r.n.y) > 0.2f)
+                continue;
+            const Vec3 n = hnorm(r.n.x, r.n.z), f = {r.p.x + n.x * 0.7f, a.y + 1.2f, r.p.z + n.z * 0.7f};
+            const float far_ = way_ + hdist(r.p, goal) * 0.8f;
+            if (far_ >= cost)
+                continue;
+            RayHit q;
+            float y_ = f.y; // the wall goes up to here
+            while (y_ < goal.y + 12 && g_rays.cast(Vec3{f.x, y_ + 2, f.z}, Vec3{f.x - n.x * 1.6f, y_ + 2, f.z - n.z * 1.6f}, &q) && fabs_(q.n.y) < 0.3f)
+                y_ += 2;
+            if (y_ < goal.y - 6)
+                continue;
+            const bool tall = y_ >= goal.y + 12; // the house next door: up to the height of the goal and over with a jump
+            if (tall && (hdist(f, goal) > 28 || !g_rays.free(Vec3{f.x, goal.y + 6, f.z}, Vec3{goal.x, goal.y + 1.5f, goal.z})))
+                continue;
+            const bool ledge = !tall && !g_rays.free(f, Vec3{f.x, y_ + 2, f.z}); // GUESS: the last ledge under the roof costs as much as 8 m
+            const float clear = goal.y + (tall ? 6.0f : -6.0f);
+            const Vec3 f2 = {r.p.x + n.x * 0.3f, f.y, r.p.z + n.z * 0.3f}; // a narrow step in the wall stops him too
+            if (!g_rays.free(f, Vec3{f.x, clear, f.z}) || !g_rays.free(f2, Vec3{f2.x, clear, f2.z}))
+                continue;
+            int edge = 0; // near its corner he slides past it
+            for (int s = -1; s <= 1; s += 2)
+            {
+                const Vec3 e = {f.x - n.z * 2.5f * (float)s, f.y + 3, f.z + n.x * 2.5f * (float)s};
+                edge += !g_rays.cast(e, Vec3{e.x - n.x * 1.6f, e.y, e.z - n.z * 1.6f}, &q);
+            }
+            const float w = far_ + (tall ? 10 : fabs_(y_ - goal.y)) + (ledge ? 8 : 0) + (float)edge * 6;
+            if (w < cost)
+            {
+                cost = w;
+                at = a;
+                foot = Vec3{r.p.x, a.y, r.p.z};
+                face = n;
+                goal_c = c0;
+                wall = true;
+            }
+        }
+    }
+    void run()
+    {
+        g_rays.hurry();
+        static const int8_t C8[8][2] = {{1, 0}, {0, 1}, {-1, 0}, {0, -1}, {1, 1}, {-1, 1}, {-1, -1}, {1, -1}};
+        while (stage == 1 && g_rays.can())
+        {
+            if (head == tail || deep[q[head]] * CELL >= cost)
+            {
+                stage = cost < 1e8f ? 2 : 3;
+                if (stage == 2)
+                    trace();
+                return;
+            }
+            const int c = q[head++], X = c % N, Z = c / N;
+            const Vec3 a = mid(c);
+            if (shelf)
+                shelves(a, (float)(deep[c] * CELL), c);
+            else if (hdist(a, o) >= least && sky(a))
+            {
+                const float m = (float)(deep[c] * CELL);
+                if (!climb || cost > 1e8f)
+                {
+                    at = a;
+                    goal_c = c;
+                    cost = m + (climb ? 60 : 0); // a wall within 60 m is better than just the sky
+                }
+                if (climb)
+                    walls(a, m, c);
+                else
+                {
+                    stage = 2;
+                    trace();
+                    return;
+                }
+            }
+            for (auto &k : C8)
+            {
+                const int x = X + k[0], z = Z + k[1], n = z * N + x;
+                if (x < 0 || z < 0 || x >= N || z >= N || seen[n])
+                    continue;
+                const Vec3 b = {a.x + (float)(k[0] * CELL), a.y + 1.2f, a.z + (float)(k[1] * CELL)};
+                RayHit r;
+                if (!g_rays.free(Vec3{a.x, a.y + 1.2f, a.z}, b) || !g_rays.cast(b, Vec3{b.x, a.y - 2, b.z}, &r) || r.n.y < 0.6f)
+                    continue;
+                if (r.p.y > a.y + 0.5f && !g_rays.free(Vec3{a.x, a.y + 2.2f, a.z}, Vec3{b.x, r.p.y + 1.2f, b.z}))
+                    continue;
+                seen[n] = 1;
+                deep[n] = (uint8_t)(deep[c] + 1);
+                from[n] = (int16_t)c;
+                y[n] = r.p.y;
+                q[tail++] = (int16_t)n;
+            }
+        }
+    }
+};
+static Exit g_exit;
+
 struct Travel
 {
     enum Phase
@@ -668,11 +939,42 @@ struct Travel
     // out of a yard or a shaft: up the nearest wall
     bool out;
     Vec3 out_at;     // foot of that wall
+    Vec3 out_n;      // which way it looks
     float out_y;     // where it began
     uint32_t out_ms;
     int outs;
     uint32_t dry_ms;
     uint32_t trick_ms;
+    // never on one spot: the place where he last got on, and what was tried there
+    Vec3 spot;
+    float spot_d;        // the goal from there, height counted
+    uint32_t spot_ms, air_until; // air_until: no way back to walking, he is taking off
+    bool leaving;        // on the way to an open place
+    uint32_t leave_ms, leave_on;
+    float leave_d;
+    int rounds_up; // jumps off a wall at the height of the goal
+    int tries_up, hops_up, steps_up, escapes;
+    float esc_d;
+    uint32_t esc_ms;
+    bool gave_up;
+    uint32_t line_ms, rim_ms;
+    bool line_ok;
+    float hang_y;
+    uint32_t hang_ms;
+    uint32_t hop_ms, hop_len;
+    int hop_ground;
+    bool only_wall;
+    bool leave_by;       // by the route follower
+    bool behind;
+    uint32_t behind_ms, stand_ms;
+    Vec3 nail;
+    uint32_t nail_ms;
+    int nail_n;
+    Vec3 stand;
+    Vec3 off_at;         // where he took off last
+    int spots, leaves;
+    bool roofed;         // the goal itself has a roof: it lies in a building
+    bool roof_known;
     const char *why;
 
     void reset(Router *w)
@@ -682,6 +984,7 @@ struct Travel
         why = "";
         phase = WALK;
         best = 1e9f;
+        g_exit.n_been = 0;
         g_city.ok = false;
         g_city.stage = 0;
         g_steer.reset();
@@ -943,11 +1246,16 @@ struct Travel
             const bool up = on_wall(v) && g_mo.vel.y > 2;
             if (up)
                 out_ms = v.ms; // as high as the wall goes
-            if (hdist(h, out_at) > 25 || v.ms - out_ms > 9000 || (v.on_ground && h.y > out_y + 6))
+            const bool enough = to.y > g_city.base + 8 && h.y > to.y + 5 && hdist(h, to) < 45 && !chase; // higher than the goal: over to it
+            if (enough || hdist(h, out_at) > 25 || v.ms - out_ms > 9000 || (v.on_ground && h.y > out_y + 6))
                 out = false;
             else
             {
                 *over = true;
+                // close to it: straight at it, wherever along the wall he has got to
+                const float off = (h.x - out_at.x) * out_n.x + (h.z - out_at.z) * out_n.z, side = (h.x - out_at.x) * out_n.z - (h.z - out_at.z) * out_n.x;
+                if (off > -1 && off < 5 && fabs_(side) < 10)
+                    return Vec3{h.x - out_n.x * (off + 1.5f), h.y + 8, h.z - out_n.z * (off + 1.5f)};
                 return Vec3{out_at.x, h.y + 8, out_at.z};
             }
         }
@@ -983,7 +1291,7 @@ struct Travel
         const Vec3 &h = v.hero.pos;
         static const float C8[8][2] = {{1, 0}, {0.71f, 0.71f}, {0, 1}, {-0.71f, 0.71f}, {-1, 0}, {-0.71f, -0.71f}, {0, -1}, {0.71f, -0.71f}};
         float d[8];
-        Vec3 at[8];
+        Vec3 at[8], face[8];
         for (int i = 0; i < 8; ++i)
         {
             RayHit r;
@@ -995,8 +1303,10 @@ struct Travel
                 const Vec3 u = {h.x, h.y + 8, h.z};
                 RayHit q;
                 const bool tall = g_rays.cast(u, Vec3{h.x + C8[i][0] * 20, h.y + 8, h.z + C8[i][1] * 20}, &q) && hdist(q.p, r.p) < 1.5f;
-                d[i] = hdist(h, r.p) + (tall ? 0 : 15);
+                const Vec3 n = hnorm(r.n.x, r.n.z), f = {r.p.x + n.x * 0.7f, h.y + 1.2f, r.p.z + n.z * 0.7f};
+                d[i] = hdist(h, r.p) + (tall ? 0 : 15) + (g_rays.free(f, Vec3{f.x, h.y + 14, f.z}) ? 0 : 25); // under a roof it leads nowhere
                 at[i] = r.p;
+                face[i] = n;
             }
         }
         int b = -1;
@@ -1016,6 +1326,7 @@ struct Travel
         ++outs;
         out = true;
         out_at = at[b];
+        out_n = face[b];
         out_y = h.y;
         out_ms = v.ms;
         Str s;
@@ -1186,6 +1497,34 @@ struct Travel
         }
 
         look_round(v, d, dy);
+        // Whatever the rest thinks: never longer than 4 s on one spot. A high jump, in turn to the goal and away from it.
+        if (!nail_ms || hdist(v.hero.pos, nail) > 2 || fabs_(v.hero.pos.y - nail.y) > 2)
+            nail = v.hero.pos, nail_ms = stamp(v.ms), nail_n = 0;
+        if (!chase && !hop_ms && (v.on_ground || on_wall(v) || v.ms - nail_ms > 3200) && v.ms - nail_ms > 3000)
+        {
+            if (v.ms - nail_ms > 3600)
+            {
+                nail_ms = stamp(v.ms - 1200);
+                ++nail_n;
+            }
+            else
+            {
+                const Vec3 g = hnorm(to.x - v.hero.pos.x, to.z - v.hero.pos.z);
+                g_steer.go(v, nail_n % 2 ? Vec3{-g.x, 0, -g.z} : g, 1, p, 25);
+                if (v.ms - nail_ms < 3300)
+                    p->buttons |= g_s.jump;
+                return Nav::MOVING;
+            }
+        }
+        if (leaving)
+            return do_leave(v, p);
+        if (moves_on(v, d, dy))
+            return do_leave(v, p);
+        if (gave_up)
+        {
+            why = "neither the walls nor the open places round here lead there";
+            return Nav::STUCK;
+        }
         if (indoor || deck)
         {
             if (ground)
@@ -1260,6 +1599,284 @@ struct Travel
             host_line(s.s("E ").u(v.ms).s(indoor ? " travel: under a roof, on foot" : deck ? " travel: on a high deck, on foot" : " travel: in the open").s(" pos=").v(h).b);
         }
     }
+    // Looks for an open place; `least` metres away at least.
+    void leave(const View &v, float least, const char *what)
+    {
+        const Vec3 &h = v.hero.pos;
+        Str s;
+        host_line(s.s("E ").u(v.ms).s(" travel: ").s(what).s(", looks for the way up or out; pos=").v(h).b);
+        g_exit.begin(Vec3{h.x, h.y - g_foot, h.z}, (to.y > h.y ? to.y : h.y) + 4, least, to, to.y > h.y + 8 && hdist(h, to) < 45);
+        leaving = true;
+        leave_by = only_wall = false;
+        leave_ms = leave_on = v.ms;
+        leave_d = 1e9f;
+        jump_ms = 0;
+        ++leaves;
+        walk->reset();
+    }
+    void take_off(const View &v) // from here by air, whatever the other rules say
+    {
+        leaving = false;
+        walk->reset();
+        fly_until = stamp(v.ms + 12000);
+        air_until = stamp(v.ms + 8000);
+        indoor = deck = false;
+        spot = v.hero.pos;
+        spot_d = dist3(spot, to);
+        spot_ms = v.ms;
+        off_at = v.hero.pos;
+        if (phase == LAUNCH)
+            ph_ms = v.ms, ground_ms = 0;
+        else
+            enter(v, LAUNCH);
+    }
+    // A held jump onto the platform, the stick to it all the time.
+    Nav::Res do_hop(const View &v, Pad *p)
+    {
+        const Vec3 &h = v.hero.pos;
+        const float feet = h.y - g_foot, top = g_exit.foot.y;
+        const float aside = clampf(((g_exit.foot.x - h.x) * g_exit.face.z - (g_exit.foot.z - h.z) * g_exit.face.x) * 0.5f, -0.6f, 0.6f);
+        const Vec3 in = hnorm(-g_exit.face.x + g_exit.face.z * aside, -g_exit.face.z - g_exit.face.x * aside); // back into line with the place that is clear
+        const uint32_t t = v.ms - hop_ms;
+        const float off = (h.x - g_exit.foot.x) * g_exit.face.x + (h.z - g_exit.foot.z) * g_exit.face.z;
+        const bool there = feet > top - (g_exit.ledge ? 1.2f : 0.4f) && v.on_ground && off < g_exit.gap + 0.3f;
+        const bool up = there && feet < top + 0.6f && off < -0.7f;
+        if (v.on_ground)
+            hop_ground += 1;
+        else
+            hop_ground = 0;
+        if (!on_wall(v) || h.y > hang_y + 0.3f)
+            hang_y = h.y, hang_ms = v.ms;
+        if (v.ms - hang_ms > 500 && v.ms - hang_ms < 620) // stopped by the lip: off it
+            p->buttons |= g_s.jump;
+        if (there && !up && t < 5000) // on the edge or on its railing: in, with a small hop when it does not go on
+        {
+            if (!rim_ms || v.ms - rim_ms > 900)
+                rim_ms = stamp(v.ms);
+            g_cam.along(in, 0);
+            g_steer.go(v, in, 1, p, 25);
+            if (v.ms - rim_ms > 300 && v.ms - rim_ms < 400)
+                p->buttons |= g_s.jump;
+            return Nav::MOVING;
+        }
+        if (!v.on_ground && rim_ms && v.ms - rim_ms < 900)
+        {
+            g_steer.go(v, in, off > -1 ? 0.7f : 0, p, 25);
+            return Nav::MOVING;
+        }
+        if ((up && hop_ground > 2) || t > 5000 || (t > 3000 && feet < top - 0.4f) || (hop_ground > 2 && t > 1200))
+        {
+            Str s;
+            host_line(s.s("E ").u(v.ms).s(up ? " travel: up on it; pos=" : " travel: the jump did not reach it; pos=").v(h).b);
+            hop_ms = rim_ms = 0;
+            leaving = false;
+            spot_ms = stand_ms = v.ms;
+            walk_fails = up ? 0 : 1;
+            phase = LAUNCH; // so that enter() starts the follower anew
+            enter(v, WALK);
+            return Nav::MOVING;
+        }
+        g_cam.along(in, 0);
+        if (feet > top + 0.2f) // over the edge: down 1.5 m behind it, not across the whole platform
+        {
+            const float vin = g_mo.vel.x * in.x + g_mo.vel.z * in.z, want = (off + 1.5f) * 2 - vin * 0.6f; // GUESS: how the stick works in the air
+            g_steer.go(v, want > 0 ? in : g_exit.face, clampf(fabs_(want) * 0.5f, 0, 1), p, 25);
+        }
+        else // up a metre in front of it: nearer he takes hold of its side, and a lip under the edge would stop him there
+        {
+            const float vin = g_mo.vel.x * in.x + g_mo.vel.z * in.z, want = (off - g_exit.gap) * 2 - vin * 0.6f;
+            g_steer.go(v, want > 0 ? in : g_exit.face, clampf(fabs_(want) * 0.5f, 0, 1), p, 25);
+        }
+        if (on_wall(v)) // he took hold of its side: on up
+        {
+            g_steer.go(v, in, 1, p, 25);
+            p->lt = 255;
+        }
+        else if (t < hop_len)
+            p->buttons |= g_s.jump;
+        return Nav::MOVING;
+    }
+    Nav::Res do_leave(const View &v, Pad *p)
+    {
+        const Vec3 &h = v.hero.pos;
+        if (hop_ms)
+            return do_hop(v, p);
+        if (g_exit.stage == 1)
+            g_exit.run();
+        if (g_exit.stage == 1 && v.ms - leave_ms < 1500)
+            return Nav::MOVING;
+        if (g_exit.shelf && !g_exit.wall)
+        {
+            leaving = false;
+            (g_exit.ledge ? steps_up : hops_up) = 9; // there is none
+            return Nav::MOVING;
+        }
+        if (only_wall && !g_exit.wall)
+        {
+            take_off(v);
+            return Nav::MOVING;
+        }
+        if (on_wall(v) && !v.on_ground && g_exit.stage == 2) // a hop on the way made him take hold of a wall
+        {
+            const float off = (h.x - g_exit.foot.x) * g_exit.face.x + (h.z - g_exit.foot.z) * g_exit.face.z;
+            if (!g_exit.shelf || off > 1.5f)
+                return drop_down(v, p);
+            hop_ms = stamp(v.ms); // the side of the platform itself: up it
+            hop_len = 0;
+            return do_hop(v, p);
+        }
+        if (g_exit.stage == 2 && v.ms - leave_ms < 15000)
+        {
+            const bool there = hdist(h, g_exit.at) < 1.2f && fabs_(h.y - g_foot - g_exit.at.y) < 1.5f && v.on_ground;
+            Vec3 n;
+            const int had = g_exit.wi;
+            if (!there && !leave_by && v.ms - leave_on < 1200 && g_exit.follow(h, g_foot, &n))
+            {
+                if (g_exit.wi != had || hdist(h, n) < leave_d - 0.5f)
+                    leave_d = hdist(h, n), leave_on = v.ms;
+                const Vec3 k = hnorm(n.x - h.x, n.z - h.z);
+                g_steer.go(v, k, 1, p);
+                g_cam.along(k, 0);
+                // a railing or a kerb: over it
+                const float f = h.y - g_foot;
+                if (v.on_ground && (!jump_ms || v.ms - jump_ms > 500) && hdist(h, n) > 0.8f &&
+                    (v.ms - leave_on > 400 || !g_rays.free(Vec3{h.x, f + 0.55f, h.z}, Vec3{h.x + k.x * 1.3f, f + 0.55f, h.z + k.z * 1.3f})))
+                    jump_ms = stamp(v.ms);
+                if (jump_ms && v.ms - jump_ms < 180)
+                    p->buttons |= g_s.jump;
+                return Nav::MOVING;
+            }
+            leave_by = true; // the stick alone did not do it
+            const Nav::Res r = there ? Nav::ARRIVED : walk->step(v, g_exit.at, 1.2f, p, Router::FULL | Router::GOAL_WALK);
+            if (r != Nav::ARRIVED && r != Nav::NO_ROUTE && r != Nav::STUCK)
+                return Nav::MOVING;
+            if (g_exit.shelf)
+            {
+                // first stands still a metre in front of it: a jump on the run goes anywhere
+                const Vec3 from = {g_exit.foot.x + g_exit.face.x * g_exit.gap, 0, g_exit.foot.z + g_exit.face.z * g_exit.gap};
+                const float gap = hdist(h, from), run = fsqrt(g_mo.vel.x * g_mo.vel.x + g_mo.vel.z * g_mo.vel.z);
+                if (!line_ms)
+                    line_ms = stamp(v.ms);
+                if (v.on_ground && gap > 0.45f && !line_ok && v.ms - line_ms < 1400)
+                {
+                    g_steer.go(v, hnorm(from.x - h.x - g_mo.vel.x * 0.15f, from.z - h.z - g_mo.vel.z * 0.15f), gap > 1.5f ? 0.7f : 0.45f, p, 25);
+                    return Nav::MOVING;
+                }
+                line_ok = true;
+                if (v.on_ground && run > 0.8f && v.ms - line_ms < 1900) // hands off the stick until he stands
+                    return Nav::MOVING;
+                line_ok = false;
+                if (v.on_ground)
+                {
+                    line_ms = 0;
+                    hop_ms = stamp(v.ms);
+                    Str s;
+                    host_line(s.s("E ").u(v.ms).s(" travel: jumps from ").v(h).s(" onto ").v(g_exit.foot).b);
+                    if (g_exit.ledge)
+                        g_exit.been[g_exit.n_been++ % 6] = g_exit.foot;
+                    // FACT: tapped 3 m, held for 0.5 s 18 m. GUESS: even in between. Every further try is held longer
+                    hop_len = (uint32_t)(160 + clampf((g_exit.foot.y - (h.y - g_foot) - 1.5f) * 33, 0, 390)) + (g_exit.ledge ? 60 : (uint32_t)(hops_up > 3 ? 220 : (hops_up - 1) * 90));
+                }
+                return Nav::MOVING;
+            }
+            if (g_exit.wall)
+            {
+                out = true;
+                out_at = g_exit.foot;
+                out_n = g_exit.face;
+                out_y = h.y;
+                out_ms = v.ms;
+                Str s;
+                host_line(s.s("E ").u(v.ms).s(" travel: up the wall at ").v(out_at).b);
+            }
+        }
+        else
+        {
+            Str s;
+            host_line(s.s("E ").u(v.ms).s(" travel: no open place within 44 m; pos=").v(h).b);
+            climb_out(v);
+        }
+        take_off(v);
+        return Nav::MOVING;
+    }
+    // On the ground and for 3 s neither away from here nor nearer (height counts) nor higher: something else. True = he leaves this place.
+    bool moves_on(const View &v, float d, float dy)
+    {
+        const Vec3 &h = v.hero.pos;
+        const float l = dist3(h, to);
+        if (chase || !spot_ms || hdist(h, spot) > 8 || ((v.on_ground || on_wall(v)) && (fabs_(h.y - spot.y) > 2.5f || l < spot_d - 3))) // a hop on the spot is no way made
+        {
+            if (!spot_ms || hdist(h, spot) > 8)
+                spots = 0;
+            spot = h;
+            spot_d = l;
+            spot_ms = v.ms;
+        }
+        if (hdist(h, stand) > 2.5f)
+            stand = h, stand_ms = v.ms;
+        if (chase || !v.on_ground || phase == WATER)
+            return false;
+        if (!roof_known && d < 200) // farther away its house may not be loaded
+        {
+            roof_known = true;
+            roofed = !g_rays.free(Vec3{to.x, to.y + 1.5f, to.z}, Vec3{to.x, to.y + 28, to.z});
+        }
+        // the goal is on a platform: the follower found no stairs, and a jump is all it takes
+        if (dy > 1.5f && dy < 9 && d < 60 && hops_up < 6 && (walk_fails || phase == LAUNCH || (phase == WALK && !walk->have && v.ms - spot_ms > 1200)))
+        {
+            ++hops_up;
+            leave(v, 0, "a platform");
+            g_exit.shelf = true;
+            return true;
+        }
+        // under a roof, and the follower found no way: over a step that is too high for it
+        if (dy <= 1.5f && dy > -9 && d > 4 && steps_up < 5 && walk_fails && !g_rays.free(Vec3{h.x, h.y + 1, h.z}, Vec3{h.x, h.y + 40, h.z}))
+        {
+            ++steps_up;
+            leave(v, 0, "a high step");
+            g_exit.shelf = g_exit.ledge = true;
+            return true;
+        }
+        // the goal is a roof above the ceiling over his head: neither the stairs nor the web lead there from here
+        RayHit r;
+        if (dy > 8 && d < 60 && !roofed && leaves < 6 && !(air_until && (int32_t)(air_until - v.ms) > 0 && hdist(h, off_at) < 4) && g_rays.cast(Vec3{h.x, h.y + 1.2f, h.z}, Vec3{h.x, to.y, h.z}, &r) && r.p.y < to.y - 3)
+        {
+            leave(v, 0, "a ceiling below the goal");
+            return true;
+        }
+        if (dy > 8 && d < 45 && !roofed && !indoor && tries_up < 2 && phase != LANDING && !out && !(air_until && (int32_t)(air_until - v.ms) > 0))
+        {
+            ++tries_up; // a clean wall near it is surer than a flight onto a small roof
+            leave(v, 0, "a roof near by");
+            only_wall = true;
+            return true;
+        }
+        if (v.ms - spot_ms < 3000 || ((indoor || deck) && (roofed || dy < 8)))
+            return false;
+        if (phase == WALK && d < 20 && dy < 8 && v.ms - stand_ms < 3000) // feels about at the goal: that is the walker's work
+            return false;
+        spot_ms = v.ms;
+        spot_d = l;
+        if (!escapes || l < esc_d - 5)
+            esc_d = l, escapes = 0;
+        if (++escapes == 1)
+            esc_ms = v.ms;
+        // Every one of them ended where it began: no more walks round the place, and soon it is over. Not sooner: "play" takes
+        // forty seconds without a step nearer as the proof that there is no way.
+        if (escapes > 3 && v.ms - esc_ms > 41000)
+        {
+            gave_up = true;
+            return false;
+        }
+        if (++spots % 2 == 0 && leaves < 12 && escapes <= 3)
+        {
+            leave(v, 10, "3 s on one spot");
+            return true;
+        }
+        climb_out(v);
+        take_off(v);
+        return false;
+    }
     // under a roof and off the ground: no web, no climbing, just down
     Nav::Res drop_down(const View &v, Pad *p)
     {
@@ -1294,6 +1911,7 @@ struct Travel
                 continue;
             out = true;
             out_at = r.p;
+            out_n = n;
             out_y = h.y;
             out_ms = v.ms;
             Str s;
@@ -1318,10 +1936,26 @@ struct Travel
             return Nav::MOVING;
         }
         // short way on one floor: run. Otherwise fly.
-        if (!foot && (d > 45 || cruise || (!level && walk_fails) || walk_fails > 2))
+        if (air_until && !chase && level && d < 25 && v.on_ground && g_rays.free(Vec3{v.hero.pos.x, v.hero.pos.y + 0.8f, v.hero.pos.z}, Vec3{to.x, v.hero.pos.y + 0.8f, to.z}))
+            air_until = 0; // there it is, in plain sight: another leap would only take him past it
+        const bool air = air_until && (int32_t)(air_until - v.ms) > 0;
+        // a way round the house, known to its end: it may lead away from the goal first
+        if (!behind_ms && !foot && v.on_ground) // a house stands between him and a near goal: round it on foot first
+        {
+            behind_ms = stamp(v.ms);
+            const Vec3 &h = v.hero.pos, g = hnorm(to.x - h.x, to.z - h.z);
+            behind = d < 65 && !g_rays.free(Vec3{h.x, h.y + 12, h.z}, Vec3{h.x + g.x * 16, h.y + 12, h.z + g.z * 16});
+        }
+        const bool plans = behind && !walk->have && v.ms - behind_ms < 2500;
+        const bool round_ = d < 120 && level && !cruise && !chase && !walk_fails && (plans || (walk->have && !walk->partial && !walk->blind)) && v.ms - ph_ms < 40000;
+        if (!foot && ((d > 45 && !round_) || cruise || air || (!level && walk_fails) || walk_fails > 2))
         {
             if (v.on_ground)
+            {
                 enter(v, LAUNCH);
+                if (!chase)
+                    air_until = stamp(v.ms + 8000); // a run-up that brings him nearer is no reason to walk again
+            }
             return Nav::MOVING;
         }
         const Nav::Res r = walk->step(v, to, radius, p, (level || (foot && d > 20) ? 0 : Router::WHOLE) | (foot && d > 30 ? Router::FULL : 0) | Router::GOAL_WALK);
@@ -1371,7 +2005,7 @@ struct Travel
             return Nav::MOVING;
         }
         on_ledge(v, d, to.y - v.hero.pos.y);
-        if (d < 40 && level && walk_fails < 3 && !cruise)
+        if (d < 40 && level && walk_fails < 3 && !cruise && !(air_until && (int32_t)(air_until - v.ms) > 0))
         {
             enter(v, WALK);
             return Nav::MOVING;
@@ -1381,7 +2015,7 @@ struct Travel
         const Vec3 want = hnorm(g.x - h.x, g.z - h.z);
         if (v.ms - feel_ms > 90)
             feel(v, want);
-        if (!planned && !chase) // the map is being read: run already
+        if (!planned && !chase && !out) // the map is being read: run already
         {
             const bool open = free_ahead > 6;
             g_steer.go(v, open ? dir : want, 1, p);
@@ -1410,6 +2044,22 @@ struct Travel
         if (!ground_ms)
             ground_ms = stamp(v.ms);
         const uint32_t t = v.ms - ground_ms;
+        if (out && over && hdist(h, g) < 4.5f) // at the foot of the wall: straight up and hold on
+        {
+            g_steer.go(v, dir, 1, p, 25);
+            if (on_wall(v))
+            {
+                enter(v, WALL);
+                return Nav::MOVING;
+            }
+            if (t < 500) // FACT: on foot B and the stick stick him to it
+                p->buttons |= t > 60 ? B_B : 0;
+            else if (t < 1200)
+                p->buttons |= g_s.jump;
+            else if (t > 1800)
+                ++launches, ground_ms = 0;
+            return Nav::MOVING;
+        }
         if (!run_unstick(v, dir, p))
             g_steer.go(v, dir, 1, p);
         // FACT: a jump with a run-up is 18 m high when A is held for 0.5 s (3 m when tapped), the start on a web 10..20 m.
@@ -1447,6 +2097,8 @@ struct Travel
                 ground_ms = stamp(v.ms);
             if (v.ms - ground_ms > 60)
             {
+                if (hdist(h, spot) > 8 || h.y > spot.y + 4) // he did get off
+                    air_until = 0;
                 enter(v, !cruise && d < 45 && (fabs_(dy) <= g_s.max_dy || !walk_fails) ? WALK : LAUNCH);
                 return do_ground_glide(v, p);
             }
@@ -1475,7 +2127,8 @@ struct Travel
 
         bool over;
         Vec3 g = guide(v, &over);
-        const bool high_goal = d < 45 && dy > (chase ? 8 : 0.5f); // the goal is a roof above him: fly at the wall and climb
+        const bool roof = !chase && dy < 3 && floor_y > to.y - 3.5f && floor_y < h.y + 1; // its roof is under him already
+        const bool high_goal = d < 45 && dy > (chase ? 8 : 0.5f) && !roof; // the goal is a roof above him: fly at the wall and climb
         if (d < 45 && !out && !chase)
             g = to;
         const Vec3 want = hnorm(g.x - h.x, g.z - h.z);
@@ -1508,6 +2161,17 @@ struct Travel
                 st = hnorm(dir.x * 2 - mv.x * c, dir.z * 2 - mv.z * c);
             else // a turn of 90 degrees and more: kill the old speed
                 st = dir;
+        }
+        if (at_wall && !sw && !chase && g_mo.hs > 1) // no sliding along the wall
+        {
+            const float side = g_mo.vel.x * -dir.z + g_mo.vel.z * dir.x;
+            st = hnorm(dir.x + dir.z * clampf(side * 0.2f, -1, 1), dir.z - dir.x * clampf(side * 0.2f, -1, 1));
+        }
+        if (roof && !sw && !out && !cruise && !deck && vy < 6 && h.y - floor_y < 7) // on its roof all but the last step: no web
+        {
+            g_steer.go(v, hnorm(to.x - h.x, to.z - h.z), d > 3 ? 1 : 0.4f, p, 20);
+            rt = false;
+            return Nav::MOVING;
         }
         g_steer.go(v, st, 1, p, 9);
 
@@ -1671,8 +2335,10 @@ struct Travel
         }
         bool over;
         const Vec3 g = guide(v, &over);
-        const bool below = !out && d < 35 && to.y < h.y - 3; // the goal is at the foot of this wall: let go, do not climb
-        const bool up = !below && (over || (d < 45 && to.y > h.y + 1));
+        // Twice off the wall at the height of the goal and past it: the wall goes on behind it, so over the top of the house
+        const bool past = !chase && rounds_up >= 2 && d < 45 && h.y > to.y - 3 && h.y < to.y + 45;
+        const bool below = !out && !past && d < 35 && to.y < h.y - 3; // the goal is at the foot of this wall: let go, do not climb
+        const bool up = !below && (over || past || (d < 45 && to.y > h.y - (chase ? -1.0f : 1.5f))); // the last metre too: over the rim, not off the wall
         if (!wall_up_ms || h.y > wall_y + 1.5f)
         {
             wall_y = h.y;
@@ -1704,6 +2370,8 @@ struct Travel
             j = wall_n;
         dir = j;
         g_steer.go(v, j, 1, p, 25);
+        if (!jump_ms && d < 35 && h.y > to.y - 1.5f && h.y < to.y + 4)
+            ++rounds_up;
         tap_jump(v, p, 150);
         if (jump_ms && v.ms - jump_ms > 700)
         {

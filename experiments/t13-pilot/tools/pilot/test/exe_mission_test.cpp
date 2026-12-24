@@ -156,6 +156,105 @@ static void reader()
     check(h.timer_on && h.timer_run && h.timer == 41.5f && h.dist_on && fabs_(h.dist_to.x - DIST_HERO.x - 1) < 0.01f && fabs_(h.dist_to.z - DIST_HERO.z - 3) < 0.01f, "timer; distance target set by the game: hero + what the script gave");
     check(h.dist_min == 20 && h.dist_max == 140, "both ends of the distance scale set by the game");
     show(g_dist, false), *(uint8_t *)(g_timer + 4) = 0;
+    // a switch: an actor gets interface 5, every mix of its flags is judged by the game's own rule
+    {
+        const uintptr_t w = alloc(0x2C), arr = alloc(0x40), c = g32(g_foe[4].p + 0x1C);
+        const uint32_t mask = g32(c + 0x28), old = g32(c + 8);
+        int n = 0;
+        for (int t = 0, k = 0; t < 14; ++t)
+            if (t == 5)
+                w32(arr + 4 * (uint32_t)n++, (uint32_t)w);
+            else if (mask >> t & 1)
+                w32(arr + 4 * (uint32_t)n++, g32(old + 4 * (uint32_t)k++));
+        w32(w, 0xA85B24), wfl(w + 0x24, 2.5f), w32(w + 0x1C, 1), w32(w + 0x28, 0x24);
+        w32(c + 8, (uint32_t)arr), w32(c + 0x28, mask | 1 << 5);
+        check(((uint32_t(TC *)(void *, int))0x413FE0)((void *)c, 5) == w, "interface 5 = game");
+        for (int i = 0; i < 8; ++i)
+            look(); // the table is read in eight parts
+        const Vec3 p = where(g_foe[4]);
+        check(h.n_sw == 1 && h.sw[0].ent == g_foe[4].handle && h.sw[0].pos.x == p.x && h.sw[0].r == 2.5f && h.sw[0].state == 1 && h.sw[0].usable, "a switch is found");
+        int same = 0;
+        for (uint32_t fl = 0; fl < 64; ++fl)
+        {
+            w32(w + 0x28, fl);
+            look();
+            const bool game = ((uint32_t(TC *)(void *, void *))0x7315B0)((void *)w, nullptr) & 0xFF;
+            same += h.n_sw == 1 && h.sw[0].usable == (game && !(fl & 0x10));
+        }
+        check(same == 64, "can be used = game");
+        w32(w, 0xA85B28);
+        look();
+        check(!h.n_sw, "something else in its place is no switch");
+        w32(c + 8, old), w32(c + 0x28, mask);
+    }
+    // who can be taken and put down: the "carry" node of a mind; every look goes to the game's own search
+    {
+        Ent &w = g_foe[5];
+        const uintptr_t core = g32(g32(w.p + 0xB4) + 0x28), nodes = alloc(0x20), arr = alloc(0x20), node = alloc(0x40), pa = alloc(0x20);
+        const uint32_t ai = g32(w.st + 0x20);
+        const Vec3 at = where(w), hero = g_view.hero.pos;
+        uint32_t down, up;
+        ((void(TC *)(void *, int, const char *, int))0x9CF3A0)(&down, 0, (const char *)0xA61058, 0);
+        ((void(TC *)(void *, int, const char *, int))0x9CF3A0)(&up, 0, (const char *)0xA61048, 0);
+        check(down == name_hash("allow_putdown") && up == name_hash("allow_pickup"), "names of the parameters = game");
+        w32(core + 0xB4, nodes), w32(core + 0xB8, 1u << 15 | 1u << 3 | 1u << 20), w32(nodes + 8, arr), w32(arr + 4, node);
+        check(((uint32_t(TC *)(void *, int, int))0x434190)((void *)core, 15, 0) == node, "node 15 = game");
+        uint32_t key[4] = {5, down < up ? down : up, down < up ? up : down, 0xFFFFFFF0u};
+        uintptr_t en[4];
+        for (uint32_t i = 0; i < 4; ++i)
+            en[i] = alloc(16), w32(pa + i * 4, en[i]), w32(en[i] + 8, key[i]), w32(en[i], 77);
+        const uintptr_t e_down = en[down < up ? 1 : 2], e_up = en[down < up ? 2 : 1];
+        w32(node + 12, 4), w32(node + 16, pa);
+        place(w, hero.x + 0.2f, hero.y + 0.7f, hero.z), w32(w.st + 0x20, AI_CARRIED);
+        check(((uint32_t(TC *)(void *, uint32_t))0x576470)((void *)(node + 8), down) == e_down, "a parameter by name = game");
+        w32(node + 8 + 0x14, 0); // its memory of the last answer
+        w32(e_down, 0);
+        look();
+        check(h.lift_ok && !h.lift_down, "in the arms, cannot be put down");
+        w32(e_down, 1);
+        look();
+        check(h.lift_ok && h.lift_down, "in the arms, can be put down");
+        w32(e_down + 8, down + 1);
+        look();
+        check(h.lift_ok && h.lift_down, "nothing said: he can, as in the game");
+        w32(e_down + 8, down);
+        w32(w.st + 0x20, ai);
+        const uintptr_t team = g32(g32(g32(core + 0x94) + 8) + 8);
+        const uint32_t foe_team = g32(team);
+        w32(team, name_hash("CIVILIAN"));
+        for (uint32_t yes = 0; yes < 2; ++yes)
+        {
+            w32(e_up, yes);
+            for (int i = 0; i < 9; ++i)
+                look();
+            check(!h.lift_ok && h.n_lift == (int)yes && (!yes || h.lift[0] == w.handle), "who can be taken");
+        }
+        w32(core + 0xB4, 0), w32(core + 0xB8, 0);
+        w32(team, foe_team);
+        place(w, at.x, at.y, at.z);
+        // places: sphere triggers
+        const uintptr_t man = alloc(0x40), t1 = alloc(0x60), t2 = alloc(0x60), t3 = alloc(0x60), was = g32(0xE92C70);
+        w32(0xE92C70, man), w32(man + 0x24, t1), w32(t1 + 0x10, t2), w32(t2 + 0x10, t3);
+        uint32_t id = 0x9000;
+        const uintptr_t all3[] = {t1, t2, t3};
+        for (uintptr_t t : all3)
+            w32(t, 0xA911F4), w32(t + 4, ++id), w32(t + 0x24, 1), wfl(t + 0x48, hero.x + (float)(id & 3) * 4), wfl(t + 0x4C, hero.y), wfl(t + 0x50, hero.z), wfl(t + 0x54, 5);
+        w32(t2 + 0x38, w.handle), w32(t3 + 0x24, 0x1001);
+        for (int i = 0; i < 9; ++i)
+            look();
+        check(h.n_zone == 2 && h.zone[0].id == 0x9001 && h.zone[1].owner == w.handle && h.zone[0].r == 5, "two places, the dead one is left out");
+        int same = 0;
+        for (int i = 0; i < 40; ++i)
+        {
+            float p3[3] = {hero.x + (float)i * 0.4f, hero.y + (float)(i % 5), hero.z + 1};
+            same += (((uint32_t(TC *)(void *, float *))0x795DE0)((void *)t1, p3) & 0xFF) == (dist3(Vec3{p3[0], p3[1], p3[2]}, h.zone[0].pos) < h.zone[0].r);
+        }
+        check(same == 40, "inside = game");
+        w32(0xE92C70, was);
+        for (int i = 0; i < 9; ++i)
+            look();
+        check(!h.n_zone && !h.n_lift, "and none again");
+    }
     // buttons and bars
     const uintptr_t q = widget(0xA770B4), bar = widget(0xA771C4);
     w32(q + 0x2B4, 9), w32(q + 0x2B8, 44), w32(q + 0x2F8, 5), *(uint8_t *)(q + 0x2BC) = 1, show(q, true), push(g32(g_qsys + 0x14), q);
@@ -263,7 +362,7 @@ static void nonsense()
     using namespace pilot;
     static const uint32_t BAD[] = {0, 1, 0x30401000, 0xFFFFFFF0u, HEAP + 0x400000 - 4, HEAP + 0x1000, 0xE8A9DC};
     const uintptr_t at[] = {0xE8A9DC, g_fe + 0x74, g_fe + 0x90, g_fe + 8, g_mgr + 0xC, g_mgr + 0x18, g_ig + 0x40, g_ig + 0x3C, g_ig + 0x58, g_ig + 0x90, g_dialog + 0x2D0, g_dialog + 0x2DC,
-                            g_dialog + 0x300, g_qsys + 0x14, g32(g_qsys + 0x14), g_bars + 0xC, 0xE8A9E0, g_menus + 4, g_menus + 0xC, g32(0xDEAA1C) + 0x88, g_txtobj + 8, g_rows + 4 * 1427};
+                            g_dialog + 0x300, 0xE92C70, g_qsys + 0x14, g32(g_qsys + 0x14), g_bars + 0xC, 0xE8A9E0, g_menus + 4, g_menus + 0xC, g32(0xDEAA1C) + 0x88, g_txtobj + 8, g_rows + 4 * 1427};
     show(g_dialog, true);
     int n = 0;
     for (uintptr_t a : at)
@@ -273,7 +372,7 @@ static void nonsense()
             w32(a, b);
             look();
             const Hud &h = g_hud;
-            n += h.n_mark <= MAX_MARKERS && h.n_line <= MAX_DLG && h.n_qte <= MAX_QTE;
+            n += h.n_mark <= MAX_MARKERS && h.n_zone <= MAX_ZONE && h.n_lift <= MAX_LIFT && h.n_line <= MAX_DLG && h.n_qte <= MAX_QTE;
             w32(a, old);
         }
     check(n == (int)(sizeof(at) / sizeof(at[0]) * sizeof(BAD) / sizeof(BAD[0])), "no wrong pointer breaks the reader");

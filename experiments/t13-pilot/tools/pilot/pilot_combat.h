@@ -124,6 +124,7 @@ struct FoeMem
     uint32_t handle, state, since, seen, shot_ms, blocked_ms;
     int hp;
     uint32_t mine_ms; // lost health while a series of his was running
+    uint32_t ward_ms; // hurt somebody he defends
     struct
     {
         uint16_t type;
@@ -448,6 +449,66 @@ static const FoeAttack *attack_of(uint32_t state)
     return q && q->n >= 2 && q->n * 3 >= q->seen ? &LEARNED : 0;
 }
 static bool foe_of(const View &v, const Actor &a) { return alive(a) && (fight_match(v, a) || is_enemy(v, a)); }
+// The states in which enemies hurt those he defends, learned from the health of these: the names of enemies in a mission are
+// those of their places, and whether all their attacks are in FOE_ATTACKS is not known.
+struct WardHit
+{
+    uint32_t state;
+    int n;
+};
+static WardHit g_ward_hit[24];
+static bool strikes(uint32_t state)
+{
+    if (attack_of(state))
+        return true;
+    for (const WardHit &q : g_ward_hit)
+        if (state && q.state == state)
+            return q.n >= 2;
+    return false;
+}
+static bool faces(const Actor &a, const Vec3 &p, float least)
+{
+    const Vec3 to = hnorm(p.x - a.pos.x, p.z - a.pos.z), f = hnorm(a.fwd.x, a.fwd.z);
+    return (f.x == 0 && f.z == 0) || hdist(a.pos, p) < 0.8f || hdot(to, f) > least;
+}
+static void blame(const View &v, const Vec3 &ward) // somebody he defends was hurt: by whom?
+{
+    FoeMem *by = 0;
+    float bc = 1e9f;
+    bool known = false;
+    for (int i = 0; i < v.n; ++i)
+    {
+        const Actor &a = v.a[i];
+        const float d = dist3(a.pos, ward);
+        const FoeAttack *k = foe_attack(a.state);
+        if (d > (k && k->kind == 'R' ? 30.0f : 4.5f) || a.stunned || !foe_of(v, a) || !faces(a, ward, 0.3f))
+            continue;
+        FoeMem *m = mem(a.handle, false, v.ms);
+        if (!m)
+            continue;
+        const uint32_t in = v.ms - m->since;
+        const float c = d + (strikes(a.state) ? 0 : 3.0f) + (in > 60 && in < 1500 ? 0 : 2.0f);
+        if (c < bc)
+            bc = c, by = m, known = k != 0;
+    }
+    if (!by)
+        return;
+    by->ward_ms = stamp(v.ms);
+    if (known || !by->state || v.ms - by->since > 1500)
+        return;
+    WardHit *q = &g_ward_hit[0];
+    for (WardHit &w : g_ward_hit)
+    {
+        if (w.state == by->state)
+        {
+            ++w.n;
+            return;
+        }
+        if (w.n < q->n)
+            q = &w;
+    }
+    *q = WardHit{by->state, 1};
+}
 // Does he hurt those he defends? A blow of his has a known damage, those of the enemies in the log had others (45 and more).
 static void watch_people(const View &v)
 {
@@ -471,7 +532,20 @@ static void watch_people(const View &v)
             s.s("E ").u(v.ms).s(" fight: he may have hit h=").x(a->handle).s(" lost=").i(lost).s(", careful for 15 s");
             host_line(s.b);
         }
+        else if (lost > 0)
+            blame(v, a->pos);
     }
+}
+static bool at_ward(const View &v, const Actor &a) // strikes or aims at one of them right now
+{
+    if (a.stunned || a.tie > 0 || !strikes(a.state))
+        return false;
+    const FoeAttack *k = foe_attack(a.state);
+    for (const Ward &q : g_ward)
+        if (q.ms && v.ms - q.ms < 1000)
+            if (const float d = dist3(q.pos, a.pos); d < 4 ? faces(a, q.pos, 0.3f) : k && k->kind == 'R' && d < 30 && faces(a, q.pos, 0.95f))
+                return true;
+    return false;
 }
 static void observe(const View &v)
 {
@@ -583,6 +657,8 @@ static Threat threat(const View &v) // the soonest blow that is on its way to th
     }
     return r;
 }
+// While he defends somebody and is healthy himself he does not stop his blows because of one coming at him.
+static bool brave(const View &v) { return guards(v) && v.hero.hp * 100 > v.hero.max_hp * 95; }
 static bool worth_dodging() { return g_b.dodges < 8 || g_b.dodge_hurt * 4 < g_b.dodges * 3; } // most of them fail: the button does something else here
 static int crowd(const View &v, const Vec3 &p, float r, uint32_t but = 0)
 {
@@ -609,6 +685,26 @@ static bool spared_near(const View &v, const Vec3 &p, float r)
 // A blow at everybody around lands where the lunge ends: somewhere between him and her.
 static bool bystander(const View &v, const Actor &t, float r) { return spared_near(v, v.hero.pos, r) || spared_near(v, t.pos, r); }
 static bool web_ok(const View &v) { return !spared_near(v, v.hero.pos, 18); } // B at a person is "pick up", not a web
+// The same for one who is far off at somebody he defends: nobody to pick up around him, and nobody in the way of the web.
+static bool web_ok(const View &v, const Actor &t)
+{
+    if (web_ok(v))
+        return true;
+    if (strict(v))
+        return false;
+    const Vec3 to = hnorm(t.pos.x - v.hero.pos.x, t.pos.z - v.hero.pos.z);
+    const float d = hdist(v.hero.pos, t.pos);
+    for (int i = 0; i < v.n; ++i)
+    {
+        const Actor &a = v.a[i];
+        const float k = hdist(a.pos, v.hero.pos);
+        if (k > 18 || !spared(v, a))
+            continue;
+        if (k < 6.5f || (k < d + 1 && hdot(to, hnorm(a.pos.x - v.hero.pos.x, a.pos.z - v.hero.pos.z)) > 0.93f)) // 21 degrees
+            return false;
+    }
+    return true;
+}
 
 static bool in_the_way(const View &v, const Actor &t) // the game may pick somebody who must not be hit instead of her
 {
@@ -633,11 +729,24 @@ static bool in_the_way(const View &v, const Actor &t) // the game may pick someb
     }
     return false;
 }
+static Vec3 lands_at(const View &v, const Actor &t) // where he stands when the lunge at her is over
+{
+    const float d = hdist(v.hero.pos, t.pos);
+    const Vec3 k = hnorm(v.hero.pos.x - t.pos.x, v.hero.pos.z - t.pos.z);
+    return d < 1.1f ? v.hero.pos : Vec3{t.pos.x + k.x * 1.1f, v.hero.pos.y, t.pos.z + k.z * 1.1f};
+}
+// How many a blow at everybody around him would hit at this target; 0 when somebody who must not be hit stands within it.
+static const float AREA_R = 3.0f, AREA_FREE = 3.5f;
+static int area_n(const View &v, const Actor &t)
+{
+    const Vec3 at = lands_at(v, t);
+    return spared_near(v, at, AREA_FREE) ? 0 : crowd(v, at, AREA_R);
+}
 static bool series_ok(const View &v, const Actor &t, const Series &s) // for the people around
 {
     if (!strict(v))
     {
-        if (s.flags & SF_AREA && bystander(v, t, 3.6f)) // the radius of these blows is 3 m
+        if (s.flags & SF_AREA && spared_near(v, lands_at(v, t), AREA_FREE)) // the radius of these blows is 3 m
             return false;
         if (s.flags & SF_AIR && bystander(v, t, 0.5f))
             return false;
@@ -646,7 +755,7 @@ static bool series_ok(const View &v, const Actor &t, const Series &s) // for the
         return false;
     if (s.flags & SF_WIDE && bystander(v, t, 10.5f))
         return false;
-    return s.s[0].b != 'B' || web_ok(v);
+    return s.s[0].b != 'B' || (s.flags & SF_WEB ? web_ok(v, t) : web_ok(v));
 }
 
 // ---- the floor
@@ -729,7 +838,7 @@ static float worth(const View &v, const Actor &t, int i) // expected damage per 
             sum += chain * p * dm;
             if (q.radius10)
             {
-                int n = crowd(v, v.hero.pos, (float)q.radius10 / 10 + 0.8f, t.handle);
+                int n = guards(v) ? crowd(v, lands_at(v, t), (float)q.radius10 / 10, t.handle) : crowd(v, v.hero.pos, (float)q.radius10 / 10 + 0.8f, t.handle);
                 n = n > q.targets - 1 ? q.targets - 1 : n;
                 sum += 0.7f * (float)(n * step_dmg(q));
             }
@@ -752,6 +861,11 @@ static float worth(const View &v, const Actor &t, int i) // expected damage per 
     // In the air the blows of those on the ground go under him (GUESS): worth more the more of them stand around.
     if (s.flags & SF_AIR)
         w *= 1 + 0.12f * (float)crowd(v, v.hero.pos, 4, t.handle);
+    // Nothing from the ground hurts her for some time: there are enemies who can be hurt only from the air.
+    if (s.flags & SF_AIR && g_b.dry >= 3)
+        w = (w > 4 ? w : 4) * 3;
+    if (s.flags & SF_AREA && crowd(v, lands_at(v, t), AREA_R) >= 3)
+        w *= 1.5f; // three or more at once
     int used = 0;
     for (int r : g_b.recent)
         used += r == i;
@@ -794,7 +908,7 @@ static int choose(const View &v, const Actor &t, bool counter)
         if (!series_ok(v, t, s) || (edge && s.flags & SF_AIR))
             continue;
         float w = worth(v, t, i);
-        if (h.a && !g_b.learn && !counter) // a blow that would land too late only gets him hit
+        if (h.a && !g_b.learn && !counter && !brave(v)) // a blow that would land too late only gets him hit
         {
             const int first = jump ? 0 : (int)s.s[0].hit + LEAD;
             if (h.eta < first + 40 && h.eta > -60)
@@ -810,7 +924,7 @@ static int choose(const View &v, const Actor &t, bool counter)
     }
     // while she blocks nothing lands: walk around her, but not for long (a block lasts 1.5 s at most in the scripts)
     // when a blow is about to arrive, the dodge comes first
-    return g_b.learn || (!t.blocking && !(h.a && h.eta < 330 && h.eta > -60 && bw < 6)) || bw >= 6 || g_b.wait_ms > 1700 ? best : -1;
+    return g_b.learn || (!t.blocking && !(h.a && !brave(v) && h.eta < 330 && h.eta > -60 && bw < 6)) || bw >= 6 || g_b.wait_ms > 1700 ? best : -1;
 }
 
 // ---- running a series
@@ -992,7 +1106,7 @@ static void run_series(const View &v, const Actor &t)
         // the next one takes longer than somebody else's blow: leave it and be ready to dodge
         const SStep &x = s.s[g_b.at + 1];
         const Threat h = threat(v);
-        if (h.a && !g_b.learn && worth_dodging() && h.eta > -60 && h.eta < (int)x.hit + LEAD + 60 && !(h.a->handle == t.handle && h.eta > (int)x.hit + LEAD + 20))
+        if (h.a && !g_b.learn && worth_dodging() && !brave(v) && h.eta > -60 && h.eta < (int)x.hit + LEAD + 60 && !(h.a->handle == t.handle && h.eta > (int)x.hit + LEAD + 20))
             return ++g_b.cut[C_THREAT], end_series(v, &t, false);
         ++g_b.at;
         begin_step(v, t);
@@ -1096,7 +1210,12 @@ static void aim_look(const View &v, const Actor &t) // where the camera should l
 static float cost(const View &v, const Actor &a)
 {
     const float dy = fabs_(a.pos.y - v.hero.pos.y);
-    float c = hdist(v.hero.pos, a.pos) * (guards(v) ? 0.5f : 1.0f) + 3 * (dy > 1 ? dy - 1 : 0);
+    const bool weak = v.hero.hp * 100 < v.hero.max_hp * 70; // then those who are at him count as much
+    const bool now = !weak && guards(v) && at_ward(v, a); // strikes or aims at one he defends
+    float away = hdist(v.hero.pos, a.pos) * (guards(v) ? 0.5f : 1.0f);
+    if (now && away > 4)
+        away = 4; // the way to him does not matter much
+    float c = away + 3 * (dy > 1 ? dy - 1 : 0);
     const FoeMem *m = mem(a.handle, false, v.ms);
     const FoeAttack *k = foe_attack(a.state);
     if (k && c < 5)
@@ -1115,14 +1234,16 @@ static float cost(const View &v, const Actor &a)
     {
         // Who takes the most from them comes first, and whoever is begun is finished: one enemy less is worth more than six
         // scratched ones. (24.12.2026: a new target every 3 s, nine wounded of eleven left alive.)
-        Vec3 at = a.pos;
-        const float w = ward_d(v, a.pos, &at);
-        const Vec3 to = hnorm(at.x - a.pos.x, at.z - a.pos.z), f = hnorm(a.fwd.x, a.fwd.z);
+        const float w = ward_d(v, a.pos);
+        if (now)
+            c -= 6; // before anybody who is only nearer
+        if (!weak && m && m->ward_ms && v.ms - m->ward_ms < 5000)
+            c -= 3; // did it a moment ago and will again
         if (w < 4)
             c -= 2.5f;
-        if (w < 4 && attack_of(a.state) && !a.stunned && ((f.x == 0 && f.z == 0) || w < 0.8f || hdot(to, f) > 0.3f))
-            c -= 3; // strikes at one of them right now
-        if (w > 12)
+        if (area_n(v, a) >= 3)
+            c -= 1.5f; // three at once
+        if (w > 12 && !now)
             c += 6;
         c -= 3.5f * (1 - (a.max_hp > 0 ? (float)a.hp / (float)a.max_hp : 1));
         if (m && m->mine_ms && v.ms - m->mine_ms < 4000)
@@ -1135,7 +1256,12 @@ static const Actor *pick(const View &v, const Actor *now) // same floor only; th
     const Actor *best = now;
     float bc = now && !banned(now->handle) ? cost(v, *now) - 1.5f : 1e9f; // staying is worth something
     if (now && guards(v)) // to the end, unless she ran off
-        bc -= hdist(now->pos, v.hero.pos) < 5 && v.ms - g_b.take_ms < 8000 ? 2.0f : 1.5f;
+    {
+        // One who is at them herself is finished first; one who is only near gives way to whoever is at them.
+        const FoeMem *m = mem(now->handle, false, v.ms);
+        const bool guilty = ward_d(v, now->pos) < 4 || (m && m->ward_ms && v.ms - m->ward_ms < 5000);
+        bc -= !guilty ? 0 : hdist(now->pos, v.hero.pos) < 5 && v.ms - g_b.take_ms < 8000 ? 2.0f : 1.5f;
+    }
     for (int i = 0; i < v.n; ++i)
     {
         const Actor &a = v.a[i];
@@ -1233,7 +1359,7 @@ static bool defend(const View &v, const Actor &t) // true = this frame is used u
         g_b.dodge_cool = v.ms + 150;
         return false;
     }
-    if ((int32_t)(g_b.dodge_cool - v.ms) > 0 || !worth_dodging())
+    if ((int32_t)(g_b.dodge_cool - v.ms) > 0 || !worth_dodging() || brave(v))
         return false;
     const Threat h = threat(v);
     if (!h.a)
@@ -1469,7 +1595,9 @@ static void act(const View &v, const Actor *tp, bool *frozen)
         return circle(v, *t, 3.0f); // the rage button is being pressed
     // a shooter far away on the same floor: pulled over by a web. Strong ones answer the web with a blow from 4.5 m on.
     const FoeMem *fm = mem(t->handle, false, v.ms);
-    if (g_b.los && d > 5.5f && d < 14 && !cls(*t) && fm && fm->shot_ms && web_ok(v) && v.ms - fm->shot_ms < 4000 && !t->blocking && dy < 4 &&
+    // Also one who is at somebody he defends: that takes her away from there at once.
+    const bool shoots = fm && fm->shot_ms && v.ms - fm->shot_ms < 4000, busy = guards(v) && (at_ward(v, *t) || ward_d(v, t->pos) < 4);
+    if (g_b.los && d > 5.5f && d < 14 && !cls(*t) && (shoots || busy) && web_ok(v, *t) && !t->blocking && dy < 4 &&
         (!g_b.pull_ms || v.ms - g_b.pull_ms > 3500) && (g_b.pulls < 3 || g_b.ser[0][N_SERIES - 1].hurt * 4 >= g_b.pulls))
     {
         if (!turned_to(v, *t))

@@ -15,7 +15,7 @@ static bool g_hproof_bad[sizeof(g_hproofs) / sizeof(g_hproofs[0])];
 static const uintptr_t VA_FRONT_END = 0xE8A9DC, VA_MENUS = 0xE8A9E0;
 static const uint32_t VT_FRONT_END = 0xA7CDF0, VT_SCREEN3D = 0xA766C8, VT_DIALOG = 0xA77464, VT_HINT = 0xA77CEC, VT_TEXT3D = 0xA7BDC4, VT_LOADING = 0xA7A414,
                       VT_TIMER = 0xA70F40, VT_BUTTON = 0xA770B4, VT_BAR = 0xA771C4, VT_TRACKER = 0xA73520, VT_DISTANCE = 0xA76FFC, VT_LIFEBAR = 0xA78074,
-                      VT_EGGTIMER = 0xA7814C, VT_FAILED = 0xA73AFC, VT_COMPLETE = 0xA73104, VT_PAUSE_MENUS = 0xA7CE54;
+                      VT_EGGTIMER = 0xA7814C, VT_FAILED = 0xA73AFC, VT_COMPLETE = 0xA73104, VT_PAUSE_MENUS = 0xA7CE54, VT_SWITCH = 0xA85B24, VT_SPHERE = 0xA911F4;
 static const int TEXT_ROWS = 3200, FIRST_TEXT = 1015; // row of the table = number in a script + 1015: +0xFDC is 1015 * 4
 
 static bool widget_shown(uint32_t w) { return w && (ptr_at(w + 0x14) & 1); }
@@ -182,6 +182,152 @@ static void read_markers(Hud *h, uint32_t fe)
         ++h->n_mark;
     }
 }
+// Things that are used with a button. The table of entities is gone through in eight parts, one per frame; those found are read
+// every frame. "usable" is the game's own rule at 0x7315B0.
+static bool read_switch(uint32_t h, Switch *s)
+{
+    const uint32_t tbl = ptr_at(VA_HANDLES), i = h & 0x3FFF, e = h && tbl && i < ENTITY_SLOTS && ptr_at(tbl + i * 8 + 4) == h ? ptr_at(tbl + i * 8) : 0;
+    const uint32_t vt = e ? ptr_at(e) : 0, w = vt == VT_ACTOR || vt == VT_CONGLOMERATE ? iface(e, 5) : 0;
+    uint32_t f;
+    if (!w || ptr_at(w) != VT_SWITCH || !r32(w + 0x28, &f) || !rf(w + 0x24, &s->r) || !entity_pos(h, &s->pos))
+        return false;
+    s->ent = h;
+    s->usable = (f & 0x20) && (f & 9) != 9 && !(f & 0x10);
+    s->state = (int)ptr_at(w + 0x1C);
+    if (!(s->r > 0.5f && s->r < 50))
+        s->r = 2.5f;
+    return true;
+}
+static void read_switches(const View &v, Hud *h)
+{
+    static uint32_t known[32], part;
+    const uint32_t tbl = ptr_at(VA_HANDLES), n = ENTITY_SLOTS / 8;
+    if (!g_hfeat[H_SWITCH] || !g_feat[F_ACTORS] || !v.hero_ok || !tbl || (tbl & 3) || !mem_ok(tbl, ENTITY_SLOTS * 8))
+        return;
+    part = (part + 1) % 8;
+    for (uint32_t i = part * n; i < (part + 1) * n; ++i)
+    {
+        const uint32_t p = ptr_at(tbl + i * 8), id = p ? ptr_at(tbl + i * 8 + 4) : 0, vt = id ? ptr_at(p) : 0;
+        if ((vt != VT_ACTOR && vt != VT_CONGLOMERATE) || (id & 0x3FFF) != i || !iface(p, 5))
+            continue;
+        int free_ = -1;
+        bool have = false;
+        for (int k = 0; k < 32; ++k)
+        {
+            have = have || known[k] == id;
+            free_ = !known[k] ? k : free_;
+        }
+        if (!have && free_ >= 0)
+            known[free_] = id;
+    }
+    float d[MAX_SWITCH];
+    for (uint32_t &id : known)
+    {
+        Switch s;
+        if (!id)
+            continue;
+        if (!read_switch(id, &s))
+        {
+            id = 0;
+            continue;
+        }
+        const float q = dist3(s.pos, v.hero.pos) + (s.usable ? 0 : 1000.0f); // the nearest, those that can be used first
+        int at = h->n_sw < MAX_SWITCH ? h->n_sw++ : MAX_SWITCH;
+        for (; at > 0 && d[at - 1] > q; --at)
+            if (at < MAX_SWITCH)
+                h->sw[at] = h->sw[at - 1], d[at] = d[at - 1];
+        if (at < MAX_SWITCH)
+            h->sw[at] = s, d[at] = q;
+    }
+}
+// Whom the hero may take and put down: parameters of the "carry" node of a person's mind, set by the mission scripts. The game shows
+// "X" by itself exactly when they allow it.
+static bool carry_param(uint32_t h, const char *name, int none, bool *yes)
+{
+    const uint32_t tbl = ptr_at(VA_HANDLES), i = h & 0x3FFF, e = h && tbl && i < ENTITY_SLOTS && ptr_at(tbl + i * 8 + 4) == h ? ptr_at(tbl + i * 8) : 0;
+    const uint32_t ai = e && (ptr_at(e) == VT_ACTOR || ptr_at(e) == VT_CONGLOMERATE) ? ptr_at(e + 0xB4) : 0, core = ai ? ptr_at(ai + 0x28) : 0, nodes = core ? ptr_at(core + 0xB4) : 0;
+    uint32_t mask, arr, k = 0, n;
+    if (!g_hfeat[H_CARRY] || !nodes || !r32(core + 0xB8, &mask) || !(mask & 1u << 15) || !(arr = ptr_at(nodes + 8)))
+        return false;
+    for (uint32_t below = mask & ((1u << 15) - 1); below; below &= below - 1)
+        ++k;
+    const uint32_t node = ptr_at(arr + k * 4), key = name_hash(name);
+    if (!node || !r32(node + 12, &n) || n > 256)
+        return false;
+    *yes = none != 0;
+    arr = ptr_at(node + 16);
+    for (uint32_t lo = 0, hi = arr ? n : 0; lo < hi;)
+    {
+        const uint32_t mid = (lo + hi) / 2, q = ptr_at(arr + mid * 4);
+        uint32_t w, val;
+        if (!q || !r32(q + 8, &w))
+            return false;
+        if (w == key)
+        {
+            if (!r32(q, &val))
+                return false;
+            *yes = val != 0;
+            return true;
+        }
+        w < key ? (void)(lo = mid + 1) : (void)(hi = mid);
+    }
+    return true;
+}
+static void read_lifts(const View &v, Hud *h)
+{
+    static uint32_t lift[MAX_LIFT];
+    static int n, turn;
+    if (!v.hero_ok || !g_hfeat[H_CARRY])
+        return;
+    if (const Actor *c = carried(v))
+        h->lift_ok = carry_param(c->handle, "allow_putdown", 1, &h->lift_down);
+    if (++turn % 8 == 0)
+    {
+        n = 0;
+        bool y;
+        for (int i = 0; i < v.n && n < MAX_LIFT; ++i)
+            if (alive(v.a[i]) && !is_enemy(v, v.a[i]) && v.a[i].handle != v.hero.handle && hdist(v.a[i].pos, v.hero.pos) < 80 && carry_param(v.a[i].handle, "allow_pickup", 0, &y) && y)
+                lift[n++] = v.a[i].handle;
+    }
+    for (int i = 0; i < n; ++i)
+        h->lift[h->n_lift++] = lift[i];
+}
+// Places the scripts wait for somebody at: sphere triggers, the newest first in the game's list.
+static void read_zones(const View &v, Hud *h)
+{
+    static Zone z[MAX_ZONE];
+    static int n, turn;
+    if (!v.hero_ok || !g_hfeat[H_ZONE])
+        return;
+    if (++turn % 8 == 4)
+    {
+        n = 0;
+        float d[MAX_ZONE];
+        const uint32_t m = ptr_at(0xE92C70);
+        uint32_t t = m ? ptr_at(m + 0x24) : 0;
+        for (int i = 0, rank = 0; t && i < 1500; ++i, t = ptr_at(t + 0x10))
+        {
+            Zone q;
+            uint32_t f;
+            if (ptr_at(t) != VT_SPHERE || !r32(t + 0x24, &f) || (f & 0x1000) || !rv(t + 0x48, &q.pos) || !rf(t + 0x54, &q.r) || !(q.r > 0.5f && q.r < 20))
+                continue;
+            q.id = ptr_at(t + 4);
+            q.owner = ptr_at(t + 0x38);
+            const float away = dist3(q.pos, v.hero.pos);
+            if (!q.id || q.owner == v.hero.handle || away > (rank < 3 ? 2000.0f : 70.0f))
+                continue;
+            const float w = rank++ < 3 ? 0 : away; // the last three made are always kept
+            int at = n < MAX_ZONE ? n++ : MAX_ZONE;
+            for (; at > 0 && d[at - 1] > w; --at)
+                if (at < MAX_ZONE)
+                    z[at] = z[at - 1], d[at] = d[at - 1];
+            if (at < MAX_ZONE)
+                z[at] = q, d[at] = w;
+        }
+    }
+    for (int i = 0; i < n; ++i)
+        h->zone[h->n_zone++] = z[i];
+}
 static void read_dialog(Hud *h, uint32_t d)
 {
     if (!g_hfeat[H_WINDOW] || !d || ptr_at(d) != VT_DIALOG || !widget_shown(d))
@@ -240,6 +386,9 @@ static void read_hud(View *v)
             widget_text(ptr_at(hint + 0x2B4), &h.hint);
         read_dialog(&h, ptr_at(s + 0x40));
         read_markers(&h, fe);
+        read_switches(*v, &h);
+        read_lifts(*v, &h);
+        read_zones(*v, &h);
         if (g_hfeat[H_BUTTON] && qs)
             each_item(ptr_at(qs + 0x14), VT_BUTTON, [&](uint32_t w) {
                 if (h.n_qte >= MAX_QTE || !widget_shown(w))
