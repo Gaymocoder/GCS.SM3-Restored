@@ -5,7 +5,8 @@
   assemble_line.py --ru-dir DIR_WITH_RU_ORIGINALS --out OUT --label line_v1      (real run, RU SP4/SP5 packs)
   assemble_line.py --standin               --out OUT --label line_v1_standin    (proof run on the ISO packs, NOT for the game)
   add `--line v2` (and label line_v2) for the second line: SP3 = v8_safe pack (v8_full script for the trap packs), Q04I01 = u1_pcnative (PC-native furniture only);
-  everything else is the same pieces as line_v1. `--line v3` = v2 with the SP3 v9 scripts (sp3_v9_build.py), `--line v4` = v2 with v10 (sp3_v10_build.py). Without `--line` (= v1) the output is exactly what it was before the switch existed.
+  everything else is the same pieces as line_v1. `--line v3` = v2 with the SP3 v9 scripts (sp3_v9_build.py), `--line v4` = v2 with v10 (sp3_v10_build.py),
+  `--line v5` = SP3 v11 (sp3_v11_build.py), SP5 m1_b1_pos (sp5_v3_check.py) and the furnished Q04I01 u5_typed_collision. Without `--line` (= v1) the output is exactly what it was before the switch existed.
 
 Pieces (all read only, sha1-checked first): chain (MEGACITY with the chain headers, RU text table, museum-only SP4 SX record, base amalga.toc),
 SP3 v7 (safe pack, full-trap script, v6 pack + roller-ball tool), Q04I01, SP5 (m1_b1 SX + sp5_build.py), SP4 finishing tool, T7 hook files.
@@ -42,10 +43,14 @@ V7 = EXP + '/sp3/v7'
 V8 = EXP + '/sp3/v8'
 V9 = EXP + '/sp3/v9'
 V10 = EXP + '/sp3/v10'
+V11 = EXP + '/sp3/v11'
+SP5V3 = EXP + '/sp5-organ/v3'
+Q04_U5 = EXP + '/q04i01/u5_typed_collision/Q04I01.PCPACK'
 Q04_U1 = EXP + '/q04i01/u1_pcnative/Q04I01.PCPACK'
 LINE = ['v1']            # set from --line before the first use of PIECES
 SAFE = ['v7_safe']       # name of the SP3 script variants in check / README texts
 FULL = ['v7_full']
+SP5VAR = ['m1_b1']       # variant of sp5_build.py
 CHAIN = EXP + '/sp-line/v1_chain'
 SP5DIR = EXP + '/sp5-organ/v1'
 BALL = EXP + '/sp3/ball'
@@ -94,6 +99,17 @@ PIECES_V4.update({
     'sp3_safe_sx': (V10 + '/v10_safe_script/GANG_GOTHIC_LOLITA_03.SX', '86402bd857805e3fc2b63bb85b16f8e17a065a6b'),
     'sp3_full_sx': (V10 + '/v10_full/GANG_GOTHIC_LOLITA_03.SX', '62568afbb2a5b7a397895b5f0133d06267ca9062'),
     'sp3_v7_toc': (V10 + '/v10_safe/amalga.toc', 'd597a74a0f54ca8b584d0cdc0a9d9c196e83f862'),
+})
+# --line v5 = v2 with the SP3 v11 pieces, the SP5 script with audible groom lines and the furnished library
+PIECES_V5 = dict(PIECES_V2)
+PIECES_V5.update({
+    'q04i01': (Q04_U5, '181aac58a6b7f80ac0ed477513a4d2525026306f'),
+    'sp3_safe_pack': (V11 + '/v11_safe/GANG_GOTHIC_LOLITA_03.PCPACK', '64ebf75451a10da7ab1e4935d4a8c5efa95b4c33'),
+    'sp3_safe_sx': (V11 + '/v11_safe_script/GANG_GOTHIC_LOLITA_03.SX', '1f1053e7ecb542e228f710a4ee2e22cc38d1cb33'),
+    'sp3_full_sx': (V11 + '/v11_full/GANG_GOTHIC_LOLITA_03.SX', 'da5e7044024da819f2a77866d056e3897e1674b8'),
+    'sp3_v7_toc': (V11 + '/v11_safe/amalga.toc', 'd597a74a0f54ca8b584d0cdc0a9d9c196e83f862'),
+    'sp5_sx_ru': (SP5V3 + '/GANG_GOTHIC_LOLITA_05.m1_b1_pos.ru.SX', '1c06a3927dc99f2c6b30b09a05032eb14bb4014f'),
+    'sp5_sx_iso': (SP5V3 + '/GANG_GOTHIC_LOLITA_05.m1_b1_pos.us.SX', 'c15db853ab2f42d18df161d1791ae4ffd71e267a'),
 })
 Q04_SIZE = {'v1': 10067968, 'v2': 10010624}
 # MEGACITY of v7_safe is the v6 build WITHOUT the chain headers: it must never end up in the output
@@ -208,7 +224,7 @@ def main():
     g = ap.add_mutually_exclusive_group(required=True)
     g.add_argument('--ru-dir', help='directory with the RU originals GANG_GOTHIC_LOLITA_04.PCPACK and _05.PCPACK (sha1 checked)')
     g.add_argument('--standin', action='store_true', help='use the ISO packs as stand-ins; output is NOT for the game')
-    ap.add_argument('--line', choices=('v1', 'v2', 'v3', 'v4'), default='v1', help='v1 = SP3 v7_safe + Q04I01 of v6/v7; v2 = SP3 v8_safe (+ v8_full trap) + Q04I01 u1_pcnative; v3 = v2 with SP3 v9_safe / v9_full; v4 = v2 with SP3 v10_safe / v10_full')
+    ap.add_argument('--line', choices=('v1', 'v2', 'v3', 'v4', 'v5'), default='v1', help='v1 = SP3 v7_safe + Q04I01 of v6/v7; v2 = SP3 v8_safe (+ v8_full trap) + Q04I01 u1_pcnative; v3 = v2 with SP3 v9_safe / v9_full; v4 = v2 with SP3 v10_safe / v10_full; v5 = SP3 v11_safe / v11_full + SP5 m1_b1_pos + Q04I01 u5_typed_collision')
     ap.add_argument('--force', action='store_true', help='replace an existing OUT that carries the ASSEMBLE_LINE marker')
     a = ap.parse_args()
 
@@ -222,6 +238,9 @@ def main():
     elif a.line == 'v4':
         PIECES.update(PIECES_V4)
         SAFE[0], FULL[0] = 'v10_safe', 'v10_full'
+    elif a.line == 'v5':
+        PIECES.update(PIECES_V5)
+        SAFE[0], FULL[0], SP5VAR[0] = 'v11_safe', 'v11_full', 'm1_b1_pos'
     out = os.path.abspath(a.out)
     if os.path.exists(out):
         if a.force and os.path.exists(out + '/_work/ASSEMBLE_LINE_OUTPUT'):
@@ -286,7 +305,7 @@ def main():
     s_base = toc_sizes(base_toc)
     check(s_base['MEGACITY'] == (os.path.getsize(P['chain_megacity']),) * 2, 'chain TOC: MEGACITY sizes = size of the chain MEGACITY.PCPACK (%d)' % os.path.getsize(P['chain_megacity']))
     check(s_base['GLOBALTEXT_RUSSIAN'] == (os.path.getsize(P['chain_text_ru']),) * 2, 'chain TOC: GLOBALTEXT_RUSSIAN sizes = size of the RU text table')
-    if LINE[0] == 'v1':
+    if LINE[0] in ('v1', 'v5'):     # u5 has the size of the v6 pack
         check(s_base['Q04I01'] == (os.path.getsize(P['q04i01']),) * 2, 'chain TOC: Q04I01 sizes = size of Q04I01.PCPACK')
     else:   # the chain TOC still carries the size of the v6 Q04I01; the pcnative pack has another size, set below (toc_with_sizes) and checked in every folder
         check(s_base['Q04I01'] == (os.path.getsize(P['q04i01_v6']),) * 2 and os.path.getsize(P['q04i01']) == Q04_SIZE['v2'] and s_base['Q04I01'][0] == Q04_SIZE['v1'] != Q04_SIZE['v2'],
@@ -316,10 +335,10 @@ def main():
     check(rec4 == rd(work + '/sp4/built.SX'), 'SP4: --sx-out file == record read back from the pack')
 
     # ---- 4. SP5 organ pack ----
-    say('\n[4] SP5 (m1_b1) pack from %s' % os.path.basename(orig[SP5]))
+    say('\n[4] SP5 (%s) pack from %s' % (SP5VAR[0], os.path.basename(orig[SP5])))
     os.makedirs(work + '/sp5')
-    rc, t = run([TOOLS + '/sp5-organ/tools/sp5_build.py', orig[SP5], work + '/sp5/' + SP5 + '.PCPACK', '--variant', 'm1_b1', '--sx-out', work + '/sp5/built.SX',
-                 '--sxa-out', work + '/sp5/m1_b1.sxa', '--toc', P['chain_toc'], work + '/sp5/amalga_sp5.toc'], work + '/sp5/sp5_build.log')
+    rc, t = run([TOOLS + '/sp5-organ/tools/sp5_build.py', orig[SP5], work + '/sp5/' + SP5 + '.PCPACK', '--variant', SP5VAR[0], '--sx-out', work + '/sp5/built.SX',
+                 '--sxa-out', work + '/sp5/%s.sxa' % SP5VAR[0], '--toc', P['chain_toc'], work + '/sp5/amalga_sp5.toc'], work + '/sp5/sp5_build.log')
     check(rc == 0, 'sp5_build.py exit %d (log _work/sp5/sp5_build.log)' % rc)
     if rc:
         say(t[-2000:]); raise SystemExit(1)
@@ -329,11 +348,11 @@ def main():
     base_sha5 = sha1b(rec5_in)
     say('  base script in the original pack: sha1 %s (RU script the SX file was built from: %s)' % (base_sha5, RU_SCRIPT_SHA1[SP5]))
     if base_sha5 == RU_SCRIPT_SHA1[SP5]:
-        check(sha1b(rec5) == PIECES['sp5_sx_ru'][1], 'SP5: script record inside the new pack == sp5-organ m1_b1.SX byte for byte (sha1 %s)' % sha1b(rec5)[:12])
+        check(sha1b(rec5) == PIECES['sp5_sx_ru'][1], 'SP5: script record inside the new pack == sp5-organ %s.SX byte for byte (sha1 %s)' % (SP5VAR[0], sha1b(rec5)[:12]))
     else:
-        check(sha1b(rec5) == sha1f(P['sp5_sx_iso']), 'SP5: record inside the new pack == sp5-organ iso_standin m1_b1.SX byte for byte (%s)' % sha1b(rec5)[:12])
+        check(sha1b(rec5) == sha1f(P['sp5_sx_iso']), 'SP5: record inside the new pack == sp5-organ iso_standin %s.SX byte for byte (%s)' % (SP5VAR[0], sha1b(rec5)[:12]))
         ok, line = code_identical(work + '/sp5/built.SX', P['sp5_sx_ru'], work + '/sp5/crosscheck_ru.log')
-        check(ok, 'SP5: stand-in record vs the RU-built m1_b1.SX by code: %s' % line)
+        check(ok, 'SP5: stand-in record vs the RU-built %s.SX by code: %s' % (SP5VAR[0], line))
     ri, ro = records(sp5_in), records(sp5_pack)
     check(h5 == h5o and len(ri) == len(ro) and [(r[1], r[0]) for r in ri] == [(r[1], r[0]) for r in ro], 'SP5: same record directory (%d records, same type/hash order)' % len(ri))
     bad = [(r[1], '%08x' % r[0]) for r, q in zip(ri, ro) if (r[1], r[0]) != (13, h5) and sp5_in[r[2]:r[2] + r[3]] != sp5_pack[q[2]:q[2] + q[3]]]
@@ -603,9 +622,10 @@ def readme_variant(v, label, standin, sizes, phys, banner, L, GF):
         ('MEGACITY', 'MEGACITY с заголовками цепочки (v1_chain; **не** тот MEGACITY, что лежит в v6/v7_safe)'),
         ('GLOBALTEXT_RUSSIAN', 'русская таблица текстов: «СЛАДКАЯ ОТРАВА» - 4 / - 5'),
         (SP3, 'пак СО3'),
-        ('Q04I01', 'интерьер библиотеки (для СО3)' if LINE[0] == 'v1' else 'интерьер библиотеки (для СО3), вариант `u1_pcnative`: только PC-мебель'),
+        ('Q04I01', 'интерьер библиотеки (для СО3)' if LINE[0] == 'v1' else 'интерьер библиотеки (для СО3), вариант `u5_typed_collision`: вся мебель, коллизия столов и лестницы исправлена' if LINE[0] == 'v5'
+         else 'интерьер библиотеки (для СО3), вариант `u1_pcnative`: только PC-мебель'),
         (SP4, 'пак СО4: только музей, реплика кольца (' + ('RU-оригинал → новый пак' if not standin else 'ISO-заглушка') + ')'),
-        (SP5, 'пак СО5: орган всю миссию + финальный диалог, вариант m1_b1 (' + ('RU-оригинал → новый пак' if not standin else 'ISO-заглушка') + ')'))]
+        (SP5, 'пак СО5: орган всю миссию + финальный диалог, вариант ' + SP5VAR[0] + ' (' + ('RU-оригинал → новый пак' if not standin else 'ISO-заглушка') + ')'))]
     rows.append(('amalga.toc', fmt(103192), 'одна таблица паков, у СО3 / СО4 / СО5 поля размера (+0x24 и +0x38) = размеру файла'))
     t = '# ' + title + '\n\n' + banner
     t += ('Сборка инструментом `experiments/sp-line/tools/assemble_line.py` (`assemble_line.sh`). **Не проверено в игре** — всё ниже получено из кода и офлайн-проверок; «должно» значит «ожидается», не «видел».\n\n')
@@ -615,7 +635,9 @@ def readme_variant(v, label, standin, sizes, phys, banner, L, GF):
         t += CHANGES_V3
     if LINE[0] == 'v4':
         t += CHANGES_V4
-    if LINE[0] != 'v1':
+    if LINE[0] == 'v5':
+        t += CHANGES_V5
+    if LINE[0] not in ('v1', 'v5'):
         t += changes_v2()
     t += ('`README.md` и `SHA1SUMS.txt` имеют расширения, которые `gamefiles.sh install` пропускает (файл с именем `SHA1SUMS` без `.txt` попал бы в корень игры). '
           'Остальные 7 файлов: 6 `*.PCPACK` → `packs/`, `amalga.toc` → корень игры.\n\n')
@@ -639,7 +661,9 @@ def readme_variant(v, label, standin, sizes, phys, banner, L, GF):
                 ('СО5', '`ini_variants/sm3hook_sp5.ini` (герой переносится к церкви)', 'орган с первой секунды; после босса — финальный диалог ≈ 16 с')],
                ('миссия', 'ini', 'что смотреть')) + '\n\n'
     t += '## Признаки неудачи\n\n'
-    if LINE[0] != 'v1':
+    if LINE[0] == 'v5':
+        t += '- вылет в библиотеке по адресу `0x53EE0A` → в игре не тот `Q04I01.PCPACK` (нужен sha1 `181aac58…`; размер у старого, падавшего `76621a48…` такой же, 10 067 968 байт);\n'
+    elif LINE[0] != 'v1':
         t += '- вылет в библиотеке по адресу `0x53EE0A` (чтение в таблице ячеек коллизии) → в игре не тот `Q04I01.PCPACK` (нужен sha1 `332b1403…`, 10 010 624 байт; `76621a48…` — старый, падавший);\n- загрузка с чекпоинта 1 снова висит / этап библиотеки не завершается после победы над всеми Лолитами → правки C / B1 / B2 не сработали, сказать, где остановилось;\n'
     t += ('- вылет при загрузке (адреса `0x009CDF2E` / `0x0090D954` — раскладка пака, см. `CRASH_*.md` проекта); загрузочный экран не пропадает;\n'
           '- значка СО3 нет у университета после СО2 / значок СО4 появился без СО3 → заголовки цепочки не подхватились: проверить `MEGACITY.PCPACK` (sha1 `a6089551…`), а не v6/v7;\n'
@@ -664,6 +688,14 @@ CHANGES_V4 = ('## Что изменилось против line_v2 и line_v3\n\
               'Правка B1 отменена: в библиотеке снова считаются все семь Лолит, пять на галерее и две на полу, как в исходном скрипте. Цель этапа на чекпоинте 1 равна 7. '
               'Страховка трекера из v9 осталась. Разбор — `experiments/sp3-x360/V9_NOTES.md`, раздел v10.\n\n'
               'Раздел ниже описывает отличия line_v2 от line_v1. **B1 и число 5 в нём больше не действуют**, остальное в силе (где написано `v8_safe` / `v8_full`, здесь стоит v10).\n\n')
+
+
+CHANGES_V5 = ('<!-- line_v5: Generated by Claude (Opus 5.6), 24.12.2026 -->\n'
+              '## Что изменилось против line_v4\n\nПредыдущая `line_v4` 24.12 пройдена в игре до конца (СО3, СО4, СО5). **Сами правки line_v5 в игре ещё не проверены**, кроме `Q04I01`.\n\n'
+              + '- **СО3** (`v11_safe` в `main`, `v11_full` в `trap*`): падающий библиотекарь в сцене 1 получает внешность `head19body4legs3`, ту же, что в катсцене 2. Раньше был случайный прохожий.\n'
+                '- **СО5** (`m1_b1_pos`): две реплики жениха в финале теперь ставятся рядом с Пауком. Раньше звук оставался в точке (0; 0; 0), за полтора километра, и игра его не запускала. Голосовой пак не менялся.\n'
+                '- **`Q04I01`** — `u5_typed_collision`: библиотека со всей мебелью. В игре 24.12 прошёл без прежнего вылета.\n\n'
+                'Остальные паки (`MEGACITY`, тексты, СО4) те же, что в `line_v4`. Подробности: `experiments/sp3-x360/V9_NOTES.md`, раздел v11, и `experiments/sp5-organ/NOTES.md`, раздел v3.\n\n')
 
 
 def changes_v2():
