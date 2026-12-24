@@ -9,6 +9,8 @@
 #   m1_v              M1 + final dialog V (sound only, hero invulnerable)
 #   m1b_b1            M1b (music request moved after the intro block) + B1
 #   m1_b1_pos         m1_b1 with the groom's 3D lines placed at the hero (24.12.2026)
+#   m1_b1_pos_v4      m1_b1_pos + "done" texts of the three goals + random takes of the Lolita lines (24.12.2026)
+#   m1_b1_pos_v4cp    m1_b1_pos_v4 + goal tracker set by the script when the mission starts at checkpoint 1 (test aid, 24.12.2026)
 # Every anchor is matched by structure (not by label name) and must be found exactly once, otherwise the script stops.
 import argparse, os, re, sys
 
@@ -29,7 +31,14 @@ VARIANTS = {
 # v3 (Claude (Opus 5.6), 24.12.2026): m1_b1 with the groom's lines placed at the hero (patches/v3_helpers.txt). A table of its own: sp5_verify.py walks
 # VARIANTS and knows only the v2 helpers; this variant is checked by sp5_v3_check.py.
 VARIANTS_V3 = {'m1_b1_pos': dict(music='m1', patches=['v3_helpers.txt', 'v2_final_scene.txt'], func='sp5_final_scene')}
-ALL_VARIANTS = dict(VARIANTS, **VARIANTS_V3)
+# v4 (Claude (Opus 5.6), 24.12.2026): m1_b1_pos + the unused texts 427/428/429 when their goals are done + a random take of the Lolita lines
+# (patches/v4_functions.txt, edit_v4). Checked by sp5_v4_check.py.
+VARIANTS_V4 = {'m1_b1_pos_v4': dict(music='m1', patches=['v3_helpers.txt', 'v2_final_scene.txt', 'v4_functions.txt'], func='sp5_final_scene', v4=True)}
+# v4cp: v4 + the goal tracker set by the script on a restart at checkpoint 1 (edit_cp). For starting the boss stage directly (F9 of the hook, checkpoint=1).
+VARIANTS_V4['m1_b1_pos_v4cp'] = dict(VARIANTS_V4['m1_b1_pos_v4'], cp=True)
+# v5: v4 with the final dialogue staged (v5_final_scene.txt) and hint 429 shown 1.5 s instead of 3, so it is gone before the scene
+VARIANTS_V5 = {k.replace('v4', 'v5'): dict(v, patches=['v3_helpers.txt', 'v5_final_scene.txt', 'v4_functions.txt'], done=1.5) for k, v in VARIANTS_V4.items()}
+ALL_VARIANTS = dict(VARIANTS, **VARIANTS_V3, **VARIANTS_V4, **VARIANTS_V5)
 
 RE_MUSIC_STR = re.compile(r'^(?P<ind>[ ]*\+?)PSH_STR(?P<sp>\s+)"%s"[ ]*$' % MUSIC_OLD, re.M)
 RE_REQ = re.compile(r'^[ ]*\+?BSR\s+sfr\(%s, #9b75dd74\)[ ]*$' % OBJ, re.M)
@@ -104,10 +113,63 @@ def add_final(text, func, patches):
     return text[:j] + fn.rstrip('\n') + '\n' + text[j:]
 
 
+TAKES = {10: ('CB5_G02A_003A_ACH', 1), 13: ('CB5_G02A_001A_ACL', 2), 15: ('CB5_G02A_002A_ACL', 1), 18: ('CB5_G02A_004A_ACL', 1)}   # dispatcher slot -> (line, the take the release plays)
+
+
+def once(text, old, new, what):
+    if text.count(old) != 1:
+        raise SystemExit('v4: %s found %d times' % (what, text.count(old)))
+    return text.replace(old, new)
+
+
+def edit_v4(text, done=3.0):
+    """v4: 1) constructor, boss defeated: thread sp5_done_text(429, 3 s) before the release delay(2.0);
+    2) checkpoint_1: the value of sdr(112) ("restarted at this checkpoint") is kept on the stack; when the cutscene is over and it was 0, thread sp5_done_stage0();
+    3) dispatcher #2bb1c6f9, slots 10, 13, 15, 18: sound_event_wait(entity, take) -> sp5_say_take(entity, three takes)"""
+    sdr = lambda n: 'sdr(%s, %d)' % (OBJ, n)
+    sfr = lambda n: 'sfr(%s, %s)' % (OBJ, n)
+    old = '   +PSH            gv(44, 0)\n    EQ_K           2.0\n    BF             @L%s\n' + '   +PSH_NUM        2.0\n   +BSL            global::delay(num)\n   +BSR            %s\n' % sfr('mission_outro()')
+    m = re.search(re.escape(old).replace(re.escape('@L%s'), '@L[0-9a-f]+'), text)
+    if not m:
+        raise SystemExit('v4: the success branch of the constructor was not found')
+    blk = m.group(0); cut = blk.index('   +PSH_NUM        2.0')
+    text = once(text, blk, blk[:cut] + '   +PSH_NL         [429.0, %s]\n    BST            %s\n    SPA            -4\n' % (done, sfr('sp5_done_text(num,num)')) + blk[cut:], 'success branch')
+    a = re.search(r'^\.func \d+ checkpoint_1\(\) .*\n', text, re.M).end(); b = text.index('\n.func ', a)
+    body = text[a:b]
+    body = '   +PSH            %s\n' % sdr(112) + body
+    end = '   +BSR            %s\n   +BSL            global::hero()\n   +BSL            entity::unsuspend()\n' % sfr('igc_cutscene_03()')
+    body = once(body, end, end + '    LNT\n    BF             @v4skip\n   +BST            %s\n    SPA            -4\n@v4skip:\n' % sfr('sp5_done_stage0()'), 'end of the cutscene in checkpoint_1')
+    text = text[:a] + body + text[b:]
+    for slot, (line, rel) in TAKES.items():
+        t = [rel] + [n for n in (1, 2, 3) if n != rel]
+        old = '    EQ             %d.0\n    BF             @L%%s\n   +PSH            sp(-12)\n    PSH_STR        "%s%d"\n   +BSR            %s\n' % (slot, line, rel, sfr('sound_event_wait(entity,str)'))
+        m = re.search(re.escape(old).replace(re.escape('@L%s'), '@L[0-9a-f]+'), text)
+        if not m:
+            raise SystemExit('v4: dispatcher slot %d not found' % slot)
+        x = m.group(0); k = x.index('    PSH_STR')
+        text = once(text, x, x[:k] + ''.join('    PSH_STR        "%s%d"\n' % (line, n) for n in t) + '   +BSR            %s\n' % sfr('sp5_say_take(entity,str,str,str)'), 'slot %d' % slot)
+    return text
+
+
+CP = ((4, 1), (8, 0), (12, 1), (16, 1), (20, 2), (36, 0), (40, 1), (44, 1), (48, 2))   # goal_tracker as save_current_info leaves it after stage 0
+
+
+def edit_cp(text):
+    """v4cp: init_at_story_checkpoint, restart branch of checkpoint 1: the goal tracker gets the values a mission played from the start has saved by then
+    (stage 1 of 2, one goal of two met, the stage needs one death). The release takes them from gv(296..332, 1), which are blank after a direct start."""
+    a = re.search(r'^\.func \d+ init_at_story_checkpoint\(\) .*\n', text, re.M).end(); b = text.index('\n.func ', a); body = text[a:b]
+    old = '   +PSH            sdr(%s, 104)\n    PSH_NL         [0.0, 0.0]\n   +BSR            sfr(thug_manager, start_at_stage_and_group(num,num))\n' % OBJ
+    ins = ''.join('   +PSH_NUM        %d.0\n    PSH            sdr(%s, 64)\n    POP            popo(%d)\n' % (v, OBJ, o) for o, v in CP)
+    return text[:a] + once(body, old, ins + old, 'start of the boss group on a restart') + text[b:]
+
+
 def apply_variant(text, variant):
     v = ALL_VARIANTS[variant]
     text = music_m1(text) if v['music'] == 'm1' else music_m1b(text)
-    return add_final(text, v['func'], v['patches'])
+    text = add_final(text, v['func'], v['patches'])
+    if v.get('v4'):
+        text = edit_v4(text, v.get('done', 3.0))
+    return edit_cp(text) if v.get('cp') else text
 
 
 def main():
