@@ -16,7 +16,9 @@ HEADERS = [h for n, _, _, _, si, wi in MANHOLES for h in (
 A, B, C = 'shsw01_sewer_lizards', 'shsw02_sewer_gang_attack', 'shsw03_sewer_ambush'
 # instance, class = script = pack, place, random number, least and greatest distance to the hero
 EVENTS = {
-    'SEW_D05': [('SHSW_AMBUSH', C, (1288.999, -218.646, 257.249), 31, 5, 70)],                                   # data: DEC06 _SEW_D05 (distances there 15..50)
+    # data: DEC06 _SEW_D05, but 150 m higher: the game rejects an event whose point is in the 65 degree cone of the camera (live_view.py), and the ambush lies ahead of the hero.
+    # The script takes no place from here: it waits at two points of its own. 167 = 70 m aside at that height (DEC06: 15..50 m)
+    'SEW_D05': [('SHSW_AMBUSH', C, (1288.999, -218.646 + 150, 257.249), 31, 0, 167)],
     'SEW_B12': [('SHSW_LIZARD_ATTACK_B12', A, (1860.0, -207.7, -400.0), 34, 5, 100)],                             # chosen, all below
     'SEW_B06': [('SHSW_LIZARD_ATTACK_B06', A, (2616.7, -207.5, 383.7), 34, 5, 100)],
     'SEW_D11': [('SHSW_LIZARD_ATTACK_D11', A, (462.4, -262.0, 684.9), 34, 5, 100)],
@@ -26,5 +28,5 @@ EVENTS = {
 # the original places of December 2006, in release cells: pack that holds the district script, cell, instances
 RELEASE_EVENTS = [
     ('SEW_F05', 'SEW_F05', [('SHSW_LIZARD_ATTACK', A, (-1180.368, -324.203, -179.276), 34, 5, 100)]),
-    ('MEGACITY_STRIP_SEW_E', 'SEW_E04', [('SHSW_GANG_ATTACK', B, (-147.836, -214.772, -687.785), 33, 5, 100)]),
+    # not used: MEGACITY_STRIP_SEW_E / SEW_E04, gang at (-147.836, -214.772, -687.785): there is 2.4 m of water over the floor (WATER_BOX of the release cell), nobody can fight there
 ]
