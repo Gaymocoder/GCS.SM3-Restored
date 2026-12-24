@@ -125,11 +125,12 @@ def ens(cell, ridx):
     struct.pack_into('<I', body, 8, len(body))
     return bytes(body) + struct.pack('<2I', n, m) + bytes(8)
 
+CAPS = {'SEW_B12': [((1864.02, -132.3, -348.3), (2.4, 0.5, 2.4))]}       # MY lid (collision only) in the 4 x 4 m hatch of the ceiling: nothing but void above it
 PLUG_HALF = (18.5, 22.0, 0.5)                                           # the mouth is 36.0 x 43.09 m
-def sgc(cell):
+def sgc(cell, caps=False):
     """static_colgeom record and the number of boxes I added"""
     d, e, rr = L.load(source(cell) if cell != 'SEW_B10' else X360 + 'SEW_B10.XEPACK'); le, _ = sgc_conv.convert(next(d[o:o + s] for h, t, o, s in rr if t == 46))
-    add = []
+    add = [(c, h, None) for c, h in CAPS.get(cell, [])] if caps else []
     if cell in PLUGS: M = plug_matrix(cell); add.append((M[3, :3] + M[2, :3] * PLUG_HALF[2], PLUG_HALF, M[:3, :3].tolist()))
     if not add: return le, 0
     m = sgc_model.Model.parse(le); lo, hi = m.bounds()

@@ -5,7 +5,7 @@
 import math, os, re, struct, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import live_build as B                                                    # noqa: E402
-from live_points import EVENTS, MANHOLES                                  # noqa: E402
+from live_points import EVENTS, MANHOLES, RELEASE_EVENTS                                  # noqa: E402
 import live_scripts as S                                                  # noqa: E402
 sys.path.insert(0, S.EXP + 'sp5-organ/tools'); import sx_stack            # noqa: E402
 D = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else ''; BAD = []
@@ -110,8 +110,8 @@ def main():
     case('ambush: six thugs', re.search(r'set_entities\(\) parms[^\n]*\n   \+PSH_NUM        0\.0\n   \+PSH_NUM        6\.0\n@\w+:\n    PSH            sp\(-4\)\n    LE_L           sp\(-12\)', T['SHSW03_SEWER_AMBUSH']) is not None)      # counter < 6
     for p, ob in (('SHSW01_SEWER_LIZARDS', 'sh_city_lizards'), ('SHSW02_SEWER_GANG_ATTACK', 'sh_egg')):
         n = p.lower(); F = funcs(T[p]); r = Run(F, '', (0, 0, 0), None, ('set_entities()',)); e = r.go('_%s::_%s(num)' % (n, n), [0.0]); case('place of ' + n, near(r.sd.get(112, (0, 0, 0)), (7, 8, 9)) and r.sd.get(108) == 1.0 and e[0] in ('stop', 'native'), str(e)); case('depth limit of ' + n, 'GT_K           %r' % S.DEPTH in T[p] and '-320.0' not in T[p])
-    for cell, ev in EVENTS.items():
-        t = dis(tmp, cell, '_' + cell); c = cell.lower(); case('district script _' + cell, all('.instance "%s" so=%s id=-2 offset=%d ' % (e[0], e[1], 4 + 4 * i) in t and 'PSH_STR        "%s"' % e[1] in t for i, e in enumerate(ev)) and re.search(r'PSH_NUM        5\.0\n    PSH            sdr\(__%s, 0\)\n    POP            popo\(0\)' % c, t) and '%s_init_all_data()' % c in t)
+    for pack, cell, ev in [(c, c, e) for c, e in EVENTS.items()] + [r for r in RELEASE_EVENTS if os.path.exists('%s/%s.PCPACK' % (D, r[0]))]:
+        t = dis(tmp, pack, '_' + cell); c = cell.lower(); case('district script _' + cell, all('.instance "%s" so=%s id=-2 offset=%d ' % (e[0], e[1], 4 + 4 * i) in t and 'PSH_STR        "%s"' % e[1] in t for i, e in enumerate(ev)) and re.search(r'PSH_NUM        5\.0\n    PSH            sdr\(__%s, 0\)\n    POP            popo\(0\)' % c, t) and '%s_init_all_data()' % c in t)
     base = {'SHSW01_SEWER_LIZARDS': [], 'SHSW02_SEWER_GANG_ATTACK': [], 'SHSW03_SEWER_AMBUSH': ['ambush_thug(entity)'], 'SEWER_MANHOLE': ['_sewer_manhole(num)', 'manhole_go(vector3d)']}
     for p, fs in base.items():
         for f in fs:

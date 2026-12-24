@@ -9,7 +9,7 @@ MANHOLES = [
     ('B12', 9999, (1828.0, 1.2, -418.0), (1846.0, -207.7, -400.0), (1834.0, 1.2, -410.0), (1846.0, -207.9, -388.0)),
 ]
 PAIRS = [m[:4] for m in MANHOLES]
-NUM = {'P17': (76, 80), 'D05': (77, 81), 'B12': (78, 82)}
+NUM = {'P17': (76, 83), 'D05': (77, 84), 'B12': (78, 85)}
 HEADERS = [h for n, _, _, _, si, wi in MANHOLES for h in (
     {'instance': 'SEWER_MANHOLE_%s_DOWN' % n, 'pack': 'SEWER_MANHOLE', 'number': NUM[n][0], 'position': list(si), 'caption': 489, 'title': 489, 'type': 9, 'prereq': [], 'flags': '0x04000088'},
     {'instance': 'SEWER_MANHOLE_%s_UP' % n, 'pack': 'SEWER_MANHOLE', 'number': NUM[n][1], 'position': list(wi), 'caption': 494, 'title': 494, 'type': 9, 'prereq': [], 'flags': '0x04000088'})]
