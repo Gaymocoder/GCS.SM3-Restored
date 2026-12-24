@@ -15,6 +15,7 @@ HEAVY = [[340.2, 221.01, 531.03], [370.5, 221.01, 489.4], [363.8, 221.01, 500.2]
 CAM = dict(a=[384.0, 225.5, 539.5], b=[380.27, 223.01, 536.25], look=[369.5, 222.5, 528.84], sec=5.0)          # b, look original
 ROOF = [355.5, 221.0, 510.0]
 PATH = [[371.8, 221.01, 525.5], [372.5, 221.01, 513.0], [345.0, 221.01, 502.5], [340.5, 221.01, 497.8]]        # tuned: walk round the boxes to the stair house
+TALK = dict(a=(1.7, 1.95), b=(1.3, 1.6), up=0.6, look=0.5, sec=4.5)                 # ours: last shot, metres from the Cat (towards the hero, aside)
 LEAD, REST, PACE = 60.0, 25.0, 1.3                                               # tuned: s before the walk, s at each corner, m/s
 STAND = dict(pos=[166.0, 221.0, -65.0], facing=[1.0, 0.0, 0.0], walk=[161.0, 221.0, -65.0])        # start roof, 6 m from the icon
 ZONE = P1C                                                                       # rating: K08 = territory 10 of game.exe; K19 and L07 are not in its table

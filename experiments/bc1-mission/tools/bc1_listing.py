@@ -174,9 +174,44 @@ HOLDER = 'MOD_A1_4 %d.0\nPSH %s\nLNT\nBF @Lfree\n' % (CARR, DOWN) + OKENT(fixed(
 CHECK = GUARD % '@Lend' + '+PSH %s\nLNT\nBF @Lend\n' % STOP + LEFT + HOLDER
 TAIL = '+BRA @Lend\n@Lfree:\n' + SETV(STOP, 1) + '+BRA @Lend\n@Lgone:\n+PSH_NUM 3.0\nPOP gv(44, 0)\n@Lend:\n'
 new('bc1_rest(num)', ANIM('Ped_F_Cower').replace('+PSH', GUARD % '@Lend' + '+PSH %s\nLNT\nBF @Lend\n' % STOP + LEFT + '+PSH', 1) + '@Lloop:\n' + CHECK + CATP + CALL('bc1_mark(vector3d)') + '+PSH sp(-4)\nGT_K 0.0\nBF @Lend\n+PSH sp(-4)\nPSH_NUM 0.25\nSUB\nPOP sp(-8)\n' + WAITS(.25) + '+BRA @Lloop\n' + TAIL + 'RETS -4', parms=4)
+# the kidnapper is a puppet only while he stands guard or walks: a puppet cannot enter the state Death and stays on his feet (seen in the game, ai = puppet_initial_state)
+new('bc1_free()', fixed(CARR) + '+BSL entity::is_valid()\nBF @Lend\n' + fixed(CARR) + CALL('puppet_stop(entity)') + '@Lend:\nRET')
+
+
+def talk():
+    """last shot: the Cat and the hero turn to each other, the camera stands aside of both and looks at her head every frame"""
+    out, at, d = [], {}, 0
+    def op(l, n=0): nonlocal d; out.append(l); d += n
+    def keep(n, z): at[n] = d - z
+    def loc(n, z=3): op('PSH%s sp(-%d)' % ('.12' if z == 3 else '', d - at[n]), 4 * z)
+    def num(*v): op('PSH_NL %s' % vec(v) if len(v) > 1 else 'PSH_NUM %r' % float(v[0]), 4 * len(v))
+    N = lambda f, n: op('+BSL ' + f, n)
+    cat, hero, cam = (lambda: op('+PSH %s' % CAT, 4)), (lambda: op(HERO, 4)), (lambda: op(CAMS.strip(), 4))
+    pos = lambda: N('entity::get_abs_position()', 8); mul = lambda k: (num(k), N('vector3d::operator_multiply(num)', -4)); add = lambda: N('vector3d::operator_plus(vector3d)', -12)
+    for i, c in enumerate('xz'):
+        if i: num(0)
+        hero(); pos(); N('vector3d::%s()' % c, -8); cat(); pos(); N('vector3d::%s()' % c, -8); op('SUB', -4); num(.001); op('ADD', -4)                  # never a zero vector
+    N('global::normal(vector3d)', 0); keep('d', 3 * 4)                                              # flat, from her to him
+    cat(); loc('d'); N('entity::set_xz_facing(vector3d)', -16); hero(); loc('d'); mul(-1); N('entity::set_xz_facing(vector3d)', -16)
+    cat(); pos(); keep('p', 12)
+    loc('d'); N('vector3d::z()', -8); num(0); num(0); loc('d'); N('vector3d::x()', -8); op('SUB', -4); keep('r', 12)
+    for k in (2, -2): loc('p'); loc('r'); mul(k); add(); num(*P.ROOF); N('global::distance3d(vector3d,vector3d)', -20)
+    op('GT', -4); op('BF @Lside', -4); loc('r'); mul(-1); op('POP.12 sp(-%d)' % (d - at['r']), -12); op('@Lside:')     # the side of the open middle of the roof
+    for n, (fwd, side) in (('a', P.TALK['a']), ('b', P.TALK['b'])): loc('p'); loc('d'); mul(fwd); add(); loc('r'); mul(side); add(); num(0, P.TALK['up'], 0); add(); keep(n, 12)
+    num(0); keep('t', 4)
+    op((SETV(CAMON, 1) + HERO + '\n+BSL entity::suspend()\n+PSH_NUM 1.0\n+BSL global::enable_marky_cam(num)\n+PSH_NL [1.0, 80.0]\n+BSL global::letterbox(num,num)\n' + ANIM('Ped_F_Talk_Mellow_A')).strip())
+    op('@Lloop:'); op((GUARD % '@Lout').strip()); op(('+PSH %s\n+BSL entity::is_valid()\nBF @Lout' % CAT))
+    cam(); loc('a'); loc('b'); loc('a'); N('vector3d::operator_minus(vector3d)', -12); loc('t', 1); num(1 / P.TALK['sec']); op('MUL', -4); N('vector3d::operator_multiply(num)', -4); add(); N('entity::set_rel_position(vector3d)', -16)
+    cam(); cat(); pos(); num(0, P.TALK['look'], 0); add(); N('entity::camera_set_target(vector3d)', -16)
+    op('+WF'); loc('t', 1); N('global::get_time_inc()', 4); op('ADD', -4); op('POP sp(-%d)' % (d - at['t']), -4)
+    loc('t', 1); op('LT_K %.1f' % P.TALK['sec']); op('BF @Lout', -4); op('+BRA @Lloop'); op('@Lout:')
+    op('+BSR ' + F('bc1_cam_off()')); op('SPA -%d' % d); op('RET'); return '\n'.join(out)
+
+
+new('bc1_talk()', talk(), '0xd')
 go = lambda who, d: who + 'PSH.12 sp(%d)\nPSH_NL [1.0, 1.0, 1.0, 1.0, 1.0]\n' % d + GOTO
 new('bc1_leg(vector3d,num)', CHECK + go('+PSH %s\n' % CAT, -20) + go(fixed(CARR), -20) + '@Lloop:\n' + CHECK + CATP + CALL('bc1_mark(vector3d)') + CATP + 'PSH.12 sp(-28)\n' + DIST + 'GT_K 1.6\nBF @Lend\n+PSH sp(-4)\nGT_K 0.0\nBF @Lpull\n+PSH sp(-4)\nPSH_NUM 0.25\nSUB\nPOP sp(-8)\n' + WAITS(.25)
-    + '+BRA @Lloop\n@Lpull:\n+PSH %s\nPSH.12 sp(-20)\nPSH_NUM 2.0\n+BSL entity::wait_translate_abs(vector3d,num)\n' % CAT + TAIL + 'RETS -16', parms=16)
+    + '+BRA @Lloop\n@Lpull:\n+PSH %s\nPSH.12 sp(-20)\nPSH_NUM 2.0\n+BSL entity::wait_translate_abs(vector3d,num)\n' % CAT + TAIL + CALL('bc1_free()') + 'RETS -16', parms=16)
 dist = lambda a, b: sum((x - y) ** 2 for x, y in zip(a, b)) ** .5
 walk = '+PSH_NUM %.1f\n' % P.LEAD + CALL('bc1_rest(num)'); q = P.CAT['pos']
 LEG = '+PSH %s\nLNT\nBF @L{0}\n+PSH %s\nLNT\nBF @L{0}\n' % (WARN, STOP)      # not over the warning of bc1_area
@@ -203,11 +238,11 @@ else:
     code += stage(1) + MARK(P.TRAIL[0][0]) + NEAR(*P.TRAIL[0]) + stage(2) + MARK(P.TRAIL[1][0]) + NEAR(*P.TRAIL[1])
     code += stage(3) + MARK(P.P2C) + NEAR(P.P2C, 60) + ''.join(SPAWN(N1 + i, p, i > 2) for i, p in enumerate(P.P2)) + GUARD % '@Lend' + say(1397) + KILLED(N1, N2)
     code += stage(4) + CALL('bc1_mark_off()') + CALL('bc1_cat()') + SPAWN(CARR, P.CARRIER, 0) + GUARD % '@Lend' + SETV(FLOOR, 200)
-    code += OKENT(fixed(CARR), '@Lnoman') + fixed(CARR) + CALL('puppet_start(entity)') + 'SPA -4\n@Lnoman:\n'
+    code += OKENT(fixed(CARR), '@Lnoman') + fixed(CARR) + CALL('puppet_start(entity)') + 'SPA -4\n' + fixed(CARR) + 'PSH psig(0x61e2ac73)\n' + fixed(CARR) + 'SCO lsig_%s\nSPA -4\n@Lnoman:\n' % F('puppet_dead_stop(entity)')
     code += CALL('bc1_cam_on()') + CALL('bc1_cam_off()') + '+PSH_NL [1309.0, 1824.0, 1.0, 0.0]\n' + CALL('dialog_box_3d(num,num,num,num)') + MARK(P.CAT['pos']) + NEAR(P.ROOF, 90)
     code += CALL('bc1_cat()') + OKENT(fixed(CARR), '@Lup') + LOW(fixed(CARR), '@Lup') + fixed(CARR) + 'PSH_NL %s\n+BSL entity::set_rel_position(vector3d)\n@Lup:\n' % vec(P.CARRIER) + ''.join(SPAWN(R0 + i, p, i >= len(P.LIGHT)) for i, p in enumerate(P.LIGHT + P.HEAVY)) + CALL('bc1_on_roof()')
-    code += stage(5) + BST('bc1_walk()') + BST('bc1_area()') + say(1309) + KILLED(R0, R1) + GUARD % '@Lend' + SETV(STOP, 1) + OKENT(fixed(CARR), '@Lalone') + fixed(CARR) + CALL('puppet_stop(entity)') + KILLED(CARR, CARR + 1) + '@Lalone:\n'
-    code += stage(6) + LEFT + CALL('bc1_cat()') + ANIM('Ped_F_Hurt_Knee_Ground') + CATP + CALL('bc1_mark(vector3d)') + '@Lcome:\n' + GUARD % '@Lend' + LEFT + HERO + '\n' + POS + CATP + DIST + 'GT_K 3.5\nBF @Lcame\n' + WAITS(.1) + '+BRA @Lcome\n@Lcame:\n' + CALL('bc1_mark_off()') + ANIM('Ped_F_Talk_Mellow_A') + WAITS(4) + GUARD % '@Lend'
+    code += stage(5) + CALL('bc1_free()') + BST('bc1_walk()') + BST('bc1_area()') + say(1309) + KILLED(R0, R1) + GUARD % '@Lend' + SETV(STOP, 1) + CALL('bc1_free()') + KILLED(CARR, CARR + 1)
+    code += stage(6) + LEFT + CALL('bc1_cat()') + ANIM('Ped_F_Hurt_Knee_Ground') + CATP + CALL('bc1_mark(vector3d)') + '@Lcome:\n' + GUARD % '@Lend' + LEFT + HERO + '\n' + POS + CATP + DIST + 'GT_K 3.5\nBF @Lcame\n' + WAITS(.1) + '+BRA @Lcome\n@Lcame:\n' + CALL('bc1_mark_off()') + CALL('bc1_talk()') + GUARD % '@Lend'
     code += OFF + '+PSH %s\nPSH_NUM 0.0\n+BSR sfr(goal_tracker, set_multi_stage(num))\n+PSH_NUM 2.0\nPOP gv(44, 0)\n+BRA @Lend\n@Lgone:\n' % S(72) + GUARD % '@Lend' + '+PSH_NUM 3.0\nPOP gv(44, 0)\n@Lend:\nRETS -4'
 body('mission_events(num)', code)
 

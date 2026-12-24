@@ -14,17 +14,20 @@ for _a, _b in (("                elif f == 'terminate_script(num)'", '''        
                     for _ in range(max(1, round(arg[4] * 10))): yield
                     arg[0].pos = list(arg[1:4])
                 elif f == 'terminate_script(num)\''''),
+               ("            elif op in ('EQ_K', 'GT_K', 'LT_K')", "            elif op == 'MUL': y = s.pop(); s[-1] *= y\n            elif op in ('EQ_K', 'GT_K', 'LT_K')"),
                ("a.startswith('obj('): s.append(", "a == 'obj(marky)': s.append(self.marky)\n            elif op == 'PSH' and a.startswith('obj('): s.append(")):
     assert _s.count(_a) == 1, _a; _s = _s.replace(_a, _b)
 V = types.ModuleType('vo8_flow'); V.__file__ = _f; exec(compile(_s, _f, 'exec'), V.__dict__)
 M = V.M = '_location_black_cat_1'; DEAD = V.DEAD; DTOR = '#5924526a'; V.STUB = V.STUB | {'camera_reset_to_defaults()', 'breakdown_hood_mission()', 'distance2d(vector3d,vector3d)'}
+VEC = {'operator_plus(vector3d)': lambda a: [x + y for x, y in zip(a[:3], a[3:])], 'operator_minus(vector3d)': lambda a: [x - y for x, y in zip(a[:3], a[3:])], 'operator_multiply(num)': lambda a: [x * a[3] for x in a[:3]],
+       'x()': lambda a: [a[0]], 'normal(vector3d)': lambda a: [x / math.hypot(*a) for x in a], 'get_time_inc()': lambda a: [0.1]}
 V.K.SIZE['location_black_cat_1'] = 4
 CATPOS = P.CAT['pos']
 
 
 class World(V.World):
     def __init__(self, F, player):
-        super().__init__(F, player); self.cat = None; self.susp = self.cam = self.box_ = 0; self.moves = {}; self.gang = []; self.texts = []; self.boxes = []; self.ticks = 0; self.marky = V.Ent('camera')
+        super().__init__(F, player); self.cat = None; self.susp = self.cam = self.box_ = 0; self.moves = {}; self.gang = []; self.texts = []; self.boxes = []; self.ticks = 0; self.marky = V.Ent('camera'); self.shot = []
     def stg(self): return int(self.sd.get(520, -1)) if 520 in self.sd else -1
     def physics(self):
         self.ticks += 1; self.stage = [self.stg()]
@@ -36,6 +39,9 @@ class World(V.World):
     def call(self, f, a):
         z = lambda x: [1.0 if x else 0.0]
         if f in ('apply_damage(num)', 'camera_set_target(vector3d)', 'set_xz_facing(vector3d)') and not (isinstance(a[0], V.Ent) and a[0].valid): raise V.Bad('%s of a missing entity' % f)
+        if f in VEC: return VEC[f](a)
+        if f == 'camera_set_target(vector3d)' and self.stg() == 6: self.shot.append((math.dist(self.marky.pos, self.hero.pos), math.dist(self.marky.pos, self.cat.pos), math.dist(a[1:], self.cat.pos)))
+        if f == 'set_xz_facing(vector3d)' and a[0].valid: a[0].face = a[1:]
         if f == 'suspend()': assert a[0] is self.hero; self.susp += 1; return []
         if f == 'unsuspend()': assert a[0] is self.hero; self.susp -= 1; assert self.susp >= 0; return []
         if f == 'enable_marky_cam(num)': self.cam = 1; return []
@@ -50,18 +56,22 @@ class World(V.World):
         if f == 'set_poi_active(num)' and hasattr(a[0], 'of'): a[0].of.bar = a[1]; return []
         if f == 'malor(vector3d,num)': self.say('malor'); self.hero.pos = list(a[:3]); return []
         return super().call(f, a)
+    def fire(self, o, q):
+        if q == DEAD and getattr(o, 'goto', 0): o.free = True; o.goto = 0        # puppet_goto_complex hangs puppet_dead_stop on DESTROYED itself
+        super().fire(o, q)
     def stub(self, f, a):
         if f.startswith('distance2d'): return [math.hypot(a[0] - a[3], a[2] - a[5])]
         if f.startswith('create_entity_at_point'):
             e = V.Ent('cat', a[1:4]); e.valid = not self.player.nocat; self.ents.append(e); self.cat = e; assert 'blackcat' in a[0]; return [e]
-        if f.startswith('puppet_goto'): self.moves[a[0]] = (a[1:4], 1.3); return super().stub(f, a)
+        if f.startswith('puppet_goto'): self.moves[a[0]] = (a[1:4], 1.3); a[0].free = False; a[0].goto = 1; return super().stub(f, a)
+        if f == 'puppet_stop(entity)': a[0].goto = 0; self.moves.pop(a[0], None)
         if f.startswith('puppet_play_anim'): self.moves.pop(a[0], None); self.say('anim ' + a[1])
         return super().stub(f, a)
 
 
 def load(src):
     src = src.replace('clv(6, 65)', 'obj(marky)').replace('spawn_sparta(', 'spawn_thug(')
-    return V.load(src)
+    F = V.load(src); F['puppet_dead_stop(entity)'] = (['PSH sp(-4)', 'BSR sfr(%s, puppet_stop(entity))' % M, 'RETS -4'], {}); return F
 
 
 class Player:
@@ -71,7 +81,7 @@ class Player:
     def __call__(self, w):
         if w.black or w.susp or w.stg() < 0: return
         if self.trick and self.trick(self, w): return
-        n = w.stg(); foes = [e for e in w.gang if e.valid and e.alive and e.free and e.on and not getattr(e, 'beaten', 0)]
+        n = w.stg(); foes = [e for e in w.gang if e.valid and e.alive and e.free and e.on and not getattr(e, 'beaten', 0)]; foes.sort(key=lambda e: len(w.gang) > 8 and e is w.gang[8])
         if n == 1: return self.step(w, P.TRAIL[0][0])
         if n == 2: return self.step(w, P.TRAIL[1][0])
         if n == 3 and not foes: return self.step(w, P.P2C)
@@ -85,13 +95,14 @@ class Player:
                 elif k == 'fall': e.pos[1] = 100.0 if n == 5 else -50.0; e.beaten = 1
                 elif k == 'quiet': e.alive = False
             return
-        if n == 6 and w.cat: self.step(w, w.cat.pos)
+        if n == 6 and w.cat and math.dist(w.hero.pos, w.cat.pos) > 1.5: self.step(w, w.cat.pos, 10.0)
     dead = V.Player.dead
 
 
 def leftovers(w):
     x = [n for n, v in (('black screen', w.black and not w.engine_black), ('text', w.wid), ('tracker', w.trk), ('hero suspended', w.susp), ('script camera', w.cam), ('letterbox', w.box_)) if v]
     x += ['life bars'] if [e for e in w.gang if e.valid and getattr(e, 'bar', 1)] else []
+    x += ['a dead man on his feet'] if [e for e in w.gang if e.valid and not e.alive and not e.free] else []
     return x + (['Cat or marker'] if [e for e in w.ents if e.valid and e.kind in ('marker', 'cat')] else [])
 
 
@@ -160,6 +171,16 @@ def check(src, show=True):
     w = full('falls to the street by the house, climbs back', 1, trick=fall, pace=8.0); out('  no warning on the way', w is None or '789' not in logs(w, 'shown'))
     for n_, t_ in (('the Cat falls, hero in the street', catfall(False)), ('the same, the kidnapper is dead', catfall(True)), ('the Cat falls in the fight, no kidnapper', catlate)):
         w = full(n_, 1, trick=t_, pace=3.0); out('  she is on the roof at the end', w is None or w.cat.pos[1] > 200, w and str(w.cat.pos))
+    def early(p, w):                      # the kidnapper dies in one blow while he stands guard / while he walks
+        if w.stg() == 4 and len(w.gang) == 9 and not w.susp and not w.gang[8].free: w.gang[8].alive = False; w.fire(w.gang[8], DEAD)
+    def onwalk(p, w):
+        if w.stg() == 5 and w.gang[8].alive and w.gang[8] in w.moves: w.gang[8].alive = False; w.fire(w.gang[8], DEAD)
+    full('one blow kills the kidnapper on guard', 1, trick=early); full('one blow kills him on the walk', 1, trick=onwalk, pace=20.0)
+    def shot():
+        w = play(F, Player()); s = w.shot; cos = lambda e, o: sum(x * (q - r) for x, q, r in zip(getattr(e, 'face', (0, 0, 0)), o.pos, e.pos)) / math.hypot(o.pos[0] - e.pos[0], o.pos[2] - e.pos[2])
+        f = [cos(w.cat, w.hero), cos(w.hero, w.cat)] if s else [0]; near = min(min(x[:2]) for x in s) if s else 0
+        out('the last shot: face to face, camera keeps away', len(s) >= 40 and near >= 1.5 and max(x[2] for x in s) < .6 and min(f) > .99, '%d frames, nearest %.2f m, cos %s' % (len(s), near, [round(v, 3) for v in f]))
+    tryit('the last shot', shot)
     full('leaves the roof for good', 0, '730/789', trick=leave); full('leaves to 170 m and comes back', 1, trick=warn); full('beats the kidnapper first', 1, trick=carrier, pace=20.0)
     full('the Cat vanishes on the roof', 0, '1397/730', trick=nocat); full('stays in the street for a long time', 1, trick=lazy)
     if show: print('== hero dies / mission taken down at any moment')
@@ -201,6 +222,8 @@ if __name__ == '__main__':
                      ('vanished enemies are waited for', cut('bc1_wait_thugs(num,num)', r'(is_valid\(\)\n +)BF +@Lskip', r'\1POP')), ('the beaten kidnapper goes on', re.sub(r'(@Lfree:\n   \+PSH_NUM +)1\.0', r'\g<1>0.0', src)),
                      ('life bars stay', cut('bc1_clean()', r'   \+BSR +sfr\(\w+, bc1_bars_off\(\)\)\n')),
                      ('area measured with the height', re.sub(r'\+BSR +sfr\(\w+, distance2d\(vector3d,vector3d\)\)', '+BSL            global::distance3d(vector3d,vector3d)', src)),
+                     ('she looks past the hero', cut('bc1_talk()', r'   \+BSL +entity::set_xz_facing\(vector3d\)\n', '    SPA -16\n', 2)),
+                     ('the kidnapper stays a puppet', cut('bc1_free()', r'   \+BSR +sfr\(\w+, puppet_stop\(entity\)\)\n', '    POP\n')),
                      ('the fallen Cat is left below', cut('bc1_cat()', r'LT_K +200\.0', 'LT_K -999.0')),
                      ('the Cat is not removed', cut('bc1_clean()', r'   \+PSH +sdr\(%s, 492\)\n   \+BSL +global::destroy_entity\(entity\)\n' % M))):
             got = check(m, False); ok = bool(got); print('  %s  %-46s %s' % ('ok  ' if ok else 'FAIL', n, got[:4]), flush=True); bad += [] if ok else [n]

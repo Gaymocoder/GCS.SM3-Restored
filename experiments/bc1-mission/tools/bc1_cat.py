@@ -30,6 +30,7 @@ PARTS = [('ch_blackcat000', (0, 1)), ('ch_blackcat001', (2,)), ('ch_blackcat002'
 PALETTES = ('ch_blackcat_tex1', 'ch_blackcat_tex2', 'ch_blackcat_tex3', 'ch_blackcat_tex5')
 DECL = [(0, 7, 0), (8, 6, 5), (12, 10, 3), (20, 10, 6), (28, 10, 7), (36, 5, 2), (40, 10, 1)]  # the 48-byte pedestrian vertex
 STRIDE = 48
+SUIT, SUIT_DIFFUSE, SUIT_SPEC, SUIT_GLOSS = 'ch_blackcat_tex2_ppp', 0.35, 0.45, 2.5
 al = lambda v, a: (v + a - 1) // a * a
 
 
@@ -117,11 +118,20 @@ def build_mesh(name, secs, bmap, skel_hash):
 def tex_header(w, h, mips, fmt, hash_): return struct.pack('<17I', 0, 0, 0, hash_, 0, 0, w, h, 1, mips, fmt, 0, 0, 0, 0, 0, 0)
 
 
+def black_suit(lin):
+    """OURS, not the original: the suit of the prototype is lighter (median 46 of 255) and has two or three times more specular than the black clothes of the
+    release (ch_pal_igc, ch_sml_v1c: diffuse 17..33, specular 7..25), in the game it is grey.  Dark entries get darker, their highlight weaker and narrower;
+    light entries (trims, from 120 up) stay.  Column 0 = diffuse BGRA, column 1 = B reflectivity, G shininess (x 64), R specular (pixel shader at 0x6e1ff0)."""
+    a = np.frombuffer(bytes(lin), np.uint8).reshape(-1, 2, 4).astype(float); k = np.clip((a[:, 0, :3].max(1) - 60) / 60, 0, 1); k = k * k * (3 - 2 * k)   # 0 dark, 1 light
+    a[:, 0, :3] *= (SUIT_DIFFUSE + (1 - SUIT_DIFFUSE) * k)[:, None]; a[:, 1, 2] *= SUIT_SPEC + (1 - SUIT_SPEC) * k; a[:, 1, 1] = np.minimum(255, a[:, 1, 1] * (SUIT_GLOSS + (1 - SUIT_GLOSS) * k))
+    return np.round(a).astype(np.uint8).tobytes()
+
+
 def palette_tex(xr):
     """`_ppi`: L8 index map; mips take every 2nd texel (indices must not be averaged).  `_ppp`: A8R8G8B8."""
     p, lin = x360tex.convert_mip0(xr.pieces[0], xr.pieces[1]); w, h = p['w'], p['h']
     if xr.name.endswith('_ppp'):
-        assert len(lin) == 4 * w * h, (w, h, len(lin)); hdr, data = tex_header(w, h, 1, 0x15, xr.hash), bytes(lin)
+        assert len(lin) == 4 * w * h, (w, h, len(lin)); hdr, data = tex_header(w, h, 1, 0x15, xr.hash), black_suit(lin) if xr.name == SUIT else bytes(lin)
     else:
         a = np.frombuffer(bytes(lin), np.uint8).reshape(h, w); lv = [a]
         while min(a.shape) > 1: a = a[::2, ::2]; lv.append(a)

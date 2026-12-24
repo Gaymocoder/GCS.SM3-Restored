@@ -82,21 +82,13 @@ if not STAND:
 # convex hulls (record 20) of the same cells: a person is probed as 9 columns, 0.5 .. 1.8 m above the floor
 from pt7_ground import cell_pack
 sys.path.append(EXP + '/e2/tools'); import sgc
-class CVX(sgc.CVX):                             # sgc.py takes the first hull at IMG + 0x1C; it stands at IMG + 0x18 aligned to 8 (K08, K19, K20 fail there)
-    def __init__(self, c):
-        self.c = c; n, = struct.unpack_from('<I', c, 0x2C); self.hulls = []; p_ = (c.find(b'IMG\0') + 0x18 + 7) & ~7
-        for i in range(n):
-            sz, = struct.unpack_from('<I', c, 0x38 + 12 * i + 8); nt, = struct.unpack_from('<I', c, p_ + 0xC); rem = sz - 0x20 - 0x18 * nt
-            assert rem > 0 and rem % 12 == 0, 'hull at 0x%x: bad size' % p_
-            self.hulls.append((p_, sz, rem // 12, nt)); p_ += sz
-        assert p_ <= len(c)
 def hull_set(cells):
     H = []
     for c in cells.split(','):
         _, _, q_ = packx.load(cell_pack(c)); b_ = rd(cell_pack(c))
         for h, t, o, s in q_:
             if t != 20: continue
-            x = CVX(bytes(b_[o:o + s]))
+            x = sgc.CVX(bytes(b_[o:o + s]))
             for p_, sz_, nv, nt in x.hulls:
                 _, vs, pl = x.hull_geom(p_, nv, nt); H.append((c if h == sh(c) else None, vs, [(n_, k_) for n_, k_ in pl if all(abs(v) < 1e6 for v in (*n_, k_))]))
     return H
@@ -121,6 +113,22 @@ if not STAND:
     check(not bad, 'the walk of the Cat crosses no hull %s' % bad[:4])
     near_ = [h for h in stat('K19') if any(330 < v[0] < 380 and 480 < v[2] < 540 and v[1] > 219 for v in h[1])]; print('      K19 hulls on the roof: %d %s' % (len(near_), [[round(f_(v[k] for v in h[1]), 1) for k in range(3) for f_ in (min, max)] for h in near_][:12]))
     vs = stat('K19')[0][1]; check(in_hull(stat('K19')[0], [sum(v[k] for v in vs) / len(vs) for k in range(3)]), 'control: the middle of a hull is found inside it')
+
+if not STAND:                                    # the last shot: she sits at her place or anywhere on the walk, he comes from any free side, the script takes the side of the roof middle
+    import math
+    T_ = P.TALK; n = 0; blind = []; clear = lambda x, z: fl['K19'].free(x, z, 220.0, .25)
+    way = [P.CAT['pos']] + P.PATH; spots = [[a + (b - a) * i / 4 for a, b in zip(p, q)] for p, q in zip(way, way[1:]) for i in range(5)]
+    for s_ in spots:
+        for k in range(24):
+            dx, dz = math.cos(k * math.pi / 12), math.sin(k * math.pi / 12)
+            if not all(clear(s_[0] + dx * r_, s_[2] + dz * r_) for r_ in (1, 2, 3)): continue
+            rx, rz = dz, -dx; far = lambda s: math.hypot(s_[0] + s * rx - P.ROOF[0], s_[2] + s * rz - P.ROOF[2])
+            if far(2) > far(-2): rx, rz = -rx, -rz
+            n += 1
+            for f_, a_ in (T_['a'], T_['b']):
+                c_ = (s_[0] + dx * f_ + rx * a_, s_[2] + dz * f_ + rz * a_)
+                if not all(clear(s_[0] + (c_[0] - s_[0]) * t_, s_[2] + (c_[1] - s_[2]) * t_) for t_ in (.25, .5, .75, 1)): blind.append([round(v) for v in s_[::2]] + [k * 15]); break
+    print('      last shot: %d cases, a box is in the way in %d: %s' % (n, len(blind), blind[:12])); check(n > 100 and len(blind) <= n * .1, 'the camera of the last shot is free in at least 90 % of the cases')
 
 print('== amalga.toc'); T0, T1 = toc_patch.TOC(rd(V.INST + '/amalga.toc')), toc_patch.TOC(rd(d + '/amalga.toc')); mega = rd(d + '/MEGACITY.PCPACK')
 old = {e[1]: e for e in T0.entries}; df = sorted(e[1] for e in T1.entries if e[1] not in old or bytes(e[0]) != bytes(old[e[1]][0]) or e[2] != old[e[1]][2])
