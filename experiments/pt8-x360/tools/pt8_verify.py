@@ -61,9 +61,9 @@ al = [e['pos'] for e in par['enemies'] + par['statues']]; near = min(math.dist(a
 check(all(max(map(abs, e['facing'])) < 1 for e in par['enemies'] + par['statues'] + [par['curator'], par['replica']]), 'facing components below 1')
 
 print('== amalga.toc'); T0, T1 = toc_patch.TOC(rd(V.INST + '/amalga.toc')), toc_patch.TOC(rd(d + '/amalga.toc')); old = {e[1]: e for e in T0.entries}
-df = sorted(e[1] for e in T1.entries if e[1] not in old or bytes(e[0]) != bytes(old[e[1]][0]) or e[2] != old[e[1]][2]); check(T1.write() == rd(d + '/amalga.toc') and df == ['M20I04', 'MEGACITY', NAME], 'round trip; only %s differ' % df)
+df = sorted(e[1] for e in T1.entries if e[1] not in old or bytes(e[0]) != bytes(old[e[1]][0]) or e[2] != old[e[1]][2]); check(T1.write() == rd(d + '/amalga.toc') and df == ['M20I04', 'MEGACITY', NAME, 'Q04I01'], 'round trip; only %s differ' % df)
 ks = [struct.unpack_from('<II', e[0], 0) for e in T1.entries]; check(ks == sorted(ks), 'sorted by (hash, type)'); E = {e[1]: e for e in T1.entries}
-for n_, pr in (('M20I04', 'MEGACITY_STRIP_M'), (NAME, 'MEGACITY')): check([struct.unpack_from('<I', E[n_][0], o)[0] for o in (0x24, 0x38)] == [os.path.getsize(d + '/%s.PCPACK' % n_)] * 2 and E[n_][2] == [sh(pr)], '%s: size fields = file size, parent %s' % (n_, pr))
+for n_, pr in (('M20I04', 'MEGACITY_STRIP_M'), ('Q04I01', 'MEGACITY_STRIP_Q'), (NAME, 'MEGACITY')): check([struct.unpack_from('<I', E[n_][0], o)[0] for o in (0x24, 0x38)] == [os.path.getsize(d + '/%s.PCPACK' % n_)] * 2 and E[n_][2] == [sh(pr)], '%s: size fields = file size, parent %s' % (n_, pr))
 check([struct.unpack_from('<I', E['MEGACITY'][0], o)[0] for o in (0x24, 0x38)] == [os.path.getsize(d + '/MEGACITY.PCPACK')] * 2, 'MEGACITY: size fields = file size')
 check(rd(d + '/M20I04.PCPACK') == rd(R + '/interior/i2_room/M20I04.PCPACK'), 'M20I04 = the pack of the variant i2_room')
 
