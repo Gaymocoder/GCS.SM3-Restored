@@ -8,6 +8,7 @@
 #                       never waits on a sound) after mission_outro()
 #   m1_v              M1 + final dialog V (sound only, hero invulnerable)
 #   m1b_b1            M1b (music request moved after the intro block) + B1
+#   m1_b1_pos         m1_b1 with the groom's 3D lines placed at the hero (24.12.2026)
 # Every anchor is matched by structure (not by label name) and must be found exactly once, otherwise the script stops.
 import argparse, os, re, sys
 
@@ -25,6 +26,10 @@ VARIANTS = {
     'm1_v':    dict(music='m1',  patches=['v2_helpers.txt', 'v2_final_dialog.txt'], func='sp5_final_dialog'),
     'm1b_b1':  dict(music='m1b', patches=['v2_helpers.txt', 'v2_final_scene.txt'],  func='sp5_final_scene'),
 }
+# v3 (Claude (Opus 5.6), 24.12.2026): m1_b1 with the groom's lines placed at the hero (patches/v3_helpers.txt). A table of its own: sp5_verify.py walks
+# VARIANTS and knows only the v2 helpers; this variant is checked by sp5_v3_check.py.
+VARIANTS_V3 = {'m1_b1_pos': dict(music='m1', patches=['v3_helpers.txt', 'v2_final_scene.txt'], func='sp5_final_scene')}
+ALL_VARIANTS = dict(VARIANTS, **VARIANTS_V3)
 
 RE_MUSIC_STR = re.compile(r'^(?P<ind>[ ]*\+?)PSH_STR(?P<sp>\s+)"%s"[ ]*$' % MUSIC_OLD, re.M)
 RE_REQ = re.compile(r'^[ ]*\+?BSR\s+sfr\(%s, #9b75dd74\)[ ]*$' % OBJ, re.M)
@@ -100,14 +105,14 @@ def add_final(text, func, patches):
 
 
 def apply_variant(text, variant):
-    v = VARIANTS[variant]
+    v = ALL_VARIANTS[variant]
     text = music_m1(text) if v['music'] == 'm1' else music_m1b(text)
     return add_final(text, v['func'], v['patches'])
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('inp'); ap.add_argument('out'); ap.add_argument('--variant', required=True, choices=sorted(VARIANTS))
+    ap.add_argument('inp'); ap.add_argument('out'); ap.add_argument('--variant', required=True, choices=sorted(ALL_VARIANTS))
     a = ap.parse_args()
     text = open(a.inp, encoding='utf-8').read()
     open(a.out, 'w', encoding='utf-8').write(apply_variant(text, a.variant))

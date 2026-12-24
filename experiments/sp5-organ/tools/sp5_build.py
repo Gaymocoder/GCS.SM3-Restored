@@ -2,7 +2,7 @@
 # Builds a patched GANG_GOTHIC_LOLITA_05 (Sweet Poison 5) pack: reads the script record of PACK_IN, disassembles it (T1),
 # applies the variant edits (sp5_patch_listing.py), assembles, replaces ONLY the SX record (pack_rebuild) and writes PACK_OUT.
 # PACK_IN is never modified. Deterministic: same input + variant -> same bytes.
-#   python3 -I sp5_build.py PACK_IN PACK_OUT --variant m1_b1|m1_v|m1b_b1 [--sx-out F.SX] [--sxa-out F.sxa]
+#   python3 -I sp5_build.py PACK_IN PACK_OUT --variant m1_b1|m1_v|m1b_b1|m1_b1_pos [--sx-out F.SX] [--sxa-out F.sxa]
 #                           [--toc IN_TOC OUT_TOC] [--toc-name GANG_GOTHIC_LOLITA_05]
 #   python3 -I sp5_build.py --from-sx IN.SX --sx-out OUT.SX --variant m1_b1      (bare script record, no pack)
 # --toc: also writes amalga.toc with the new pack size (needed when the pack size changes; do it for the real install).
@@ -61,7 +61,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('pack_in', nargs='?'); ap.add_argument('pack_out', nargs='?')
     ap.add_argument('--from-sx', help='patch a bare SX record instead of a pack (writes only --sx-out)')
-    ap.add_argument('--variant', required=True, choices=sorted(pl.VARIANTS))
+    ap.add_argument('--variant', required=True, choices=sorted(pl.ALL_VARIANTS))
     ap.add_argument('--sx-out'); ap.add_argument('--sxa-out')
     ap.add_argument('--toc', nargs=2, metavar=('IN_TOC', 'OUT_TOC'))
     ap.add_argument('--toc-name', default=SCRIPT, help='pack name inside amalga.toc (default %(default)s)')
