@@ -3,7 +3,7 @@
 """Runs igc_cutscene_03 of a built Sweet Poison 3 listing with fake natives and checks the way of the camera. Read only, nothing of the game is run.
 
 usage: slot.sh python3 sp3_scene_check.py LISTING.sxa Q04I01.PCPACK [--fps 60] [--play] [--old]
-Model: people stand still at the places of init_data_values / init_thug_data (floor + 1.0 is their origin), the Lolitas of the balls stand 2.1 m above the centre
+Model: people stand still at the places of init_data_values / init_thug_data (floor + 1.0 is their origin), the Lolitas of the balls stand --above m (2.4) over the centre
 of the ball, a head is 0.6 m above the origin. --play: the hero where a full play puts him (door), without it where checkpoint=1 puts him. --old: the ball has
 arrived at the patron, as in the runs of 24.12.
 Checks, every frame: distance of the camera to people (a standing capsule, radius 0.3; arms 0.8 more), balls (radius 1.08), boxes of the library; the line from
@@ -26,7 +26,7 @@ class Ent:
 
 
 class World:
-    def __init__(s, T, fps, play, old):
+    def __init__(s, T, fps, play, old, above=2.4):
         s.dt, s.n, s.sdr, s.log, s.track, s.black, s.fade = 1 / fps, 0, {}, [], None, 0, []
         s.F, ob = {}, None
         for l in T.split('\n'):
@@ -44,7 +44,7 @@ class World:
         e = norm(add(nodes[15], nodes[14], -1)); q = cross((0, 1, 0), e); m0 = list(nodes[15]); m0[1] = 6.0
         p += [add(add(m0, e, -6), q, -1), add(add(m0, e, -6), q), add(m0, e, -5)]; rider2 = add(p[5], e, -5)
         s.pat = [Ent('patron%d' % i, x) for i, x in enumerate(p)]
-        s.rider, s.rider2 = Ent('rider', [rider[0], 8.2, rider[2]], d), Ent('rider2', [rider2[0], 8.2, rider2[2]], e)
+        s.rider, s.rider2 = Ent('rider', [rider[0], 6.1 + above, rider[2]], d), Ent('rider2', [rider2[0], 6.1 + above, rider2[2]], e)
         s.gal = Ent('gallery', (-2338.1133, 21.0, -629.3414), (-0.738, 0, 0.675)); s.gpat = Ent('gallery patron', (-2339.392, 21.0, -627.61365))
         s.hero = Ent('hero', (-2316.57, 6.2, -598.21) if play else (-2322.07, 6.2, -598.21), (-1, 0, 0)); s.camera = Ent('camera', (0, 0, 0)); s.aim = [0, 0, 0]; s.chase = Ent('chase', (0, 0, 0))
         s.balls = [[x.pos[0], 6.1, x.pos[2]] for x in (s.rider, s.rider2)]; s.people = s.pat + [s.rider, s.rider2, s.gal, s.gpat, s.hero]; s.on = 0; s.subject = None
@@ -94,6 +94,7 @@ class World:
                 elif f.startswith('get_spawned_thug'): v = st.pop(); st.pop(); st.append({(1, 1, 1): s.rider, (1, 0, 2): s.gal}[tuple(int(x) for x in v)])
                 elif f.split('(')[0] in ('wait_for_initialization_completion', 'turn_off_3d_mission_text'): pass
                 elif f.startswith('puppet_stop'): st.pop()
+                elif f.startswith('puppet_play_anim'): del st[-5:]; st.append(1.0)
                 else: s.call(o, f, st)
             elif op == 'BSL':
                 c, f = a.split('::'); sig = f[f.index('(') + 1:-1]; n = sum(SZ.get(x, 1) for x in sig.split(',') if x) + {'global': 0, 'vector3d': 3}.get(c, 1)
@@ -150,8 +151,8 @@ def person_dist(p, e): return math.dist(p, (e.pos[0], min(max(p[1], e.pos[1] - 1
 
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument('listing'); ap.add_argument('pack'); ap.add_argument('--fps', type=float, default=60); ap.add_argument('--play', action='store_true'); ap.add_argument('--old', action='store_true'); a = ap.parse_args()
-    W = World(open(a.listing).read(), a.fps, a.play, a.old); st = []; W.call('_gang_gothic_lolita_03', 'igc_cutscene_03()', st); assert not st, st
+    ap = argparse.ArgumentParser(); ap.add_argument('listing'); ap.add_argument('pack'); ap.add_argument('--fps', type=float, default=60); ap.add_argument('--play', action='store_true'); ap.add_argument('--old', action='store_true'); ap.add_argument('--above', type=float, default=2.4); a = ap.parse_args()
+    W = World(open(a.listing).read(), a.fps, a.play, a.old, a.above); st = []; W.call('_gang_gothic_lolita_03', 'igc_cutscene_03()', st); assert not st, st
     B = boxes(a.pack); L = [x for x in W.log if x[5]]; bad = 0; prev = None; worst = collections.defaultdict(lambda: (1e9, 0, ''))
     print('%d frames of the scene, %.2f s; sdr 372 = %s, 364 = %s; chase cam at %s' % (len(L), len(L) / a.fps, W.sdr[372], W.sdr[364], [round(x, 2) for x in W.chase.pos]))
     print('   t     camera                      looks at        up/down  angle  people        ball   box')
