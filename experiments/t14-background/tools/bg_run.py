@@ -11,6 +11,8 @@ bg_run.sh cmd ARGS...      a pilot command, same as pilot.py (goto, fight, missi
 bg_run.sh shot NAME        picture of the game -> shots/NAME.jpg (never the desktop)
 bg_run.sh collect          periodic pictures (shot_every) -> shots/
 bg_run.sh rec start NAME | rec stop    record the sound of the game; it reaches neither speakers nor microphone
+bg_run.sh film NAME SEC [FPS]   video from inside the game with its sound -> film/NAME.mp4, on any desktop; waits for the end, use a second
+                           ssh for the mission. film stop: end it now. film make NAME: build the mp4 after a crash or a broken ssh
 bg_run.sh hide | show      move the window to the last workspace / back
 bg_run.sh backup-save | restore-save   his save before our runs; start makes the copy by itself
 bg_run.sh install DIR      gamefiles.sh install, after a copy of the files that are there now
@@ -21,7 +23,7 @@ Exit: 0 fine, 2 refused, 3 started but failed (everything has been closed)."""
 # One background process, the guard, starts the game as its own child and lives until the game has ended, independent of ssh.
 # Whatever belongs to us carries SM3_BG_RUN=<token> in its environment; nothing without the token is ever closed.
 import traceback
-import fcntl, filecmp, glob, hashlib, json, os, re, secrets, select, shutil, signal, subprocess, sys, time
+import fcntl, filecmp, glob, hashlib, json, os, re, secrets, select, shutil, signal, struct, subprocess, sys, time
 
 E, HOME = os.environ.get, os.path.expanduser('~')
 G = E('SM3_DIR', '/media/user/Новый Том/WinApps/Games/Spider-Man 3 - The Game')
@@ -702,6 +704,93 @@ def jpg(src, name):
     if run('convert', src, '-quality', '85', P('shots', name), t=30)[0]: raise Refuse('convert не справился с %s' % src)
     os.unlink(src); print(P('shots', name))                           # only files our DLL has written
 
+# ---------------------------------------------------------------------------------------------------------- film
+FILM_RATE = 30                                                         # frames a second of the mp4; a frame is repeated until the next one was taken
+def film_name(n):
+    if not re.fullmatch(r'[A-Za-z0-9_-]{1,40}', n) or n.lower() in ('stop', 'make'): raise Refuse('film ИМЯ: латиница, цифры, _ и -, до 40')
+    if not shutil.which('ffmpeg'): raise Refuse('нет ffmpeg')
+    os.makedirs(P('film'), exist_ok=True)
+    if os.path.exists(P('film', n + '.mp4')): raise Refuse('film/%s.mp4 уже есть, возьми другое имя' % n)
+    if shutil.disk_usage(P('film')).free < 500 << 20: raise Refuse('в %s меньше 500 МБ' % P('film'))
+    return G + '/bg_%s.film' % n
+def film_frames(f):
+    """Unix time and pixels of each whole frame; a frame cut off by a crash ends the list."""
+    last = 0
+    while True:
+        h = f.read(32)
+        if len(h) < 32 or h[:4] != b'FRAM': return
+        t, _, size = struct.unpack_from('<QII', h, 8)
+        b = f.read(size)
+        if size > 4 << 20 or len(b) < size: return
+        last = max(last, t / 1e7 - 11644473600); yield last, b         # a clock that was set back does not turn the film round
+def film_make(name):
+    src, out, j = film_name(name), P('film', name + '.mp4'), get(P('film', name + '.json'))
+    if not os.path.exists(src): raise Refuse('нет файла %s' % src)
+    with open(src, 'rb') as f:
+        h = f.read(64)
+        if len(h) < 64 or h[:8] != b'SM3FILM1': raise Refuse('это не наш film: %s' % src)
+        w, hh, fps, kind = struct.unpack_from('<4I', h, 8)
+        if kind != 1 or w * hh > 1920 * 1200 or not 1 <= fps <= 30: raise Refuse('незнакомый заголовок: %s' % src)
+        times = [t for t, _ in film_frames(f)]
+        if not times: raise Refuse('в %s нет ни одного целого кадра' % src)
+        t0, length = times[0], min(times[-1] - times[0] + 1 / fps, 7200)
+        a = ['nice', '-n', '15', 'ffmpeg', '-hide_banner', '-loglevel', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-s', '%dx%d' % (w, hh), '-r', str(FILM_RATE), '-i', 'pipe:0']
+        wav = j.get('wav') if j.get('sound') and os.path.exists(j.get('wav') or '') else None
+        if wav:
+            d = j['sound'] - t0                                        # > 0: the sound begins after the first frame
+            a += ['-itsoffset' if d > 0 else '-ss', '%.3f' % abs(d), '-i', wav, '-map', '0:v', '-map', '1:a', '-c:a', 'aac', '-b:a', '160k']
+        part = P('film', name + '.part.mp4')
+        a += ['-c:v', 'libx264', '-threads', '2', '-preset', 'fast', '-crf', '17', '-pix_fmt', 'yuv420p', '-color_range', 'tv', '-colorspace', 'smpte170m', '-movflags', '+faststart', '-t', '%.3f' % length, part]
+        p = subprocess.Popen(a, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=False, env=CENV)
+        try:
+            f.seek(64); k = 0; pic = None
+            for t, b in film_frames(f):
+                while pic and k / FILM_RATE < min(t - t0, length): p.stdin.write(pic); k += 1
+                pic = b
+            while k / FILM_RATE < length: p.stdin.write(pic); k += 1
+        except BrokenPipeError: pass
+        err = p.communicate()[1].decode('utf-8', 'replace')
+    if p.returncode or not os.path.getsize(part): raise Refuse('ffmpeg не справился, %s оставлен: %s' % (src, err.strip()[-300:]))
+    os.replace(part, out)
+    gap = max([b - a for a, b in zip(times, times[1:])] or [0])
+    put(P('film', name + '.json'), dict(j, first=t0, frames=len(times), longest_gap=round(gap, 3)))
+    os.unlink(src)                                                     # this one file, written by our DLL
+    log('%s: %d кадров за %.1f с, %dx%d, самый долгий промежуток %.2f с, %s' % (out, len(times), length, w, hh, gap, 'со звуком' if wav else 'БЕЗ ЗВУКА'))
+def film(name, sec, fps='15'):
+    st, src = mine(), film_name(name)
+    if not re.fullmatch(r'\d{1,4}', sec) or not re.fullmatch(r'\d{1,2}', fps) or not 1 <= int(sec) <= 3600 or not 1 <= int(fps) <= 30: raise Refuse('film ИМЯ СЕК (до 3600) [К/С до 30]')
+    if os.path.exists(src): raise Refuse('%s уже есть: сначала film make %s' % (src, name))
+    if recorder(): raise Refuse('идёт запись звука, сначала rec stop')
+    j = {}
+    def leave(*_): raise SystemExit(3)
+    for s in (signal.SIGTERM, signal.SIGHUP): signal.signal(s, leave)
+    try: rec_start(name, st); j = {'wav': get(P('rec.json')).get('wav')}
+    except Refuse as e: log('звука не будет: %s' % e)
+    def heard():
+        """When the recording began: now minus what is in the file. Buffers only make this later, so the smallest value counts."""
+        try: n = os.path.getsize(j['wav']) - 44
+        except (KeyError, OSError): return
+        t = time.time() - n / 192000                                   # 48000 Hz, two channels, 16 bits
+        if n > 0 and t < j.get('sound', 1e12) - 0.002: j['sound'] = t; put(P('film', name + '.json'), j)
+    on = False
+    try:
+        pos = os.path.getsize(G + '/pilot_out.log') if os.path.exists(G + '/pilot_out.log') else 0
+        t = pilot('--brief', 'film', name, 's=' + sec, 'fps=' + fps)[1]; print(t, flush=True)
+        if ' film done ' not in t: return 3
+        on, end_, why = True, time.monotonic() + int(sec) + 60, ''
+        while not why:
+            heard(); time.sleep(0.1)
+            with open(G + '/pilot_out.log', 'rb') as f: f.seek(pos); new = f.read().decode('utf-8', 'replace')
+            m = re.search(r'film (bg_%s\.film .* ended: .*)\n' % re.escape(name), new)
+            if m: why = m[1].strip()
+            elif born(st['pid']) != st.get('gborn'): why = 'игра закрылась'
+            elif time.monotonic() > end_: why = pilot('--brief', 'film', 'stop')[1]
+        on = False; log('съёмка окончена: %s' % why)
+    finally:
+        if on: pilot('--brief', 'film', 'stop')
+        if j: rec_stop(st['token'])
+    film_make(name)
+
 def main(a):
     os.makedirs(P('shots'), exist_ok=True)
     c, r = a[0] if a else '', a[1:]
@@ -733,6 +822,10 @@ def main(a):
     elif c == 'rec' and r[:1] == ['start'] and len(r) == 2: rec_start(r[1], mine())
     elif c == 'rec' and r == ['stop']:
         if not rec_stop(status().get('token')): raise Refuse('запись не идёт')
+    elif c == 'film' and r == ['stop']:
+        mine(); t = pilot('--brief', 'film', 'stop')[1]; print(t); return 0 if ' film done ' in t else 3
+    elif c == 'film' and r[:1] == ['make'] and len(r) == 2: film_make(r[1])
+    elif c == 'film' and len(r) in (2, 3): return film(*r)
     elif c in ('hide', 'show'):
         w = mine().get('window'); d = run('xdotool', 'get_num_desktops' if c == 'hide' else 'get_desktop')[1].strip()
         if not w or not d.isdigit() or c == 'hide' and int(d) < 2: raise Refuse('нет окна или рабочий стол один')

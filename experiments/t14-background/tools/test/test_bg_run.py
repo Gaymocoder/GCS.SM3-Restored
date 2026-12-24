@@ -3,7 +3,7 @@
 # bg_run.py against real processes in the order seen on the laptop: umu_run.py -> srt-bwrap -> pv-adverb -> proton -> services.exe,
 # explorer.exe, "Spider-Man 3.exe" -> Game.exe. The Wine programs are copies of `sleep` with the argv, folder and environment
 # of the real ones; X, PipeWire, nvidia-smi and the pilot are stand-ins. No game, no Wine, no X server.
-# Usage: python3 -I test_bg_run.py SCRATCH_DIR      three groups side by side, then the fourth, about two minutes
+# Usage: python3 -I test_bg_run.py SCRATCH_DIR      three groups side by side, then two more, about two minutes
 import json, os, shutil, signal, stat, subprocess, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__)); RUN = os.path.join(HERE, '..', 'bg_run.sh')
 PY = sys.executable
@@ -79,14 +79,35 @@ elif me == 'pw-link':
 elif me == 'pw-record':
     assert a[a.index('--target') + 1] == '0', 'would take the default source'
     d['rec'] = os.getpid(); d['log'].append('rec'); save(); fcntl.flock(lock, fcntl.LOCK_UN)
-    open(a[-1], 'w').write('RIFF')
-    time.sleep(300)
+    import struct
+    o = open(a[-1], 'wb', buffering=0)                                     # grows with the clock; loud from the moment in W/flip on
+    o.write(b'RIFF\xff\xff\xff\x7fWAVEfmt ' + struct.pack('<IHHIIHH', 16, 1, 2, 48000, 192000, 4, 16) + b'data\xd0\xff\xff\x7f')
+    n, t0 = 0, time.time()
+    while time.time() < t0 + 300:
+        time.sleep(0.02); k = int((time.time() - t0) * 48000)
+        try: flip = float(open(W + '/flip').read())
+        except (OSError, ValueError): flip = 1e12
+        o.write(b''.join(struct.pack('<hh', *[(12000 if i // 50 % 2 else -12000) if t0 + i / 48000 >= flip else 0] * 2) for i in range(n, k))); n = k
 '''
 PILOT = r'''
 import os, sys
 a = [x for x in sys.argv[1:] if not x.startswith('--') and x != '2']; W = os.environ['W']
 open(W + '/pilot.log', 'a').write(' '.join(a) + '\n')
 if 'shot' in a: open(os.environ['SM3_DIR'] + '/bg_%s.bmp' % a[-1], 'w').write('BM'); print('R 1 shot done bg_%s.bmp 640x360' % a[-1])
+elif 'film' in a and a[-1] == 'stop': print('R 1 film refused no film is running')
+elif 'film' in a:   # 16x16, black, then white from W/flip on; the pictures of the whole time at once, the end is told when it comes
+    import struct, subprocess, time
+    name, sec, fps = a[2 if a[0] == 'brief' else 1], int(a[-2][2:]), int(a[-1][4:]); G = os.environ['SM3_DIR']; t0 = time.time() + 0.3; flip = t0 + sec * 0.6
+    open(W + '/flip', 'w').write(repr(flip))
+    with open(G + '/bg_%s.film' % name, 'xb') as f:
+        f.write(b'SM3FILM1' + struct.pack('<6I', 16, 16, fps, 1, 64, 32) + bytes(32))
+        for i in range(sec * fps):
+            if i % 7 == 3: continue                                        # frames are left out
+            t = t0 + i / fps; f.write(struct.pack('<4sIQII8x', b'FRAM', i, int((t + 11644473600) * 1e7), i, 384) + bytes([235 if t >= flip else 16]) * 256 + bytes([128]) * 128)
+        if os.path.exists(W + '/cut'): f.write(b'FRAM' + bytes(200))
+    end = 'E 5 film bg_%s.film 16x16 frames=9 dropped=0 ended: the time is over' % name
+    if not os.path.exists(W + '/cut'): subprocess.Popen(['bash', '-c', 'sleep %d; echo "$0" >> "$1"' % (sec + 1), end, G + '/pilot_out.log'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    print('R 1 film done bg_%s.film 16x16' % name)
 elif 'until' in a: print('R 1 until timeout' if os.path.exists(W + '/nohero') else 'R 1 until done')
 else: print('R 1 %s done' % a[-1])
 '''
@@ -144,6 +165,28 @@ class World:
             time.sleep(0.1)
         return False
     def pw(s): return json.loads(s.text('pw.json') or '{}')
+
+def flips(mp4):
+    """Seconds at which the picture turns white and the sound loud."""
+    v = subprocess.run(['ffmpeg', '-loglevel', 'error', '-i', mp4, '-map', '0:v', '-f', 'rawvideo', '-pix_fmt', 'gray', '-r', '30', '-'], capture_output=True).stdout
+    a = subprocess.run(['ffmpeg', '-loglevel', 'error', '-i', mp4, '-map', '0:a?', '-f', 's16le', '-ac', '1', '-ar', '8000', '-'], capture_output=True).stdout
+    a = [int.from_bytes(a[i:i + 2], 'little', signed=True) for i in range(0, len(a) - 1, 2)]
+    return next((i / 30 for i in range(len(v) // 256) if v[i * 256 + 100] > 128), -1), next((i / 8000 for i, x in enumerate(a) if abs(x) > 4000), -1), len(v) // 256 / 30
+def group_film(w):
+    if not shutil.which('ffmpeg'): return print('film: no ffmpeg here, nothing checked')
+    w.ok('film: no game', w.run('film', 'f0', '3') == 2); w.ok('start', w.run('start') == 0); open(w.g + '/pilot_out.log', 'w').write('E 1 film bg_f1.film old ended: old\n'); g = lambda n: w.g + '/bg_%s.film' % n; m = lambda n: w.w + '/bg/film/%s.mp4' % n
+    w.ok('film: bad arguments', all(w.run('film', *a) == 2 for a in (['../x', '3'], ['Stop', '3'], ['f1', '0'], ['f1', '3', '99'], ['f1', 'x'], ['make', '../x'], ['make', 'none'])))
+    open(g('f10'), 'w').write('SM3FILM1'); open(g('f1_'), 'w').write('other')
+    w.ok('film', w.run('film', 'f1', '4', '10') == 0 and os.path.exists(m('f1'))); f = flips(m('f1')) if os.path.exists(m('f1')) else (-1, -1, 0); w.out += str(f)
+    w.ok('film: real times', abs(f[0] - 2.4) < 0.12 and abs(f[2] - 4) < 0.2); w.ok('film: the sound fits the picture', f[1] > 0 and abs(f[0] - f[1]) < 0.12)
+    w.ok('film: only its own file is deleted', not os.path.exists(g('f1')) and os.path.exists(g('f10')) and os.path.exists(g('f1_')) and not os.path.exists(w.w + '/bg/film/f1.part.mp4'))
+    w.ok('film: muted again', w.pw()['mute'] is True and not w.text('bg/rec.json')); w.ok('film: an old film is kept', w.run('film', 'f1', '3') == 2); w.ok('film: broken file', w.run('film', 'make', 'f10') == 2 and os.path.exists(g('f10')))
+    w.put('silent', ''); w.ok('film: without sound', w.run('film', 'f2', '2') == 0 and 'БЕЗ ЗВУКА' in w.out and flips(m('f2'))[1] == -1); w.rm('silent')
+    w.put('cut', ''); a = w.bg('film', 'f3', '3'); w.until(lambda: os.path.exists(g('f3'))); time.sleep(0.7); os.kill(int(w.text('game.pid')), signal.SIGKILL)
+    w.ok('film: a crash of the game: what there is becomes a film', a.wait() == 0 and os.path.exists(m('f3')) and not os.path.exists(g('f3'))); w.ended(); w.rm('cut')
+    w.ok('start 2', w.run('start') == 0); a = w.bg('film', 'f4', '30'); w.until(lambda: os.path.exists(g('f4'))); time.sleep(1); a.send_signal(signal.SIGHUP); a.wait()
+    w.ok('film: ssh breaks: silent again, the file stays', os.path.exists(g('f4')) and w.pw()['mute'] is True and not w.text('bg/rec.json')); w.ok('film make', w.run('film', 'make', 'f4') == 0 and os.path.exists(m('f4')) and not os.path.exists(g('f4')))
+    w.ok('stop', w.run('stop') == 0)
 
 def group_start(w):
     his = subprocess.Popen(['S:\\GoWR.exe', '200'], executable=w.w + '/bin/wine64-preloader')            # his own game and an editor: none of our business
@@ -245,7 +288,7 @@ def group_rec(w):
     w.ok('start 3', w.run('start') == 0); os.kill(json.loads(w.text('bg/run.json'))['guard'], signal.SIGKILL); w.ok('5 stop works without the guard', w.run('stop') == 0 and not w.ours()); other.kill(); other.wait()
 
 if __name__ == '__main__':
-    root = os.path.abspath(sys.argv[1]); groups = {'start': group_start, 'fail': group_fail, 'rec': group_rec, 'files': group_files}
+    root = os.path.abspath(sys.argv[1]); groups = {'start': group_start, 'fail': group_fail, 'rec': group_rec, 'files': group_files, 'film': group_film}
     if len(sys.argv) > 2:
         w = World(root, sys.argv[2])
         try: groups[sys.argv[2]](w)
@@ -254,5 +297,5 @@ if __name__ == '__main__':
             subprocess.run(['pkill', '-f', w.w + '/bin/'])
         print('%s: %d checks, %d failed' % (sys.argv[2], w.n, w.bad)); sys.exit(bool(w.bad))
     go = lambda *n: [p.wait() for p in [subprocess.Popen([PY, '-I', os.path.abspath(__file__), root, g]) for g in n]]
-    r = go('start', 'fail', 'rec') + go('files')
+    r = go('start', 'fail', 'rec') + go('files', 'film')
     print('SOMETHING FAILED' if any(r) else 'ALL OK'); sys.exit(any(r))

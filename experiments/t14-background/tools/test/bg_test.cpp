@@ -71,7 +71,14 @@ static HRESULT WINAPI d_plain(Obj *, UINT w, UINT h, int, int pool, void **o, HA
 }
 static HRESULT WINAPI d_getrt(Obj *, Obj *a, Obj *b) { return g_steps |= (a == (g_ms ? &g_rt : &g_bb) && b == &g_sys) ? 16 : 0, g_fail == 3 ? -1 : 0; }
 static HRESULT WINAPI s_desc(Obj *, uint32_t *d) { return d[0] = g_fmt, d[4] = g_ms, d[6] = W, d[7] = H, 0; }
-static HRESULT WINAPI s_lock(Obj *, int32_t *l, const RECT *, DWORD) { return l[0] = 192, l[1] = (int32_t)(uintptr_t)g_bits, ++g_loose, 0; }
+static int g_busy, g_waited; // the copy has not arrived yet; somebody has asked to wait for it
+static HRESULT WINAPI s_lock(Obj *, int32_t *l, const RECT *, DWORD f)
+{
+    if (g_busy && f & 0x4000)
+        return (HRESULT)0x8876021Cul;
+    g_waited += g_busy;
+    return l[0] = 192, l[1] = (int32_t)(uintptr_t)g_bits, ++g_loose, 0;
+}
 static HRESULT WINAPI s_unlock(Obj *) { return --g_loose, 0; }
 
 static void present() { ((HRESULT(WINAPI *)(void *, void *, void *, HWND, void *))g_dv.vt[17])(&g_dv, 0, 0, 0, 0); }
@@ -82,7 +89,14 @@ static int file(const char *name, char *b, int cap)
     cstrcpy(p + cstrlen(p), 60, name);
     return read_all(p, b, cap);
 }
-static char g_text[60000];
+static char g_text[400000];
+static int cstrncmp_(const char *a, const char *b, int n)
+{
+    for (int i = 0; i < n; ++i)
+        if (a[i] != b[i])
+            return 1;
+    return 0;
+}
 static bool logged(const char *what) { return file("sm3hook.log", g_text, sizeof(g_text)), has(g_text, what); }
 static bool answered(const char *what) { return file("pilot_out.log", g_text, sizeof(g_text)), has(g_text, what); }
 static void send(const char *line)
@@ -94,6 +108,165 @@ static void send(const char *line)
     DWORD w;
     WriteFile(h, line, cstrlen(line), &w, 0);
     CloseHandle(h);
+}
+
+// ---- "film": the thread of the writer does not run here, work() is called by hand
+static uint8_t g_film[60000];
+static int film_file(const char *name, const char *what, uint32_t n) // checks the file, returns its size
+{
+    const int size = file(name, (char *)g_film, sizeof(g_film));
+    const uint32_t *h = (const uint32_t *)g_film;
+    bool ok = size == (int)(64 + n * 572) && !cstrncmp_((const char *)g_film, "SM3FILM1", 8) && h[2] == 36 && h[3] == 10 && h[5] == 1 && h[6] == 64 && h[7] == 32;
+    unsigned long long last = 0;
+    for (uint32_t i = 0; i < n && ok; ++i)
+    {
+        const uint32_t *f = (const uint32_t *)(g_film + 64 + i * 572);
+        const unsigned long long t = (unsigned long long)f[3] << 32 | f[2];
+        const uint8_t *y = (const uint8_t *)f + 32, *u = y + 360, *v = u + 90;
+        ok = f[0] == 0x4D415246u && f[1] == i && t > last && f[5] == 540;
+        last = t;
+        for (int k = 0; k < 360 && ok; ++k) // pixel: blue = x, green = y, red = 0x40
+            ok = y[k] == ((25 * (k % 36) + 129 * (k / 36) + 66 * 0x40 + 128) >> 8) + 16;
+        for (int k = 0; k < 90 && ok; ++k)
+        {
+            const int B = 4 * (2 * (k % 18)) + 2, G = 4 * (2 * (k / 18)) + 2, R = 4 * 0x40;
+            ok = u[k] == (uint8_t)(((112 * B - 74 * G - 38 * R + 512) >> 10) + 128) && v[k] == (uint8_t)(((112 * R - 94 * G - 18 * B + 512) >> 10) + 128);
+        }
+    }
+    check(ok, what);
+    return size;
+}
+static void film_start(const char *line, const char *want, const char *what)
+{
+    send(line);
+    frame_once();
+    frame_once();
+    present();
+    frame_once();
+    check(answered(want), what);
+}
+static void film_over() // whatever is left is written, the surfaces go with the next present
+{
+    for (int i = 0; i < 5; ++i)
+    {
+        while (bg::film::work())
+            ;
+        present();
+    }
+    frame_once();
+    check(bg::film::state() == bg::film::IDLE && !g_bb.refs && !g_rt.refs && !g_sys.refs && !g_loose, "film: every surface is released and unlocked");
+}
+static void film_checks()
+{
+    using namespace bg::film;
+    g_ms = 0, g_fmt = 21, g_fail = 0;
+    film_start("v0 film none\n", "R v0 film error failed at: no thread", "film: no thread, no film");
+    check(file("bg_none.film", (char *)g_film, 100) <= 0, "film: and no file");
+    film_over();
+    g_thread = (HANDLE)1;
+    expect("film", "film refused bad");
+    expect("film ../x", "film refused name");
+    expect("film x s=0", "film refused bad");
+    expect("film x mb=9999", "film refused bad");
+    expect("film x size=3", "film refused bad");
+    expect("film stop", "film refused no film");
+
+    // the queue: the writer sleeps, the game goes on, frames are left out
+    film_start("v1 film one s=3 fps=10\n", "R v1 film done bg_one.film 36x10 fps=10 s=3 mb=1500", "film: started");
+    expect("film two", "film refused a film is running");
+    for (int i = 0; i < 40; ++i)
+        present();
+    check(g_ordered == (uint32_t)SLOTS && g_dropped > 2 && g_kept == 0 && g_waited == 0, "film: four frames wait for the writer, later ones are left out, the game does not wait");
+    expect("bg", "bg done fps=");
+    check(answered("film=one:0,0MB"), "film: seen in bg");
+    while (work())
+        ;
+    check(g_kept == 4, "film: the four are written");
+    // the graphics card is late
+    g_busy = 1;
+    const uint32_t before = g_locked;
+    for (int i = 0; i < 10; ++i)
+        present();
+    check(g_locked == before && g_waited == 0, "film: a copy that has not arrived is not waited for");
+    g_busy = 0;
+    for (int i = 0; i < 300 && state() == RUNNING; ++i)
+        present(), work();
+    const uint32_t n = g_kept;
+    film_over();
+    check(answered(" film bg_one.film 36x10 frames=") && has(::g_text, "ended: the time is over"), "film: the end is told");
+    check(n >= 12 && n <= 31, "film: about ten frames a second");
+    film_file("bg_one.film", "film: header, numbers, times and colours", n);
+    film_start("v2 film one\n", "R v2 film error failed at: cannot create the file", "film: an old file is not replaced");
+    film_file("bg_one.film", "film: it is still whole", n);
+    film_over();
+
+    // ceiling
+    film_start("v3 film cap fps=30\n", "R v3 film done", "film: started again");
+    g_limit = 64 + 5 * 572 + 571;
+    for (int i = 0; i < 60; ++i)
+        present(), work();
+    film_over();
+    check(answered("frames=5 ") && has(::g_text, "ended: the limit of the file size is reached"), "film: stops at the ceiling and says so");
+    film_file("bg_cap.film", "film: not a byte above it", 5);
+    g_mock_free_mb = 1024 + 60;
+    film_start("v4 film room\n", "R v4 film done bg_room.film 36x10 fps=15 s=60 mb=60", "film: 1 GB of the disk stays free");
+    check(g_limit == 60u << 20, "film: the ceiling follows");
+    // stop, with a frame on its way
+    for (int i = 0; i < 12; ++i)
+        present(), work();
+    send("v5 film stop\n");
+    frame_once();
+    frame_once();
+    film_over();
+    check(answered("R v5 film done bg_room.film") && has(::g_text, "ended: stopped"), "film: stop is answered when the file is closed");
+    film_file("bg_room.film", "film: whole after stop", g_kept);
+    g_mock_free_mb = 1000;
+    film_start("v6 film full\n", "R v6 film error failed at: less than 1 GB", "film: refused on a full disk");
+    g_mock_free_mb = 50000;
+    film_over();
+
+    // the disk fails in the middle
+    film_start("v7 film bad fps=30\n", "R v7 film done", "film: started for the bad disk");
+    HANDLE real = g_file;
+    g_file = (HANDLE)999;
+    for (int i = 0; i < 20; ++i)
+        present(), work();
+    film_over();
+    CloseHandle(real);
+    check(answered("bg_bad.film 36x10 frames=0") && has(::g_text, "ended: writing failed"), "film: a failed write ends it");
+
+    // samples, reset, another picture
+    g_ms = 4;
+    film_start("v8 film ms\n", "R v8 film done", "film: with samples");
+    check(g_rt.refs == 1, "film: resolved in video memory");
+    uint32_t pp[14] = {W, H, 21, 1, 0, 0, 1, 0x77, 0, 1, 0x4B, 0, 60, 1};
+    ((HRESULT(__stdcall *)(void *, uint32_t *))g_vdev[16])(&g_dv, pp);
+    check(g_rt.refs == 0 && state() == RUNNING, "film: nothing in video memory during a reset, the film goes on");
+    for (int i = 0; i < 12; ++i)
+        present(), work();
+    check(g_rt.refs == 1, "film: resolved again");
+    g_ms = 0, g_fmt = 22;
+    for (int i = 0; i < 12; ++i)
+        present(), work();
+    film_over();
+    check(answered("ended: the picture has another size now"), "film: another picture ends it");
+    g_fmt = 21;
+    for (g_fail = 1; g_fail <= 2; ++g_fail)
+    {
+        film_start(g_fail == 1 ? "v9 film f1\n" : "va film f2\n", g_fail == 1 ? "R v9 film error failed at: GetBackBuffer" : "R va film error failed at: CreateOffscreenPlainSurface", "film: failures at the start");
+        film_over();
+    }
+    film_start("vb film f3\n", "film", "film: the copy fails");
+    film_over();
+    check(answered("ended: GetRenderTargetData"), "film: and that is told");
+    g_fail = 0;
+    send("vc film late\n");
+    frame_once();
+    frame_once();
+    g_now += 8000;
+    frame_once();
+    check(answered("R vc film error no frame"), "film: without frames it ends");
+    film_over();
 }
 
 static void finish_test(const char *name)
@@ -331,6 +504,8 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     for (int i = 0; i < 5; ++i)
         g_now += 2100, present();
     check(file("bg_auto_000.bmp", g_text, 100) > 0 && file("bg_auto_001.bmp", g_text, 100) > 0 && file("bg_auto_002.bmp", g_text, 100) == 0, "periodic shots go round in a ring");
+
+    film_checks();
 
     // a crash is written down
     {

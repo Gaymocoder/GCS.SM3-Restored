@@ -55,3 +55,39 @@ BOOL IsWindowVisible(HWND);
 FARPROC GetProcAddress(HMODULE, LPCSTR);
 BOOL TerminateProcess(HANDLE, UINT);
 void Sleep(DWORD);
+// ---- film.inc (25.12.2026)
+#define CREATE_NEW 1
+#define INFINITE 0xFFFFFFFFul
+#define MEM_RESERVE 0x2000
+#define MEM_RELEASE 0x8000
+#define PAGE_READWRITE 4
+struct FILETIME
+{
+    DWORD dwLowDateTime, dwHighDateTime;
+};
+union ULARGE_INTEGER
+{
+    struct
+    {
+        DWORD LowPart, HighPart;
+    };
+    unsigned long long QuadPart;
+};
+inline DWORD g_mock_free_mb = 50000;
+inline int g_mock_events;
+inline void WINAPI GetSystemTimeAsFileTime(FILETIME *t)
+{
+    const unsigned long long v = 134000000000000000ull + GetTickCount() * 10000ull;
+    t->dwLowDateTime = (DWORD)v, t->dwHighDateTime = (DWORD)(v >> 32);
+}
+inline BOOL WINAPI GetDiskFreeSpaceExA(LPCSTR, ULARGE_INTEGER *u, ULARGE_INTEGER *, ULARGE_INTEGER *)
+{
+    u->QuadPart = (unsigned long long)g_mock_free_mb << 20;
+    return 1;
+}
+inline uint8_t g_mock_heap[1 << 16];
+inline void *WINAPI VirtualAlloc(void *, size_t n, DWORD, DWORD) { return n <= sizeof(g_mock_heap) ? g_mock_heap : nullptr; }
+inline BOOL WINAPI VirtualFree(void *, size_t, DWORD) { return 1; }
+inline HANDLE WINAPI CreateEventA(void *, BOOL, BOOL, LPCSTR) { return (HANDLE)5; }
+inline BOOL WINAPI SetEvent(HANDLE) { return ++g_mock_events, 1; }
+inline DWORD WINAPI WaitForSingleObject(HANDLE, DWORD) { return 0; }

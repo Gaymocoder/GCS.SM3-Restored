@@ -16,6 +16,8 @@ python3 -I "$HERE/../make_bg.py" src "$S/src"
 grep -c '#include "../../../../t7-launch/tools/sm3hook/sm3hook.cpp"' "$T13/exe_test.cpp" | grep -qx 1
 sed 's|#include "../../../../t7-launch/tools/sm3hook/sm3hook.cpp"|#include "sm3hook.cpp"|' "$T13/exe_test.cpp" > "$S/src/old_test.cpp"
 sed '/^extern "C" __attribute__((used)) void real_main/,$d; s|HWND GetForegroundWindow() { return (HWND)1; }|extern HWND g_front_ref(); HWND GetForegroundWindow() { return g_front_ref(); }|' "$S/src/old_test.cpp" > "$S/src/harness.inc"
+# CREATE_NEW is new with "film": the mock of T13 does not know it
+for f in old_test.cpp harness.inc; do grep -c 'long fl = 0100 |' "$S/src/$f" | grep -qx 1; sed -i 's/long fl = 0100 |/long fl = 0100 | (disp == 1 ? 0200 : 0) |/' "$S/src/$f"; done
 cat "$HERE/old_stubs.inc" >> "$S/src/old_test.cpp"
 cp "$HERE/bg_test.cpp" "$S/src/"; echo 'HWND g_front_ref() { return g_front; }' >> "$S/src/bg_test.cpp"
 F="-m32 -std=c++17 -O1 -g -Wall -Wextra -Wno-unused-function -Wno-unused-variable -ffreestanding -fno-exceptions -fno-rtti -fno-builtin -fno-stack-protector -fno-threadsafe-statics -fno-strict-aliasing -fno-pie -msse2 -mstackrealign -nostdlib -static -Wl,-Ttext-segment=0x20000000 -DSM3_PILOT -I$M -I$S/src"

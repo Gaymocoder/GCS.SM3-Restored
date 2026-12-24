@@ -14,7 +14,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 EXP = os.path.normpath(os.path.join(HERE, '..', '..'))
 T7, T13 = os.path.join(EXP, 't7-launch/tools/sm3hook'), os.path.join(EXP, 't13-pilot/tools/pilot')
 PARTS = [p for p in 'bcda' if p in os.environ.get('PARTS', 'abcd').lower()]
-VARIANT = 'd3d9-pilot-v6%s-bg8' % ''.join(sorted(PARTS))   # bg_run.py looks for it
+VARIANT = 'd3d9-pilot-v6%s-bg9' % ''.join(sorted(PARTS))   # bg_run.py looks for it
 FLAGS = ('-std=c++17 -O2 -Wall -Wextra -Wno-unused-function -Wno-unused-variable -fno-exceptions -fno-rtti -fno-builtin '
          '-fno-stack-protector -fno-threadsafe-statics -fno-strict-aliasing -ffreestanding -msse2 -mstackrealign -DSM3_PILOT -shared').split()
 LINK = '-nostdlib -lkernel32 -luser32 -Wl,--entry,DllMain@12 -Wl,--no-insert-timestamp -Wl,--kill-at -s'.split()
@@ -38,17 +38,23 @@ PATCH = {
   ('    bool want = wants_human_watch();\n', '    bool want = wants_human_watch() && !bg::g_on;\n'),
   ('    Pad p;\n    g_pilot_has_pad = tick(g_view, &p);\n',
    '    bool shot_ok;\n    if (bg::shot_answer(&shot_ok))\n        result(bg::g_shot_id, "shot", shot_ok ? "done" : "error", bg::g_shot_text);\n'
+   '    if (bg::film::answer(&shot_ok))\n        result(bg::film::g_id, "film", shot_ok ? "done" : "error", bg::film::g_text);\n'
+   '    char film_text[320];\n    if (bg::film::news(film_text))\n    {\n        Str s;\n        host_line(s.s("E ").u(g_view.ms).s(" film ").s(film_text).b);\n    }\n'
    '    Pad p;\n    g_pilot_has_pad = tick(g_view, &p);\n'),
  ],
  'pilot_core.h': [
   ('    if (ieq(verb, "help"))\n',
    '    if (ieq(verb, "shot"))\n    {\n        const char *e = bg::want_shot(id, a.n == 3 ? a.w[2] : "");\n        return *e ? result(id, verb, "refused", e) : (void)0;\n    }\n'
+   '    if (ieq(verb, "film"))\n    {\n        float s = 60, fps = 15, mb = 1500;\n'
+   '        const char *e = a.pos_ == 3 && known_opts(a, "s fps mb") && opt_num(a, "s", 1, 3600, &s) && opt_num(a, "fps", 1, 30, &fps) && opt_num(a, "mb", 1, 1500, &mb)\n'
+   '                            ? bg::film::want(id, a.w[2], (int)s, (int)fps, (int)mb) : BAD;\n        return *e ? result(id, verb, "refused", e) : (void)0;\n    }\n'
    '    if (ieq(verb, "bg"))\n    {\n        char t[240];\n        bg::status(t);\n        return result(id, verb, bg::g_on ? "done" : "off", t);\n    }\n'
    '    if (ieq(verb, "sound"))\n    {\n        const char *w = a.n == 3 ? a.w[2] : "";\n        if (!bg::g_on || (!ieq(w, "0") && !ieq(w, "1")))\n'
    '            return result(id, verb, "refused", bg::g_on ? BAD : "only with [background] enabled=1");\n        bg::g_sound = w[0] == \'1\';\n        return result(id, verb, "done", w);\n    }\n'
    '    if (ieq(verb, "help"))\n'),
   ('            "stop                      ends the command, also pause and slow"};',
    '            "shot NAME | bg | sound 0|1   back buffer to bg_NAME.bmp; state of the background mode; the game\'s own sound",\n'
+   '            "film NAME [s=60] [fps=15] [mb=1500] | film stop   the back buffer again and again, with times, to bg_NAME.film",\n'
    '            "stop                      ends the command, also pause and slow"};'),
  ]}
 
@@ -71,7 +77,7 @@ def sources(out, dirs):
             if s.count(a) != 1: raise SystemExit('%s: %d matches for: %s' % (name, s.count(a), a[:70]))
             s = s.replace(a, b)
         open(os.path.join(out, name), 'w', encoding='utf-8').write(s)
-    for d, names in ((T7, ['addrs.inc']), (T13, [n for n in os.listdir(T13) if n.endswith(('.h', '.inc')) and n not in PATCH]), (HERE, ['background.inc', 'bg_addrs.inc'])):
+    for d, names in ((T7, ['addrs.inc']), (T13, [n for n in os.listdir(T13) if n.endswith(('.h', '.inc')) and n not in PATCH]), (HERE, ['background.inc', 'film.inc', 'bg_addrs.inc'])):
         for n in names: shutil.copy(os.path.join(d, n), out)
 
 LIBRARY = (('\ncheckpoint=0\n', '\ncheckpoint=1\n'),

@@ -334,6 +334,14 @@ static void shots(void *dev)
         }
     }
 }
+static bool name_ok(const char *name) // it becomes part of a file name
+{
+    int n = 0;
+    for (; name[n]; ++n)
+        if (n >= 40 || !((name[n] >= 'a' && name[n] <= 'z') || (name[n] >= 'A' && name[n] <= 'Z') || (name[n] >= '0' && name[n] <= '9') || name[n] == '_' || name[n] == '-'))
+            return false;
+    return n > 0;
+}
 // "" = accepted, the answer follows after the next frame has been presented
 static const char *want_shot(const char *id, const char *name)
 {
@@ -341,12 +349,10 @@ static const char *want_shot(const char *id, const char *name)
         return "only with [background] enabled=1";
     if (g_shot_state)
         return "the previous screenshot is not finished";
-    int n = 0;
-    for (; name[n]; ++n)
-        if (n >= 40 || !((name[n] >= 'a' && name[n] <= 'z') || (name[n] >= 'A' && name[n] <= 'Z') || (name[n] >= '0' && name[n] <= '9') || name[n] == '_' || name[n] == '-'))
-            return "name: up to 40 of A-Z a-z 0-9 _ -";
-    if (!n)
+    if (!*name)
         return "shot NAME";
+    if (!name_ok(name))
+        return "name: up to 40 of A-Z a-z 0-9 _ -";
     cstrcpy(g_shot_id, sizeof(g_shot_id), id);
     cstrcpy(g_shot_name, sizeof(g_shot_name), name);
     g_shot_ms = GetTickCount();
@@ -367,10 +373,13 @@ static bool shot_answer(bool *ok)
     g_shot_state = 0;
     return true;
 }
-static void status(char *out) // at least 200 bytes
+#include "film.inc"
+static void status(char *out) // at least 240 bytes
 {
     wsprintfA(out, "fps=%u presents=%u sound=%d wnd=%08X foreground=%d took_focus=%u hidden=%d shot_every=%d", g_rate, g_presents, g_sound, (unsigned)(uintptr_t)g_wnd,
               ours(GetForegroundWindow()), g_fg_seen, g_wnd && !IsWindowVisible(g_wnd), g_shot_every);
+    if (film::state() == film::RUNNING)
+        wsprintfA(out + cstrlen(out), " film=%s:%u,%uMB", film::g_name, film::load(film::g_kept), film::load(film::g_size) >> 20);
 }
 
 // ---- pace. The game itself spins until 33.3 ms of its own clock have passed (0x546177), so the main loop is already held at
@@ -407,6 +416,7 @@ static void windowed(uint32_t *pp) // D3DPRESENT_PARAMETERS
 }
 static HRESULT WINAPI my_Present(void *dev, const RECT *a, const RECT *b, HWND w, const void *r)
 {
+    film::on_present(dev);
     shots(dev); // before the flip: afterwards the back buffer is undefined
     const HRESULT hr = g_present(dev, a, b, w, r);
     ++g_presents;
@@ -420,7 +430,7 @@ static HRESULT WINAPI my_Present(void *dev, const RECT *a, const RECT *b, HWND w
         if (ours(GetForegroundWindow()) && !g_fg_seen++)
             logf("bg: WARNING: the game window became the foreground window");
     }
-    if (g_close_ms && now - g_close_ms > 1500)
+    if (g_close_ms && (int32_t)(now - g_close_ms) > 1500) // signed: "| 1" may be one ahead of the clock
         TerminateProcess(GetCurrentProcess(), 0);
     pace();
     return hr;
@@ -428,6 +438,7 @@ static HRESULT WINAPI my_Present(void *dev, const RECT *a, const RECT *b, HWND w
 static HRESULT WINAPI my_Reset(void *dev, uint32_t *pp)
 {
     windowed(pp);
+    film::before_reset();
     const HRESULT hr = g_reset(dev, pp);
     logf("bg: device reset %ux%u windowed -> %08X", pp[0], pp[1], (unsigned)hr);
     return hr;
