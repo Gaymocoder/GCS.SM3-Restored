@@ -70,6 +70,7 @@ mine = [n for n, f in heads.items() if int(f[32]) in nums]; assert len(mine) == 
 for sync in (True, False):
     g = Game(sync); seq = [g.pick() for _ in range(N)]; c = collections.Counter(seq); us = sum(c[n] for n in mine)
     if sync: print('can be chosen now: %s' % ', '.join(g.can))
+    if sync and '--round' in sys.argv: print('first events: %s' % ' '.join(n[7:] for n in seq[:12])); ok &= len(set(seq[:K])) == K and len(set(seq[K:2 * K])) == K and all(set(seq[i:i + 3 * K]) == set(mine) for i in range(N - 3 * K))
     print('%d events, our script %s: ours %d times %s, first at place %s; %s' % (N, 'raises its score' if sync else 'does not raise its score (control)', us, [c[n] for n in mine], [seq.index(n) + 1 if n in seq else '-' for n in mine], ', '.join('%s %d' % (str(k)[7:], v) for k, v in c.most_common() if k not in mine)))
     if sync: ok &= all(c[n] >= N // K - 15 for n in mine) and us == N if ours else set(seq[:K]) == set(mine) and all(5 <= c[n] <= 25 for n in mine) and len(g.can) == 10 + K
     elif not ours: ok &= us > 25

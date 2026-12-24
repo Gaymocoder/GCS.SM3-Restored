@@ -58,7 +58,7 @@ HPOS = HERO + '+BSL entity::get_abs_position()\n'
 CENTRE, LEFT, THUGS, CIVS, STEPS, HOLD, NCIV, SEEN = S(4), S(16), S(20), S(24), S(28), S(32), S(36), S(40)
 nxt = [44]
 def slot(): nxt[0] += 4; return S(nxt[0] - 4)
-OWN = 'ENDED MET CAM IDLE TRK MARK W WID BACK E READY TRIG'.split(); ENDED, MET, CAM, IDLE, TRK, MARK, W, WID, BACK, ENT, READY, TRIG = (slot() for _ in OWN)
+OWN = 'ENDED MET CAM IDLE TRK MARK W WID BACK E READY TRIG PLACE SPOT'.split(); ENDED, MET, CAM, IDLE, TRK, MARK, W, WID, BACK, ENT, READY, TRIG, PLACE, SPOT = (slot() for _ in OWN)
 def each(tag, arr, code, last=''):
     """for all entities of a dynamic array; ITEM = the entity on the stack, index = the word on top"""
     return '+PSH_NUM 0.0\n@L%s:\nPSH %s\nDSZ\nLE_L sp(-8)\nBF @L%sx\n' % (tag, arr, tag) + code + '@L%sn:\nINC_L sp(-4)\n+BRA @L%s\n@L%sx:\nSPA -4\n' % (tag, tag, tag) + last
@@ -75,15 +75,22 @@ TEXT = lambda key, sec: '+PSH_NUM %d.0\nPSH_NUM %r\n' % (par['texts'][key]['id']
 b = body(T, MAIN, 'random_thugs_and_targets()'); assert b.rstrip().endswith('RET')
 rewrite('random_thugs_and_targets()', b[:b.rstrip().rfind('\n') + 1] + fmt('+PSH_NUM 2.0\n+BSL global::random(num)\nPSH %s\nADD\nPOP %s\n+PSH %s\nGT_K %d.0\nBF @Lcap\n%s@Lcap:\nRET' % (LEFT, LEFT, LEFT, par['max_thugs'], SETV(LEFT, par['max_thugs']))))
 b = body(T, MAIN, 'create_thugs_and_targets()'); cut = '    POP.12         %s\n' % CENTRE; assert b.count(cut) == 1; ray = b[:b.index(cut) + len(cut)] + '   +PSH            sp(-4)\n   +BSL            global::destroy_line_info(line_info)\n'
-def crowd(tag, arr, count, model, turn, extra, sight):
-    """the loop of the original: make, put within 10 m, turn, set up; one that has no place, no sight or no ground is not kept"""
-    look = '+PSH %s\n+BSL entity::get_abs_position()\n%s+BSL global::create_line_info(vector3d,vector3d)\n+PSH sp(-4)\nPSH_NL [1.0, 2.0]\nOR\nPSH_NUM 16384.0\nOR\nPSH_NUM 1.0\n+BSL line_info::check_collision(num,num)\n+PSH sp(-8)\n+BSL global::destroy_line_info(line_info)\nPOP sp(-8)\nLNT\nBF @L%sbad\n' % (ENT, HPOS, tag) if sight else ''
-    return ('+PSH_NUM 0.0\n@L%s:\nPSH %s\nLE_L sp(-8)\nBF @L%sx\n+PSH_STR "%s"\n+BSL global::create_entity(str)\nPOP %s\n+PSH %s\n+BSL entity::is_valid()\nBF @L%sx\n+PSH %s\nPSH.12 %s\nPSH_NL [10.0, 0.0, 0.0]\n+BSL global::find_good_spot(entity,vector3d,num,num,num)\nBF @L%sbad\n' % (tag, count, tag, model, ENT, ENT, tag, ENT, CENTRE, tag)
-            + look + '+PSH %s\n' % ENT + HERO + turn + 'PSH_NL [0.0, 1.0, 0.0]\n+BSL entity::set_facing(vector3d,vector3d)\n' + extra + '+PSH %s\nPSH_STR "biped_layer"\nPSH_STR "default_allow_nonpath_goto"\nPSH_NUM 1.0\n+BSL entity::set_inode_param_int(str,str,num)\n+PSH %s\nPSH_NUM 1.0\n+BSL entity::physical_ifc_manage_standing(num)\n+PSH %s\n+BSL entity::physical_ifc_is_effectively_standing()\nBF @L%sbad\n+PSH %s\nPSH %s\nDPS\n+BRA @L%sn\n@L%sbad:\n+PSH %s\n+BSL global::destroy_entity(entity)\n@L%sn:\nINC_L sp(-4)\n+BRA @L%s\n@L%sx:\nSPA -4\n' % (ENT, ENT, ENT, tag, arr, ENT, tag, tag, ENT, tag, tag, tag))
-code = '+PSH.12 %s\n%sBSL vector3d::operator_minus(vector3d)\n+BSL vector3d::length()\nGT_K %r\nBF @Lnear\n' % (CENTRE, HPOS, float(par['max_drop'])) + SETV(LEFT, 0) + '+RETS -8\n@Lnear:\n'
-code += crowd('t', THUGS, LEFT, 'characters\\\\ch_flintthug\\\\ch_flintthug', '+BSL entity::get_z_facing()\n', '+PSH %s\nPSH_NUM 1.0\n+BSL entity::ai_enable_all_weapons(num)\n' % ENT, True)
-code += '+PSH %s\nDSZ\nPOP %s\n+PSH %s\nGT_K 0.0\nBF @Lnone\n' % (THUGS, LEFT, LEFT) + crowd('c', CIVS, NCIV, 'characters\\\\ch_pedmale\\\\ch_pedmale', '+BSL entity::get_x_facing()\nPSH_NUM -1.0\nBSL vector3d::operator_multiply(num)\n', '', False) + '@Lnone:\n+PSH %s\nDSZ\nPOP %s\n+RETS -8' % (CIVS, NCIV)
-rewrite('create_thugs_and_targets()', ray + fmt(code))
+# The place.  First the one of the original, 15 m behind the hero, if there is a street below and the hero sees it; else a pavement 20-60 m from the hero, found as the release street events do.
+# Run of 25.12.2026: the event failed at once, three times, no thug.  The original throws a thug away that the hero does not see or that does not "stand" in the very frame he was made (find_good_spot
+# puts him up to 4 m above the point, the point was 5 m above the street).  No release script asks this at the start, they set the position and call manage_standing(1): so do we now, nobody is thrown away.
+for a, k in (('[0.0, 5.0, 0.0]', '[0.0, 1.0, 0.0]'), ('POP            %s\n' % LEFT, 'POP            %s\n' % PLACE)): assert ray.count(a) == 1, a; ray = ray.replace(a, k)
+AWAY = lambda far, l: '+PSH.12 %s\n%sBSL vector3d::operator_minus(vector3d)\n+BSL vector3d::length()\nGT_K %r\nLNT\nBF @L%s\n' % (CENTRE, HPOS, float(far), l)
+add('se_behind()', ray + fmt(AWAY(par['max_drop'], 'no') + HPOS + 'PSH.12 %s\n+BSL global::create_line_info(vector3d,vector3d)\n+PSH sp(-4)\nPSH_NL [1.0, 2.0]\nOR\nPSH_NUM 16384.0\nOR\nPSH_NUM 0.0\n+BSL line_info::check_collision(num,num)\n+PSH sp(-8)\n+BSL global::destroy_line_info(line_info)\nPOP sp(-8)\nLNT\nBF @Lno\n' % CENTRE + SETV(PLACE, 1) + '@Lno:\n+RETS -8'))
+new('se_pavement()', HPOS + HERO + '+BSL entity::get_facing()\nPSH_NL [20.0, 60.0, 1.0, 1.0]\nPSH %s\n+BSL global::peds_find_any_spawn_point(vector3d,vector3d,num,num,num,num,dynamic_array)\nPOP %s\n+PSH %s\nBF @Lno\nMOD_A4_12 0.0\nPSH.12 %s\nPSH_NL [0.0, 1.0, 0.0]\nBSL vector3d::operator_plus(vector3d)\nPOP.12 %s\n' % (SPOT, PLACE, PLACE, SPOT, CENTRE) + AWAY(par['max_far'], 'far') + '+RET\n@Lfar:\n' + SETV(PLACE, 0) + '@Lno:\nRET')
+def crowd(tag, arr, count, model, turn, extra):
+    """make, put within 10 m of the place (or on it), turn, set up; everybody is kept"""
+    return ('+PSH_NUM 0.0\n@L%s:\nPSH %s\nLE_L sp(-8)\nBF @L%sx\n+PSH_STR "%s"\n+BSL global::create_entity(str)\nPOP %s\n+PSH %s\n+BSL entity::is_valid()\nBF @L%sx\n+PSH %s\nPSH.12 %s\nPSH_NL [10.0, 0.0, 0.0]\n+BSL global::find_good_spot(entity,vector3d,num,num,num)\nLNT\nBF @L%sput\n+PSH %s\nPSH.12 %s\n+BSL entity::set_rel_position(vector3d)\n@L%sput:\n' % (tag, count, tag, model, ENT, ENT, tag, ENT, CENTRE, tag, ENT, CENTRE, tag)
+            + '+PSH %s\n' % ENT + HERO + turn + 'PSH_NL [0.0, 1.0, 0.0]\n+BSL entity::set_facing(vector3d,vector3d)\n' + extra + '+PSH %s\nPSH_STR "biped_layer"\nPSH_STR "default_allow_nonpath_goto"\nPSH_NUM 1.0\n+BSL entity::set_inode_param_int(str,str,num)\n+PSH %s\nPSH_NUM 1.0\n+BSL entity::physical_ifc_manage_standing(num)\n+PSH %s\nPSH %s\nDPS\nINC_L sp(-4)\n+BRA @L%s\n@L%sx:\nSPA -4\n' % (ENT, ENT, arr, ENT, tag, tag))
+code = SETV(PLACE, 0) + CALL('se_behind()') + '+PSH %s\nLNT\nBF @Lhave\n' % PLACE + CALL('se_pavement()') + '@Lhave:\n+PSH %s\nLNT\nBF @Lgo\n' % PLACE + SETV(LEFT, 0) + '+RET\n@Lgo:\n'
+code += crowd('t', THUGS, LEFT, 'characters\\\\ch_flintthug\\\\ch_flintthug', '+BSL entity::get_z_facing()\n', '+PSH %s\nPSH_NUM 1.0\n+BSL entity::ai_enable_all_weapons(num)\n' % ENT)
+code += '+PSH %s\nDSZ\nPOP %s\n+PSH %s\nGT_K 0.0\nBF @Lnone\n' % (THUGS, LEFT, LEFT) + '+PSH_STR "city_pedmale"\nPSH_NUM 1.0\n+BSL global::is_pack_pushed(str,num)\nLNT\nBF @Lpeds\n+PSH_STR "city_pedmale"\n+BSL global::push_pack(str)\n@Lpeds:\n'          # the model of the civilians, as get_pedestrian() of the release
+code += crowd('c', CIVS, NCIV, 'characters\\\\ch_pedmale\\\\ch_pedmale', '+BSL entity::get_x_facing()\nPSH_NUM -1.0\nBSL vector3d::operator_multiply(num)\n', '') + '@Lnone:\n+PSH %s\nDSZ\nPOP %s\nRET' % (CIVS, NCIV)
+rewrite('create_thugs_and_targets()', fmt(code))
 
 # ---- marker on the mini map, as set_shen_tracker(entity) of the release street events
 new('se_marker()', '+PSH_STR "data\\\\items\\\\nullo"\n+BSL global::create_entity(str)\nPOP %s\n+PSH %s\nPSH.12 %s\n+BSL entity::set_rel_position(vector3d)\n+PSH %s\nPSH_NUM 0.0\n+BSL entity::set_visible(num)\n+PSH %s\n+BSL global::create_entity_tracker(entity)\nPOP %s\n+PSH %s\nPSH_NUM 3.0\n+BSL entity_tracker::set_poi_icon(num)\n+PSH %s\nPSH_NUM 0.0\n+BSL entity_tracker::set_poi_active(num)\n+PSH %s\nPSH_NUM 1.0\n+BSL entity_tracker::set_mini_map_active(num)\nRET' % (MARK, MARK, CENTRE, MARK, MARK, TRK, TRK, TRK, TRK))
@@ -120,7 +127,7 @@ new('se_watch()', '@Lloop:\n' + WAITS(1) + '+PSH %s\nLNT\nBF @Lout\n' % ENDED + 
 # ---- start
 b = body(T, MAIN, '_shen_multi_thug(num)'); k = b.index('   +BSR            %s\n' % F('random_thugs_and_targets()')); a = '   +PSH            gv(28, 0)\n'; assert b.count(a) == 1       # the black flash after a reload belongs to the debug menu
 sc, s1 = (14888 + 4 * n for n in (par['random_id'], 9))
-b = fmt(''.join(SETV(x, 0) for x in (ENDED, MET, CAM, IDLE, TRK, MARK, W, WID, BACK, READY, TRIG, HOLD, SEEN, LEFT, STEPS, NCIV)) + SETV('gv(44, 0)', 1)
+b = fmt(''.join(SETV(x, 0) for x in (ENDED, MET, CAM, IDLE, TRK, MARK, W, WID, BACK, READY, TRIG, PLACE, HOLD, SEEN, LEFT, STEPS, NCIV)) + SETV('gv(44, 0)', 1)
         + '+PSH gv(%d, 1)\nPSH gv(%d, 1)\nLT\nBF @Lscore\n+PSH gv(%d, 1)\nPOP gv(%d, 1)\n@Lscore:\n' % (sc, s1, s1, sc)) + b[:b.index(a)] + b[k:]          # a new event starts with score 0 and would be chosen every second time in an old save: it takes the score of SH01
 h = '   +PSH_NUM        1.0\n   +BSR            %s\n' % F(END); assert b.count(h) == 1; b = b.replace(h, fmt('+PSH_NUM 0.0\n+BSL global::terminate_script(num)\n'))          # no thugs could be placed: the release events end like this too
 h = '    BST            %s\n    SPA            -4\n' % F('tingle_spider_sense()')
@@ -131,4 +138,5 @@ rewrite('_shen_multi_thug(num)', ab)
 rewrite(DTOR, CALL('se_camera_off()') + SETV('gv(1996, 0)', 0) + SETV('gv(1944, 0)', 0) + '+PSH_NUM 0.0\n+BSL global::set_blur(num)\n+PSH_NUM 2.0\n+BSL global::set_blur_blend_mode(num)\n+BSL global::stop_vibration()\n+PSH gv(2000, 0)\n+BSL entity::is_valid()\nBF @Lball\n+PSH gv(2000, 0)\n+BSL global::destroy_entity(entity)\n@Lball:\n'
         + '+PSH %s\nBF @Lnotyet\n' % READY + CALL('se_text_off()') + CALL('se_marker_off()') + CALL('se_trigger_off()') + CALL('se_clean()') + '@Lnotyet:\n' + SETV('gv(44, 0)', 0) + 'RET')
 m = re.search(r'^\.object %s .*$' % MAIN, T, re.M); T = T[:m.start()] + m.group(0).replace(' data=44 ', ' data=%d ' % nxt[0]) + T[m.end():]
+k = re.search(r'^\.instance "" so=%s id=-4 offset=24 .*\n' % MAIN, T, re.M); T = T[:k.end()] + k.group(0).replace('offset=24 ', 'offset=%s ' % SPOT.split(', ')[1][:-1]) + T[k.end():]          # the engine makes the array
 open(A[2], 'w').write(T); json.dump(dict(zip(OWN, range(44, nxt[0], 4)), SIZE=nxt[0]), open(A[2] + '.slots.json', 'w')); print('listing: object of %d B, %d thugs at most' % (nxt[0], par['max_thugs']))

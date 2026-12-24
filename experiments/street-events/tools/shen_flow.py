@@ -32,8 +32,8 @@ class Ent:
 
 class World:
     """hero at (0, up, 0), looks along +z, street at y = 0"""
-    def __init__(w, F, up=1.0, sim=None, reflex=None, blind=False, nobody=False, seed=1, kills=0.0):
-        w.F, w.sim, w.reflex, w.blind, w.nobody = F, sim, reflex, blind, nobody; w.t = 0.0; w.rnd = random.Random(seed); w.gv = {14888 + 36: 3.9, 768: float(kills)}; w.sd = {20: [], 24: []}
+    def __init__(w, F, up=1.0, sim=None, reflex=None, blind=False, nobody=False, paved=True, seed=1, kills=0.0):
+        w.F, w.sim, w.reflex, w.blind, w.nobody, w.paved = F, sim, reflex, blind, nobody, paved; w.t = 0.0; w.rnd = random.Random(seed); w.gv = {14888 + 36: 3.9, 768: float(kills)}; w.sd = {20: [], 24: [], SL['SPOT']: []}
         w.hero = Ent('hero', (0, up, 0)); w.ents, w.trig, w.sig, w.log, w.th, w.end = [], [], [], [], [], None; w.wid = set(); w.trk = 0; w.marky = w.vib = 0; w.dil = 1.0; w.held = None; w.was = False; w.start('_shen_multi_thug(num)', [0.0])
     def say(w, x): w.log.append((round(w.t, 1), x))
     def did(w, x): return [t for t, y in w.log if y.startswith(x)]
@@ -74,7 +74,10 @@ class World:
         if f in ('create_entity(str)',): k = e.split('\\\\')[-1].split('\\')[-1].split('.')[0]; x = Ent(k); x.valid = not (w.nobody and k == 'ch_flintthug'); w.ents.append(x); return [x]
         if f == 'create_line_info(vector3d,vector3d)': x = Ent('line', a[:3]); x.to = list(a[3:]); w.ents.append(x); return [x]
         if f == 'check_collision(num,num)':
-            w.need(f, e); flat = e.pos[0] == e.to[0]; hit = e.pos[1] >= 0 >= e.to[1] and flat; e.hit = hit; return z(hit if flat else w.blind)
+            w.need(f, e); flat = e.pos[0] == e.to[0] and e.pos[2] == e.to[2]; hit = e.pos[1] >= 0 >= e.to[1] and flat; e.hit = hit; return z(hit if flat else w.blind)
+        if f == 'get_facing()': return [0.0, 0.0, 1.0]
+        if f == 'is_pack_pushed(str,num)': return [1.0]
+        if f == 'peds_find_any_spawn_point(vector3d,vector3d,num,num,num,num,dynamic_array)': a[10] += [[a[0], 0.0, a[2] + 40.0], [0.0, 0.0, 1.0]]; return z(w.paved)
         if f == 'did_collide()': return z(e.hit)
         if f == 'clear_collision()': e.hit = False; return []
         if f == 'get_end_pos()': return list(e.to)
@@ -126,16 +129,16 @@ class World:
             elif op == 'PSH_STR': s.append(a.strip('"'))
             elif op == 'PAE': idx = int(s.pop())
             elif op in ('PAE_L', 'PARE_L'): idx = int(s[o])
-            elif op == 'MOD_A4_4': idx = int(float(a))
+            elif op in ('MOD_A4_4', 'MOD_A4_12'): idx = int(float(a))
             elif op in ('PSH_S', 'PSH_G') or op == 'PSH' and m:
                 if op == 'PSH_G': x = [w.gv.get(v + 4 * (idx or 0), 0.0)]; idx = None
                 elif op == 'PSH_S':
                     if v not in w.sd: raise Bad('%s reads slot %d before it is set' % (fn, v))
-                    x = [w.sd[v + 4 * k] for k in range(n)]
+                    x = [w.sd[v + 4 * k] for k in range(1 if idx is not None else n)]
                 else: i = len(s) + o; x = s[i:i + n]
                 if idx is not None:
                     if not (isinstance(x[0], list) and idx < len(x[0])): raise Bad('%s: %s, element %s of %r' % (fn, l, idx, x))
-                    x = [x[0][idx]]; idx = None
+                    x = list(x[0][idx]) if isinstance(x[0][idx], list) else [x[0][idx]]; idx = None
                 s += x
             elif op == 'POP_S' or op == 'POP_G' or op == 'POP' and m:
                 q = s[-n:]; i = len(s) + o; del s[-n:]
@@ -242,7 +245,7 @@ def check(text, show=True, step=.3):
         if show: print('  %s  %-52s %s' % ('ok  ' if ok else 'FAIL', n, t))
     CASES = [('all thugs beaten', dict(sim=fight), 1, 408), ('the same with reflexes (camera)', dict(sim=fight, reflex=1.0), 1, 408), ('thugs vanish without FADED_OUT', dict(sim=vanish), 1, 408), ('thugs fall into a pit', dict(sim=pit), 1, 408), ('the hero swings past', dict(sim=fly), 1, None),
              ('the hero came near and left', dict(sim=meet_fly), 1, 411), ('the hero is moved away', dict(sim=gone), 1, None), ('a civilian is hurt, nobody helps', dict(sim=hurt), 1, 408), ('a civilian is hurt and carried away', dict(sim=carry), 1, 'any'), ('the hero is 70 m up', dict(up=70.0, sim=fight), 1, 408),
-             ('the hero is 120 m up', dict(up=120.0), 0, None), ('no street below', dict(up=900.0), 0, None), ('thugs would not be seen', dict(blind=True), 0, None), ('thugs could not be made', dict(nobody=True), 0, None)]
+             ('the hero is 90 m up: the pavement', dict(up=90.0, sim=fight), 1, 408), ('the hero is 120 m up', dict(up=120.0), 0, None), ('no street below', dict(up=900.0), 0, None), ('a wall behind the hero: the pavement', dict(blind=True, sim=fight), 1, 408), ('a wall and no pavement', dict(blind=True, paved=False), 0, None), ('thugs could not be made', dict(nobody=True), 0, None)]
     for n, k, end, line in CASES:
         err = []; info = []
         for seed in range(1, 9):
@@ -274,7 +277,7 @@ if __name__ == '__main__':
     SL = json.load(open(sys.argv[1] + '.slots.json')); SIZE = SL['SIZE']; text = open(sys.argv[1]).read(); bad = check(text); print('== control: broken listings must be caught')
     def cut(f, pat, rep):
         t = re.search(r'^\.func \S+ %s [^\n]*\n(?:(?!\.).*\n)*' % re.escape(f), text, re.M).group(0); u, k = re.subn(pat, rep, t); assert k >= 1, (f, pat); return text.replace(t, u)
-    for n, m in (('no watch for thugs', cut('se_watch()', r'   \+BSR +sfr\(\w+, se_gone\(\)\)\n', '')), ('time stays slow', cut('se_camera_off()', r'   \+BSL +global::set_global_time_dilation\(num\)\n', '    POP\n')), ('no height limit', cut('create_thugs_and_targets()', r'GT_K +85\.0', 'GT_K 9999.0')),
+    for n, m in (('no watch for thugs', cut('se_watch()', r'   \+BSR +sfr\(\w+, se_gone\(\)\)\n', '')), ('time stays slow', cut('se_camera_off()', r'   \+BSL +global::set_global_time_dilation\(num\)\n', '    POP\n')), ('no limit for the pavement', cut('se_pavement()', r'GT_K +100\.0', 'GT_K 9999.0')),
                  ('no limit for the civilians', cut('se_watch()', r'GT_K +40\.0', 'GT_K 99999.0')), ('the score is not raised', cut('_shen_multi_thug(num)', r'POP +gv\(15092, 1\)', 'POP            gv(100, 1)')), ('the marker stays', cut('#7e1da3bd', r'   \+BSR +sfr\(\w+, se_marker_off\(\)\)\n', '')),
                  ('the end may come twice', cut('end_shen_multi_thug(num)', r'    BF +@Ltwice\n', '    POP\n'))):
         g = check(m, False, .9); print('  %s  %-52s %s' % ('ok  ' if g else 'FAIL', n, g[:3])); bad += [] if g else [n]
