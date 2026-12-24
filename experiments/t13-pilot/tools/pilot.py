@@ -15,8 +15,8 @@
 import os, re, sys, time
 
 GAME = os.environ.get('SM3_DIR', '/media/user/Новый Том/WinApps/Games/Spider-Man 3 - The Game')
-TIMES = {'goto': 20, 'fight': 60, 'teleport': 3, 'press': 1, 'stick': 1, 'probe': 90, 'mission': 90, 'until': 60}  # seconds, the DLL's defaults
-QUIET = ('probe', 'until')
+TIMES = {'goto': 20, 'fight': 60, 'teleport': 3, 'press': 1, 'stick': 1, 'probe': 90, 'mission': 90, 'until': 60, 'path': 10, 'rage': 6}  # seconds, the DLL's defaults
+QUIET = ('probe', 'until', 'path', 'rage')
 
 class Pilot:
     def __init__(self, d):
