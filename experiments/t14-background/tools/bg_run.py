@@ -782,7 +782,7 @@ def film(name, sec, fps='15'):
         while not why:
             heard(); time.sleep(0.1)
             with open(G + '/pilot_out.log', 'rb') as f: f.seek(pos); new = f.read().decode('utf-8', 'replace')
-            m = re.search(r'film (bg_%s\.film .* ended: .*)\n' % re.escape(name), new)
+            m = re.search(r'film (?:done )?(bg_%s\.film .* ended: .*)\n' % re.escape(name), new)
             if m: why = m[1].strip()
             elif born(st['pid']) != st.get('gborn'): why = 'игра закрылась'
             elif time.monotonic() > end_: why = pilot('--brief', 'film', 'stop')[1]
