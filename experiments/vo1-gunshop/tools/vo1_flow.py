@@ -26,6 +26,8 @@ rep("                if f == 'contains(entity)'", """                if f == 'cr
                 if f == 'destroy_3d_widget(widget_3d)':
                     if not (isinstance(arg[0], Ent) and arg[0].valid): self.bad.append('widget destroyed twice')
                     arg[0].valid = False; continue
+                if f == 'force_region(uint)': self.forced.add(arg[0]); continue
+                if f == 'unforce_region(uint)': self.forced.discard(arg[0]); continue
                 if f == 'get_text_id(str)': s.append(arg[1]); continue
                 if c == 'widget_3d' and not arg[0].valid: self.bad.append('dead widget: ' + f)
                 if f == 'set_text(num,num)': self.say(tuple(int(z) for z in arg[2:-1])); continue
@@ -38,7 +40,7 @@ rep("elif f in ('set_entities()', 'place_ambush_thugs()'): yield from self.enemi
 rep("elif f == 'place_item_token(vector3d,num)': e", "elif f == 'place_item_token(vector3d,num)': assert arg[4] == 4.0; e")
 i = src.index("    def take(self, i):"); j = src.index("    def leave_game"); src = src[:i] + src[j:]
 i = src.index("    def enemies(self, amb):"); src = src[:i] + '''    def setup(self):
-        self.par = Obj('params'); self.fmq = 0; self.wid = []; self.par0 = Obj('wrapper'); self.par0[0] = self.par
+        self.par = Obj('params'); self.fmq = 0; self.forced = set(); self.wid = []; self.par0 = Obj('wrapper'); self.par0[0] = self.par
         self.s.update({60: self.gt, 76: self.par0, 52: [], 148: self.fm, 128: Obj('token'), 104: Obj('fog'), 172: Obj('neighborhood'), 192: [], 72: 0.0, 64: Obj('health')}); self.items = []; self.tracks = []; self.fog = 0; self.far = False
     def enemy(self, me, *a):
         """spawn_thug: position, facing, type, number"""
@@ -66,7 +68,7 @@ def case(name, checks):
 def looks(e, p):
     a, b = math.atan2(e.look[0], e.look[2]), math.atan2(p[0] - e.pos[0], p[2] - e.pos[2]); return abs((a - b + math.pi) % (2 * math.pi) - math.pi) < .05
 def inroom(p): return -2285.1 < p[0] < -2264.9 and -875 < p[2] < -854.9
-def left(w): return [n for n, v in (('black screen', w.black), ('%d trackers' % w.trk, w.trk), ('fog', w.fog), ('meter', w.meter), ('guns', any(x.valid for x in w.items)), ('people', any(x.valid for x in w.owners)), ('widgets', any(x.valid for x in w.wid)), ('inside the closed shop %s' % w.hero.pos, inroom(w.hero.pos))) if v]
+def left(w): return [n for n, v in (('black screen', w.black), ('%d trackers' % w.trk, w.trk), ('fog', w.fog), ('meter', w.meter), ('room forced', w.forced), ('guns', any(x.valid for x in w.items)), ('people', any(x.valid for x in w.owners)), ('widgets', any(x.valid for x in w.wid)), ('inside the closed shop %s' % w.hero.pos, inroom(w.hero.pos))) if v]
 def END(w, tail, extra=()): return [('log %s' % w.log[-8:], w.names()[-len(tail):] == tail), ('ended', w.over), ('left over %s' % left(w), not left(w)), ('bad calls %s' % w.bad[:3], not w.bad), ('one end', sum(str(x).startswith('end') for x in w.names()) == 1)] + list(extra)
 WIN, LOSE, QUIT = ['won', 'end 1'], ['failed', 'end 0'], ['end abandoned']
 def texts(w): return [x[0] for x in w.names() if isinstance(x, tuple)]
@@ -96,7 +98,7 @@ def suite():
     w = World(); w.go(5); case('start: at the start point, marker on the door, name of the shop', [('pos %s' % w.hero.pos, D(w.hero.pos, P['start']['pos']) < .1), ('text %s' % w.names(), texts(w) == [1141]), ('screen', not w.black), ('mark %s' % marks(w), marks(w) == ['door']), ('nothing made', not w.thugs and not w.items)])
     w.walk(*OUTER); w.go(3); case('door: in the room, owner and officer, marker on the owner', [('in %s' % w.hero.pos, D(w.hero.pos, MIN) < .1), ('two', [x.kind for x in w.owners] == ['owner', 'officer']), ('mark %s' % marks(w), marks(w) == ['owner']), ('they look at the hero %s' % [x.look for x in w.owners], all(x.look and x.look[0] < 0 for x in w.owners))])
     w.walk(*COUNTER); w.go(24); case('talk: three lines in order, then the goal; no guns while he is inside', [('text %s' % texts(w), texts(w) == [1141] + TXT['talk'] + [1348]), ('nothing made', not w.items and not w.thugs), ('no mark %s' % marks(w), not marks(w)), ('they follow the hero %s' % [x.look for x in w.owners], all(looks(x, w.hero.pos) for x in w.owners))])
-    out(w); w.go(3); case('street: 3 guns, 9 punks, meter, count 0 of 5', [('out %s' % w.hero.pos, D(w.hero.pos, OUTP) < .1), ('guns', len(w.items) == 3), ('punks', len(w.thugs) == 9), ('meter', w.meter == 1), ('registered %d' % len(w.fm[16]), len(w.fm[16]) == 6), ('count %s' % NUM(w), NUM(w) == [(1349, 0, 5)])])
+    out(w); w.go(3); case('street: 3 guns, 9 punks, meter, count 0 of 5', [('out %s' % w.hero.pos, D(w.hero.pos, OUTP) < .1), ('room let go', not w.forced), ('guns', len(w.items) == 3), ('punks', len(w.thugs) == 9), ('meter', w.meter == 1), ('registered %d' % len(w.fm[16]), len(w.fm[16]) == 6), ('count %s' % NUM(w), NUM(w) == [(1349, 0, 5)])])
     visit(w, 8); out(w); visit(w, 8); case('back too early: the officer hurries him, once', [('hurry', texts(w).count(TXT['hurry'][0]) == 1), ('running', w.gv[44] == 1), ('two people', len(w.owners) == 2)]); out(w)
     gangs(w); case('three carriers drop three guns', [('guns', len(w.items) == 6)]); collect(w); w.go(2); case('count to five, then the way back', [('count %s' % NUM(w), NUM(w) == [(1349, n, 5) for n in range(5)]), ('goal', texts(w)[-1] == 1350), ('stage', w.s[STAGE] == 2), ('mark %s' % marks(w), marks(w) == ['door']), ('meter off', w.meter == 0)])
     deliver(w); case('delivered: thanks, rating', END(w, WIN, GOOD(w)))
@@ -119,6 +121,31 @@ def suite():
     w = World(); w.stuck = True; begin(w); w.go(60); case('gang pack never comes: failure instead of a hang', END(w, LOSE))
     w = World(); w.slow = 5; begin(w); w.go(6); case('slow spawn: everything is there', [('punks', len(w.thugs) == 9), ('running', w.gv[44] == 1)])
     w = World(); w.go(5); w.walk(*OUTER); w.go(3); w.walk(*COUNTER); w.go(5); out(w); w.go(25); case('walks out during the talk: the talk ends, then guns', [('texts', [t for t in texts(w) if t in TXT['talk']] == TXT['talk']), ('guns', len(w.items) == 3), ('running', w.gv[44] == 1)])
+    # the mission ends while a door is at work: nothing may hang
+    for what, prep, where, slow in (('first entry', lambda w: w.go(5), OUTER, 0), ('first entry, the room is slow', lambda w: w.go(5), OUTER, 3), ('way out', lambda w: (w.go(5), visit(w, 24)), INNER, 0)):
+        for how in ('dies', 'left'):
+            r, busy = [], 0
+            for k in (.1, .6, 1.1, 1.6, 2.1):
+                w = World(); prep(w); w.late = w.t + slow if slow else 0; w.hero.pos = [float(x) for x in where]; w.go(k); busy += w.s[BUSY] == 1
+                if how == 'dies': w.fire(w.hero, DEAD)
+                else: w.gv[44] = 4.0
+                w.go(60); r += [('%.1f s: %s' % (k, n), v) for n, v in END(w, LOSE if how == 'dies' else QUIT)]
+            case('door, %s: %s in the middle' % (what, how), r + [('the door was at work', busy > 0)])
+    r, busy = [], 0
+    for k in range(78, 100, 2):
+        w = ready(); w.walk(*OUTER); w.go(3); w.walk(*COUNTER); w.go(k / 10); w.walk(*INNER)
+        for _ in range(900): w.go(.1); busy += w.s[BUSY] == 1 and w.gv[44] == 2
+        r += [('%.1f s: %s' % (k / 10, n), v) for n, v in END(w, WIN)]
+    case('door: won while he walks out', r + [('the door was at work', busy > 0)])
+    # find_meter.killed_thug(), called by the signal of a dead punk: off the list, 2 s, activate_find_meter()
+    def killed(w, e):
+        w.fm[16][:] = [x for x in w.fm[16] if x is not e]; t = w.t + 2
+        while w.t < t: yield
+        yield from w.run(X, 'activate_find_meter()', [w.fm])
+    w = World(); begin(w); collect(w, range(3)); down(w, 0); collect(w, [3]); w.go(3); e = w.thugs[1]; w.walk(e.pos[0] + 1, 1.0, e.pos[2]); w.fire(e, DEAD); w.start(killed(w, e)); w.go(.5); take(w, 4); w.go(5)
+    case('fifth gun right after its carrier: the meter stays off', [('stage', w.s[STAGE] == 2), ('meter', w.meter == 0), ('goal', texts(w)[-1] == 1350)])
+    w = World(); w.go(5); visit(w, 24); real = w.loaded; w.loaded = lambda n: n != 'Q03' and real(n); out(w); w.go(30); a = w.gv[44]; w.go(30); case('the street never loads: failure after 40 s', [('still running at 30 s', a == 1)] + END(w, [(1347, 1348)] + LOSE))
+    w = World(); w.go(5); visit(w, 24); real = w.loaded; w.loaded = lambda n: n != 'Q03' and real(n); out(w); w.go(20); del w.loaded; w.go(3); case('the street loads late: guns and punks are there', [('guns', len(w.items) == 3), ('punks', len(w.thugs) == 9), ('running', w.gv[44] == 1)])
     return bad
 
 
@@ -127,7 +154,7 @@ if __name__ == '__main__':
     if '--mutate' in argv:          # does the suite see a broken script? each change must fail at least one case
         verbose = False; seen = 0
         MUT = [('vo1_got(num)', 'PSH sdr(%s, 308)' % M, 'PSH_NUM 0.0'), ('vo1_world()', 'BSR sfr(%s, place_stolen_guns())' % M, None), ('vo1_return()', 'BSR sfr(find_meter, deactivate_find_meter())', 'POP'), ('vo1_clean()', 'BSR sfr(%s, vo1_mark_off())' % M, None),
-               ('vo1_talk()', 'BSR sfr(%s, say_talk())' % M, None), ('abandonment_check()', 'PSH_NUM 3.0', 'PSH_NUM 1.0'), ('vo1_goal_off()', 'BSL global::destroy_3d_widget(widget_3d)', 'POP'), ('vo1_faces()', 'BSL entity::set_xz_facing(vector3d)', 'SPA -16')]
+               ('vo1_talk()', 'BSR sfr(%s, say_talk())' % M, None), ('abandonment_check()', 'PSH_NUM 3.0', 'PSH_NUM 1.0'), ('vo1_goal_off()', 'BSL global::destroy_3d_widget(widget_3d)', 'POP'), ('vo1_leave()', 'BSL global::unforce_region(uint)', 'POP'), ('vo1_faces()', 'BSL entity::set_xz_facing(vector3d)', 'SPA -16')]
         for f, a, b_ in MUT:
             I, lab = F[(M, f)]; k = [i for i, l in enumerate(I) if l == a]; assert k, (f, a, I[:8]); k = k[-1:] if f == 'vo1_faces()' else k; keep = I[k[0]]; I[k[0]] = b_ or 'SPA0 0'
             try: r = suite()

@@ -113,7 +113,8 @@ WINDOW = lambda a_, b_: '+PSH_NUM %.1f\nPSH_NUM %.1f\nPSH_NL [1.0, 0.0]\n+BSR %s
 
 # ---- S, E: constructor
 OUT, IN = par['street'], par['inside']; START = par['start']
-STORY = ('vo1_talk()', 'vo1_doors()', 'vo1_world()', 'vo1_return()', 'vo1_marker()', 'vo1_faces()')
+# vo1_doors() is not here: KIL would stop vo1_enter() / vo1_leave() in the middle, and BUSY would stay 1 for ever; the loop ends by itself
+STORY = ('vo1_talk()', 'vo1_world()', 'vo1_return()', 'vo1_marker()', 'vo1_faces()')
 KILS = ''.join('+KIL %s\n' % F(f) for f in STORY)
 ZERO = [68, 116, 120, 124, 132, 152, 156, 160, COLL, 184] + list(range(DIED, ITEM, 4))
 FINISH = lambda f, end: CALL(f) + CALL('vo1_finish()') + end + 'RETS -4\n'
@@ -185,14 +186,15 @@ def ped(slot, pack, ent, q):
         P_ + 'PSH_NL %s\n+BSL entity::set_xz_facing(vector3d)\n' % vec(q['facing']) + ''.join(P_ + 'PSH_NUM %.1f\n+BSL entity::%s(num)\n' % (v, f) for f, v in (('set_immobile', 1), ('set_invulnerable', 1), ('set_distance_clip', 500))) + '@Lnone%d:\n' % slot
 new('vo1_people()', ped(OWNER, 'city_pedmale', 'characters\\\\ch_pedmale\\\\ch_pedmale', par['owner']) + ped(OFFICER, 'city_cop', 'characters\\\\ch_cop\\\\ch_cop', par['officer']) + 'RET')
 Q = HASH % 'Q03I01'
+UNFORCE = Q + '+BSL global::unforce_region(uint)\n'      # the hero is in the street again (vo9_listing.py)
 new('vo1_enter()', SET(BUSY, 1) + SET(DARK, 1) + FADE('on', .2, .3) + '+PSH_NUM 0.0\n+PSH %s\nLNT\nBF @Lopen\n' % S(DIED) + Q + '+BSL global::unlock_district(uint)\n' + Q + '+BSL global::force_region(uint)\n' + MOVE(IN) + '@Lwait:\n' + Q + '''+BSL global::is_district_loaded(uint)
 LNT
 BF @Lloaded
 +PSH sp(-4)
 LT_K 50.0
 BF @Lnever
-''' + RUN % '@Lnever' + WAITS(.2) + '+INC_L sp(-4)\n+BRA @Lwait\n@Lnever:\n' + MOVE(OUT) + '+BRA @Lopen\n@Lloaded:\n' + CALL('vo1_people()') + '@Lopen:\n' + FADE('off', .3, .3) + SET(DARK, 0) + SET(BUSY, 0) + 'RETS -4')
-new('vo1_leave()', SET(BUSY, 1) + SET(DARK, 1) + FADE('on', .2, .3) + MOVE(OUT) + FADE('off', .3, .3) + SET(DARK, 0) + SET(BUSY, 0) + 'RET')
+''' + RUN % '@Lnever' + WAITS(.2) + '+INC_L sp(-4)\n+BRA @Lwait\n@Lnever:\n' + MOVE(OUT) + UNFORCE + '+BRA @Lopen\n@Lloaded:\n' + CALL('vo1_people()') + '@Lopen:\n' + FADE('off', .3, .3) + SET(DARK, 0) + SET(BUSY, 0) + 'RETS -4')
+new('vo1_leave()', SET(BUSY, 1) + SET(DARK, 1) + FADE('on', .2, .3) + MOVE(OUT) + UNFORCE + FADE('off', .3, .3) + SET(DARK, 0) + SET(BUSY, 0) + 'RET')
 HY = '+BSL global::hero()\n+BSL entity::get_abs_position()\n+BSL vector3d::%s()\n'
 def zone(name, z): new(name, DIST((z[0], 0.0, z[1])) + 'LT_K %.1f\nBF2 @Lc\nPOP\n' % z[2] + HY % 'y' + 'LT_K 3.0\n@Lc:\nRET', '0xd')
 zone('vo1_at_inner_door()', par['inner_zone']); zone('vo1_at_outer_door()', par['outer_zone'])
@@ -224,8 +226,9 @@ POP gv(44, 0)
 RET''' % (S(60), S(60)))
 GUARDED = SET(SPAWN, 1) + '+BST %s\nSPA -4\n' % F('vo1_spawn_guard()')
 # the guns and the gangs are made when the hero is out of the room: they stand in the cell of the street
-new('vo1_world()', '@Lwait:\n' + RUN % '@Lover' + CALL('vo1_in_shop()') + 'BF2 @La\nBRA @Lb\n@La:\nPOP\nPSH %s\n@Lb:\nBF @Lout\n+WF\n+BRA @Lwait\n@Lout:\n' % S(BUSY) + HASH % 'Q03' + '+BSL global::is_district_loaded(uint)\nBF @Lcell\n+BRA @Lmake\n@Lcell:\n+WF\n+BRA @Lwait\n@Lmake:\n' + GUARDED + CALL('place_stolen_guns()')
-    + '+PSH %s\n+BSR sfr(neighborhood, set_entities())\n' % S(172) + SET(SPAWN, 0) + CALL('vo1_guards()') + SET(MADE, 1) + RUN % '@Lover' + '+PSH %s\n+BSR sfr(find_meter, activate_find_meter())\n' % S(FM) + SET(METER, 1) + CALL('vo1_count()') + '@Lover:\nRET')
+# 40 s in the street without its cell: the hero went far away at once, or the cell never comes; the mission is lost with the words "too far from the guns"
+new('vo1_world()', '+PSH_NUM 0.0\n@Lwait:\n' + RUN % '@Lover' + CALL('vo1_in_shop()') + 'BF2 @La\nBRA @Lb\n@La:\nPOP\nPSH %s\n@Lb:\nBF @Lout\n+WF\n+BRA @Lwait\n@Lout:\n' % S(BUSY) + HASH % 'Q03' + '+BSL global::is_district_loaded(uint)\nBF @Lcell\n+BRA @Lmake\n@Lcell:\n+PSH sp(-4)\nLT_K 200.0\nBF @Lnocell\n+INC_L sp(-4)\n' + WAITS(.2) + '+BRA @Lwait\n@Lnocell:\n' + SET(FAR, 1) + '+PSH_NUM 3.0\nPOP gv(44, 0)\n+BRA @Lover\n@Lmake:\n' + GUARDED + CALL('place_stolen_guns()')
+    + '+PSH %s\n+BSR sfr(neighborhood, set_entities())\n' % S(172) + SET(SPAWN, 0) + CALL('vo1_guards()') + SET(MADE, 1) + RUN % '@Lover' + '+PSH %s\n+BSR sfr(find_meter, activate_find_meter())\n' % S(FM) + SET(METER, 1) + CALL('vo1_count()') + '@Lover:\nRETS -4')
 new('vo1_return()', '+PSH %s\n+BSR sfr(find_meter, deactivate_find_meter())\n' % S(FM) + RUN % '@Lend' + GOAL(BRING) + DOORON + '+BSR %s\n@Lend:\nRET' % F('abandonment_check()'))
 # as in the script: twice the distance of the first moment is the limit, words at three quarters of it; at least 200 m, and one phrase for one crossing
 setbody('abandonment_check()', DIST(par['shop']) + 'PSH_NUM 2.0\nMUL\n+PSH sp(-4)\nLT_K 200.0\nBF @Lagain\nSPA -4\n+PSH_NUM 200.0\n@Lagain:\n' + RUN % '@Lend' + AT(2) + '@Lend\n' + CALL('vo1_in_shop()') + 'BF @Lout\n+WF\n+BRA @Lagain\n@Lout:\n' + DIST(par['shop']) + '''PSH sp(-8)
@@ -343,7 +346,7 @@ BF @L010e''')], 'pickup_token')
 # ---- M
 edit('distance_to_nearest_object()', [('+PSH sp(-8)\nPAE_L sp(-8)\nPSH popo(16)\n+BSL entity::get_abs_position()\n+BSL global::hero()\n+BSL entity::get_abs_position()\n+BSL global::distance3d(vector3d,vector3d)',
     '+PSH sp(-8)\nPAE_L sp(-8)\nPSH popo(16)\n+BSL entity::is_valid()\nBF @L0094\n+PSH sp(-8)\nPAE_L sp(-8)\nPSH popo(16)\n+BSL entity::get_abs_position()\n+BSL global::hero()\n+BSL entity::get_abs_position()\n+BSL global::distance3d(vector3d,vector3d)')], 'find_meter')
-edit('activate_find_meter()', [('PSH_IM pair(-4, 16)\nDSZ\nGT_K 0.0', 'PSH_IM pair(-4, 16)\nDSZ\nGT_K 0.0\nBF2 @Lone\nPOP\nPSH_IM pair(-4, 416)\nEQ_K 0.0\n@Lone:\nBF2 @Lrun\nPOP\nPSH gv(44, 0)\nEQ_K 1.0\n@Lrun:')], 'find_meter')
+edit('activate_find_meter()', [('PSH_IM pair(-4, 16)\nDSZ\nGT_K 0.0', 'PSH_IM pair(-4, 16)\nDSZ\nGT_K 0.0\nBF2 @Lone\nPOP\nPSH_IM pair(-4, 416)\nEQ_K 0.0\n@Lone:\nBF2 @Lrun\nPOP\nPSH gv(44, 0)\nEQ_K 1.0\n@Lrun:\nBF2 @Lstage\nPOP\nPSH %s\nLT_K 2.0\n@Lstage:' % S(STAGE))], 'find_meter')
 edit('start_find_meter()', [('PSH_IM pair(-4, 416)\nEQ_K 1.0\n@L007e:', 'PSH_IM pair(-4, 416)\nEQ_K 1.0\n@L007e:\nBF2 @Lst\nPOP\nPSH gv(44, 0)\nEQ_K 1.0\n@Lst:'),
     ('PSH_IM pair(-4, 404)\nPSH_IM pair(-8, 412)\nGE', 'PSH_IM pair(-4, 404)\nPSH_IM pair(-8, 412)\nGE\nBF2 @Lseen\nPOP\nPSH_IM pair(-4, 404)\nLT_K 99999.0\n@Lseen:'),
     ('+PSH_NUM 3.0\nPOP gv(44, 0)', SET(FAR, 1) + '+PSH_NUM 3.0\nPOP gv(44, 0)')], 'find_meter')
@@ -382,7 +385,7 @@ T = T.replace('sfr(_pretty_theft_5_lost, ', 'sfr(%s, ' % MAIN)
 new('vo1_clean()', CALL('vo1_goal_off()') + CALL('vo1_mark_off()') + '+PSH %s\nBF @Lmeter\n+PSH %s\n+BSR sfr(find_meter, deactivate_find_meter())\n@Lmeter:\n+PSH_NUM 0.0\n@Lnext:\n+PSH sp(-4)\nLT_K 6.0\nBF @Ldone\n' % (S(METER), S(FM)) + IS(-4, PLACED) + 'BF @Lskip\n' + SETA(-4, PLACED, 0) + 'PARE_L sp(-4)\nPSH %s\n' % S(ITEM) + VALID + 'BF @Lskip\nPARE_L sp(-4)\nPSH %s\n+BSL global::destroy_entity(entity)\n@Lskip:\n+INC_L sp(-4)\n+BRA @Lnext\n@Ldone:\nSPA -4\n' % S(ITEM)
     + ''.join(p + VALID + 'BF @Lp%d\n' % i + p + '+BSL global::destroy_entity(entity)\n@Lp%d:\n' % i for i, p in enumerate((OWN, COP))) + 'RET')
 new('wait_until_props_are_removed()', '+PSH_NUM 0.0\n@Lwait:\nPSH sp(-4)\nLT_K 10.0\nBF2 @Ltest\nPOP\nBSR %s\n@Ltest:\nBF @Ldone\n' % F('vo1_props_left()') + WAITS(.5) + 'INC_L sp(-4)\n+BRA @Lwait\n@Ldone:\nRETS -4', '0xd')
-new('vo1_finish()', '@Lbusy:\n+PSH %s\nBF @Lfree\n+WF\n+BRA @Lbusy\n@Lfree:\n+PSH %s\nBF @Lalive\n' % (S(BUSY), S(DIED)) + SET(GONE, 1) + CALL('vo1_clean()') + CALL('wait_until_props_are_removed()') + 'RET\n@Lalive:\n' + SET(DARK, 1) + FADE('on', .5, .6) + SET(GONE, 1) + CALL('vo1_clean()') + CALL('vo1_in_shop()') + 'BF @Loutside\n' + MOVE(OUT) + '@Loutside:\n' + CALL('wait_until_props_are_removed()') + CALL('camera_reset_to_defaults()') + FADE('off', .5, .5) + SET(DARK, 0) + 'RET')
+new('vo1_finish()', '@Lbusy:\n+PSH %s\nBF @Lfree\n+WF\n+BRA @Lbusy\n@Lfree:\n+PSH %s\nBF @Lalive\n' % (S(BUSY), S(DIED)) + SET(GONE, 1) + CALL('vo1_clean()') + CALL('wait_until_props_are_removed()') + 'RET\n@Lalive:\n' + SET(DARK, 1) + FADE('on', .5, .6) + SET(GONE, 1) + CALL('vo1_clean()') + CALL('vo1_in_shop()') + 'BF @Loutside\n' + MOVE(OUT) + UNFORCE + '@Loutside:\n' + CALL('wait_until_props_are_removed()') + CALL('camera_reset_to_defaults()') + FADE('off', .5, .5) + SET(DARK, 0) + 'RET')
 edit('ai_wait_go_away(entity)', [('PSH_IM pair(-8, 28)\nLNT\n@L0066:', 'PSH_IM pair(-8, 28)\nLNT\n@L0066:\nBF2 @Lgone\nPOP\nPSH %s\nLNT\n@Lgone:' % S(GONE))], 'entity_utility_main')
 edit('show_score()', [('PSH_IM pair(-4, 0)\nBF @L00b8', 'PSH_IM pair(-4, 0)\nBF2 @Lrunning\nPOP\nPSH gv(44, 0)\nEQ_K 1.0\n@Lrunning:\nBF @L00b8')], 'goal_tracker')
 new('vo1_props_left()', '''+PSH_NUM 0.0
@@ -446,7 +449,7 @@ BF @Lopen
 +PSH_NUM 0.5
 +BSL global::blackscreen_off(num)
 @Lopen:
-''' % (S(DIED), S(DARK)) + CALL('vo1_clean()') + Q + '+BSL global::unforce_region(uint)\n' + CALL('vo1_in_shop()') + 'BF @Loutside\n+PSH_NL %s\nPSH_NUM 0.0\n+BSL global::malor(vector3d,num)\n@Loutside:\n' % vec(OUT['pos']) + CALL('breakdown_hood_mission()') + 'RET')
+''' % (S(DIED), S(DARK)) + CALL('vo1_clean()') + UNFORCE + CALL('vo1_in_shop()') + 'BF @Loutside\n+PSH_NL %s\nPSH_NUM 0.0\n+BSL global::malor(vector3d,num)\n@Loutside:\n' % vec(OUT['pos']) + CALL('breakdown_hood_mission()') + 'RET')
 
 # ---- the lines of the developers: say_patch.py with the corrections of all_v25/tools/story.py
 import say_patch as SP, story
