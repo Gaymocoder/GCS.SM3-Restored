@@ -2,7 +2,7 @@
 # usage: slot.sh python3 -I live_check.py DIR
 # 1 records of the new packs   2 manholes: from every icon, both ways, the hero lands at the right end   3 ambush: waits, starts at either trigger, gives up far away, never on the floor below
 # 4 first lines of the three events: place = place of the instance   5 district scripts: instances, header word 5, init function of the right name   6 stack: every path of every new or changed function
-import math, os, re, struct, subprocess, sys
+import json, math, os, re, struct, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import live_build as B                                                    # noqa: E402
 from live_points import EVENTS, MANHOLES, RELEASE_EVENTS                                  # noqa: E402
@@ -33,7 +33,7 @@ class End(Exception): pass
 
 class Run:
     """interpreter of the opcodes the new code uses; move(world) is called at every WF"""
-    def __init__(s, F, main, hero, move=None, stop=()): s.F, s.ob, s.hero, s.move, s.stop, s.log, s.sd, s.n, s.black = F, main, list(hero), move, stop, [], {100: 'INST'}, 0, 0.0
+    def __init__(s, F, main, hero, move=None, stop=()): s.F, s.ob, s.hero, s.move, s.stop, s.log, s.sd, s.n, s.black, s.gv, s.alive, s.time = F, main, list(hero), move, stop, [], {100: 'INST', 64: 'LIST'}, 0, 0.0, {44: 1.0}, [], 0.0
     def native(s, f, k):
         p = lambda n: [k.pop() for _ in range(n)][::-1]
         if f == 'global::hero()': k.append('HERO')
@@ -42,6 +42,9 @@ class Run:
         elif f == 'global::malor(vector3d,num)': v = p(4); assert v[3] == 0.0; s.hero = v[:3]; s.log.append(('malor', tuple(v[:3])))
         elif f == 'entity::set_rel_position(vector3d)': v = p(4); assert v[0] == 'HERO'; s.hero = v[1:]; s.log.append(('set', tuple(v[1:])))
         elif f == 'vector3d::operator_plus(vector3d)': v = p(6); k += [a + b for a, b in zip(v[:3], v[3:])]
+        elif f == 'global::get_time_inc()': k.append(0.25)
+        elif f == 'entity::is_valid()': k.append(float(p(1)[0] != 'gone'))
+        elif f == 'entity::is_alive()': v = p(1)[0]; assert v != 'gone', 'is_alive of an entity that does not exist'; k.append(float(v == 'alive'))
         elif f == 'global::is_blackscreen()': k.append(s.black)
         elif f == 'global::abandon_script()': raise End(('abandon',))
         elif f == 'global::terminate_script(num)': raise End(('end', p(1)[0]))
@@ -51,11 +54,25 @@ class Run:
         elif f == 'global::setup_random_mission_instance_parameters(random_mission_district_instance_base)': assert p(1) == ['INST']; s.log.append(('setup',))
         else: raise End(('native', f))
     def run(s, name, args):
-        n, I, lab = s.F[name]; k = list(args); assert len(k) == n; i = 0
+        n, I, lab = s.F[name]; k = list(args); assert len(k) == n; i = 0; at = None
         while True:
             s.n += 1; assert s.n < 200000, 'endless'
             l = I[i]; i += 1; op, _, a = l.partition(' '); a = a.strip(); op, _, sz = op.partition('.'); w = int(sz or 4) // 4; m = re.match(r'sp\((-\d+)\)$', a); d = re.match(r'sdr\((\S+), (\d+)\)$', a)
-            if op == 'PSH_NUM': k.append(float(a))
+            g = re.match(r'gv\((\d+), 0\)$', a)
+            if op == 'PAE_L': at = int(k[len(k) + int(m.group(1)) // 4])
+            elif op == 'PSH' and m and at is not None: assert k[len(k) + int(m.group(1)) // 4] == 'LIST'; k.append(s.alive[at]); at = None
+            elif op == 'DSZ': assert k.pop() == 'LIST'; k.append(float(len(s.alive)))
+            elif op == 'LE_L': v = k.pop(); k.append(float(k[len(k) + 1 + int(m.group(1)) // 4] < v))
+            elif op == 'INC_L': k[len(k) + int(m.group(1)) // 4] += 1.0
+            elif op == 'ADD': v = k.pop(); k[-1] += v
+            elif op == 'EQ_K': k[-1] = float(k[-1] == float(a))
+            elif op == 'SPA': assert int(a) < 0; del k[int(a) // 4:]
+            elif op == 'DUP' and m: k[len(k) + int(m.group(1)) // 4] = k[-1]
+            elif op == 'POP' and m: o = len(k) + int(m.group(1)) // 4; v = k.pop(); assert o < len(k); k[o] = v
+            elif op == 'PSH' and g: k.append(s.gv.get(int(g.group(1)), 0.0))
+            elif op == 'POP' and g: s.gv[int(g.group(1))] = k.pop()
+            elif op == 'BST': s.log.append(('thread', a)); k.append('THREAD')
+            elif op == 'PSH_NUM': k.append(float(a))
             elif op == 'PSH_STR': k.append(a)
             elif op == 'PSH_NL': k += [float(x) for x in a.strip('[]').split(',')]
             elif op == 'PSH' and m: o = len(k) + int(m.group(1)) // 4; assert o >= 0; k += k[o:o + w]
@@ -71,7 +88,7 @@ class Run:
             elif op == 'BRA': i = lab[a]
             elif op == 'BRA_JT': t, e = re.match(r'jt\(\[(.*)\], (\S+)\)$', a).groups(); t = t.split(', '); v = int(k.pop()); i = lab[t[v]] if 0 <= v < len(t) else lab[e]
             elif op == 'WF': s.move and s.move(s)
-            elif op in ('RET', 'RETS'): assert len(k) == (-int(a) // 4 if a else 0), (name, k); return
+            elif op in ('RET', 'RETS'): v = len(k) + (int(a) // 4 if a else 0); assert v in (0, 1), (name, k); return k[:v]
             elif op == 'BSL': s.native(a, k)
             elif op == 'BSR':
                 ob, f = re.match(r'sfr\((\S+), (.*)\)$', a).groups(); s.log.append(('call', f))
@@ -79,9 +96,9 @@ class Run:
                 if f == 'distance2d(vector3d,vector3d)': v = k[-6:]; del k[-6:]; k.append(math.hypot(v[0] - v[3], v[2] - v[5])); continue
                 if f == 'to_str(vector3d)': del k[-3:]; k.append('xyz'); continue
                 q = s.F[ob + '::' + f][0]; v = k[len(k) - q:]; del k[len(k) - q:]
-                if f in ('manhole_go(vector3d)', 'ambush_point(num)'): s.run(ob + '::' + f, v)
+                if f in ('manhole_go(vector3d)', 'ambush_point(num)', 'ambush_wait()', 'room_to_appear(vector3d)', 'enemies_left(dynamic_array)'): k += s.run(ob + '::' + f, v)
             else: raise AssertionError('unknown instruction ' + l)
-    def go(s, name, args):
+    def go(s, name, args):        # result: how the run ended
         try: s.run(name, args); return ('returned',)
         except End as e: return e.args[0]
 
@@ -105,7 +122,7 @@ def main():
             if q: r.hero = list(q.pop(0))
             else: raise End(('waiting',))
         return move
-    for n, path, want in (('floor of the room under the trigger', [(1289, -247, 252)] * 9, 'waiting'), ('first trigger', [(1330, -221, 280), (1300, -220, 256), (1290, -219, 253)], 'stop'), ('second trigger', [(1330, -221, 280), (1306, -220, 259)], 'stop'), ('gone', [(1400, -221, 330)], 'end')):
+    for n, path, want in (('floor of the room under the trigger', [(1289, -247, 252)] * 9, 'waiting'), ('first trigger', [(1330, -221, 280), (1300, -220, 256), (1290, -219, 253)], 'stop'), ('second trigger', [(1330, -221, 280), (1306, -220, 259)], 'stop'), ('hero stays in the room below', [(1289, -247, 252)] * 200, 'end'), ('gone', [(1400, -221, 330)], 'end')):
         r = Run(F, M, (1343, -221, 280), walk(path), stop); e = r.go(M, [0.0]); case('ambush: ' + n, e[0] == want and (want != 'end' or e[1] == 0.0) and near(r.sd[112], (7, 8, 9)), str(e))
     r = Run(F, M, (0, 0, 0)); pts = []
     for i in range(6): r.run('_shsw03_sewer_ambush::ambush_point(num)', [float(i)]); pts.append(r.sd[112])
@@ -115,16 +132,32 @@ def main():
     case('ambush: six thugs', re.search(r'set_entities\(\) parms[^\n]*\n   \+PSH_NUM        0\.0\n   \+PSH_NUM        6\.0\n@\w+:\n    PSH            sp\(-4\)\n    LE_L           sp\(-12\)', T['SHSW03_SEWER_AMBUSH']) is not None)      # counter < 6
     for p, ob in (('SHSW01_SEWER_LIZARDS', 'sh_city_lizards'), ('SHSW02_SEWER_GANG_ATTACK', 'sh_egg')):
         n = p.lower(); F = funcs(T[p]); main_ = '_%s::_%s(num)' % (n, n)
-        for what, way, want in (('hero on the place, then steps aside', [(9, 8, 9)] * 5 + [(20, 8, 9)], ('stop', 'set_entities()')), ('hero stays on the place', [(9, 8, 9)] * 5, ('waiting',)), ('hero gone', [(200, 8, 9)], ('end', 0.0))): r = Run(F, '', (9, 8, 9), walk(way), ('set_entities()',)); e = r.go(main_, [0.0]); case('%s: %s' % (n, what), e == want, str(e))
+        for what, way, want in (('hero on the place, then steps aside', [(9, 8, 9)] * 5 + [(20, 8, 9)], ('stop', 'set_entities()')), ('hero on the place for a moment', [(9, 8, 9)] * 5, ('waiting',)), ('hero stays on the place', [(9, 8, 9)] * 40, ('end', 0.0)), ('hero gone', [(200, 8, 9)], ('end', 0.0))): r = Run(F, '', (9, 8, 9), walk(way), ('set_entities()',)); e = r.go(main_, [0.0]); case('%s: %s' % (n, what), e == want, str(e))
         r = Run(F, '', (30, 8, 9), None, ('set_entities()',)); e = r.go(main_, [0.0]); case('place of ' + n, near(r.sd.get(112, (0, 0, 0)), (7, 8, 9)) and r.sd.get(108) == 1.0 and e[0] in ('stop', 'native'), str(e)); case('depth limit of ' + n, 'GT_K           %r' % S.DEPTH in T[p] and '-320.0' not in T[p])
+    for p in ('SHSW01_SEWER_LIZARDS', 'SHSW02_SEWER_GANG_ATTACK', 'SHSW03_SEWER_AMBUSH'):
+        n = p.lower(); F = funcs(T[p]); w = '_%s::enemies_watch()' % n; ma = F['_%s::_%s(num)' % (n, n)][1]; i = next(i for i, x in enumerate(ma) if 'enemies_watch()' in x)
+        case('watch of %s starts between the event and its loop' % n, re.search('#0e86813f|#542701d2', ma[i - 1]) is not None and ma[i + 1:i + 3] == ['SPA -4', 'PSH gv(44, 0)'])
+        for what, turn, ticks, want in (('no enemy was made', lambda k: [], 60, (3.0, 41)), ('one lives', lambda k: ['gone', 'dead', 'alive'], 300, (1.0, 300)), ('all lost', lambda k: ['gone', 'dead'], 60, (3.0, 41)), ('one comes back in time', lambda k: ['alive' if k % 30 == 0 else 'dead'], 300, (1.0, 300)),
+                                        ('goals reached', lambda k: ['alive'] if k < 20 else ['dead'], 60, (2.0, 31))):
+            c = [0]
+            def step(r):
+                c[0] += 1; r.alive = turn(c[0])
+                if what == 'goals reached' and c[0] == 31: r.gv[44] = 2.0
+                if c[0] >= ticks: raise End(('waiting',))
+            r = Run(F, '', (0, 0, 0), step); r.go(w, []); case('watch of %s: %s' % (n, what), r.gv[44] == want[0] and abs(c[0] - want[1]) <= 1, '%s after %d ticks' % (r.gv[44], c[0]))
+    import live_light as LL; H = json.load(open(D + '/header.json')); st = {(t, h): 1 for h, t, o, s in B.recs(B.rd(D + '/MEGACITY_STRIP_SEW_D.PCPACK'))}; case('ENVIRONMENT in strip D', (62, B.sh(LL.ENV)) in st)
+    for r in H['regions']:
+        c = r['name']; b = B.rd('%s/%s.PCPACK' % (D, c)); y = [b[o:o + s] for h, t, o, s in B.recs(b) if (t, h) == (11, B.sh(c))]; f = struct.unpack('<216f', y[0]); case('env box of ' + c, len(y) == 1 and struct.unpack_from('<I', y[0], 828)[0] == B.sh(LL.ENV) and r['strip'] == 'MEGACITY_STRIP_SEW_D'
+             and all(abs(p[k] - f[37 + k]) < f[51 + k] for e in EVENTS.get(c, []) for p in [e[2]] for k in range(3)))
     for pack, cell, ev in [(c, c, e) for c, e in EVENTS.items()] + [r for r in RELEASE_EVENTS if os.path.exists('%s/%s.PCPACK' % (D, r[0]))]:
         t = dis(tmp, pack, '_' + cell); c = cell.lower(); case('raised points of _' + cell, all(any(near(map(float, q.split(',')), (e[2][0], e[2][1] + S.RAISE, e[2][2])) for q in re.findall(r'PSH_NL +\[([^,\]]*,[^,\]]*,[^,\]]*)\]', t)) for e in ev)); case('district script _' + cell, all('.instance "%s" so=%s id=-2 offset=%d ' % (e[0], e[1], 4 + 4 * i) in t and 'PSH_STR        "%s"' % e[1] in t for i, e in enumerate(ev)) and re.search(r'PSH_NUM        5\.0\n    PSH            sdr\(__%s, 0\)\n    POP            popo\(0\)' % c, t) and '%s_init_all_data()' % c in t)
-    base = {'SHSW01_SEWER_LIZARDS': [], 'SHSW02_SEWER_GANG_ATTACK': [], 'SHSW03_SEWER_AMBUSH': ['ambush_thug(entity)'], 'SEWER_MANHOLE': ['_sewer_manhole(num)', 'manhole_go(vector3d)']}
+    W = ['enemies_left(dynamic_array)', 'enemies_watch()']; ret = {'manhole_go(vector3d)': (12, 0), 'distance2d(vector3d,vector3d)': (24, 4), 'enemies_left(dynamic_array)': (4, 4)}
+    base = {'SHSW01_SEWER_LIZARDS': ['room_to_appear(vector3d)'] + W, 'SHSW02_SEWER_GANG_ATTACK': ['room_to_appear(vector3d)'] + W, 'SHSW03_SEWER_AMBUSH': ['ambush_thug(entity)', 'ambush_wait()'] + W, 'SEWER_MANHOLE': ['_sewer_manhole(num)', 'manhole_go(vector3d)']}
     for p, fs in base.items():
         for f in fs:
             q, I, lab = next(v for k, v in funcs(T[p]).items() if k.endswith('::' + f)); at = {}
             for k, v in lab.items(): at.setdefault(v, []).append(k)
-            n = sx_stack.walk([x for i, l in enumerate(I + ['']) for x in [y + ':' for y in at.get(i, [])] + [l]], 4 * q, {'manhole_go(vector3d)': (12, 0)}); case('stack of %s %s' % (p, f), n > 5, '%d states' % n)
+            n = sx_stack.walk([x for i, l in enumerate(I + ['']) for x in [y + ':' for y in at.get(i, [])] + [l]], 4 * q, ret, 4 * (f in ('room_to_appear(vector3d)', 'ambush_wait()', W[0])), int(f == W[0])); case('stack of %s %s' % (p, f), n > 5, '%d states' % n)
     print('ALL PASSED' if not BAD else 'FAILED: %s' % BAD); return bool(BAD)
 
 

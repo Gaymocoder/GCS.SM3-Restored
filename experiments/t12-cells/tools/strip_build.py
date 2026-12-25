@@ -128,6 +128,7 @@ def build(skin=False, log=print):
     for pk, n in COL:
         x, _, r2 = L.load(L.pc_path(pk)); rec.append((L.sh(n), 19, bytes(next(x[o:o + s] for h, t, o, s in r2 if t == 19 and h == L.sh(n)))))
     rec += [(L.sh(n), 19, dec_art.collision(n)) for n in dc]
+    if skin: import live_light; rec.append((L.sh(live_light.ENV), 62, live_light.environment()))
     apk = next(h for h, t, o, s in rr if t == 54); rec.append((apk, 54, ap))
     return write_pack(d, base, rec, {(h, t): o for h, t, o, s in rr}), old
 

@@ -9,6 +9,7 @@ from t3_newpack import rename_ident, sort_objects                       # noqa: 
 
 RAISE = 150.0                      # the instance stands this much above the floor: the game rejects an event whose point the camera sees (live_view.py); the enemies come at the floor
 NEAR, FAR = 10.0, 90.0             # lizards and gang appear when the hero is this far from the place, level; farther than FAR the event quietly ends
+STAND, AMBUSH, LOST = 8.0, 45.0, 10.0   # seconds: the hero stands on the place; the ambush waits for him; no enemy is alive. Then the event ends by itself, a waiting event keeps all others away
 DEPTH = -1000.0                    # release events give up below y = -320, the sewer goes down to -371
 TRIG = [(1288.782, -219.853, 252.530), (1302.069, -219.853, 257.691)]   # DEC06, instance shsw_ambush of _SEW_D05
 THUGS = [(1292, -205, 257), (1294, -205, 259), (1290, -205, 260), (1290, -205, 257), (1283, -205, 255), (1282, -205, 261)]
@@ -42,15 +43,40 @@ def rename(t, old, new): return sort_objects(rename_ident(t, old, new))
 def distance(n, p): return '   +BSL            global::hero()\n   +BSL            entity::get_abs_position()\n    %s\n   +BSR            sfr(_%s, distance2d(vector3d,vector3d))\n' % (p, n)
 
 
+HERO_POS = '   +BSL            global::hero()\n   +BSL            entity::get_abs_position()\n'
+TICK = '   +PSH            sp(-4)\n   +BSL            global::get_time_inc()\n    ADD\n    POP            sp(-8)\n   +PSH            sp(-4)\n    GT_K           %r\n'      # local at sp(-4) += time of the frame; compared
+
+
+def add(t, n, new):
+    """new functions at the end of the main object"""
+    m = re.search(r'^\.object _%s .*?(?=^\.object |^\.instance )' % n, t, re.M | re.S); return t[:m.end()].rstrip('\n') + '\n' + new + '\n' + t[m.end():]
+
+
+def or_quit(call): return '   +BSR            %s\n    BF             @ev_quit\n    BRA            @ev_go\n@ev_quit:\n   +PSH_NUM        0.0\n   +BSL            global::terminate_script(num)\n@ev_go:\n' % call
+
+
 def apart(t, n, call):
     """before the enemies are made: the hero must not stand on their place. The least distance of the instance cannot say it, its point is far above"""
-    d = distance(n, 'PSH.12         sdr(_%s, 112)' % n)
-    return one(t, call, '@apart:\n   +WF\n' + d + '    LT_K           %r\n    BF             @apart_quit\n' % FAR + d + '    LT_K           %r\n    BF             @apart_go\n   +BRA            @apart\n' % NEAR
-               + '@apart_quit:\n   +PSH_NUM        0.0\n   +BSL            global::terminate_script(num)\n@apart_go:\n' + call)
+    d = HERO_POS + '    PSH.12         sp(-28)\n   +BSR            sfr(_%s, distance2d(vector3d,vector3d))\n' % n
+    f = ('.func new room_to_appear(vector3d) parms=12 flags=0xd\n   +PSH_NUM        0.0\n@w:\n   +WF\n' + d + '    LT_K           %r\n    BF             @no\n' % FAR + d + '    LT_K           %r\n    BF             @yes\n' % NEAR + TICK % STAND
+         + '    BF             @w\n@no:\n   +PSH_NUM        0.0\n    BRA            @r\n@yes:\n   +PSH_NUM        1.0\n@r:\n    DUP            sp(-20)\n    RETS           -16\n')
+    return add(one(t, call, '   +PSH.12         sdr(_%s, 112)\n' % n + or_quit('sfr(_%s, room_to_appear(vector3d))' % n) + call), n, f)
+
+
+def watched(t, n, start='#0e86813f'):
+    """a thread beside the main loop: no living enemy for LOST seconds and the goals of the event still open = the event fails quietly, as when the hero leaves it (release status 3)"""
+    a = t.index('   +BSR            sfr(_%s, %s)\n' % (n, start)); b = '   +PSH            gv(44, 0)\n    EQ_K           1.0\n    BF  '; i = t.index(b, a); i = t.rindex('@', a, i); assert i - a < 120, t[a:i]
+    t = t[:i] + '   +BST            sfr(_%s, enemies_watch())\n    SPA            -4\n' % n + t[i:]
+    left = ('.func new enemies_left(dynamic_array) parms=4 flags=0xd\n   +PSH_NUM        0.0\n@n:\n    PSH            sp(-8)\n    DSZ\n    LE_L           sp(-8)\n    BF             @zero\n'
+            + ''.join('    PAE_L          sp(-4)\n    PSH            sp(-8)\n   +BSL            entity::%s()\n    BF             @next\n' % x for x in ('is_valid', 'is_alive'))
+            + '   +PSH_NUM        1.0\n    DUP            sp(-12)\n    RETS           -8\n@next:\n   +INC_L          sp(-4)\n   +BRA            @n\n@zero:\n   +PSH_NUM        0.0\n    DUP            sp(-12)\n    RETS           -8\n')
+    watch = ('.func new enemies_watch() parms=0 flags=0xd\n   +PSH_NUM        0.0\n@w:\n   +WF\n   +PSH            gv(44, 0)\n    EQ_K           1.0\n    BF             @end\n   +PSH            sdr(_%s, 64)\n   +BSR            sfr(_%s, enemies_left(dynamic_array))\n    BF             @none\n' % (n, n)
+             + '   +PSH_NUM        0.0\n    POP            sp(-8)\n    BRA            @w\n@none:\n' + TICK % LOST + '    BF             @w\n   +PSH_NUM        3.0\n    POP            gv(44, 0)\n@end:\n    RETS           -4\n')
+    return add(t, n, left + watch)
 
 
 def lizards(sh20):
-    n = 'sh20_city_lizards'; t = apart(depth(place(sh20, n)), n, '   +PSH            sdr(_%s, 124)\n   +BSR            sfr(sh_city_lizards, set_entities())\n' % n); return rename(t, n, 'shsw01_sewer_lizards')
+    n = 'sh20_city_lizards'; t = apart(depth(place(sh20, n)), n, '   +PSH            sdr(_%s, 124)\n   +BSR            sfr(sh_city_lizards, set_entities())\n' % n); return rename(watched(t, n), n, 'shsw01_sewer_lizards')
 
 
 def gang(sh01):
@@ -59,7 +85,7 @@ def gang(sh01):
     g = one(g, '    PSH_NUM        1.0\n   +BSR            sfr(_sh01_egg, toggle_egg_abilities(entity,num))', '    PSH_NUM        0.0\n   +BSR            sfr(_sh01_egg, toggle_egg_abilities(entity,num))')
     a = g.index('   +PSH            sp(-12)\n    PAE_L          sp(-8)\n    PSH            popo(0)\n    PSH            psig(0x70ab8696)'); e = 'lsig_sfr(sh_egg, force_egg_stuff(entity))\n    SPA            -4\n'
     g = g[:a] + g[g.index(e, a) + len(e):]                                                                         # no robbing of passers-by: there are none
-    return rename(one(t, f, g), 'sh01_egg', 'shsw02_sewer_gang_attack')
+    return rename(watched(one(t, f, g), 'sh01_egg', '#542701d2'), 'sh01_egg', 'shsw02_sewer_gang_attack')
 
 
 def ambush(sh20):
@@ -78,11 +104,12 @@ def ambush(sh20):
     t = one(t, f, g)
     # (sp(-4) = limit of the loop, sp(-8) = its counter)
     # wait for the hero at either of the two points; too far away = the event quietly ends and can be chosen again
-    near = lambda p, r: distance(n, 'PSH_NL         ' + nl(p)) + '    %s\n' % r
-    high = '   +BSL            global::hero()\n   +BSL            entity::get_abs_position()\n   +BSL            vector3d::y()\n    GT_K           %r\n    BF             @amb_far\n' % (TRIG[0][1] - 10)
-    wait = ('@amb_wait:\n   +WF\n' + near(TRIG[0], 'LT_K           90.0') + '    BF             @amb_quit\n' + high + near(TRIG[0], 'LT_K           10.0') + '    LNT\n    BF             @amb_go\n'
-            + near(TRIG[1], 'LT_K           10.0') + '    LNT\n    BF             @amb_go\n@amb_far:\n   +BRA            @amb_wait\n@amb_quit:\n   +PSH_NUM        0.0\n   +BSL            global::terminate_script(num)\n@amb_go:\n')
-    s = '   +PSH            sdr(_%s, 124)\n   +BSR            sfr(sh_city_lizards, set_entities())\n' % n; t = one(t, s, wait + s)
+    near = lambda p, r: distance(n, 'PSH_NL         ' + nl(p)) + '    LT_K           %r\n' % r
+    high = HERO_POS + '   +BSL            vector3d::y()\n    GT_K           %r\n    BF             @tick\n' % (TRIG[0][1] - 10)
+    f = ('.func new ambush_wait() parms=0 flags=0xd\n   +PSH_NUM        0.0\n@w:\n   +WF\n' + near(TRIG[0], 90.0) + '    BF             @no\n' + high + near(TRIG[0], 10.0) + '    LNT\n    BF             @yes\n' + near(TRIG[1], 10.0) + '    LNT\n    BF             @yes\n@tick:\n'
+         + TICK % AMBUSH + '    BF             @w\n@no:\n   +PSH_NUM        0.0\n    BRA            @r\n@yes:\n   +PSH_NUM        1.0\n@r:\n    DUP            sp(-8)\n    RETS           -4\n')
+    wait = or_quit('sfr(_%s, ambush_wait())' % n)
+    s = '   +PSH            sdr(_%s, 124)\n   +BSR            sfr(sh_city_lizards, set_entities())\n' % n; t = watched(add(one(t, s, wait + s), n, f), n)
     pts = '.func new ambush_point(num) parms=4 flags=0x9\n   +PSH            sp(-4)\n    BRA_JT         jt([%s], @a_end)\n' % ', '.join('@a%d' % i for i in range(6))
     for i, p in enumerate(THUGS): pts += '@a%d:\n   +PSH_NL         %s\n    POP.12         sdr(_%s, 112)\n    BRA            @a_end\n' % (i, nl(p), n)
     pts += '@a_end:\n    RETS           -4\n'
