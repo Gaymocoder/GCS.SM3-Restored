@@ -8,7 +8,7 @@ set -e; N=$1; T=/tmp/s$N; E=~/.cache/claude-tools/sm3-exp; L=$E/slots/s$N; W="/m
 P0="$HOME/Games/Heroic/Prefixes/Spider-Man 3"; DOC="drive_c/users/steamuser/Documents/Activision/Spider-Man 3"; C0=~/.config/heroic/GamesConfig/ctZagQPY1HWJx7699R97r6.json
 conv() { sed -E -e "s#/tmp/#$T/#g" -e "s#^(.*)G=\"/media/[^\"]*\"#\1G=\"$G\"#" -e "s#(~|\\\$HOME)/\.cache/claude-tools/sm3-exp/bg#$L/bg#g" -e "s#\\\$E/night#$L/night#g; s#\\\$E/bg#$L/bg#g; s#\\\$E/rec#$L/rec#g" \
   -e "s#ps -eo args \| grep -q \"\^Game.exe\"#$T/alive#g" "$1"; }
-if [ "$2" = step ]; then shift 2; for f in "$@"; do conv "$f" > $T/x.tmp; bash -n $T/x.tmp; mv $T/x.tmp "$T/steps/$(basename "$f")"; done; ls $T/steps; exit; fi
+if [ "$2" = step ]; then shift 2; for f in "$@"; do conv "$f" > $T/x.tmp; bash -n $T/x.tmp; if grep -vE '^ *#' $T/x.tmp | grep -nE '/tmp([^/a-zA-Z0-9_.-]|$)|Spider-Man 3 - The Game'; then echo "$f: a path of the main place is left"; exit 1; fi; mv $T/x.tmp "$T/steps/$(basename "$f")"; done; ls $T/steps; exit; fi
 [ -d "$G/packs" ] || { echo "no game folder $G"; exit 1; }
 mkdir -p $T/steps/done $L/{bg,night,rec}
 if [ ! -d $L/prefix ]; then cp -a "$P0" $L/prefix.part
