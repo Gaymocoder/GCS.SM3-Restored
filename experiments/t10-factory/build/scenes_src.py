@@ -11,6 +11,15 @@ FIX = {'cd2_mpa_chensave': {'человек': 'Человек-', 'Баук,': '�
        'ca1_mpa_ownthanks': {'паук.': 'Паук.', 'Дитка': 'Дитко', 'хроминг.': 'Хроминг?', 'Никуда': 'И куда', 'город.': 'город?'},
        'cl5_mpa_itsover': {'пучи': 'пути', 'отмены': 'отличной', 'последний': 'последний', 'всё': 'всё', '-ха': 'ха', '-ха!': 'ха!'}, 'br9_bailbnds': {'все,': 'всё,', 'меняются,': 'меняются.', 'возьмем,': 'возьмём,', 'хотим,': 'хотим.', 'Болчер,': 'молча,'}, 'mc3_mpa_heypal': {'приятели,': 'приятель,', 'Лучь!': 'Луч!', 'придется': 'придётся'}, 'mc3_mpa_mustkill': {'человека': 'Человека-', 'поука.': 'паука.'}, 'ca4_mpa_chelsea': {'апокали': 'Апока-', 'всеса': 'липсиса', '-засеклив': 'засекли в', 'челси,': 'Челси,', 'ведется': 'ведётся'}}
 MORE = {'br9_bailbnds': [[3.95, 4.45, 'Окей,'], [4.78, 5.12, 'это'], [5.12, 5.92, 'сюрприз.']]}      # whisper small on the piece alone (it is quiet under the music); times moved to the syllables of the spectrum
+def chain(actor, clips, end, t=0.):
+    """clips of the whole body one right after another: (name, frames, times). compose.py lays a clip 10 frames over the one before; a later start would let the actor fall back into a human
+    stand between two rounds of a loop (Scorpion jerked up by 0.7 m every 1.6 s)"""
+    out = []
+    for n, k, c in clips:
+        for _ in range(c):
+            if t < end: out.append(dict(actor=actor, start=round(t, 2), end=round(min(end, t+(k-10)/30), 2), what='clip', clip=n))
+            t += (k-10)/30
+    return out
 S = {}
 S['ca1_mpa_ownthanks'] = dict(length=14.2, sound_event='CA1_MPA_OwnThanks', stream='ca1_mpa_ownthanks', origin=[1920.8, 0.0, -591.44], place='H02',
     replaces='ca1_mpa_victhanks in GANG_ATOMIC_PUNK_01 (same pack, place and two actors; its sound index already has the event)',
@@ -82,23 +91,14 @@ S['br9_bailbnds'] = dict(length=38.0, sound_event='BR9_BailBnds', stream='br9_ba
              dict(actor='bondsman', start=12.8, end=14.4, what='shake', times=4), dict(actor='boss', start=13.5, end=15.5, what='look', target='heavy2'), dict(actor='bondsman', start=15.6, end=17.3, what='walk', target=[.45, 0, .1, 92]),
              dict(actor='boss', start=25.3, end=26.2, what='touch', target=[.54, 1.3, .12]), dict(actor='bondsman', start=26.1, end=28.0, what='clip', clip='pedmshovefl'), dict(actor='hero', start=6.5, end=26, what='look', target='boss'), dict(actor='hero', start=20.0, what='shake', times=2),
              dict(actor='hero', start=26.55, end=28.5, what='clip', clip='sm3bombthrow'), dict(actor='boss', start=26.25, end=27.4, what='turn', target='hero'), dict(actor='heavy1', start=27.1, end=28.0, what='turn', target='hero'), dict(actor='boss', start=27.95, end=29.0, what='clip', clip='lthitlevf2'), dict(actor='heavy1', start=28.65, end=29.35, what='clip', clip='lthitlevf1'),
-             dict(actor='boss', start=29.8, end=30.8, what='turn', target='hero'), dict(actor='heavy1', start=30.1, end=31.0, what='turn', target='hero'), dict(actor='heavy2', start=29.6, end=30.6, what='turn', target='hero'), dict(actor='bondsman', start=30.4, end=31.4, what='turn', target='hero'),
-             dict(actor='hero', start=29.4, end=31.8, what='walk', target=[8.8, 0, 3.9, -117]), dict(actor='boss', start=30.8, end=38, what='look', target='hero'), dict(actor='heavy1', start=30.9, end=38, what='look', target='hero'), dict(actor='heavy2', start=30.6, end=38, what='look', target='hero'), dict(actor='bondsman', start=31, end=38, what='look', target='hero'),
-             dict(actor='hero', start=31.9, end=35.3, what='hold', hand='r'), dict(actor='boss', start=35.2, end=37.4, what='clip', clip='ltpauntaunta')],
+             *chain('boss', [('ltpaundizzy2idl', 51, 1), ('ltpaunidl', 32, 7)], 35.2, 28.6), dict(actor='heavy1', start=30.1, end=31.0, what='turn', target='hero'), dict(actor='heavy2', start=29.6, end=30.6, what='turn', target='hero'), dict(actor='bondsman', start=27.6, end=38, what='clip', clip='pedfhurtkneestand', **{'from': 96}),
+             dict(actor='hero', start=29.4, end=31.8, what='walk', target=[8.8, 0, 3.9, -117]), dict(actor='boss', start=30.8, end=38, what='look', target='hero'), dict(actor='heavy1', start=30.9, end=38, what='look', target='hero'), dict(actor='heavy2', start=30.6, end=38, what='look', target='hero'),
+             dict(actor='hero', start=31.9, end=35.3, what='hold', hand='r'), dict(actor='boss', start=35.2, end=37.4, what='clip', clip='ltpauntaunta'), *chain('boss', [('ltpaunidl', 32, 4)], 38, 37.0)],
     carried=[dict(id='lid', by='hero', base='itm_metal_lid_igc', mesh='s_manhole000', scale=.6, size=.72, hand='r', hold=[26.4, 27.0], hits=[[27.7, 'boss'], [28.4, 'heavy1']], rest=[2.6, -1.2], **{'as': 'br9_lid'})],
     carried_note='a round iron lid: two blows of metal in the sound and the joke about Captain America. That it was a lid is our guess',
     shots=[dict(start=t, kind=k, subject=w, **({'size': (.10, .14)} if t == 26.4 else {'other': 'heavy1', 'size': (.09, .13)} if t == 27.3 else {'from': [0, -1]} if t >= 27 else {'order': ['boss', 'heavy2'], 'other': 'boss'} if t == 10.3 else {})) for t, k, w in [(0, 'wide', 'boss'), (3.8, 'single', 'hero'), (6.4, 'two', 'boss'), (10.3, 'wide', 'heavy2'), (12.8, 'single', 'bondsman'), (15.5, 'two', 'bondsman'), (18.87, 'single', 'bondsman'), (21.33, 'single', 'boss'), (24.43, 'two', 'boss'), (26.4, 'single', 'hero'), (27.3, 'two', 'boss'), (29.9, 'wide', 'boss'), (31.95, 'single', 'hero'), (35.0, 'two', 'boss')]])
 
 SCORP = '62e5dbb7'
-def chain(actor, clips, end):
-    """clips of the whole body one right after another: (name, frames, times). compose.py lays a clip 10 frames over the one before; a later start would let the actor fall back into a human
-    stand between two rounds of a loop (Scorpion jerked up by 0.7 m every 1.6 s)"""
-    t, out = 0., []
-    for n, k, c in clips:
-        for _ in range(c):
-            if t < end: out.append(dict(actor=actor, start=round(t, 2), end=round(min(end, t+(k-10)/30), 2), what='clip', clip=n))
-            t += (k-10)/30
-    return out
 S['mc3_mpa_heypal'] = dict(length=10.3, sound_event='MC3_MPA_HeyPal', stream='mc3_mpa_heypal', origin=[3372.5, 67.81, 75.0], place='MC3I03', hulls=True, script='heypal', districts=['MC3I03'],
     origin_note='where the two stand on the last frame of mc09a_mndcntrl, so the cut from one scene to the other is an ordinary cut',
     place_note='Scorpion 3, laboratory, between mc09a_mndcntrl and the first fight (checkpoint_3). The words are lines 007 and 008 of group G01A of the voice pack voice_MC03_01, which is loaded only until this fight ends; line 009 ("follow me and die") leads out to the chase that comes next',
