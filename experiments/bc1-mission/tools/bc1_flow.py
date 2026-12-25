@@ -183,6 +183,22 @@ def check(src, show=True):
     tryit('the last shot', shot)
     full('leaves the roof for good', 0, '730/789', trick=leave); full('leaves to 170 m and comes back', 1, trick=warn); full('beats the kidnapper first', 1, trick=carrier, pace=20.0)
     full('the Cat vanishes on the roof', 0, '1397/730', trick=nocat); full('stays in the street for a long time', 1, trick=lazy)
+    if show: print('== the walk')
+    ON = []
+    def idle(a, b, to):                   # nobody is beaten; from a to b s of the stage the hero is at `to`
+        def f(p, w):
+            if w.stg() != 5: return
+            p.q = getattr(p, 'q', w.t); dt = w.t - p.q; w.t5 = p.q
+            if w.cat and not hasattr(p, 'go') and math.dist(w.cat.pos, CATPOS) > .5: p.go = dt; w.first = dt
+            w.hero.pos = list(to if a <= dt < b else P.ROOF); return True
+        return f
+    street = [380.0, 1.0, 510.0]; T = {}
+    for k, (a, b, to) in {'stands on the roof, beats nobody': (0, 0, P.ROOF), 'in the street from 35 to 60 s': (35, 60, street), 'in the street for good, by the house': (35, 9999, street), '100 m away over the roofs from 35 to 60 s': (35, 60, [355.5, 221, 610])}.items():
+        w = full(k + ': taken away', 0, '730/1824', trick=idle(a, b, to)); T[k[:28]] = w.t - w.t5 if hasattr(w, 't5') else None
+        if hasattr(w, 'first') and not ON: ON.append(w.first)
+    t = list(T.values()); out('  she is led away within 6 s of the landing', bool(ON) and ON[0] < 6, 'first step at %s s' % [round(x, 1) for x in ON])
+    ok = None not in t
+    out('  she waits for the one who fell behind', ok and all(20 < x - t[0] < 30 for x in (t[1], t[3])), 'taken away at %s s' % [x and round(x) for x in t]); out('  but not for ever', ok and 30 < t[2] - t[0] < 4 * P.WAIT + 5 and 150 < t[0] < 200)
     if show: print('== hero dies / mission taken down at any moment')
     def moments():
         ref = play(F, Player()); stop = ref.at('gv44 = 2'); n = [0, 0]; b1, b2, st = [], [], set()
@@ -225,6 +241,8 @@ if __name__ == '__main__':
                      ('she looks past the hero', cut('bc1_talk()', r'   \+BSL +entity::set_xz_facing\(vector3d\)\n', '    SPA -16\n', 2)),
                      ('the kidnapper stays a puppet', cut('bc1_free()', r'   \+BSR +sfr\(\w+, puppet_stop\(entity\)\)\n', '    POP\n')),
                      ('the fallen Cat is left below', cut('bc1_cat()', r'LT_K +200\.0', 'LT_K -999.0')),
+                     ('no waiting for the hero', cut('bc1_rest(num)', r'PSH_NUM +%.1f' % P.WAIT, 'PSH_NUM 0.0')), ('they wait for ever', cut('bc1_rest(num)', r'PSH_NUM +%.1f' % P.WAIT, 'PSH_NUM 99999.0')),
+                     ('the walk begins after a minute', cut('bc1_walk()', r'(\.func[^\n]*\n +\+PSH_NUM +)4\.0', r'\g<1>60.0')),
                      ('the Cat is not removed', cut('bc1_clean()', r'   \+PSH +sdr\(%s, 492\)\n   \+BSL +global::destroy_entity\(entity\)\n' % M))):
             got = check(m, False); ok = bool(got); print('  %s  %-46s %s' % ('ok  ' if ok else 'FAIL', n, got[:4]), flush=True); bad += [] if ok else [n]
     print('RESULT: %s' % ('ALL OK' if not bad else '%d FAILED %s' % (len(bad), bad))); sys.exit(bool(bad))

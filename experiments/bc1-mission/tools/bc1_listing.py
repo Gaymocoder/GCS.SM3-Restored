@@ -173,7 +173,11 @@ LEFT = OKENT('+PSH %s\n' % CAT, '@Lgone')
 HOLDER = 'MOD_A1_4 %d.0\nPSH %s\nLNT\nBF @Lfree\n' % (CARR, DOWN) + OKENT(fixed(CARR), '@Lfree')
 CHECK = GUARD % '@Lend' + '+PSH %s\nLNT\nBF @Lend\n' % STOP + LEFT + HOLDER
 TAIL = '+BRA @Lend\n@Lfree:\n' + SETV(STOP, 1) + '+BRA @Lend\n@Lgone:\n+PSH_NUM 3.0\nPOP gv(44, 0)\n@Lend:\n'
-new('bc1_rest(num)', ANIM('Ped_F_Cower').replace('+PSH', GUARD % '@Lend' + '+PSH %s\nLNT\nBF @Lend\n' % STOP + LEFT + '+PSH', 1) + '@Lloop:\n' + CHECK + CATP + CALL('bc1_mark(vector3d)') + '+PSH sp(-4)\nGT_K 0.0\nBF @Lend\n+PSH sp(-4)\nPSH_NUM 0.25\nSUB\nPOP sp(-8)\n' + WAITS(.25) + '+BRA @Lloop\n' + TAIL + 'RETS -4', parms=4)
+# a stop: the time runs while the hero is on the roof; while he is not, it stands, for WAIT s at most (release missions tie the flight to the distance too: follow_target of GANG_PAN_ASIAN_07)
+CNT = lambda d: '+PSH sp(-%d)\nPSH_NUM 0.25\nSUB\nPOP sp(-%d)\n' % (d, d + 4)
+FAR = HERO + '\n' + POS + 'PSH_NL %s\n' % vec(P.ROOF) + CALL('distance2d(vector3d,vector3d)')      # on the map only: the roof is 220 m above the street
+new('bc1_rest(num)', '+PSH_NUM %.1f\n' % P.WAIT + ANIM('Ped_F_Cower').replace('+PSH', GUARD % '@Lend' + '+PSH %s\nLNT\nBF @Lend\n' % STOP + LEFT + '+PSH', 1) + '@Lloop:\n' + CHECK + CATP + CALL('bc1_mark(vector3d)') + '+PSH sp(-8)\nGT_K 0.0\nBF @Lend\n'
+    + HERO + '\n' + POS + '+BSL vector3d::y()\nLT_K %.1f\nBF @Lhigh\n+BRA @Laway\n@Lhigh:\n' % P.DOWNY + FAR + 'GT_K %.1f\nBF @Ltick\n@Laway:\n+PSH sp(-4)\nGT_K 0.0\nBF @Ltick\n' % P.AWAY + CNT(4) + '+BRA @Lnext\n@Ltick:\n' + CNT(8) + '@Lnext:\n' + WAITS(.25) + '+BRA @Lloop\n' + TAIL + 'RETS -8', '0xd', 4)
 # the kidnapper is a puppet only while he stands guard or walks: a puppet cannot enter the state Death and stays on his feet (seen in the game, ai = puppet_initial_state)
 new('bc1_free()', fixed(CARR) + '+BSL entity::is_valid()\nBF @Lend\n' + fixed(CARR) + CALL('puppet_stop(entity)') + '@Lend:\nRET')
 
@@ -217,10 +221,9 @@ walk = '+PSH_NUM %.1f\n' % P.LEAD + CALL('bc1_rest(num)'); q = P.CAT['pos']
 LEG = '+PSH %s\nLNT\nBF @L{0}\n+PSH %s\nLNT\nBF @L{0}\n' % (WARN, STOP)      # not over the warning of bc1_area
 for i, p in enumerate(P.PATH):
     walk += GUARD % '@Lend' + LEG.format('a%d' % i) + text(1824) + '@La%d:\n' % i + '+PSH_NL %s\nPSH_NUM %.1f\n' % (vec(p), round(dist(q, p) / P.PACE + 4, 1)) + CALL('bc1_leg(vector3d,num)') + GUARD % '@Lend' + '+PSH %s\nLNT\nBF @Lb%d\n' % (WARN, i) + OFF + '@Lb%d:\n' % i; q = p
-    if i < len(P.PATH) - 1: walk += '+PSH_NUM %.1f\n' % P.REST + CALL('bc1_rest(num)')
+    if i < len(P.PATH) - 1: walk += '+PSH_NUM %.1f\n' % P.REST[i] + CALL('bc1_rest(num)')
 new('bc1_walk()', walk + GUARD % '@Lend' + '+PSH %s\nLNT\nBF @Lend\n' % STOP + SETV(LOST, 1) + '+PSH_NUM 3.0\nPOP gv(44, 0)\n@Lend:\nRET')
 # the hero leaves: a warning at 150 m from the roof, the end at 200 m
-FAR = HERO + '\n' + POS + 'PSH_NL %s\n' % vec(P.ROOF) + CALL('distance2d(vector3d,vector3d)')      # on the map only: the roof is 220 m above the street
 new('bc1_area()', '@Lloop:\n' + GUARD % '@Lend' + FAR + 'GT_K 200.0\nBF @Lin\n' + SETV(LOST, 2) + '+PSH_NUM 3.0\nPOP gv(44, 0)\n+BRA @Lend\n@Lin:\n' + FAR + 'GT_K 150.0\nBF @Lback\n+PSH %s\nLNT\nBF @Lnext\n' % WARN + SETV(WARN, 1) + text(789) + '+BRA @Lnext\n@Lback:\n+PSH %s\nBF @Lnext\n' % WARN + SETV(WARN, 0) + OFF
     + '@Lnext:\n' + WAITS(.5) + '+BRA @Lloop\n@Lend:\nRET')
 new('bc1_on_roof()', '@Lloop:\n' + GUARD % '@Lend' + HERO + '\n' + POS + '+BSL vector3d::y()\nGT_K 217.0\nBF @Lno\n' + FAR + 'GT_K 35.0\nBF @Lend\n@Lno:\n' + WAITS(.1) + '+BRA @Lloop\n@Lend:\nRET')
