@@ -310,7 +310,10 @@ add('guard()', '@Lloop:\n+PSH %s\nLT_K 3.0\nBF @Lend\n' % S['STAGE'] + living('T
 add('got_spotted()', '+PSH %s\nGT_K 3.0\nBF @Lfirst\nRET\n@Lfirst:\n' % S['STAGE'] + put(4, 'STAGE') + '+PSH %s\n+BSL global::destroy_entity_tracker(entity_tracker)\n' % S['POI'] + attack(0) + fail('spotted') + 'RET')
 
 add('thief_seated()', put(1, 'SEATED') + 'RET')
-add('watch_theft()', order(('0xfb801f7c', 'photo_taken()')) + '+PSH %s\n+BSR sfr(%s, order_photo(entity))\n+PSH %s\nPSH psig(0x61e2ac73)          // DESTROYED\nSCO lsig_sfr(%s, finish())\nSPA -4\n+PSH %s\nPSH psig(0xb99f0cbd)          // AI_GET_IN_CAR_FINISHED\nSCO lsig_sfr(%s, thief_seated())\nSPA -4\nRET' % (S['T0'], M, S['T0'], M, S['T0'], M))
+# next_photo() of X360: the picture of the thief counts until he sits, then the picture of the car.  A bandit in a seat is no subject of a picture (126e: only the car and two guards
+# were in it), so the car takes over as soon as the seat is taken, not when the car drives off: before this no picture counted in between, in the quick variant for two seconds
+add('next_photo()', '@Lloop:\n+PSH %s\nLT_K 3.0\nBF @Lend\n+PSH %s\nBF @Lneed\nRET\n@Lneed:\n' % (S['STAGE'], S['PICS']) + living('T0', '@Lend') + '+PSH %s\n+BSL entity::get_car_seat()\nGT_K -0.5\nBF @Lon\n+PSH %s\n+BSR sfr(%s, order_photo(entity))\nRET\n@Lon:\n+WF\n+BRA @Lloop\n@Lend:\nRET' % (S['T0'], S['CAR'], M))
+add('watch_theft()', order(('0xfb801f7c', 'photo_taken()')) + '+PSH %s\n+BSR sfr(%s, order_photo(entity))\n+PSH %s\nPSH psig(0x61e2ac73)          // DESTROYED\nSCO lsig_sfr(%s, finish())\nSPA -4\n+PSH %s\nPSH psig(0xb99f0cbd)          // AI_GET_IN_CAR_FINISHED\nSCO lsig_sfr(%s, thief_seated())\nSPA -4\n' % (S['T0'], M, S['T0'], M, S['T0'], M) + run('next_photo()') + 'RET')
 add('photo_hint()', say('CM3_G03A_004A_SPID') + tell('photo') + delay(4) + '+PSH %s\nBF @Lmore\nRET\n@Lmore:\n' % S['PICS'] + '+PSH %s\nGT_K 3.0\nBF @Lcam\nRET\n@Lcam:\n' % S['STAGE'] + tell('camera') + 'RET')
 add('hot_car_attack()', delay(0.5) + attack(3) + attack(4) + attack(5) + 'RET')
 seat = '+PSH %s\n+BSL entity::get_car_seat()\nGT_K -0.5\n' % S['T0']

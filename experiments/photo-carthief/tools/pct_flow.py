@@ -177,7 +177,10 @@ class World:
     def kill(w, e): e.alive = False; e.hooks and w.fire(e.hooks, 0x61e2ac73)
     def shoot(w, e):
         """a picture of e, as photo_taken_scoring of MEGACITY counts it"""
-        if w.gv.get(2200) == 1.0 and w.gv[2280] == 1.0 and w.sdr[288] == [e]: w.gv[2200] = 0.0; w.say('PHOTO COUNTS', e); w.fire(w.gsig, 0xfb801f7c); return True
+        in_it = [w.car] + [x for x in w.thugs[:1] if x.valid and not x.seat > -.5]          # who sits in a car is no subject (126e); the car stands beside the thief
+        if e not in in_it: w.say('the thief sits in the car: not in the picture')
+        found = sum(x is y for x in in_it for y in w.sdr[288] or [])
+        if w.gv.get(2200) == 1.0 and w.gv.get(2192) == 1.0 and found == w.gv[2284] and len(w.sdr[288]) == w.gv[2280]: w.gv[2200] = 0.0; w.say('PHOTO COUNTS', e); w.fire(w.gsig, 0xfb801f7c); return True
         w.say('photo does not count', e); return False
     def play(w, limit=900):
         w.start((M, M + '(num)'), [0.0]); w.back = False; w.talk = None
@@ -219,6 +222,7 @@ def player(photo=None, end='catch', near=30, stop=None):
         if st < 3 and not w.drives:
             h.pos = [th.pos[0], 20 if near > 15 else 1, th.pos[2] - near] if w.t > 30 else [1976, 20, 1130]
             if photo == 'thief' and st == 2 and not w.sdr[292]: w.shoot(th)
+            if photo == 'seated' and st == 2 and th.seat > -.5 and not w.sdr[292]: w.shoot(th)          # the pilot of 126e, quick
             if photo == 'early' and st == 1 and int(w.t * 10) % 50 == 0: w.shoot(th)
         elif st == 3:
             if photo == 'car' and w.gv.get(2200) == 1.0: w.shoot(w.car)
@@ -233,11 +237,12 @@ def case(name, want, pol, texts=(), logs=(), **kw):
 fails = []; OK = 'success'
 common = dict(texts=(1224, ) and (1293, 522), logs=('PHOTO COUNTS', 'CM1_G09A_003A_ROBB', 'voice_CM07'))
 if QUICK:
-    case('quick: photo of the car, thief caught', OK, player('car'), **common); case('quick: photo of the car, thief lost', OK, player('car', 'lose'), **common); case('quick: no photo, caught', 'failure 1727', player()); case('quick: no photo, lost', 'failure 1727', player(end='lose'))
+    case('quick: photo of the car, thief caught', OK, player('car'), **common); case('quick: photo of the car, thief lost', OK, player('car', 'lose'), **common); case('quick: photo of the thief already in the car, before it leaves (126e)', OK, player('seated', 'lose'), **common); case('quick: no photo, caught', 'failure 1727', player()); case('quick: no photo, lost', 'failure 1727', player(end='lose'))
 else:
     full = dict(texts=(523, 1458, 1517, 129, 1293, 522), logs=('PHOTO COUNTS bandit0', 'CM3_G02A_001A_ROBB', 'checkpoint', 'order to get in 1.0', 'attacks the hero bandit3', 'CM1_G09A_003A_ROBB'))
     full['logs'] = ("'PHOTO COUNTS', bandit0", 'CM3_G02A_001A_ROBB', 'checkpoint', "'order to get in', 1.0", "'attacks the hero', bandit3", 'CM1_G09A_003A_ROBB')
     case('photo of the theft, thief caught', OK, player('thief'), **full); case('photo of the car, thief lost', OK, player('car', 'lose'), texts=(522,)); case('photo of the car, thief caught', OK, player('car')); case('photo of the theft, thief lost', OK, player('thief', 'lose'))
+    case('photo between the seat and the door shut', OK, player('seated', 'lose'), finished=3.0, texts=(522,))
     case('no photo, thief caught', 'failure 1727', player(), texts=(129, 258)); case('no photo, thief lost', 'failure 1727', player(end='lose')); case('hero closer than 15 m', 'failure 1672', player(near=8), logs=("'attacks the hero', bandit0",)); case('a photo before the theft does not count', 'failure 1727', player('early'), logs=('photo does not count',))
     case('after a failure, from the checkpoint', OK, player('thief'), stage=1.0, logs=('checkpoint',)); case('the thief cannot get to the door: put in the car', OK, player('thief'), door=99, logs=("'order to get in', 0.0",)); case('the thief is held up on his walk', OK, player('thief'), walk=False); case('no parking place found', OK, player('thief'), found=False, logs=('1974.0',)); case('gang: punks', OK, player('thief'), gang=0.0); case('gang: neutral zone', OK, player('thief'), gang=3.0)
     w = case('the thief is held up for a while on his walk: a new order', OK, player('thief'), walk=60.0); L = [x[1:] for x in w.log]; n = sum(x[0] == 'order to go' for x in L); ok = n > 2 and not any(x[0] == 'ORDER LOST' for x in L); print('  %s     orders to go: %d' % ('ok   ' if ok else 'FAIL ', n)); ok or fails.append('held up')

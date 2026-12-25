@@ -174,6 +174,7 @@ class World:
         if n == 'to_string_hash': return [a[0]]
         if n == 'force_region': assert a == ['H20']; w.forced = w.t; return []
         if n == 'is_district_loaded': return [float(w.forced is not None and w.t > w.forced + 2)]
+        if n == 'set_inode_param_float': a[0].pace = getattr(a[0], 'pace', {}); a[0].pace[a[2]] = a[3]; return []
         if n == 'set_inode_param_entity': a[0].foe = a[3]; return []
         if n == 'get_last_entity_that_damaged_me': return [a[0].by]
         if n == 'get_ifc_num': return [100.0]
@@ -231,6 +232,7 @@ class World:
 
 def places(w):
     """all 33 stand where they belong, a second after the last one was created"""
+    w.astray += [e for e in w.men if getattr(e, 'pace', {}) != {'attack_recovery_time': 2.0, 'attack_recovery_time_var': 0.5, 'attack_retry_time': 0.5, 'attack_retry_time_var': 0.25}]          # and every fighter has the pace of X360
     for i, (e, p) in enumerate(list(zip(w.men, HOME)) + list(zip(w.crowd, [(x, 1.009, z) for x, z, _ in PEDS] + [ANN]))):
         if ((e.pos[0] - p[0]) ** 2 + (e.pos[2] - p[2]) ** 2) ** .5 > 3: w.astray.append(e)
 # ---- players

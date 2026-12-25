@@ -14,7 +14,7 @@
 
 Снять самого себя можно только камерой на стене из `photo-hero` (модуль `wall_camera` в DLL). Без неё концовки из пункта 6 не будет.
 
-## Файлы (`~/.cache/claude-tools/sm3-exp/res/photo-tournament/build_v2/`)
+## Файлы (`~/.cache/claude-tools/sm3-exp/res/photo-tournament/build_fix/`)
 
 | Папка | Что в ней |
 |---|---|
@@ -22,7 +22,7 @@
 | `quick/` | пак с началом сразу перед вызовом желающих; `MEGACITY.PCPACK` брать из `normal/` |
 | `with-carthief/` | то же вместе с «Автоугонщиком»; его пак брать из `res/photo-carthief/build/normal/` |
 
-Прежняя `build/` не годится: бойцы в ней не попадают на ринг. sha1 — `data/sha1.txt`. Номер миссии 65 (`experiments/mission-ids/REGISTRY.md`).
+Прежние `build/` (бойцы не попадают на ринг) и `build_v2/` (вялый бой) не ставить. sha1 — `data/sha1.txt`. Номер миссии 65 (`experiments/mission-ids/REGISTRY.md`).
 
 ## Числа, которые легко поменять
 
