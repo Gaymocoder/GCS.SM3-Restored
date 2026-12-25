@@ -14,11 +14,11 @@ def func(obj, f):
         elif l and not l.startswith('.'): I.append(tuple((l.split(None, 1) + [''])[:2]))
     return I, L
 NAT = {'hero()': (0, 0), 'get_abs_position()': (1, 0), 'get_facing()': (1, 0), 'vector3d::operator_plus(vector3d)': (6, 0), 'peds_find_any_spawn_point(vector3d,vector3d,num,num,num,num,dynamic_array)': (11, 0), 'is_valid()': (1, 0), 'set_inode_param_int(str,str,num)': (4, 0), 'ai_UniSol_allow_ability(str,num)': (3, 0), 'add_to_console(str)': (1, 0), 'post_message(str,num)': (2, 0)}
-SELF = {'common_thug_manager, get_random_gang_member(str)': (2,), 'eu_default_enemy, spawn_it(entity,vector3d,vector3d,num)': (9,), M + ', #14980986': (0,), M + ', #e99daa2d': (1,)}
+SELF = {'entity_utility_main, #58eafa7e': (1,), 'common_thug_manager, get_random_gang_member(str)': (2,), 'eu_default_enemy, spawn_it(entity,vector3d,vector3d,num)': (9,), M + ', #14980986': (0,), M + ', #e99daa2d': (1,)}
 
 
 class W:
-    def __init__(w, found=(1, 1, 1, 1), born=(1,) * 8): w.found, w.born = found, born; w.g = {104: [], 68: 'goals', 128: 'tm'}; w.gv = {'3260, 0': 0.0, '44, 0': 1.0}; w.me = {0: [], 4: []}; w.spawn, w.set, w.hooks, w.music, w.calls = [], [], [], 0, 0; w.goal = {}; w.end = None; w.step = lambda w: None
+    def __init__(w, found=(1, 1, 1, 1), born=(1,) * 8): w.found, w.born = found, born; w.g = {104: [], 68: 'goals', 128: 'tm'}; w.gv = {'3260, 0': 0.0, '44, 0': 1.0}; w.me = {0: [], 4: []}; w.marks = []; w.spawn, w.set, w.hooks, w.music, w.calls = [], [], [], 0, 0; w.goal = {}; w.end = None; w.step = lambda w: None
     def call(w, f, a):
         if f == 'hero()': return ['hero']
         if f.startswith('get_abs'): return [100.0, 5.0, 200.0]
@@ -79,6 +79,7 @@ class W:
                 if op == 'BSL': s += w.call(f, x)
                 elif 'get_random' in f: assert x == ['tm', 'egg']; s.append('b%d' % len(w.me[0]))
                 elif 'spawn_it' in f: w.spawn.append((x[1], tuple(x[2:5]))); s.append(x[1])
+                elif '#58eafa7e' in f: w.marks.append((x[0], len(w.spawn) - 1)); assert me[4][len(w.spawn) - 1] is x[0]
                 elif '#14980986' in f: s.append('loop')
                 else: assert x == ['loop']; w.music += 1; w.gv['3260, 0'] = 1.0
             else: raise SystemExit('unknown %s %s in %s' % (op, a, fn))
@@ -96,8 +97,9 @@ say(good, 'places: all 16 cases of found and not found; a place without pavement
 w = W().run(M, 'find_places()'); w.run('sh_egg', 'set_entities()'); b = ['b%d' % i for i in range(8)]
 say([x for x in w.spawn] == [(b[i], C[i % 4]) for i in range(8)] and len(w.me[4]) == 8, 'eight bandits, two in each of the four places')
 say(all((e, 'track') in w.set and (e, 'uni_sol_civilian_theft', 0.0) in w.set and (e, 'radio', 'frequency_group', float(1 + i // 4)) in w.set for i, e in enumerate(b)) and len(w.hooks) == 8, 'each: distance limit on, theft off (X360), radio group of X360, music when the hero is near')
+say([k for _, k in w.marks] == list(range(8)), 'each has his mark on the small map from the start, switched on once')
 good = True
-for bad in range(8): w = W(born=[int(i != bad) for i in range(8)]).run(M, 'find_places()'); w.run('sh_egg', 'set_entities()'); good &= len(w.spawn) == 8 and not [x for x in w.set if x[0] == 'b%d' % bad] and len(w.hooks) == 7
+for bad in range(8): w = W(born=[int(i != bad) for i in range(8)]).run(M, 'find_places()'); w.run('sh_egg', 'set_entities()'); good &= len(w.spawn) == 8 and not [x for x in w.set if x[0] == 'b%d' % bad] and len(w.hooks) == 7 and [k for _, k in w.marks] == [i for i in range(8) if i != bad]
 say(good, 'a bandit that could not be made is skipped, the others are set')
 w = W(); w.run('sh_egg', 'alarm()'); w.run('sh_egg', 'alarm()'); say(w.music == 1, 'the music starts once')
 good = True

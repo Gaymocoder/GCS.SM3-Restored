@@ -208,9 +208,9 @@ def sh03():
     h = '.object %s parent=-1 data=164 ' % M; assert T.count(h) == 1; T = T.replace(h, h.replace('164', '212'))
     # the X360 script puts the four points on the ground with a native that the PC has not; the release search for a place on the pavement, 20-60 m from each point, does the same
     edit(M, f, HP + '+BSL global::hero()\n+BSL entity::get_facing()\nPSH_NL [30.0, 150.0, 1.0, 1.0]\nPSH %s\n+BSL global::peds_find_any_spawn_point(vector3d,vector3d,num,num,num,num,dynamic_array)\nPOP %s\nMOD_A4_12 0.0\nPSH.12 %s\nPOP.12 %s' % (S(104), S(108), S(104), S(112)), '+BSR sfr(%s, find_places())' % M)
-    # no idle timer: it fails the event when the hero is 60 m away from the FIRST bandit after 30 s, here he may be busy with another group.  Every bandit has his own limit of 300 m, as in the X360 script
+    # no idle timer (off in the game anyway, nothing writes gv(604)): it fails the event when the hero is 60 m away from the FIRST bandit after 30 s, here he may be busy with another group.  Every bandit has his own limit of 300 m, as in the X360 script
     edit(M, f, '+BSR sfr(%s, #14980986)\n+PSH %s\n+BSR sfr(sh_egg, #4a3c3c68)\nPSH sp(-8)\n+BSR sfr(%s, #542701d2)' % (M, S(124), M), '+BSR sfr(%s, #14980986)\n+PSH_NUM 1.0\nPOP gv(756, 0)' % M)          # the string stays: it is the local the two endings write to
-    rewrite(M, 'destroy_shen_tracker()', 'RET')          # the mark of the one bandit of SH01; here nobody makes it (each bandit has his own on the small map, set_my_place)
+    rewrite(M, 'destroy_shen_tracker()', 'RET')          # the mark of the one bandit of SH01; here nobody makes it (each bandit has his own on the small map, set_entities)
     c = '+PSH_NUM 0.0\nPOP %s\n+SPA0 16\n' % S(108); at = lambda k: 'sp(%d)' % (-16 + 4 * k)
     for k, (x, z) in enumerate(CROSS):
         c += HP + 'PSH_NL [%s, 0.0, %s]\nBSL vector3d::operator_plus(vector3d)\n+BSL global::hero()\n+BSL entity::get_facing()\nPSH_NL [20.0, 60.0, 1.0, 1.0]\nPSH %s\n+BSL global::peds_find_any_spawn_point(vector3d,vector3d,num,num,num,num,dynamic_array)\nPOP sp(%d)\n' % (x, z, S(104), -20 + 4 * k)
@@ -222,7 +222,7 @@ def sh03():
         e = lambda n: '+PSH sp(-4)\nMOD_A4_4 %d.0\nPSH popo(%d)\n' % (i, n); q += 'PSH_IM pair(-4, 0)\nPSH %s\nPSH_STR "egg"\n+BSR sfr(common_thug_manager, get_random_gang_member(str))\nDPS\nPSH_IM pair(-4, 4)\nPSH obj(eu_default_enemy)\nDPS\n' % S(128)
         q += '+PSH sp(-4)\nMOD_A4_4 %d.0\nPSH popo(4)\nPSH sp(-8)\nMOD_A4_4 %d.0\nPSH popo(0)\nPSH.12 %s\nPSH.12 %s\nPSH_NUM 1.0\n+BSR sfr(eu_default_enemy, spawn_it(entity,vector3d,vector3d,num))\nSPA -4\n' % (i, i, S(PLACE[i % 4]), S(132))
         q += e(0) + '+BSL entity::is_valid()\nBF @Lgone%d\n' % i + e(0) + 'PSH_STR "radio"\nPSH_STR "frequency_group"\nPSH_NUM %d.0\n+BSL entity::set_inode_param_int(str,str,num)\n' % (1 + i // 4) + e(0) + 'PSH psig(0x255bf2a5)          // ENABLE_DIST_TRACKER\nRAS lsig\n'
-        q += e(0) + 'PSH psig(0x70ab8696)          // HERO_HAS_TRIGGERED_ME\nPSH sp(-12)\nPSH sp(-16)\nECO lsig_sfr(sh_egg, alarm())\nSPA -4\n+WF\n' + e(0) + '+BSL entity::is_valid()\nBF @Lgone%d\n' % i + e(0) + 'PSH_STR "uni_sol_civilian_theft"\nPSH_NUM 0.0\n+BSL entity::ai_UniSol_allow_ability(str,num)\n@Lgone%d:\n' % i
+        q += e(0) + 'PSH psig(0x70ab8696)          // HERO_HAS_TRIGGERED_ME\nPSH sp(-12)\nPSH sp(-16)\nECO lsig_sfr(sh_egg, alarm())\nSPA -4\n+WF\n' + e(0) + '+BSL entity::is_valid()\nBF @Lgone%d\n' % i + e(0) + 'PSH_STR "uni_sol_civilian_theft"\nPSH_NUM 0.0\n+BSL entity::ai_UniSol_allow_ability(str,num)\n' + e(4) + '+BSR sfr(entity_utility_main, #58eafa7e)\n@Lgone%d:\n' % i          # his own mark on the small map at once: set_my_place switches it on only within 40 m, and here there is no mark of the event itself
     rewrite(O, 'set_entities()', q + 'RETS -4')
     add(O, 'alarm()', '+PSH gv(3260, 0)\nLNT\nBF @Lon\n+BSR sfr(%s, #14980986)\n+BSR sfr(%s, #e99daa2d)\n@Lon:\nRETS -4' % (M, M), 4)          # the music of the event, as at the trigger of SH01
 
