@@ -21,7 +21,7 @@ printf '#!/bin/bash\nfor p in $(pgrep -f "^Game.exe"); do [ "$(readlink /proc/$p
 conv ~/SM3-archive/plan/experiments/tools/gamefiles.sh | sed -E "s#^SAVE=.*#SAVE=\"$L/prefix/$DOC/main_save_data\"#; s#^OUT=.*#OUT=$L/removed#" > $L/gamefiles.sh
 for f in bgm.sh up.sh re12.sh batch.sh play.sh fps_common.sh qte_common.sh qte_keys.sh runq.sh; do [ -f /tmp/$f ] && conv /tmp/$f > $T/$f; done
 sed -i "/^export DISPLAY/a export SM3_DIR=\"$G\" SM3_BG=$L/bg SM3_NIGHT=$L/night SM3_REC=$L/rec SM3_HEROIC=$L/heroic.json SM3_GAMEFILES=$L/gamefiles.sh SM3_SAVE=\"$L/prefix/$DOC/main_save_data\"" $T/bgm.sh
-for f in /tmp/bg[0-9]* /tmp/qte_sheet.py; do ln -sfn $f $T/$(basename $f); done
+for f in /tmp/bg[0-9]* /tmp/qte_sheet.py /tmp/put_test_save.py /tmp/saves_* /tmp/go_story.sh; do [ -e $f ] || continue; ln -sfn $f $T/$(basename $f); done
 cp /tmp/bg19/client/*.* $L/night/; cp $E/stage/t7_C/sm3hook.ini "$G/sm3hook.ini"
 # clean = the files of the original install; the list is written once, when the slot is new
 [ -f $L/clean_packs.txt ] || { ls "$G/packs" | sort | diff - <(sort "$W/SM3-backup/packs_original.list") || { echo "the packs are not the original ones"; exit 1; }; LC_ALL=C.UTF-8 ls "$G/packs" > $L/clean_packs.txt; }
