@@ -3,12 +3,13 @@
 """The mission without the game: byte code of the main object (T1 listing) in a small interpreter with cooperative threads, 0.1 s per frame.
 The constructor runs from its first line to terminate_script, then the destructor. Hero, enemies, statues, doors are stand-ins, so this proves the
 logic of the script, not the engine. Interpreter and World: br2-br6-x360/tools/br_flow.py (copied, cut down).
-usage: br9_flow.py LISTING.sxa [--mutate]"""
+usage: br9_flow.py LISTING.sxa [--mutate]
+25.12.2026: also knows the script with the scene BR9_BAILBNDS (t10-factory/build/br9_scene.py): stage 7 is a cut scene of 38 s, hero and enemies are suspended meanwhile."""
 import json, math, os, re, sys
 sys.dont_write_bytecode = True
 H = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, H + '/../../pt6-x360/tools')
 import pt6_stack as K
-M = '_bank_robbery_9_final'; par = json.load(open(H + '/../data/br9_params.json')); SRC_ = sys.argv[1]; SCENE = 'BR9_BailBnds' in open(SRC_).read()
+M = '_bank_robbery_9_final'; par = json.load(open(H + '/../data/br9_params.json')); SRC_ = sys.argv[1]; CUT = 'create_cut_scene' in open(SRC_).read(); SCENE = CUT or 'BR9_BailBnds' in open(SRC_).read(); K.SIZE.setdefault('cut_scene', 4)
 SL = json.load(open(SRC_ + '.slots.json')); NAT = K.Natives(); DTOR = '#8761cf1f'; TITLE = 1283; WID = (4, 12); ORDER = [0, 4, 11, 15, 2, 6, 9, 13, 16, 18, 21, 23]
 DEAD, TOGGLE = 0x61e2ac73, 0x9f05ca73; NOPATH = 'nopath'
 STUB = {'initialize_hood_mission()', 'set_hood_functions()', 'get_neighborhood(vector3d)', 'hood_mission_success()', 'hood_mission_failure()', 'init_3d_mission_text_field_03()', 'breakdown_hood_mission()', 'set_team(entity,str)',
@@ -46,7 +47,7 @@ def load(src):
 
 class Ent:
     def __init__(self, kind, pos=(0, 0, 0)):
-        self.kind, self.pos, self.valid, self.alive, self.free, self.goal, self.speed, self.inv, self.hp, self.sw, self.beaten = kind, list(pos), True, True, True, None, 0, 0, 100.0, 0, 0
+        self.kind, self.pos, self.valid, self.alive, self.free, self.goal, self.speed, self.inv, self.hp, self.sw, self.beaten = kind, list(pos), True, True, True, None, 0, 0, 100.0, 0, 0; self.susp = self.hid = False
 
 
 class Obj:
@@ -103,6 +104,9 @@ class World:
         if f == 'hero()': return [w.hero]
         if f == 'is_valid()': return z(isinstance(a[0], Ent) and a[0].valid)
         if a and re.match(r'(is_alive|get_abs_position|set_rel_position|set_xz_facing|set_immobile|set_invulnerable|set_distance_clip|get_ifc_num|set_ifc_num|sound_event\(entity)', f): w.need(f, a[0])
+        if f in ('suspend()', 'unsuspend()'): w.need(f, a[0]); a[0].susp = f[0] == 's'; return []
+        if f == 'set_visible(num)': w.need(f, a[0]); a[0].hid = not a[1]; return []
+        if f == 'create_cut_scene(str)': assert a[0] == 'br9_bailbnds' and w.hero.susp; w.quarrel += 1; w.say('quarrel'); return [Obj('cut')]
         if f == 'is_alive()': return z(a[0].alive)
         if f == 'get_abs_position()': return list(a[0].pos)
         if f == 'set_rel_position(vector3d)': a[0].pos = list(a[1:]); return []
@@ -261,6 +265,12 @@ class World:
                     self.need(f, arg[0])
                     while self.player.notip: yield
                     for _ in range(2): yield
+                elif f == 'wait_play(cut_scene)':
+                    assert not self.black
+                    for _ in range(380):
+                        if any(e.valid and e.alive and not (e.hid and e.susp) for e in self.gang if e.born and self.gang.index(e) >= len(self.gang) - 4): raise Bad('an enemy of the office is seen in the scene')
+                        yield
+                    self.say('scene over'); s.append(0.0)
                 elif f == 'set_text_shown(num,num)': self.say('shown %s' % self.last)
                 else:
                     if f == 'set_text(num,num)': self.last = '/'.join('%g' % x for x in arg[2:-1])
@@ -301,7 +311,7 @@ class Player:
     def step(self, w, to, v=30.0):
         d = math.dist(w.hero.pos, to); k = 1 if d < v / 10 else v / 10 / d; w.hero.pos = [a + (b - a) * k for a, b in zip(w.hero.pos, to)]; return d < 2
     def fight(self, w):
-        foes = [e for e in w.gang if e.valid and e.alive and e.pos[1] > -20 and not e.beaten and (e.free or self.early)]
+        foes = [e for e in w.gang if e.valid and e.alive and e.pos[1] > -20 and not e.beaten and not e.susp and (e.free or self.early)]
         if self.runs and w.stage[-1] == 4 and w.t > self.ran + 5: self.ran = w.t; [setattr(e, 'pos', [519.0, 1.0, 919.0]) for e in foes if e.boss]
         if self.runs and w.stage[-1] == 4: foes = [e for e in foes if e.pos[0] < 486]
         if self.idle and w.stage[-1] == 4: foes = [e for e in foes if e.boss]
@@ -320,7 +330,7 @@ class Player:
         elif k == 'quiet': e.alive = False
         return True
     def __call__(self, w):
-        if w.black or not w.stage: return
+        if w.black or w.hero.susp or not w.stage: return
         n = w.stage[-1]
         if self.leaves == n and w.t > w.at('stage %d' % n) + 1: return self.step(w, [1957, 1, -2500])
         if n == 1: return self.step(w, par['burrow'] if not self.nobank else par['bank_door'])
@@ -351,6 +361,8 @@ def leftovers(w):
     if w.forced: x.append('region forced')
     if 845 < w.hero.pos[0] < 884 and 555 < w.hero.pos[2] < 585 and w.hero.alive: x.append('hero in the closed room')
     if w.held: x.append('hero held')
+    if w.hero.susp: x.append('hero suspended')
+    if w.end == 1 and any(e.valid and e.alive and (e.hid or e.susp) for e in w.gang): x.append('hidden enemies')
     ex = [e.kind for e in w.ents if e.valid and e.kind != 'thug']
     if ex: x.append('things %s' % sorted(set(ex)))
     return x
@@ -380,13 +392,13 @@ def fulls(F, out, quick=False):
             ('no enemy could be made', dict(nobody=True)), ('statues, smoke, bondsman could not be made', dict(noent=True)), ('the doors of the bank stay shut', dict(nobank=True)), ('the hideout is never reported as loaded', dict(nohide=True)), ('only hits the boss', dict(idle=True)),
             ('boss beaten with one blow', dict(once=True)), ('boss gets out into the street', dict(careful=True, runs=True)), ('attacks during the quarrel', dict(early=True)), ('webs from afar during the quarrel', dict(early=True, far=True)), ('pack city_pedmale never comes', dict(nopack='city_pedmale'))]
     for name, kw in ways:
-        w = play(F, Player(**kw)); x = leftovers(w); want = [0, 1, 2, 3, 4, 5, 6, 7, 8]
-        ok = w.end == 1 and w.did('WIN') and not x and w.stage == want and w.rate == 9 and w.gv[44] == 2 and w.score == (2.0, 2.0) and len(w.statues) == 24 and w.peak <= 9 and (not kw.get('early') or w.at('stage 8') - w.at('stage 7') < 5) and math.dist(w.hero.pos, par['exit']['pos']) < 1
+        w = play(F, Player(**kw)); x = leftovers(w); want = [n for n in range(9) if n != 7 or not CUT]
+        ok = w.end == 1 and w.did('WIN') and not x and w.stage == want and w.quarrel <= 1 and w.rate == 9 and w.gv[44] == 2 and w.score == (2.0, 2.0) and len(w.statues) == 24 and w.peak <= 9 and (CUT or not kw.get('early') or w.at('stage 8') - w.at('stage 7') < 5) and math.dist(w.hero.pos, par['exit']['pos']) < 1
         out(name, ok, 'stages %s, end %s at %.0f s, enemies %d (at once %d), statues %d, score %s, left over %s' % (' '.join(map(str, w.stage)), w.end, w.t, len(w.gang), w.peak, len(w.statues), w.score, x))
         if name == 'plain':
             win = [y[7:] for _, y in w.log if y.startswith('window')]; txt = [y[6:] for _, y in w.log if y.startswith('shown')]; out('  windows and texts', win == ['1283/1284', '1283/1287'] and txt == ['1285', '1286'], '%s %s' % (win, txt))
             v = [y[6:] for _, y in w.log if y.startswith('voice')]; out('  voices, every line of the bank once', len(v) == len(set(v)) == 9, ' '.join(v)); out('  12 statues turned, 19 enemies in all', len(w.gang) == 19 and w.smoke == 13, '%d enemies, smoke %d' % (len(w.gang), w.smoke))
-            out('  quarrel', w.quarrel == SCENE, 'sound started %d times, stage 7 for %.1f s' % (w.quarrel, w.at('stage 8') - w.at('stage 7')))
+            out('  quarrel', w.quarrel == SCENE, 'sound started %d times, stage 7 for %.1f s' % (w.quarrel, w.at('scene over') - w.at('quarrel') if CUT else w.at('stage 8') - w.at('stage 7')))
     for kw in [dict(careful=True), dict(idle=True)][:1 if quick else 2]:
         base = play(F, Player(**kw)); stop = base.at('gv44 = 2')
         marks = [t for t, x in base.log if x.startswith(('stage', 'window', 'malor', 'vanish', 'quarrel'))]; grid = sorted({round(x, 1) for t in sorted(set(marks)) for x in (t + .1, t + .6)} | {round(stop * i / 24, 1) for i in range(1, 24)}); grid = grid[::4] if quick else grid
@@ -396,7 +408,7 @@ def fulls(F, out, quick=False):
                 if t >= stop - .15: continue
                 w = World(F, Player(**kw, **k2)); old = w.physics
                 def phys(w=w, t=t, old=old):
-                    if w.killed_at is None and w.t >= t and any(r[1] == DEAD and r[0] is w.hero for r in w.sig): st.add(w.stage[-1] if w.stage else -1); w.die()
+                    if w.killed_at is None and w.t >= t and not w.hero.susp and any(r[1] == DEAD and r[0] is w.hero for r in w.sig): st.add(w.stage[-1] if w.stage else -1); w.die()
                     old()
                 w.physics = phys; w.go(); n += 1; x = dtor(w) if w.end is not None else ['no end']
                 if w.did('WIN') or not w.did('FAIL') or x: bad.append((t, x))
