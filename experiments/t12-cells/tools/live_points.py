@@ -9,10 +9,11 @@ MANHOLES = [
     ('B12', 9999, (1828.0, 1.2, -418.0), (1846.0, -207.7, -400.0), (1834.0, 1.2, -410.0), (1846.0, -207.9, -388.0)),
 ]
 PAIRS = [m[:4] for m in MANHOLES]
+# flags: 0x04000000 of the tutorials is left out: with it the manager stays in status 6/7 until the hero is 200 m away, and no event comes near the manhole
 NUM = {'P17': (76, 83), 'D05': (77, 84), 'B12': (78, 85)}
 HEADERS = [h for n, _, _, _, si, wi in MANHOLES for h in (
-    {'instance': 'SEWER_MANHOLE_%s_DOWN' % n, 'pack': 'SEWER_MANHOLE', 'number': NUM[n][0], 'position': list(si), 'caption': 489, 'title': 489, 'type': 9, 'prereq': [], 'flags': '0x04000088'},
-    {'instance': 'SEWER_MANHOLE_%s_UP' % n, 'pack': 'SEWER_MANHOLE', 'number': NUM[n][1], 'position': list(wi), 'caption': 494, 'title': 494, 'type': 9, 'prereq': [], 'flags': '0x04000088'})]
+    {'instance': 'SEWER_MANHOLE_%s_DOWN' % n, 'pack': 'SEWER_MANHOLE', 'number': NUM[n][0], 'position': list(si), 'caption': 489, 'title': 489, 'type': 9, 'prereq': [], 'flags': '0x00000088'},
+    {'instance': 'SEWER_MANHOLE_%s_UP' % n, 'pack': 'SEWER_MANHOLE', 'number': NUM[n][1], 'position': list(wi), 'caption': 494, 'title': 494, 'type': 9, 'prereq': [], 'flags': '0x00000088'})]
 A, B, C = 'shsw01_sewer_lizards', 'shsw02_sewer_gang_attack', 'shsw03_sewer_ambush'
 # instance, class = script = pack, place, random number, least and greatest distance to the hero
 # (the point of every instance is RAISE = 150 m above the place, live_scripts.place lowers it. The game measures the distance in space: LO..HI = up to

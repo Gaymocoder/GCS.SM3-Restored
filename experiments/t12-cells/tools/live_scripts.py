@@ -105,12 +105,13 @@ def manhole(wall, pairs):
             if i + 1 < len(pairs): s += '@%s%d:\n' % (k, i + 1)
         side[k] = s
     g = (f.split('\n')[0] + '\n   +WF\n    WF\n    WF\n   +BSL            global::hero()\n   +BSL            entity::get_abs_position()\n   +BSL            vector3d::y()\n    GT_K           -10.0\n    BF             @up\n'
-         + side['down'] + '@up:\n' + side['up'] + '@end:\n   +PSH_NUM        1.0\n   +BSL            global::terminate_script(num)\n    RETS           -4\n')
+         + side['down'] + '@up:\n' + side['up'] + '@end:\n   +BSL            global::abandon_script()\n    RETS           -4\n')      # abandon = quiet end: no victory, no count, the icon stays
     # the order of calls is that of the X360 missions whose teleport works in the game (pt7_go_to_start, vo6_start)
     go = ('.func new manhole_go(vector3d) parms=12 flags=0x9\n   +BSL            global::is_blackscreen()\n    LNT\n    BF             @dark\n   +PSH_NUM        0.1\n   +BSL            global::blackscreen_on(num)\n   +PSH_NUM        0.3\n   +BSL            global::delay(num)\n@dark:\n   +PSH.12         sp(-12)\n    PSH_NUM        0.0\n   +BSL            global::malor(vector3d,num)\n'
           '   +WF\n   +BSL            global::wait_for_streamer_to_reach_equilibrium()\n   +WF\n   +BSL            global::hero()\n    PSH.12         sp(-16)\n   +BSL            entity::set_rel_position(vector3d)\n'
           '   +WF\n   +PSH_NUM        1.0\n   +BSL            global::blackscreen_off(num)\n   +PSH_NUM        1.5\n   +BSL            global::delay(num)\n    RETS           -12\n')
-    t = one(wall, f, g); m = re.search(r'^\.object %s .*?(?=^\.object |^\.instance )' % n, t, re.M | re.S); t = t[:m.end()].rstrip('\n') + '\n' + go + '\n' + t[m.end():]
+    # The template asks the district of the mission for its parameters before main runs. The manhole has none: 0x55C030 then sets the end bit and stops the script for ever (live_launch.py)
+    t = one(one(wall, f, g), '    PSH_IM         pair(-4, 0)\n   +BSL            global::setup_mission_instance_parameters(mission_district_instance_base)\n', ''); m = re.search(r'^\.object %s .*?(?=^\.object |^\.instance )' % n, t, re.M | re.S); t = t[:m.end()].rstrip('\n') + '\n' + go + '\n' + t[m.end():]
     return rename(t, 'wallsprinting_tutorial', 'sewer_manhole')
 
 

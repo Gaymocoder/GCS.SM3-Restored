@@ -43,6 +43,7 @@ class Run:
         elif f == 'entity::set_rel_position(vector3d)': v = p(4); assert v[0] == 'HERO'; s.hero = v[1:]; s.log.append(('set', tuple(v[1:])))
         elif f == 'vector3d::operator_plus(vector3d)': v = p(6); k += [a + b for a, b in zip(v[:3], v[3:])]
         elif f == 'global::is_blackscreen()': k.append(s.black)
+        elif f == 'global::abandon_script()': raise End(('abandon',))
         elif f == 'global::terminate_script(num)': raise End(('end', p(1)[0]))
         elif f in ('global::blackscreen_on(num)', 'global::blackscreen_off(num)', 'global::delay(num)', 'global::add_to_console(str)'): s.log.append((f[8:f.index('(')], p(1)[0]))
         elif f == 'global::wait_for_streamer_to_reach_equilibrium()': s.log.append(('stream',))
@@ -92,11 +93,11 @@ def main():
     tmp = D + '/work'; T = {}; near = lambda a, b: max(abs(x - y) for x, y in zip(a, b)) < .01
     for p in ('SHSW01_SEWER_LIZARDS', 'SHSW02_SEWER_GANG_ATTACK', 'SHSW03_SEWER_AMBUSH', 'SEWER_MANHOLE'):
         T[p] = dis(tmp, p, p.lower()); b = B.rd('%s/%s.PCPACK' % (D, p)); own = [t for h, t, o, s in B.recs(b) if h == B.sh(p)]; case('pack ' + p, sorted(own) == [13, 54] and '.global _%s' % p.lower() in T[p], '%d B' % len(b))
-    F = funcs(T['SEWER_MANHOLE']); M = '_sewer_manhole::_sewer_manhole(num)'
+    case('manhole asks no district for parameters', 'setup_mission_instance_parameters' not in T['SEWER_MANHOLE'] and 'so=param_wrapper' in T['SEWER_MANHOLE']); F = funcs(T['SEWER_MANHOLE']); M = '_sewer_manhole::_sewer_manhole(num)'
     for n, _, st, sw, si, wi in MANHOLES:
         for start, want, black in ((si, sw, 0.0), (wi, st, 0.0), (si, sw, 1.0), (wi, st, 1.0)):
             r = Run(F, M, start); r.black = black; e = r.go(M, [0.0]); L = [x[0] for x in r.log if x[0] != 'call']; k = math.dist(r.hero, wi if want is sw else si)
-            case('manhole %s from %s' % (n, 'street' if want is sw else 'sewer'), e == ('end', 1.0) and near(r.hero, want) and L == ([] if black else ['blackscreen_on', 'delay']) + ['malor', 'stream', 'set', 'blackscreen_off', 'delay'] and 6 < k < 20, '%.1f m from the way back' % k)
+            case('manhole %s from %s' % (n, 'street' if want is sw else 'sewer'), e == ('abandon',) and near(r.hero, want) and L == ([] if black else ['blackscreen_on', 'delay']) + ['malor', 'stream', 'set', 'blackscreen_off', 'delay'] and 6 < k < 20, '%.1f m from the way back' % k)
     F = funcs(T['SHSW03_SEWER_AMBUSH']); M = '_shsw03_sewer_ambush::_shsw03_sewer_ambush(num)'; stop = ('set_entities()',); t0, t1 = S.TRIG
     def walk(path):
         q = list(path)
