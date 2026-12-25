@@ -45,7 +45,7 @@ def names_in(pack_path):
 
 def build(variant, pack, text, script=None, note=True):
     """assemble, put into the pack, check; writes build/<variant>/{PACK.PCPACK, amalga.toc} and the listing diff"""
-    script = script or pack; out = '%s/build/%s' % (ME, variant); w = ME + '/work/' + variant; os.makedirs(out, exist_ok=True); os.makedirs(w, exist_ok=True)
+    script = script or pack; out = '%s/%s/%s' % (ME, os.environ.get('SM3_OUT', 'build'), variant); w = ME + '/work/' + variant; os.makedirs(out, exist_ok=True); os.makedirs(w, exist_ok=True)
     a, sx, pk = w + '/%s.sxa' % pack, w + '/%s.sx' % pack, out + '/%s.PCPACK' % pack
     toc0 = out + '/amalga.toc' if os.path.exists(out + '/amalga.toc') and any(f.endswith('.PCPACK') and f != pack + '.PCPACK' for f in os.listdir(out)) else SET27 + '/amalga.toc'
     open(a, 'w').write(text); tool('asm', a, '-o', sx); tool('put', source(pack), script, sx, pk + '.new', '--toc', toc0, w + '/amalga.toc'); os.replace(pk + '.new', pk); shutil.copyfile(w + '/amalga.toc', out + '/amalga.toc')

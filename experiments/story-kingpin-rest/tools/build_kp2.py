@@ -137,6 +137,8 @@ def md2_army():
     if D[120].is_valid(): destroy_entity(D[120])
     WF(); WF(); WF()
     if is_pack_pushed("story_kingpin_2_stg4", 3): pop_pack("story_kingpin_2_stg4")
+    push_pack("story_kingpin_2_stg2_dummy")          # amalga.toc names it the parent of both packs below; without it the end of the read crashes at 0x7C7274
+    while not is_pack_ready("story_kingpin_2_stg2_dummy", 3): WF()
     push_pack("story_kingpin_2_stg2_punk")
     while not is_pack_ready("story_kingpin_2_stg2_punk", 3): WF()
     md2_army_wave(0)
@@ -148,6 +150,7 @@ def md2_army():
     M("hero_health", "give_hero_health(num,num)", D[236], hero().get_ifc_num("MAX_HIT_POINTS"), 1)
     md2_army_wave(2)
     pop_pack("story_kingpin_2_stg2")
+    pop_pack("story_kingpin_2_stg2_dummy")
     set_mission_objective_complete(5)
     delay(1.0)
     unregister_mission_objective(5)

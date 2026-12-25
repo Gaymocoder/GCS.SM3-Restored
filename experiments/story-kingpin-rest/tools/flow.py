@@ -2,7 +2,7 @@
 """The missions without the game: the listing of a build runs in a small interpreter, the engine is a set of stand-ins.    flow.py [DIR_OF_LISTINGS]
 Without an argument: the built variants (work/<variant>/PACK.sxa).  With one: PACK.sxa files of that folder; the builds of the first delivery are in
 work/old and must fail in every finding.  Proves the course of the scripts (nobody can be locked in a wait), not the behaviour of the engine."""
-import json, os, re, sys, traceback
+import json, os, re, struct, sys, traceback
 sys.dont_write_bytecode = True
 import kit
 from chuck import NAT, K, SIZE
@@ -24,9 +24,13 @@ NONE = Ent('nothing'); NONE.valid = False
 class Hang(Exception): pass
 
 
+TOC = kit.toc_patch.TOC(open(kit.SET27 + '/amalga.toc', 'rb').read()); NAME = {struct.unpack_from('<I', e[0])[0]: e[1].upper() for e in TOC.entries}
+PARENT = {e[1].upper(): NAME[e[2][0]] for e in TOC.entries if e[2] and e[2][0] in NAME}      # parent packs: they must be in before the child is read
+
+
 class World:
     def __init__(w, pack, obj, stub=()):
-        w.obj, w.D, w.t, w.th, w.log, w.gv, w.idx = obj, {}, 0.0, [], [], {}, 0; w.stub, w.ents, w.byid, w.pad = set(stub), [], {}, Ent('pad'); w.trackers = set(); w.dead_use = []
+        w.pack = pack; w.obj, w.D, w.t, w.th, w.log, w.gv, w.idx = obj, {}, 0.0, [], [], {}, 0; w.stub, w.ents, w.byid, w.pad = set(stub), [], {}, Ent('pad'); w.trackers = set(); w.dead_use = []
         w.hero = Ent('hero', hp=1000.0); w.F = {}; cur = None; own = None; w.killed = []
         p = '%s/%s.sxa' % (OLD, pack) if OLD else '%s/work/%s/%s.sxa' % (kit.ME, VAR[pack], pack)
         for l in open(p):
@@ -150,7 +154,11 @@ class World:
         if f == 'unsuspend': a[0].susp -= 1; return []
         if f == 'get_time_inc': return [DT]
         if f == 'is_pack_ready': return [1.0]
-        if f in ('push_pack', 'pop_pack'): w.say(f, a[0]); return []
+        if f in ('push_pack', 'pop_pack'):
+            w.say(f, a[0]); n = a[0].upper(); up = w.__dict__.setdefault('up', set())
+            if f == 'pop_pack': up.discard(n); return []
+            if PARENT.get(n, 'MEGACITY') not in up | {w.pack, 'MEGACITY'}: raise Hang('%s is pushed without its parent %s: the game crashes at 0x7C7274' % (n, PARENT[n]))
+            up.add(n); return []
         if f == 'create_entity_tracker': n = 'tracker%d' % len(w.log); w.trackers.add(n); w.say(n, a[0]); return [n]
         if f == 'destroy_entity_tracker': w.trackers.discard(a[0]); return []
         if f == 'lock_door': a[0].locked = a[1]; w.say('door', a[0], a[1]); return []
