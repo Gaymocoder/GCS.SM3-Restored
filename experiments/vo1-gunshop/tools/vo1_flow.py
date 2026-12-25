@@ -96,6 +96,12 @@ def suite():
     global bad
     bad = 0
     w = World(); w.go(5); case('start: at the start point, marker on the door, name of the shop', [('pos %s' % w.hero.pos, D(w.hero.pos, P['start']['pos']) < .1), ('text %s' % w.names(), texts(w) == [1141]), ('screen', not w.black), ('mark %s' % marks(w), marks(w) == ['door']), ('nothing made', not w.thugs and not w.items)])
+    # from the icon the mission manager has made the screen black already: the script has to open it (the wait for the street ends after 20 s at the latest)
+    for jam in (False, True):
+        q = World(); q.black = True; q.jam = jam; t = None
+        for _ in range(300):
+            q.go(.1); t = q.t if t is None and not q.black else t
+        case('start from the icon with a black screen%s: open after %s s' % (', the streamer never settles' if jam else '', t and round(t, 1)), [('opened', t is not None and t < 25), ('stays open', not q.black), ('running', q.gv[44] == 1), ('name of the shop', texts(q) == [1141])])
     w.walk(*OUTER); w.go(3); case('door: in the room, owner and officer, marker on the owner', [('in %s' % w.hero.pos, D(w.hero.pos, MIN) < .1), ('two', [x.kind for x in w.owners] == ['owner', 'officer']), ('mark %s' % marks(w), marks(w) == ['owner']), ('they look at the hero %s' % [x.look for x in w.owners], all(x.look and x.look[0] < 0 for x in w.owners))])
     w.walk(*COUNTER); w.go(24); case('talk: three lines in order, then the goal; no guns while he is inside', [('text %s' % texts(w), texts(w) == [1141] + TXT['talk'] + [1348]), ('nothing made', not w.items and not w.thugs), ('no mark %s' % marks(w), not marks(w)), ('they follow the hero %s' % [x.look for x in w.owners], all(looks(x, w.hero.pos) for x in w.owners))])
     out(w); w.go(3); case('street: 3 guns, 9 punks, meter, count 0 of 5', [('out %s' % w.hero.pos, D(w.hero.pos, OUTP) < .1), ('room let go', not w.forced), ('guns', len(w.items) == 3), ('punks', len(w.thugs) == 9), ('meter', w.meter == 1), ('registered %d' % len(w.fm[16]), len(w.fm[16]) == 6), ('count %s' % NUM(w), NUM(w) == [(1349, 0, 5)])])
@@ -154,7 +160,7 @@ if __name__ == '__main__':
     if '--mutate' in argv:          # does the suite see a broken script? each change must fail at least one case
         verbose = False; seen = 0
         MUT = [('vo1_got(num)', 'PSH sdr(%s, 308)' % M, 'PSH_NUM 0.0'), ('vo1_world()', 'BSR sfr(%s, place_stolen_guns())' % M, None), ('vo1_return()', 'BSR sfr(find_meter, deactivate_find_meter())', 'POP'), ('vo1_clean()', 'BSR sfr(%s, vo1_mark_off())' % M, None),
-               ('vo1_talk()', 'BSR sfr(%s, say_talk())' % M, None), ('abandonment_check()', 'PSH_NUM 3.0', 'PSH_NUM 1.0'), ('vo1_goal_off()', 'BSL global::destroy_3d_widget(widget_3d)', 'POP'), ('vo1_leave()', 'BSL global::unforce_region(uint)', 'POP'), ('vo1_faces()', 'BSL entity::set_xz_facing(vector3d)', 'SPA -16')]
+               ('vo1_talk()', 'BSR sfr(%s, say_talk())' % M, None), ('abandonment_check()', 'PSH_NUM 3.0', 'PSH_NUM 1.0'), ('vo1_goal_off()', 'BSL global::destroy_3d_widget(widget_3d)', 'POP'), ('vo1_leave()', 'BSL global::unforce_region(uint)', 'POP'), ('%s(num)' % M, 'BSL global::blackscreen_off(num)', 'POP'), ('vo1_faces()', 'BSL entity::set_xz_facing(vector3d)', 'SPA -16')]
         for f, a, b_ in MUT:
             I, lab = F[(M, f)]; k = [i for i, l in enumerate(I) if l == a]; assert k, (f, a, I[:8]); k = k[-1:] if f == 'vo1_faces()' else k; keep = I[k[0]]; I[k[0]] = b_ or 'SPA0 0'
             try: r = suite()
