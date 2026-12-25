@@ -3861,9 +3861,13 @@ struct Chase
         int n_crumb = n_trail;
         if (least > 0)
         {
-            if (d < least + (v.on_ground ? 3 : 10))
+            // v19: he comes down the street at 40 m/s behind a car that does 12, and all he can brake with in the air is the stick: early enough
+            // for that. GUESS: 9 m/s2, as in onto()
+            const Vec3 u = hnorm(pos.x - h.x, pos.z - h.z);
+            const float gain = v.on_ground ? 0 : (g_mo.vel.x - vel.x) * u.x + (g_mo.vel.z - vel.z) * u.z;
+            if (d < least + (v.on_ground ? 3 : 10) + (gain > 0 ? gain * gain / 18 : 0))
                 wait = true;
-            else if (d > mid)
+            else if (d > mid && gain < 5)
                 wait = false;
             if (wait) // down to the ground, back if it comes nearer, else stand
             {
@@ -3872,8 +3876,13 @@ struct Chase
                     flying = v.on_ground ? false : flying;
                     walk->reset();
                 }
-                if (d < least + 2 || !v.on_ground)
+                const float comes = -vel.x * u.x - vel.z * u.z; // it has turned round and drives at him: not when it is there
+                if (d < least + 2 + (comes > 5 ? comes * 1.5f : 0) || (!v.on_ground && (d < mid || gain > 0)))
+                {
                     g_steer.go(v, hnorm(h.x - pos.x, h.z - pos.z), v.on_ground ? 1 : 0.8f, p);
+                    if (v.on_ground && comes > 5)
+                        p->lt = 255;
+                }
                 return RUN;
             }
             // to the place on its trail that lies so far behind it

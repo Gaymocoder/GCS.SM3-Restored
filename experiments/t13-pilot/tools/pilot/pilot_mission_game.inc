@@ -197,12 +197,35 @@ static bool read_switch(uint32_t h, Switch *s)
     s->ent = h;
     s->usable = (f & 0x20) && (f & 9) != 9 && !(f & 0x10);
     s->state = (int)ptr_at(w + 0x1C);
+    s->name = ptr_at(e + 8);
+    s->flags = f;
     if (!(s->r > 0.5f && s->r < 50))
         s->r = 2.5f;
     return true;
 }
+// For "look NAME": is there an entity of that name at all, what is it, where, and is it a switch?
+static int find_entities(uint32_t name, EntityInfo *out, int most)
+{
+    const uint32_t tbl = ptr_at(VA_HANDLES);
+    int n = 0;
+    if (!g_feat[F_ACTORS] || !name || !tbl || (tbl & 3) || !mem_ok(tbl, ENTITY_SLOTS * 8))
+        return 0;
+    for (uint32_t i = 0; i < ENTITY_SLOTS && n < most; ++i)
+    {
+        const uint32_t p = ptr_at(tbl + i * 8), id = p ? ptr_at(tbl + i * 8 + 4) : 0;
+        if (!id || (id & 0x3FFF) != i || ptr_at(p + 8) != name)
+            continue;
+        EntityInfo &e = out[n++];
+        e.ent = id;
+        e.vt = ptr_at(p);
+        e.pos_ok = entity_pos(id, &e.pos);
+        e.is_switch = g_hfeat[H_SWITCH] && read_switch(id, &e.sw);
+    }
+    return n;
+}
 static void read_switches(const View &v, Hud *h)
 {
+    g_find_entities = find_entities;
     static uint32_t known[32], part;
     const uint32_t tbl = ptr_at(VA_HANDLES), n = ENTITY_SLOTS / 8;
     if (!g_hfeat[H_SWITCH] || !g_feat[F_ACTORS] || !v.hero_ok || !tbl || (tbl & 3) || !mem_ok(tbl, ENTITY_SLOTS * 8))
@@ -376,7 +399,7 @@ static void read_cars(const View &v, const Hud &h)
             c.on = s.h, c.inside = s.inside;
         c.test = r8(0xDE30E9, &b) && b;
         c.type = (int)ptr_at(0xDE30F0);
-        if (c.test && c.type == 0 && !(rf(0xE87240 + 0x14, &c.amount) && rf(0xE87240 + 0x18, &c.full)))
+        if (c.test && !(rf(0xE87240 + 0x14, &c.amount) && rf(0xE87240 + 0x18, &c.full)))
             c.amount = c.full = 0;
         part = (part + 1) % 8;
         for (uint32_t i = part * n; i < (part + 1) * n; ++i)

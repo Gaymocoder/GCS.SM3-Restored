@@ -173,6 +173,18 @@ static void reader()
             look(); // the table is read in eight parts
         const Vec3 p = where(g_foe[4]);
         check(h.n_sw == 1 && h.sw[0].ent == g_foe[4].handle && h.sw[0].pos.x == p.x && h.sw[0].r == 2.5f && h.sw[0].state == 1 && h.sw[0].usable, "a switch is found");
+        {
+            pilot::EntityInfo en[3];
+            const uint32_t was = g32(g_foe[4].p + 8); // the men of the test have one name for all
+            w32(g_foe[4].p + 8, 0x51A7C4E5);
+            look();
+            const int m = pilot::g_find_entities && h.sw[0].name == 0x51A7C4E5 ? pilot::g_find_entities(0x51A7C4E5, en, 3) : -1;
+            bool same = false;
+            for (int i = 0; i < m; ++i)
+                same = same || (en[i].ent == h.sw[0].ent && en[i].is_switch && en[i].pos_ok && en[i].pos.x == p.x && en[i].sw.state == 1);
+            check(same && m == 1 && pilot::g_find_entities(0x12345678, en, 3) == 0, "the switch is found by its name, an unknown name is not");
+            w32(g_foe[4].p + 8, was);
+        }
         int same = 0;
         for (uint32_t fl = 0; fl < 64; ++fl)
         {

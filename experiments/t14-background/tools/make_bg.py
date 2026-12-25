@@ -14,7 +14,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 EXP = os.path.normpath(os.path.join(HERE, '..', '..'))
 T7, T13 = os.path.join(EXP, 't7-launch/tools/sm3hook'), os.path.join(EXP, 't13-pilot/tools/pilot')
 PARTS = [p for p in 'bcda' if p in os.environ.get('PARTS', 'abcd').lower()]
-VARIANT = 'd3d9-pilot-v6%s-bg17' % ''.join(sorted(PARTS))   # bg_run.py looks for it
+VARIANT = 'd3d9-pilot-v6%s-bg19' % ''.join(sorted(PARTS))   # bg_run.py looks for it
 FLAGS = ('-std=c++17 -O2 -Wall -Wextra -Wno-unused-function -Wno-unused-variable -fno-exceptions -fno-rtti -fno-builtin '
          '-fno-stack-protector -fno-threadsafe-statics -fno-strict-aliasing -ffreestanding -msse2 -mstackrealign -DSM3_PILOT -shared').split()
 LINK = '-nostdlib -lkernel32 -luser32 -Wl,--entry,DllMain@12 -Wl,--no-insert-timestamp -Wl,--kill-at -s'.split()
@@ -76,6 +76,10 @@ def pilot_sources(tmp):
     if len(PARTS) == 4:
         subprocess.run(['patch', '-p1', '-s', '--fuzz=0', '--no-backup-if-mismatch', '-i', os.path.join(T13, '../../patches/v12_leave.patch')], cwd=tmp, check=True)   # out of a house
         subprocess.run(['patch', '-p1', '-s', '--fuzz=0', '--no-backup-if-mismatch', '-i', os.path.join(T13, '../../patches/v15_break.patch')], cwd=tmp, check=True)   # what an enemy aims at
+        subprocess.run(['patch', '-p1', '-s', '--fuzz=0', '--no-backup-if-mismatch', '-i', os.path.join(T13, '../../patches/v16_unreach.patch')], cwd=tmp, check=True)   # a target he can not get at
+        subprocess.run(['patch', '-p1', '-s', '--fuzz=0', '--no-backup-if-mismatch', '-i', os.path.join(T13, '../../patches/v17_still.patch')], cwd=tmp, check=True)   # scenes the script holds itself
+        subprocess.run(['patch', '-p1', '-s', '--fuzz=0', '--no-backup-if-mismatch', '-i', os.path.join(T13, '../../patches/v18_below.patch')], cwd=tmp, check=True)   # an enemy under the ground
+        subprocess.run(['patch', '-p1', '-s', '--fuzz=0', '--no-backup-if-mismatch', '-i', os.path.join(T13, '../../patches/v19_door.patch')], cwd=tmp, check=True)   # doors of a script, a car that comes at him
     return dirs
 
 def sources(out, dirs):

@@ -57,4 +57,8 @@ EXTRA="DOOR=x" one "Sweet Poison 1, the same, only a blow opens the door" shop s
 EXTRA="PLAIN=1" one "Sweet Poison 1, the door looks like a wall to the ray" shop so1.txt "$N"
 # Sweet Poison 4: N05.PCPACK and N05I01..N05I04.PCPACK in one file. bg12 loses the skeleton in every run after 92..97 s (AIM=0 shows it).
 one "Sweet Poison 4, those who shoot at the skeleton first" museum museum.txt "$N"
+# Pretty Theft 8, bg15 in the game: the house of the thief is shut, the script puts him through its wall (M20.PCPACK, M20I04.PCPACK); in the
+# museum his own steps led him back over a flight of 725 m.
+one "Pretty Theft 8, out of the house and in again" lair pt8.txt "$N"
+one "Pretty Theft 8, his own steps end where he landed" landed museum.txt "$N"
 [ $BAD = 0 ] && echo "ALL OK" || { echo "SOMETHING FAILED"; exit 1; }

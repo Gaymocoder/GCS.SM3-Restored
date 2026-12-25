@@ -1,0 +1,588 @@
+--- a/experiments/t13-pilot/tools/pilot/pilot_combat.h
++++ b/experiments/t13-pilot/tools/pilot/pilot_combat.h
+@@ -1274,7 +1274,8 @@
+     for (int i = 0; i < v.n; ++i)
+     {
+         const Actor &a = v.a[i];
+-        if ((now && a.handle == now->handle) || !alive(a) || !fight_match(v, a) || !can_target(a) || banned(a.handle) || no_way(a.handle) || fabs_(a.pos.y - v.hero.pos.y) > g_s.max_dy)
++        if ((now && a.handle == now->handle) || !alive(a) || !fight_match(v, a) || !can_target(a) || banned(a.handle) || no_way(a.handle) || fabs_(a.pos.y - v.hero.pos.y) > g_s.max_dy ||
++            put_off(a.handle, v.ms))
+             continue;
+         const float c = cost(v, a);
+         if (c < bc)
+@@ -1285,6 +1286,63 @@
+     }
+     return best;
+ }
++// Something solid between him and a near enemy for 5 s, or 20 s near him without a scratch: somebody else first, this one again later.
++// true = he was put off. The rays are asked even while the walker has given up its routes ("trying straight" counts as a free sight there).
++static bool behind_wall(const View &v, const Actor &t, float d, float dy)
++{
++    Walls &q = g_walls;
++    const uint32_t dt = v.ms - q.last_ms < 200 ? v.ms - q.last_ms : 0;
++    q.last_ms = v.ms;
++    if (!g_s.nav || g_rays.broken || *host_ray_error() || !g_foot_ok)
++        return false;
++    Walled &w = *walled(t.handle, true);
++    if (t.hp < w.hp)
++        w.dark = w.idle = 0;
++    w.hp = t.hp;
++    if (v.ms - q.look_ms > 150)
++    {
++        q.look_ms = v.ms;
++        g_rays.new_frame(v);
++        const float h = v.hero.pos.y - g_foot, e = t.pos.y - g_foot;
++        q.see = g_rays.free(Vec3{v.hero.pos.x, h + CHEST, v.hero.pos.z}, Vec3{t.pos.x, e + CHEST, t.pos.z}) ||
++                g_rays.free(Vec3{v.hero.pos.x, h + 1.7f, v.hero.pos.z}, Vec3{t.pos.x, e + 1.7f, t.pos.z});
++    }
++    if (q.see)
++        w.dark = 0;
++    else if (d < 6 && dy < 3)
++        w.dark += dt;
++    if (d < 14 && !g_c.high && !guards(v))
++        w.idle += dt;
++    if (w.dark < 5000 && w.idle < 20000)
++        return false;
++    const Actor *other = 0;
++    for (int i = 0; i < v.n && !other; ++i)
++    {
++        const Actor &a = v.a[i];
++        if (a.handle != t.handle && alive(a) && fight_match(v, a) && can_target(a) && !banned(a.handle) && !no_way(a.handle) && !put_off(a.handle, v.ms))
++            other = &a;
++    }
++    Str s;
++    s.s("E ").u(v.ms).s(w.dark < 5000 ? " nothing hurts h=" : " a wall between him and h=").x(t.handle).s(" at ").v(t.pos);
++    if (w.dark >= 5000 || other)
++        ++w.n;
++    w.until = v.ms + (w.n < 4 ? 15000u * (uint32_t)w.n : 60000u);
++    w.dark = w.idle = 0;
++    if (other && !g_c.f_handle)
++    {
++        g_c.tgt = 0;
++        g_c.high = g_c.in_range = false;
++        g_c.nav.reset();
++        host_line(s.s(", another one first").b);
++        return true;
++    }
++    if (w.n && (!q.said_ms || v.ms - q.said_ms > 30000))
++    {
++        q.said_ms = stamp(v.ms);
++        host_line(s.s(", and there is nobody else; behind walls: ").i(behind_walls(v)).b);
++    }
++    return false;
++}
+ static void take(const View &v, const Actor &t)
+ {
+     g_c.tgt = t.handle;
+@@ -1524,6 +1582,8 @@
+         g_b.los_ms = v.ms;
+         g_b.los = g_rays.free(Vec3{v.hero.pos.x, v.hero.pos.y - g_foot + CHEST, v.hero.pos.z}, Vec3{t->pos.x, t->pos.y - g_foot + CHEST, t->pos.z});
+     }
++    if (behind_wall(v, *t, d, dy))
++        return;
+     const float reach = g_c.variant % 3 == 1 ? 2.0f : g_c.variant % 3 == 2 ? 1.2f : 4.3f; // less when the lunges fail here
+     const float lead = d / 8 > 0.5f ? 0.5f : d / 8;
+     const Vec3 aim = {t->pos.x + m.tvel.x * lead, t->pos.y, t->pos.z + m.tvel.z * lead};
+--- a/experiments/t13-pilot/tools/pilot/pilot_core.h
++++ b/experiments/t13-pilot/tools/pilot/pilot_core.h
+@@ -1312,6 +1312,53 @@
+             return true;
+     return false;
+ }
++// v14: enemies the blows do not get to. "Crime Spree 9" (25.12.2026): four stood behind the walls of the tunnels, pressed against them a metre
++// and a half from him, and he beat the wall for a minute. Such a one is put off for a while and the others come first. Kept over the
++// commands: "play" gives a new "fight" every now and then, and that one forgets whom the last one has skipped.
++struct Walled
++{
++    uint32_t handle, until;
++    int n, hp;              // n: how often he was put off since he was last hurt
++    uint32_t dark, idle;    // ms near him with something solid between; ms near him in which he lost nothing
++};
++struct Walls
++{
++    uint32_t last_ms, look_ms, said_ms;
++    bool see;
++    int n;
++    Walled w[12];
++};
++static Walls g_walls;
++static Walled *walled(uint32_t h, bool make)
++{
++    int old = 0;
++    for (int i = 0; i < g_walls.n; ++i)
++        if (g_walls.w[i].handle == h)
++            return &g_walls.w[i];
++        else if ((int32_t)(g_walls.w[old].until - g_walls.w[i].until) > 0)
++            old = i;
++    if (!make)
++        return 0;
++    if (g_walls.n < 12)
++        old = g_walls.n++;
++    g_walls.w[old] = Walled{h, 0, 0, 0, 0, 0};
++    return &g_walls.w[old];
++}
++static bool put_off(uint32_t h, uint32_t ms)
++{
++    const Walled *w = walled(h, false);
++    return w && w->n && (int32_t)(w->until - ms) > 0;
++}
++static int behind_walls(const View &v) // living enemies that were put off and not hurt since
++{
++    int n = 0;
++    for (int i = 0; i < v.n; ++i)
++    {
++        const Walled *w = alive(v.a[i]) && is_enemy(v, v.a[i]) ? walled(v.a[i].handle, false) : 0;
++        n += w && w->n;
++    }
++    return n;
++}
+ static const uint32_t AI_CARRIED = 0xE813F358; // state of a companion lying on the hero's shoulder
+ static const Actor *carried(const View &v)
+ {
+@@ -1726,7 +1773,7 @@
+                 unreached += b->reach;
+                 continue;
+             }
+-            float dy = fabs_(a.pos.y - v.hero.pos.y), c = hdist(v.hero.pos, a.pos) + 3 * dy;
++            float dy = fabs_(a.pos.y - v.hero.pos.y), c = hdist(v.hero.pos, a.pos) + 3 * dy + (put_off(a.handle, v.ms) ? 1000.0f : 0.0f);
+             if (dy > g_s.max_dy && !(t && g_c.high && t->handle == a.handle))
+             {
+                 c += no_way(a.handle) ? 1e6f : 0;
+@@ -1744,6 +1791,8 @@
+         }
+         if (matching)
+             g_c.clear_since = v.ms;
++        if (best && !t && bc >= 1000 && high && hc < 1000 && !no_way(high->handle)) // on this floor only those behind walls
++            best = 0;
+         if (best && best != t)
+         {
+             t = best;
+--- a/experiments/t13-pilot/tools/pilot/pilot_mission.h
++++ b/experiments/t13-pilot/tools/pilot/pilot_mission.h
+@@ -625,6 +625,15 @@
+         uint32_t ent, ms;
+     } been[8]; // places he has stood at with nobody in the arms picked up or put down since
+     int n_been;
++    struct
++    {
++        uint32_t ent;
++        int n;
++    } shy[8]; // goals he found no way to, and how often: another one first, see play_put_off()
++    int n_shy, aim_n; // aim_n: how often the present goal
++    uint32_t aim_h, aims[16];
++    int n_aims; // every goal there is now
++    Vec3 aim_at;
+     uint32_t leap_h; // whom he has jumped after
+     Vec3 out_at; // where play_leave() ended last, and when
+     uint32_t out_ms;
+@@ -903,6 +912,17 @@
+     RayHit h;
+     return g_rays.cast(Vec3{p.x, p.y + 2.2f, p.z}, Vec3{p.x, p.y + 60, p.z}, &h);
+ }
++static bool play_edge_of_roof(const Vec3 &h) // a tree, a porch: the open sky is a few steps away
++{
++    static const float C4[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
++    for (auto &c : C4)
++    {
++        const Vec3 b = {h.x + c[0] * 5, h.y, h.z + c[1] * 5};
++        if (g_rays.free(Vec3{h.x, h.y + 0.6f, h.z}, Vec3{b.x, b.y + 0.6f, b.z}) && !play_roofed(b))
++            return true;
++    }
++    return false;
++}
+ static bool play_under(const View &v, const Vec3 &to)
+ {
+     Play &p = g_play;
+@@ -978,7 +998,7 @@
+     if (g_play.alt && way > 25 && way < 200)
+         far_ = !far_;
+ #ifdef __GCS_PILOT_TRAVEL_H__
+-    if (to.y - v.hero.pos.y > 12 && !g_play.target_ms && !g_rays.broken && !*host_ray_error() && (!play_roofed(v.hero.pos) || under_bridge(v.hero.pos)))
++    if (to.y - v.hero.pos.y > 12 && !(g_play.target_ms && g_play.target_speed > 1) && !g_rays.broken && !*host_ray_error() && (!play_roofed(v.hero.pos) || under_bridge(v.hero.pos) || play_edge_of_roof(v.hero.pos)))
+         far_ = true; // v9: so high up nobody walks, however near it is on the map
+ #endif
+     g_play.child_to = to;
+@@ -1078,6 +1098,8 @@
+     s.s(", enemies ").i(foes_n);
+     if (foes_n)
+         s.s(" nearest ").f(near_d, 1).c('m');
++    if (const int w = behind_walls(v))
++        s.s(" (behind walls: ").i(w).c(')');
+     if (h.hint.shown)
+         s.s(", hint ").i(h.hint.id);
+     if (carried(v))
+@@ -1624,6 +1646,46 @@
+             return 1e6f - (float)(v.ms - p.been[i].ms) * 0.1f; // the one he was at last comes last
+     return 0;
+ }
++// Several goals at a time and no way to this one: the others first, then this one again, another way. The sapper trial (25.12.2026): he
++// tried for 72 s to get onto the roof, "gives up", and the three men in the street were never visited.
++static const int SHY_MAX = 3; // as many ways as play_wall() tries for a single goal
++static int play_shy(uint32_t ent)
++{
++    for (int i = 0; i < g_play.n_shy; ++i)
++        if (g_play.shy[i].ent == ent)
++            return g_play.shy[i].n;
++    return 0;
++}
++static bool play_put_off(const View &v)
++{
++    Play &p = g_play;
++    if (!p.aim_h || p.aim_n >= SHY_MAX)
++        return false;
++    bool other = false;
++    for (int i = 0; i < p.n_aims; ++i)
++        other = other || (p.aims[i] != p.aim_h && play_shy(p.aims[i]) < SHY_MAX);
++    if (!other)
++        return false;
++    int at = 0;
++    while (at < p.n_shy && p.shy[at].ent != p.aim_h)
++        ++at;
++    if (at == p.n_shy)
++    {
++        at = p.n_shy < 8 ? p.n_shy++ : 7;
++        p.shy[at].n = 0;
++    }
++    p.shy[at].ent = p.aim_h;
++    ++p.shy[at].n;
++    Str s;
++    host_line(s.s("E ").u(v.ms).s(" play: no way to h=").x(p.aim_h).s(" at ").v(p.aim_at).s(" for the ").i(p.shy[at].n).s(". time, the other goals first").b);
++    p.walls = 0;
++    p.hunt_who = 0;
++    p.aim_h = 0;
++    play_progress(v);
++    play_drop_child(v);
++    return true;
++}
++static const float ROOF_LAST = 60; // m, GUESS: with the clock running a goal on a roof counts as that much farther than one on his level
+ static const float LEAP_FROM = 35; // m, GUESS: a run of 3 s
+ // "Connors 2" (25.12.2026) lays its one marker on the nearest of the flasks that are left. He runs to the flask upstairs, half way the
+ // other one is nearer, the marker jumps over there, he turns round, it jumps back: 38 s to and fro. So a marker that comes back to a
+@@ -1726,6 +1788,13 @@
+     k->enemy_d = 1e9f;
+     const Actor *arms = carried(v), *marked = 0;
+     float place_d = 1e9f, person_d = 1e9f;
++    g_play.n_aims = 0;
++    const auto cost = [&](const Marker &m, float d) // how soon this goal: near ones first, on the ground before the roofs, the hopeless last
++    {
++        if (g_play.n_aims < 16 && (m.poi || by_handle(v, m.ent))) // the car of the sapper trial is on the radar all the time: no goal yet
++            g_play.aims[g_play.n_aims++] = m.ent;
++        return d + 1e5f * (float)play_shy(m.ent) + (h.timer_on && m.pos.y - v.hero.pos.y > 8 ? ROOF_LAST : 0) - (m.ent == g_play.aim_h ? 4.0f : 0.0f);
++    };
+     for (int i = 0; i < h.n_mark; ++i)
+     {
+         const Marker &m = h.mark[i];
+@@ -1744,20 +1813,29 @@
+             k->suspect = a;
+         else if (a && a != arms && !mere_thing(m, a))
+         {
+-            if (d < person_d && (a->hp > 0 || !a->has_dmg))
++            if (a->hp > 0 || !a->has_dmg)
+             {
+-                person_d = d;
+-                k->person = a;
++                const float c = cost(m, d);
++                if (c < person_d)
++                    person_d = c, k->person = a;
+             }
+         }
+         else if ((!a || mere_thing(m, a)) && m.kind == 2)
+             k->guard = !k->guard || d < dist3(k->guard->pos, v.hero.pos) ? &m : k->guard;
+-        else if (!a && m.icon != 2 && d + play_been(v, m) < place_d)
++        else if (!a && m.icon != 2)
+         {
+-            place_d = d + play_been(v, m);
+-            k->place = &m;
++            const float c = cost(m, d) + play_been(v, m);
++            if (c < place_d)
++                place_d = c, k->place = &m;
+         }
+     }
++    if (k->person && k->place && k->place->poi && play_shy(k->person->handle) > play_shy(k->place->ent))
++        k->person = 0;
++    if (k->person && k->place && play_shy(k->person->handle) < play_shy(k->place->ent))
++        k->place = 0;
++    g_play.aim_h = k->person ? k->person->handle : k->place ? k->place->ent : 0;
++    g_play.aim_n = play_shy(g_play.aim_h);
++    g_play.aim_at = k->person ? k->person->pos : k->place ? k->place->pos : Vec3{0, 0, 0};
+     if (k->suspect && k->person == k->suspect) // another marker says what he is
+         k->suspect = 0;
+     if (h.timer_on && k->place && !k->person && !arms) // a marker laid on somebody who lies there, against the clock ("Crime Spree 4")
+@@ -2000,12 +2078,14 @@
+         if (v.ms - p.child_ms < 1000)
+             return; // do not ask every frame
+         ++p.go_bad;
+-        play_go(v, to, r, p.go_bad % 3 == 1, p.go_bad % 3 == 2);
++        const int second = to.y - v.hero.pos.y > 8 ? 2 : 1; // up onto a roof: by air before "as far as the feet go"
++        play_go(v, to, r, p.go_bad % 3 == second, p.go_bad % 3 == 3 - second);
+         return;
+     }
+     if (moved >= 1.0f)
+         p.go_bad = 0;
+-    play_go(v, to, r);
++    const int way = dist3(to, p.aim_at) < 3 ? p.aim_n % 3 : 0; // back at one he had put off: not the same way again
++    play_go(v, to, r, way == 2, way == 1);
+     play_straight(v);
+ }
+ // On the way without a route (straight, blind, no rays yet) nothing looks at the floor. An edge counts as a wall, unless the
+@@ -2178,6 +2258,8 @@
+     p.wall_ms = p.wall_ms2 = p.way_ms = stamp(v.ms);
+     p.blind_ms = 0;
+     p.wall_pos = p.wall_pos2 = v.hero.pos;
++    if (!fight && p.child == 1 && p.act == ACT_GO && dist3(to, p.aim_at) < 3 && play_put_off(v))
++        return false;
+     if (p.walls > 2 && p.leaves && !p.leave_blind)
+     {
+         play_leave_blind(v);
+@@ -4783,7 +4865,7 @@
+             return play_child_tick(v, pad);
+         p.child = 0;
+     }
+-    if (p.bad > 2 && !p.assist && !(p.leaves && !p.leave_blind) && v.ms - p.last_ms > 25000 && (!p.child || p.ended)) // the target is there, every way to it has failed
++    if (p.bad > 2 && !p.assist && !(p.leaves && !p.leave_blind) && v.ms - p.last_ms > 25000 && (!p.child || p.ended) && !play_put_off(v)) // the target is there, every way to it has failed
+     {
+         Str s;
+         s.s("reason=no_way ").i(p.bad).s(" commands in a row did not get there and nothing else has changed for ").u((v.ms - p.last_ms) / 1000).s(" s, ");
+@@ -5150,7 +5232,7 @@
+         p.fight_until = v.ms + 2000;
+     }
+ 
+-    const Vec3 *goal = k.place ? &k.place->pos : k.person ? &k.person->pos : hint_go ? &hint_go->pos : h.dist_on ? &h.dist_to : 0;
++    const Vec3 *goal = k.place && (k.place->poi || !k.person) ? &k.place->pos : k.person ? &k.person->pos : hint_go ? &hint_go->pos : h.dist_on ? &h.dist_to : 0;
+     if (goal && play_leave(v, *goal, pad, &answer))
+         return answer;
+     if (!goal)
+@@ -5165,8 +5247,9 @@
+         const Mover *m = mover(a.handle);
+         if (play_fell(v, a.pos))
+             return play_back_up(v, a.pos, 1.4f, false, pad);
+-        // Against the clock, he stands on a roof, nobody is there to throw him down: up to him, he will not come down.
+-        const bool stands = dy > 8 && h.timer_on && !k.alive_n && (!m || (m->speed < 1 && fabs_(m->vy) < 1)) && play_floor(Vec3{a.pos.x, a.pos.y + 0.5f, a.pos.z}, 3, 0);
++        // Against the clock, he stands on a roof, nobody is there to throw him down: up to him, he will not come down. (Two centimetres to and fro
++        // from frame to frame are 1 m/s: that is still standing.)
++        const bool stands = dy > 8 && h.timer_on && !k.alive_n && (!m || (m->speed < 2 && fabs_(m->vy) < 2)) && play_floor(Vec3{a.pos.x, a.pos.y + 0.5f, a.pos.z}, 3, 0);
+         if (dy > 8 && !stands)
+         {
+             if (play_void(v, Vec3{a.pos.x, v.hero.pos.y, a.pos.z}))
+--- a/experiments/t13-pilot/tools/pilot/pilot_travel.h
++++ b/experiments/t13-pilot/tools/pilot/pilot_travel.h
+@@ -1082,6 +1082,7 @@
+         }
+         return roofs == 0;
+     }
++    static constexpr float SLIM = 25; // m on foot, GUESS: the wall ends less than 1.3 m beside him somewhere on the way up
+     // the walls beside an open place: how good is the best of them
+     void walls(const Vec3 &a, float way_, int c0)
+     {
+@@ -1115,7 +1116,21 @@
+                 const Vec3 e = {f.x - n.z * 2.5f * (float)s, f.y + 3, f.z + n.x * 2.5f * (float)s};
+                 edge += !g_rays.cast(e, Vec3{e.x - n.x * 1.6f, e.y, e.z - n.z * 1.6f}, &q);
+             }
+-            const float w = far_ + (tall ? 10 : fabs_(y_ - goal.y)) + (ledge ? 8 : 0) + (float)edge * 6;
++            // A pillar, or the corner of a pier: in the game he ran round it and in under the lintel three times (the sapper trial, 25.12.2026).
++            // So the wall is looked at beside him all the way up.
++            int slim = 0;
++            const float end = y_ < goal.y ? y_ : goal.y;
++            for (int s = -1; s <= 1; s += 2)
++                for (float z = f.y + 2.5f; z < end; z += 3.5f)
++                {
++                    const Vec3 e = {f.x - n.z * 1.3f * (float)s, z, f.z + n.x * 1.3f * (float)s};
++                    if (!g_rays.cast(e, Vec3{e.x - n.x * 1.6f, e.y, e.z - n.z * 1.6f}, &q) || fabs_(q.n.x * n.x + q.n.z * n.z) < 0.7f)
++                    {
++                        ++slim;
++                        break;
++                    }
++                }
++            const float w = far_ + (tall ? 10 : fabs_(y_ - goal.y)) + (ledge ? 8 : 0) + (float)edge * 6 + (float)slim * SLIM;
+             if (w < cost)
+             {
+                 cost = w;
+@@ -3405,7 +3420,10 @@
+         if (up && !stuck && wall_ok && !jump_ms)
+         {
+             climbing = true;
+-            g_steer.go(v, Vec3{-wall_n.x, 0, -wall_n.z}, 1, p, 20);
++            float aside = 0; // he drifts a metre or two on the way up: back to the line he has begun on
++            if (out && hdist(h, out_at) < 5)
++                aside = clampf((out_at.x - h.x) * -wall_n.z + (out_at.z - h.z) * wall_n.x, -1, 1) * 0.35f;
++            g_steer.go(v, hnorm(-wall_n.x - wall_n.z * aside, -wall_n.z + wall_n.x * aside), 1, p, 20);
+             p->lt = 255; // runs up the wall
+             g_cam.along(Vec3{-wall_n.x, 0, -wall_n.z}, 0.3f);
+             return Nav::MOVING;
+--- a/experiments/t13-pilot/tools/pilot/test/mission_travel_sim.cpp
++++ b/experiments/t13-pilot/tools/pilot/test/mission_travel_sim.cpp
+@@ -524,6 +524,163 @@
+     printf("up to the marker: %d of %d, %.0f s on average, %.0f at the worst\n", ok, seeds, sum / seeds, worst);
+     return ok != seeds;
+ }
++// mission_travel_sim men LEVEL.txt [seeds] [x y z]: the sapper trial on the real K18 (25.12.2026): four men with marks, one on a roof, 160 s.
++// 3 s beside one are his lock; the way to the car and back is taken off the clock, 8 m/s. SLIPROOF=1: nobody gets onto the roof, as in
++// the game. From x y z he begins somewhere else (the porch the pilot was caught in: 447.02 6.5 114.95).
++static double MEN_T, LEFT_T, LAST_T;
++static int MEN_N;
++static void men_each(Sim &q, double now)
++{
++    LEFT_T -= (now - LAST_T) / 1000;
++    LAST_T = now;
++    int near_ = -1, left = 0;
++    memset((void *)&g_hud, 0, sizeof(g_hud));
++    g_hud.ok = true;
++    g_hud.timer_on = g_hud.timer_run = true;
++    g_hud.timer = (float)LEFT_T;
++    g_hud.mark[g_hud.n_mark++] = Marker{0x59d9, true, false, true, Vec3{484.19f, 1.01f, 132.63f}, 1, 0, 0, 0};
++    if (getenv("SLIPROOF") && q.pos.y > 19)
++        q.pos = Vec3{447, 6, 119.5f}, q.vel = Vec3{0, 0, 0}, q.ground = false, F.state = 4;
++    for (int i = 0; i < (int)q.foes.size(); ++i) // the dead are taken out of the list
++        if (q.foes[(size_t)i].hp > 0)
++        {
++            Vec3 &m = q.foes[(size_t)i].pos;
++            static const float X_[4] = {435.6f, 458.48f, 446.69f, 424.55f};
++            m.x = X_[(q.foes[(size_t)i].handle - 0x5a13u) / 8] + 0.01f * sinf((float)now / 500); // nobody stands quite still: 110.74, 110.73 in the log
++            ++left;
++            g_hud.mark[g_hud.n_mark++] = Marker{q.foes[(size_t)i].handle, true, true, true, m, 1, 0, 0, 0};
++            if (hdist(m, q.pos) < 2.2f && fabs_(m.y - q.pos.y) < 2)
++                near_ = i;
++        }
++    if (near_ < 0)
++        MEN_T = now;
++    if (near_ >= 0 && now - MEN_T > 3000)
++    {
++        Foe &f = q.foes[(size_t)near_];
++        const float d = hdist(f.pos, Vec3{484.19f, 1.01f, 132.63f});
++        LEFT_T -= d / 8;
++        char s[100];
++        snprintf(s, sizeof(s), "    man %d done, clock %.0f s", near_, LEFT_T);
++        q.out.push_back(s);
++        f.hp = 0, f.pos.y = -150;
++        ++MEN_N;
++        q.pos = Vec3{484, 1.6f, 130}, q.vel = Vec3{0, 0, 0}, q.ground = false, F.state = 4;
++    }
++    if (!left)
++        q.status = 7;
++    if (dist3(q.pos, LAST) > 1.5f)
++        LAST = q.pos, STOOD = now;
++    LONGEST = fmax(LONGEST, now - STOOD);
++}
++static int men(int c, char **v)
++{
++    static Level level;
++    if (!level.load(v[2]))
++        return 2;
++    const int seeds = c > 3 ? atoi(v[3]) : 5, want = getenv("SLIPROOF") ? 3 : 4;
++    if (getenv("TREE")) // the crown of a tree over the place he begins at
++        level.box.push_back({{470, 8, 117.7f}, {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}, {2, 1, 2}, 0}), level.index();
++    int ok = 0;
++    double clock = 0, least = 1e9;
++    for (int seed = 1; seed <= seeds; ++seed)
++    {
++        static Sim s;
++        s = Sim();
++        s.level = &level;
++        W = &s;
++        static const Vec3 AT_[4] = {{435.6f, 1.5f, 74}, {458.48f, 1.5f, 74}, {446.69f, 25, 110.74f}, {424.55f, 1.5f, 67.82f}};
++        s.foes.resize(4);
++        for (int i = 0; i < 4; ++i)
++        {
++            s.foes[(size_t)i].handle = 0x5a13u + (uint32_t)i * 8;
++            s.foes[(size_t)i].team = name_hash("CIVILIAN");
++            s.foes[(size_t)i].hp = s.foes[(size_t)i].max_hp = 1;
++            s.foes[(size_t)i].pos = AT_[i];
++            s.foes[(size_t)i].passive = true;
++        }
++        city_start(s, seed);
++        s.foot = 1;
++        s.pos = LAST = c > 6 ? Vec3{(float)atof(v[4]), (float)atof(v[5]), (float)atof(v[6])} : Vec3{469.97f, 1.5f, 117.66f};
++        s.ground = false;
++        F.state = 4;
++        STOOD = LONGEST = MEN_T = LAST_T = 0, MEN_N = 0, LEFT_T = 160;
++        memset((void *)&g_play, 0, sizeof(g_play));
++        const std::string r = city_run(s, "play", nullptr, 400000, men_each);
++        const bool good = MEN_N == want && (want == 3 || LEFT_T > 0);
++        ok += good, clock += LEFT_T, least = fmin(least, LEFT_T);
++        if (getenv("SHOW") && atoi(getenv("SHOW")) == seed)
++            for (auto &l : s.out)
++                puts(l.c_str());
++        printf("   seed %d: %d men, clock %.0f s, longest stand %.1f s, %.150s\n", seed, MEN_N, LEFT_T, LONGEST / 1000, r.c_str());
++    }
++    printf("the men: %d of %d, clock %.0f s on average, %.0f at the worst\n", ok, seeds, clock / seeds, least);
++    return ok != seeds;
++}
++// mission_travel_sim walled LEVEL.txt [seeds]: "Crime Spree 9" (25.12.2026), the tunnels raised by 20 m. Four of the mission's guards stand
++// behind the walls, where the log saw them, two more in the hall. 1.5 s within 2.5 m of one with nothing between
++// and he is beaten. The two have to be.
++static int walled(const char *file, int seeds)
++{
++    static Level level;
++    if (!level.load(file))
++        return 2;
++    static const Vec3 AT_[6] = {{1715.68f, -35.9f, -125.35f}, {1718, -35.9f, -121}, {1701.3f, -35.9f, -106}, {1712.65f, -26, -111.8f}, {1703, -35.9f, -140}, {1713, -35.9f, -143}};
++    setenv("COMBAT", "1", 1);
++    int ok = 0;
++    double sum = 0, worst = 0;
++    for (int seed = 1; seed <= seeds; ++seed)
++    {
++        static Sim s;
++        s = Sim();
++        s.level = &level;
++        W = &s;
++        for (int i = 0; i < 6; ++i)
++        {
++            Foe f = lolita(0x10d00u + (uint32_t)i, AT_[i].x, AT_[i].y, AT_[i].z);
++            s.foes.push_back(f);
++        }
++        city_start(s, seed);
++        s.foot = 1;
++        s.pos = LAST = Vec3{1715.35f, -35.9f, -127};
++        s.ground = true;
++        STOOD = LONGEST = 0;
++        static double done;
++        done = 0;
++        memset((void *)&g_play, 0, sizeof(g_play));
++        const std::string r = city_run(s, "play", nullptr, 400000, [](Sim &q, double now) {
++            memset((void *)&g_hud, 0, sizeof(g_hud));
++            g_hud.ok = true;
++            int left = 0;
++            for (auto &f : q.foes)
++                if (f.hp > 0)
++                {
++                    g_hud.mark[g_hud.n_mark++] = Marker{f.handle, true, true, true, f.pos, 2, 0, 0, 0};
++                    Vec3 p, n;
++                    static double near_[6];
++                    double &w = near_[f.handle - 0x10d00];
++                    if (dist3(f.pos, q.pos) > 2.5f || q.level->ray(Vec3{q.pos.x, q.pos.y + 1.1f, q.pos.z}, Vec3{f.pos.x, f.pos.y + 1.1f, f.pos.z}, &p, &n))
++                        w = now;
++                    if (now - w > 1500) // a model of the fight, as in "snipers"
++                        f.hp = 0;
++                    left += f.handle >= 0x10d04;
++                }
++            if (!left && !done)
++                done = now;
++            if (dist3(q.pos, LAST) > 1.5f)
++                LAST = q.pos, STOOD = now;
++            LONGEST = fmax(LONGEST, now - STOOD);
++        });
++        ok += done > 0;
++        sum += done ? done / 1000 : 400;
++        worst = fmax(worst, done ? done / 1000 : 400);
++        if (getenv("SHOW") && atoi(getenv("SHOW")) == seed)
++            for (auto &l : s.out)
++                puts(l.c_str());
++        printf("   seed %d: the two of the hall %s at %.0f s, %.330s\n", seed, done ? "beaten" : "ALIVE", done ? done / 1000 : s.t / 1000, r.c_str());
++    }
++    printf("the reachable enemies: %d of %d, %.0f s on average, %.0f at the worst\n", ok, seeds, sum / seeds, worst);
++    return ok != seeds;
++}
+ // mission_travel_sim flasks LEVEL.txt [seeds] [first last]: "Connors 2", the hall (25.12.2026). The mission lays its one marker on the
+ // nearest flask that is left, so it jumps from one to the other while he runs; 20 s after every flask nothing is marked. As he takes
+ // one within 1.8 m, whichever is marked. LEVEL: MA4I06.PCPACK and R03.PCPACK of the variant.
+@@ -836,6 +993,10 @@
+         return museum(v[2], c > 3 ? atoi(v[3]) : 8);
+     if (c > 2 && !strcmp(v[1], "flasks"))
+         return flasks(v[2], c > 3 ? atoi(v[3]) : 5, c > 4);
++    if (c > 2 && !strcmp(v[1], "men"))
++        return men(c, v);
++    if (c > 2 && !strcmp(v[1], "walled"))
++        return walled(v[2], c > 3 ? atoi(v[3]) : 5);
+     if (c > 8 && !strcmp(v[1], "high"))
+         return high_play(c, v);
+     if (c > 2 && !strcmp(v[1], "metro"))

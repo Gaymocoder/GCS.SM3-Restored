@@ -18,7 +18,7 @@ sys.path.insert(0, HERE)
 import pilot
 
 FOLDER = os.path.join(HERE, '..', 'scenarios')
-VERBS = ('goto', 'fight', 'teleport', 'press', 'stick', 'rage', 'mission', 'play', 'hint', 'stop', 'slow', 'god', 'instakill', 'pause', 'resume', 'path',
+VERBS = ('goto', 'fight', 'teleport', 'press', 'stick', 'rage', 'mission', 'play', 'hint', 'stop', 'slow', 'god', 'instakill', 'pause', 'resume', 'look', 'path',
          'travel', 'follow', 'speed', 'seed')
 LIMIT = dict(pilot.TIMES, play=900, travel=180, follow=60)
 LOADING = 180  # seconds without a frame that are still taken for loading while the game is there

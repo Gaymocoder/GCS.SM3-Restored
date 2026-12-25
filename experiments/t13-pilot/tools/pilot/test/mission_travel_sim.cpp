@@ -682,6 +682,157 @@ static int shop(const char *file, int seeds, bool unseen)
     printf("out of the shop: %d of %d, %.0f s on average, %.0f at the worst\n", ok, seeds, ok ? sum / ok : 0, worst);
     return ok != seeds;
 }
+// mission_travel_sim lair LEVEL.txt [seeds]: "Pretty Theft 8" (25.12.2026). The house is shut, the script of the mission (pt8_door) puts him
+// through its wall when he stands before it, inside or outside; outside only after he has been away from there. The first goal is in the
+// street, the second one in the house again. LEVEL: M20.PCPACK and M20I04.PCPACK.
+static int LAIR;
+static double LAIR_AT, LAIR_T[2];
+static bool ARMED;
+static void lair_each(Sim &q, double now)
+{
+    static const Vec3 GOALS[2] = {{-760, 1, 450}, {-868, 1, 374.5f}};
+    const Vec3 &h = q.pos;
+    const bool x = h.x > -859.3f && h.x < -856.1f && h.y < 3, in = x && h.z > 378.7f && h.z < 380.2f, before = x && h.z >= 380.2f && h.z < 381.6f;
+    static int way;
+    if (!LAIR_AT && (in || (before && ARMED)))
+        LAIR_AT = now + 1, way = in;
+    if (LAIR_AT && now - LAIR_AT > 500)
+    {
+        q.pos = way ? Vec3{-857.7f, 1, 383} : Vec3{-857.81f, 1.01f, 377.435f};
+        ARMED = false, LAIR_AT = 0;
+    }
+    if (h.x < -863.7f || h.x > -851.7f || h.z > 387 || h.z < 370 || h.y > 7)
+        ARMED = true;
+    if (LAIR < 2 && dist3(h, GOALS[LAIR]) < 2.5f)
+    {
+        LAIR_T[LAIR++] = now;
+        if (LAIR == 2)
+            q.status = 7;
+    }
+    if (dist3(h, LAST) > 1.5f)
+        LAST = h, STOOD = now;
+    LONGEST = fmax(LONGEST, now - STOOD);
+    memset((void *)&g_hud, 0, sizeof(g_hud));
+    g_hud.ok = true;
+    g_hud.n_mark = 1;
+    g_hud.mark[0] = Marker{0x3500u + (uint32_t)LAIR, true, true, true, GOALS[LAIR ? 1 : 0], 1, 0, 0, 0};
+}
+static int lair(const char *file, int seeds)
+{
+    static Level level;
+    if (!level.load(file))
+        return 2;
+    int ok = 0;
+    double sum = 0, worst = 0;
+    for (int seed = 1; seed <= seeds; ++seed)
+    {
+        static Sim s;
+        s = Sim();
+        s.level = &level;
+        W = &s;
+        s.floor_y = -200;
+        s.void_x = 1e9f;
+        city_start(s, seed);
+        s.foot = 1;
+        s.pos = LAST = Vec3{-859 + (float)(seed % 3), 1.3f, 377};
+        s.ground = false;
+        F.state = 4;
+        DRIVES = false;
+        LAIR = 0, LAIR_AT = 0, ARMED = false;
+        STOOD = LONGEST = LAIR_T[0] = LAIR_T[1] = 0;
+        memset((void *)&g_play, 0, sizeof(g_play));
+        memset((void *)&g_steps, 0, sizeof(g_steps));
+        for (int i = 0; i < 30; ++i)
+            lair_each(s, 0), city_frame(s, nullptr);
+        const std::string r = city_run(s, "play", nullptr, 240000, lair_each);
+        const bool good = r.find("play done honest=1") == 0;
+        const double t = LAIR_T[1] / 1000;
+        ok += good, sum += good ? t : 0, worst = fmax(worst, good ? t : 0);
+        if (getenv("SHOW") && atoi(getenv("SHOW")) == seed)
+            for (auto &l : s.out)
+                puts(l.c_str());
+        printf("   seed %d: %s, in the street at %.0f s, in the house at %.0f s, longest stand %.1f s, at %.1f %.1f %.1f, %.110s\n", seed, good ? "good" : "FAILED", LAIR_T[0] / 1000, t, LONGEST / 1000, s.pos.x, s.pos.y, s.pos.z, r.c_str());
+        fflush(stdout);
+    }
+    printf("out of the lair and in again: %d of %d, %.0f s on average, %.0f at the worst\n", ok, seeds, ok ? sum / ok : 0, worst);
+    return ok != seeds;
+}
+// mission_travel_sim landed LEVEL.txt [seeds]: the other half of it. He came to the museum through the air, 725 m, walked in, and the goal is
+// where he came from. bg17 stood 39 s at the doors: "back by his own steps" led over the flight. The model has no doors there and lets him
+// out all the same, so what counts is the point he walks to. LEVEL: the museum.
+static int OVER; // frames in which the point he walks to lies beyond the flight
+static void landed_each(Sim &q, double now)
+{
+    OVER += g_play.leaves && g_play.child == 1 && hdist(g_play.walk_to, q.pos) > 300;
+    if (dist3(q.pos, LAST) > 1.5f)
+        LAST = q.pos, STOOD = now;
+    LONGEST = fmax(LONGEST, now - STOOD);
+    if (hdist(q.pos, Vec3{-971.5f, 6, -336.8f}) > 120)
+        q.status = 7;
+    memset((void *)&g_hud, 0, sizeof(g_hud));
+    g_hud.ok = true;
+    g_hud.n_mark = 1;
+    g_hud.mark[0] = Marker{0x3500u, true, true, true, Vec3{-868, 1, 374.5f}, 1, 0, 0, 0};
+}
+static int landed(const char *file, int seeds)
+{
+    static Level level;
+    if (!level.load(file))
+        return 2;
+    int ok = 0;
+    double sum = 0, worst = 0;
+    for (int seed = 1; seed <= seeds; ++seed)
+    {
+        static Sim s;
+        s = Sim();
+        s.level = &level;
+        W = &s;
+        s.floor_y = -200;
+        s.void_x = 1e9f;
+        city_start(s, seed);
+        s.foot = 1;
+        s.pos = LAST = Vec3{-1000 + (float)(seed % 3), 6.3f, -340};
+        s.ground = false;
+        F.state = 4;
+        DRIVES = false;
+        STOOD = LONGEST = OVER = 0;
+        memset((void *)&g_play, 0, sizeof(g_play));
+        memset((void *)&g_steps, 0, sizeof(g_steps));
+        View w;
+        memset((void *)&w, 0, sizeof(w));
+        w.hero_ok = w.ground_ok = true;
+        // the way of the log: a street by the lair, the flight, the landing, in
+        const Vec3 WAY[] = {{-857.7f, 1, 383}, {-863, 1, 383}, {-869.3f, 1, 381.8f}, {-1003.6f, 6, -327.9f}, {-1003, 6, -333}, {-1001, 6, -337}};
+        for (int i = 0; i < 6; ++i)
+        {
+            w.ms = 1 + (uint32_t)i * 200;
+            for (int k = i == 3 ? 40 : 0; k >= 0; --k) // through the air in steps a flight makes
+            {
+                const float t = (float)k / 40;
+                w.hero.pos = i == 3 ? Vec3{WAY[3].x + (WAY[2].x - WAY[3].x) * t, 60 * (t > 0) + 6.0f, WAY[3].z + (WAY[2].z - WAY[3].z) * t} : WAY[i];
+                w.on_ground = !k;
+                w.ms += 1;
+                g_steps.last = w.hero.pos, g_steps.last_ms = w.ms; // each frame a small step
+                g_steps.add(w);
+            }
+        }
+        g_steps.last = s.pos;
+        for (int i = 0; i < 30; ++i)
+            landed_each(s, 0), city_frame(s, nullptr);
+        const double t0 = s.t;
+        const std::string r = city_run(s, "play", nullptr, 150000, landed_each);
+        const double t = (s.t - t0) / 1000;
+        const bool good = r.find("play done honest=1") == 0 && !OVER;
+        ok += good, sum += good ? t : 0, worst = fmax(worst, good ? t : 0);
+        if (getenv("SHOW") && atoi(getenv("SHOW")) == seed)
+            for (auto &l : s.out)
+                puts(l.c_str());
+        printf("   seed %d: %s after %.0f s, longest stand %.1f s, at %.1f %.1f %.1f, %.110s\n", seed, good ? "gone" : OVER ? "OVER THE FLIGHT" : "FAILED", t, LONGEST / 1000, s.pos.x, s.pos.y, s.pos.z, r.c_str());
+        fflush(stdout);
+    }
+    printf("out of the museum he flew to: %d of %d, %.0f s on average, %.0f at the worst\n", ok, seeds, ok ? sum / ok : 0, worst);
+    return ok != seeds;
+}
 // mission_travel_sim museum LEVEL.txt [seeds]: "Sweet Poison 4" from the log of 25.12.2026, on the collision of the museum (N05,
 // N05I01..N05I04.PCPACK). A skeleton of ten parts, 7000 HP; three heavies on two floors shoot at it, 150 HP every 5.5 s each (7000 in
 // 86 s, as in the first attempt), two more come later; the others go for the hero. A shooter stops while the hero is within 10 m. The
@@ -832,6 +983,10 @@ int main(int c, char **v)
 {
     if (c > 2 && !strcmp(v[1], "shop"))
         return shop(v[2], c > 3 ? atoi(v[3]) : 5, c > 4);
+    if (c > 2 && !strcmp(v[1], "lair"))
+        return lair(v[2], c > 3 ? atoi(v[3]) : 5);
+    if (c > 2 && !strcmp(v[1], "landed"))
+        return landed(v[2], c > 3 ? atoi(v[3]) : 5);
     if (c > 2 && !strcmp(v[1], "museum"))
         return museum(v[2], c > 3 ? atoi(v[3]) : 8);
     if (c > 2 && !strcmp(v[1], "flasks"))
