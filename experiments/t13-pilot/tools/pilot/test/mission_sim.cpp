@@ -1126,6 +1126,72 @@ static int missions(int seeds)
                 for (auto &l : m.s.out)
                     puts(l.c_str());
         }
+        // As "Crime Spree 5" (25.12.2026): at the marker the script takes the hero 58 m away, holds him and shows with its own camera how a man
+        // walks to his car; the man has a sphere round him. Then the car is to be tailed, 20..140 m, and nearer than 20 is the end at once.
+        // The game still lets him be walked in such a scene. leak = 1: the script never lets him go.
+        for (int leak = 0; leak < 2; ++leak)
+        {
+            static const Vec3 CAR{0, 6, -58}, MAN{10, 6, -50};
+            static float way, lo, hi;
+            static double tick_t;
+            static bool hide;
+            hide = getenv("NOSCENE") != nullptr; // as the pilot before bg11e saw it: nothing tells of the scene
+            way = hi = 0, lo = 1e9f;
+            Mission m;
+            common_texts(m);
+            m.plan = {[](Mission &m) {
+                          if (m.enter())
+                              m.s.foes.clear(), m.add_person(MAN), m.s.pos = Vec3{0, 6, 0}, way = 0;
+                          const float a = (float)m.age() / 1000;
+                          m.hud.scene = !hide;
+                          m.person()->pos.x = MAN.x - 1.2f * fminf(a, 7);
+                          if (a < 7)
+                              m.hud.zone[m.hud.n_zone++] = Zone{0x5000, PERSON, m.person()->pos, 5};
+                          else
+                              m.s.foes.clear(), m.stage = a > 9.5f ? 1 : 0;
+                          if (m.stage == 1)
+                              m.entered = false, m.t0 = tick_t = m.s.t;
+                          else if (a >= 7)
+                              m.add_person(Vec3{0, -200, 0});
+                      },
+                      [](Mission &m) {
+                          if (m.enter())
+                              m.s.foes.clear();
+                          const float a = (float)m.age() / 1000;
+                          if (a > 5)
+                              way += 6.0f * (float)(m.s.t - tick_t) / 1000;
+                          tick_t = m.s.t;
+                          const Vec3 car = {CAR.x + way, 6, CAR.z};
+                          m.marker(PLACE, car);
+                          m.hud.dist_on = true, m.hud.dist_to = car, m.hud.dist_min = 20, m.hud.dist_max = 140;
+                          const float d = dist3(car, m.s.pos);
+                          lo = fminf(lo, d), hi = fmaxf(hi, d);
+                          if (d <= 20 || d >= 140)
+                              m.stage = 3, m.entered = false, m.t0 = m.s.t;
+                          else if (a > 40)
+                              m.s.status = 7, m.next();
+                      },
+                      after_success, [](Mission &m) { m.fail(); }};
+            if (leak)
+                m.plan = {[](Mission &m) {
+                              m.hud.scene = !hide;
+                              m.marker(PLACE, Vec3{30, 6, 0});
+                              if (dist3(m.s.pos, Vec3{30, 6, 0}) < 3)
+                                  m.s.status = 7, m.next();
+                          },
+                          after_success};
+            begin_model(m, seed);
+            const std::string r = play(m, "play retries=2", 400000);
+            expect(leak ? "a scene the script forgets to end" : "a scene the script plays, then the tail", r, "play done honest=1", seed);
+            if (!leak)
+            {
+                num("a scene the script plays: no failure", !m.restarts, seed, std::to_string(m.restarts));
+                num("a scene the script plays: never too near", lo > 20 && hi < 140, seed, std::to_string(lo) + ".." + std::to_string(hi));
+            }
+            if (getenv("SHOWSCENE") && atoi(getenv("SHOWSCENE")) == leak)
+                for (auto &l : m.s.out)
+                    puts(l.c_str());
+        }
         {
             Mission m; // the mission fails on the way, whatever he does: the next try goes in the other way
             common_texts(m);
@@ -1281,6 +1347,112 @@ static int missions(int seeds)
                     puts(l.c_str());
             if (getenv("SHOWCRANE"))
                 printf("crane seed %d deaf %d: used %d, back %d, dead %d, lost %d, %.0f s | %s\n", seed, deaf, used, back, dead_, m.restarts, m.s.t / 1000, r.substr(0, 60).c_str());
+        }
+        for (int kind = 0; kind < 3; ++kind)
+        {
+            // As the end of "Atomic Punks 7" (from its script and the run of 25.12.2026, places as there): the goal opens in the middle of
+            // a fight, 70 s run, four switches 60-90 m off can be used from that moment, nothing marks them. A press holds the hero for
+            // 1.5 s. After the fourth a scene of 2 s and a marker on a bomb, that is no person; X takes it, then a marker 120 m away.
+            // kind 1: no clock, no bomb: the fight first, then the switches. kind 2: the switches were there before the goal and the goal
+            // has a marker of its own: nobody touches them.
+            Mission m;
+            common_texts(m);
+            m.texts[361] = "ОБЕСТОЧЬТЕ ГЕНЕРАТОР";
+            static const Vec3 SW[4] = {{40.5f, 5, -56}, {14.8f, 5, -85}, {70.8f, 5, -69}, {79, 5, -47}}, BOMB0{-1, 6.2f, -21}, DROP{20, 6, 100};
+            static const uint32_t BOMB = 0x3900, SWITCH0 = 0x3910;
+            static bool on[4], has;
+            static int kind_, pressed_;
+            static double lock_t, clock_t, first_t;
+            static Vec3 bomb;
+            kind_ = kind, pressed_ = 0, lock_t = clock_t = first_t = 0;
+            const auto frame = [](Mission &m, bool usable) {
+                m.hud.n_sw = 4;
+                for (int i = 0; i < 4; ++i)
+                    m.hud.sw[i] = Switch{SWITCH0 + (uint32_t)i, SW[i], usable && on[i], !on[i], 2.5f};
+                m.hud.mark[m.hud.n_mark++] = Marker{0x82E5, true, false, true, m.s.pos, 2, 0, 0, 0}; // his own, always there in the game
+                m.hud.thing_ok = g_thing.h == BOMB;
+                m.hud.thing_at = bomb;
+                if (kind_ == 0 && clock_t > 0)
+                    m.hud.timer_on = m.hud.timer_run = true, m.hud.timer = 70 - (float)(m.s.t - clock_t) / 1000;
+            };
+            const auto late_ = [](Mission &m) { return kind_ == 0 && m.s.t - clock_t > 70000; };
+            const auto lost = [](Mission &m) { m.stage = 5, m.entered = false, m.t0 = m.s.t, m.s.status = 12; };
+            m.plan = {[frame](Mission &m) { // the fight before the goal
+                          if (m.enter())
+                          {
+                              m.s.foes.clear();
+                              m.goals.clear();
+                              m.goal(0, 413, 1);
+                              m.s.pos = Vec3{0, 6, 0};
+                              has = false, bomb = BOMB0;
+                              for (bool &b : on)
+                                  b = true;
+                              m.wave(0x20000, 2, 150, false, Vec3{6, 6, -4});
+                          }
+                          frame(m, kind_ == 2);
+                          if (m.age() > 2500)
+                              m.done(0), m.goal(1, 361, 1), clock_t = m.s.t, m.next();
+                      },
+                      [frame, late_, lost](Mission &m) { // the switches
+                          frame(m, true);
+                          for (size_t i = 0; i < m.s.foes.size();)
+                              m.s.foes[i].hp <= 0 ? (void)m.s.foes.erase(m.s.foes.begin() + (long)i) : (void)++i;
+                          const bool held = m.s.t - lock_t < 1500;
+                          m.s.cutscene = held;
+                          for (int i = 0; i < 4 && !held; ++i)
+                              if (on[i] && hdist(m.s.pos, SW[i]) < 2.5f && m.s.ground && m.pressed(B_X))
+                              {
+                                  on[i] = false, lock_t = m.s.t;
+                                  if (!pressed_++)
+                                      first_t = m.s.t - clock_t;
+                              }
+                          if (kind_ == 2)
+                          {
+                              m.marker(PLACE, Vec3{-30, 6, 20});
+                              if (hdist(m.s.pos, Vec3{-30, 6, 20}) < 3)
+                                  m.done(1), m.s.status = 7, m.stage = 4, m.entered = false, m.t0 = m.s.t;
+                          }
+                          else if (!on[0] && !on[1] && !on[2] && !on[3] && !held)
+                          {
+                              if (kind_ == 1)
+                                  m.done(1), m.s.status = 7, m.stage = 4, m.entered = false, m.t0 = m.s.t;
+                              else
+                                  m.next();
+                          }
+                          if (late_(m))
+                              lost(m);
+                      },
+                      [frame](Mission &m) { // the scene of the power going out
+                          if (m.enter())
+                              m.done(1), m.goal(2, 418, 1);
+                          frame(m, true);
+                          if (m.cutscene(2000))
+                              m.next();
+                      },
+                      [frame, late_, lost](Mission &m) { // the bomb
+                          frame(m, true);
+                          if (!has && hdist(m.s.pos, bomb) < 2 && m.pressed(B_X))
+                              has = true;
+                          if (has)
+                              bomb = Vec3{m.s.pos.x, m.s.pos.y + 1, m.s.pos.z}, m.marker(PLACE, DROP);
+                          else
+                              m.marker(BOMB, bomb), m.hud.mark[m.hud.n_mark - 1].lift = true;
+                          if (has && hdist(m.s.pos, DROP) < 3)
+                              m.done(2), m.s.status = 7, m.next();
+                          if (late_(m))
+                              lost(m);
+                      },
+                      after_success, [](Mission &m) { m.fail(); }};
+            begin_model(m, seed);
+            const std::string r = play(m, "play retries=0", 300000);
+            const char *const NAME[3] = {"switches against the clock", "switches after the fight", "switches of nobody"};
+            expect(NAME[kind], r, "play done honest=1", seed);
+            num((std::string(NAME[kind]) + ": the count").c_str(), pressed_ == (kind == 2 ? 0 : 4), seed, std::to_string(pressed_) + " used | " + r);
+            if (getenv("SHOWSW") && atoi(getenv("SHOWSW")) == seed)
+                for (auto &l : m.s.out)
+                    puts(l.c_str());
+            if (getenv("SHOWSW"))
+                printf("switches seed %d kind %d: used %d, first after %.1f s, all %.1f s | %s\n", seed, kind, pressed_, first_t / 1000, (m.s.t - clock_t) / 1000, r.substr(0, 90).c_str());
         }
         for (int stiff = 0; stiff < 2; ++stiff)
         {

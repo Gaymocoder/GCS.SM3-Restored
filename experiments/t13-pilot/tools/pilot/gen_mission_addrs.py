@@ -141,6 +141,10 @@ T = [
  ('CAR',     0x654468, 6,  'type 0: the detector at 0xE87240', [u32(0xE87240)]),
  ('CAR',     0x644052, 5,  'detector: amount +0x14', [b'\x41\x14']),
  ('CAR',     0x644057, 4,  'full at +0x18', [b'\x41\x18']),
+ ('SCENE',   0x43DC27, 12, 'entity::suspend() of the hero: [mission manager + 0x3B0] + 1', [u32(0xDEAD88), u32(0x3B0), b'\x01']),
+ ('SCENE',   0x43DDCF, 7,  'entity::unsuspend(): - 1', [u32(0x3B0), b'\xff']),
+ ('SCENE',   0x4366F1, 11, 'is_marky_cam_enabled() asks the game', [u32(0xDEAA1C), call(0x4366F7, 0x7E2760)]),
+ ('SCENE',   0x7E2760, 7,  'the camera of a script is on: byte [[game + 0x50] + 0x5C]', [b'\x41\x50', b'\x40\x5c', b'\xc3']),
 ]
 feats = []
 for t in T:

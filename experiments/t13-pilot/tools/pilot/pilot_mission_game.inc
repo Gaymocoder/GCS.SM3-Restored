@@ -138,6 +138,7 @@ static bool entity_pos(uint32_t h, Vec3 *p)
     return m && rv(m + 0x30, p);
 }
 
+static bool carry_param(uint32_t h, const char *name, int none, bool *yes);
 static void read_markers(Hud *h, uint32_t fe)
 {
     const uint32_t m = ptr_at(fe + 0x90), rec = m ? ptr_at(m + 0x18) : 0;
@@ -179,6 +180,8 @@ static void read_markers(Hud *h, uint32_t fe)
             }
         }
         k.pos_ok = entity_pos(k.ent, &k.pos);
+        bool y;
+        k.lift = k.pos_ok && k.icon != 2 && k.kind != 2 && carry_param(k.ent, "allow_pickup", 0, &y) && y;
         ++h->n_mark;
     }
 }
@@ -473,6 +476,7 @@ static void read_hud(View *v)
             widget_text(ptr_at(hint + 0x2B4), &h.hint);
         read_dialog(&h, ptr_at(s + 0x40));
         read_markers(&h, fe);
+        h.thing_ok = g_thing.h && entity_pos(g_thing.h, &h.thing_at);
         read_switches(*v, &h);
         read_lifts(*v, &h);
         read_zones(*v, &h);
@@ -511,6 +515,13 @@ static void read_hud(View *v)
         h.menu = t == VT_FAILED ? MENU_FAIL : t == VT_COMPLETE ? MENU_COMPLETE : t ? MENU_OTHER : MENU_NONE;
     }
     const uint32_t rows = text_rows(), mm = ptr_at(VA_MISSION_MANAGER_PTR);
+    if (g_hfeat[H_SCENE] && mm)
+    {
+        const uint32_t g = ptr_at(VA_GAME), c = g ? ptr_at(g + 0x50) : 0;
+        uint32_t held = 0;
+        uint8_t cam = 0;
+        h.scene = c && r32(mm + 0x3B0, &held) && (int)held > 0 && r8(c + 0x5C, &cam) && cam;
+    }
     if (g_hfeat[H_RUNNING] && mm && (v->status == 4 || v->status == 5))
     {
         uint32_t len = 0, cap = 0;

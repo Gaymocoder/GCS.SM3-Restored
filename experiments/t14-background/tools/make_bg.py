@@ -14,7 +14,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 EXP = os.path.normpath(os.path.join(HERE, '..', '..'))
 T7, T13 = os.path.join(EXP, 't7-launch/tools/sm3hook'), os.path.join(EXP, 't13-pilot/tools/pilot')
 PARTS = [p for p in 'bcda' if p in os.environ.get('PARTS', 'abcd').lower()]
-VARIANT = 'd3d9-pilot-v6%s-bg12' % ''.join(sorted(PARTS))   # bg_run.py looks for it
+VARIANT = 'd3d9-pilot-v6%s-bg13' % ''.join(sorted(PARTS))   # bg_run.py looks for it
 FLAGS = ('-std=c++17 -O2 -Wall -Wextra -Wno-unused-function -Wno-unused-variable -fno-exceptions -fno-rtti -fno-builtin '
          '-fno-stack-protector -fno-threadsafe-statics -fno-strict-aliasing -ffreestanding -msse2 -mstackrealign -DSM3_PILOT -shared').split()
 LINK = '-nostdlib -lkernel32 -luser32 -Wl,--entry,DllMain@12 -Wl,--no-insert-timestamp -Wl,--kill-at -s'.split()
@@ -70,6 +70,10 @@ def pilot_sources(tmp):
         subprocess.run(['patch', '-p1', '-s', '--fuzz=0', '--no-backup-if-mismatch', '-i', os.path.join(T13, '../../patches/v8_car.patch')], cwd=tmp, check=True)
         subprocess.run(['patch', '-p1', '-s', '--fuzz=0', '--no-backup-if-mismatch', '-i', os.path.join(T13, '../../patches/v9_high.patch')], cwd=tmp, check=True)   # a goal high above him
         subprocess.run(['patch', '-p1', '-s', '--fuzz=0', '--no-backup-if-mismatch', '-i', os.path.join(T13, '../../patches/v10_far.patch')], cwd=tmp, check=True)   # the long way round
+    if 'c' in PARTS:
+        subprocess.run(['patch', '-p1', '-s', '--fuzz=0', '--no-backup-if-mismatch', '-i', os.path.join(T13, '../../patches/v11_thing.patch')], cwd=tmp, check=True)   # a thing in the hands
+    if len(PARTS) == 4:
+        subprocess.run(['patch', '-p1', '-s', '--fuzz=0', '--no-backup-if-mismatch', '-i', os.path.join(T13, '../../patches/v12_leave.patch')], cwd=tmp, check=True)   # out of a house
     return dirs
 
 def sources(out, dirs):

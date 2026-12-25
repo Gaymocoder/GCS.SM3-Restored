@@ -601,8 +601,91 @@ static int flasks(const char *file, int seeds, bool two)
     printf("all the flasks: %d of %d, %.0f s on average, %.0f at the worst\n", ok, seeds, sum / seeds, worst);
     return ok != seeds;
 }
+// mission_travel_sim shop LEVEL.txt [seeds] [no]: "Sweet Poison 1" (25.12.2026, so1_icon.txt). The doors of the shop stand open while the
+// gang is in them, he runs in to the fight; then a scene puts him 12 m from there, the doors are shut, the marker is 383 m away outside.
+// no: he was never seen walking in, the way out has to be found. LEVEL: N08.PCPACK and N08I01.PCPACK. DOOR=x: only a blow opens a door.
+static bool UNSEEN;
+static double PUT_AT, OUT_AT;
+static int SHOP;
+static void shop_doors(Sim &s, bool open)
+{
+    for (auto &b : const_cast<Level *>(s.level)->box)
+        if (b.ent && (b.c.y > 5000) != open)
+            b.c.y += open ? 10000 : -10000;
+}
+static void shop_each(Sim &q, double now)
+{
+    const Vec3 in = {-1024, 1.3f, 497}, far_ = {-653.51f, 1.74f, 475.71f};
+    if (!SHOP && dist3(q.pos, in) < 4)
+        SHOP = 1, PUT_AT = now;
+    if (SHOP == 1 && now - PUT_AT > 350)
+    {
+        SHOP = 2, PUT_AT = now;
+        q.pos = Vec3{-1036.15f, 2.31f, 477.03f}, q.ground = false;
+        shop_doors(q, false);
+        if (UNSEEN)
+            memset((void *)&g_steps, 0, sizeof(g_steps));
+    }
+    if (SHOP == 2 && q.pos.x > -1012.5f && q.ground)
+        SHOP = 3, OUT_AT = now;
+    if (SHOP == 3 && now - OUT_AT > 1000)
+        q.status = 7;
+    if (dist3(q.pos, LAST) > 1.5f)
+        LAST = q.pos, STOOD = now;
+    LONGEST = fmax(LONGEST, now - STOOD);
+    memset((void *)&g_hud, 0, sizeof(g_hud));
+    g_hud.ok = true;
+    g_hud.loading = SHOP == 1;
+    g_hud.n_mark = 1;
+    g_hud.mark[0] = Marker{SHOP < 2 ? 0x3500u : 0x3501u, true, true, true, SHOP < 2 ? in : far_, 1, 0, 0, 0};
+}
+static int shop(const char *file, int seeds, bool unseen)
+{
+    static Level level;
+    if (!level.load(file))
+        return 2;
+    UNSEEN = unseen;
+    int ok = 0;
+    double sum = 0, worst = 0;
+    for (int seed = 1; seed <= seeds; ++seed)
+    {
+        static Sim s;
+        shop_doors(s.level ? s : (s.level = &level, s), false);
+        s = Sim();
+        s.level = &level;
+        W = &s;
+        s.floor_y = -200;
+        s.void_x = 1e9f;
+        city_start(s, seed);
+        s.foot = 1;
+        s.pos = LAST = Vec3{-1012.5f, 2, 501.4f};
+        s.ground = false;
+        F.state = 4;
+        DRIVES = false;
+        SHOP = 0;
+        PUT_AT = OUT_AT = STOOD = LONGEST = 0;
+        memset((void *)&g_play, 0, sizeof(g_play));
+        memset((void *)&g_steps, 0, sizeof(g_steps));
+        for (int i = 0; i < 30; ++i)
+            shop_each(s, 0), city_frame(s, nullptr);
+        shop_doors(s, true);
+        const std::string r = city_run(s, "play", nullptr, 240000, shop_each);
+        const double t = (OUT_AT - PUT_AT) / 1000;
+        const bool good = r.find("play done honest=1") == 0;
+        ok += good, sum += good ? t : 0, worst = fmax(worst, good ? t : 0);
+        if (getenv("SHOW") && atoi(getenv("SHOW")) == seed)
+            for (auto &l : s.out)
+                puts(l.c_str());
+        printf("   seed %d: %s %.0f s, longest stand %.1f s, at %.1f %.1f %.1f, %.110s\n", seed, good ? "out after" : "NOT OUT", t, LONGEST / 1000, s.pos.x, s.pos.y, s.pos.z, r.c_str());
+        fflush(stdout);
+    }
+    printf("out of the shop: %d of %d, %.0f s on average, %.0f at the worst\n", ok, seeds, ok ? sum / ok : 0, worst);
+    return ok != seeds;
+}
 int main(int c, char **v)
 {
+    if (c > 2 && !strcmp(v[1], "shop"))
+        return shop(v[2], c > 3 ? atoi(v[3]) : 5, c > 4);
     if (c > 2 && !strcmp(v[1], "flasks"))
         return flasks(v[2], c > 3 ? atoi(v[3]) : 5, c > 4);
     if (c > 8 && !strcmp(v[1], "high"))

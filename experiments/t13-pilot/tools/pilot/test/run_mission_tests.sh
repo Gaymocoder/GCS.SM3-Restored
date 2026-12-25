@@ -25,6 +25,7 @@ if [ -f "$HERE/../pilot_travel.h" ] && grep -q pilot_travel.h "$HERE/../pilot_co
     echo "== nothing grows without a limit"
     clang++ -std=c++17 -O2 -w -I"$HERE" "$HERE/travel_sim.cpp" -o "$S/travel"
     "$S/travel" limits || BAD=1
+    "$S/travel" out 5 || BAD=1
 fi
 echo "== scenario.py with the live mission model (two minutes)"
 (ulimit -v 3000000; clang++ -std=c++17 -O2 -w "$HERE/mission_sim.cpp" -o "$S/mission_live"; python3 "$HERE/scenario_test.py" "$S/mission_live" "$S") || BAD=1

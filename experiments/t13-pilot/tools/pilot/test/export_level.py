@@ -3,6 +3,7 @@
 # Collision of a real level as text for "sim real". Read only; the output is game data: keep it out of the repository.
 #   ulimit -v 3000000; python3 export_level.py PACK.PCPACK [PACK.PCPACK ...] OUT.txt
 # Lines: "B centre axis0 axis1 axis2 half" = a box of static_colgeom, "T a b c" = a triangle of an entity mesh (stairs, desks).
+# "D" like B: a leaf of a door (its name says so, or it has the mesh of one that does), shut, as the file has it.
 # Convex hulls of static_colgeom become triangles too. Left out: what the library script destroys at its start.
 import math, os, struct, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); EXP = os.path.join(HERE, '..', '..', '..', '..')
@@ -38,15 +39,29 @@ for pack in sys.argv[1:-1]:                                  # the floor of the 
     ens = next((r for (t, _), r in X.items() if t == 9), None)
     if ens:
         rec = {h: r for (t, h), r in X.items() if t == 19}
-        for p, sz, x3, idx, x in lib.units.ens_units(ens, '<')[2]:
+        leafs = set()
+        for turn, (p, sz, x3, idx, x) in [(q, u) for q in (0, 1) for u in lib.units.ens_units(ens, '<')[2]]:
             nm, = struct.unpack_from('<I', ens, p + (0x18 if ens[p:p + 4] == b'hsam' else 8)); name = lib.hashdict.name(nm) or '%08x' % nm
-            M = lib.matrix(ens, p, sz); h = next((w for w, in struct.iter_unpack('<I', ens[p:p + sz]) if w in rec), None)
-            if M is None or h is None or lib.removed(name): continue
-            b = rec[h]; vo, io, co = struct.unpack_from('<3I', b, 0x34)
-            nv, ni, nc = struct.unpack_from('<3H', b, 0x44)
-            V = [struct.unpack_from('<3f', b, vo + 12 * i) for i in range(nv)]
-            W = [[sum(c[i] * M[4 * i + k] for i in range(3)) + M[12 + k] for k in range(3)] for c in V]
-            for c in range(nc):
-                s, k = struct.unpack_from('<2H', b, co + 8 * c); I = struct.unpack_from('<%dH' % k, b, io + 2 * s)
-                for j in range(0, k, 3): out.write('T ' + ' '.join('%.4f' % v for q in I[j:j + 3] for v in W[q]) + '\n'); tris += 1
+            M = lib.matrix(ens, p, sz); hs = list(dict.fromkeys(w for w, in struct.iter_unpack('<I', ens[p:p + sz]) if w in rec))
+            if not turn:
+                if 'DOOR' in name.upper(): leafs.update(hs)
+                continue
+            if M is None or lib.removed(name): continue
+            leaf = 0
+            for h in hs if leafs.intersection(hs) else hs[:1]:     # a double door has a mesh for each leaf
+                b = rec[h]; vo, io, co = struct.unpack_from('<3I', b, 0x34)
+                nv, ni, nc = struct.unpack_from('<3H', b, 0x44)
+                V = [struct.unpack_from('<3f', b, vo + 12 * i) for i in range(nv)]
+                put = lambda c: [sum(c[i] * M[4 * i + k] for i in range(3)) + M[12 + k] for k in range(3)]
+                if h in leafs and V:
+                    if leaf: V = [(-x, y, -z) for x, y, z in V]       # GUESS: the meshes lie on each other, so the second leaf is turned round its hinge
+                    leaf ^= 1
+                    lo, hi = [min(c[i] for c in V) for i in range(3)], [max(c[i] for c in V) for i in range(3)]
+                    out.write('D ' + ' '.join('%.5f' % x for x in (*put([(a + z) / 2 for a, z in zip(lo, hi)]), *M[0:3], *M[4:7], *M[8:11], *((z - a) / 2 for a, z in zip(lo, hi)))) + '\n')
+                    boxes += 1
+                    continue
+                W = [put(c) for c in V]
+                for c in range(nc):
+                    s, k = struct.unpack_from('<2H', b, co + 8 * c); I = struct.unpack_from('<%dH' % k, b, io + 2 * s)
+                    for j in range(0, k, 3): out.write('T ' + ' '.join('%.4f' % v for q in I[j:j + 3] for v in W[q]) + '\n'); tris += 1
 print('%d boxes, %d triangles' % (boxes, tris))

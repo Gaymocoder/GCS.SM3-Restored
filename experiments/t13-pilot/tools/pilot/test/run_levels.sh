@@ -32,4 +32,10 @@ one "Voluntary 6, the same with walls that hold" high bay2.txt -2273 6 -948 -252
 # Crime Spree 9: 250 m round through an opening (the level is raised by 20 m). Bank Robbery 9: the door of the bank is shut and is pushed open.
 one "Crime Spree 9, the long way round" high k9.txt 1664.72 -30.7 -67.56 1676 -30.78 -128 "$N"
 one "Bank Robbery 9, through the door" high br9e.txt 108 1 490 156 1 491 "$N"
+# Sweet Poison 1: a scene has put him 12 m on inside the shop, its doors are shut again. "no": he was not seen walking in. PLAIN: the ray
+# does not say that the door is a prop, then only his own steps tell. No build before bg13 gets out.
+one "Sweet Poison 1, out of the shop by the door he came in by" shop so1.txt "$N"
+one "Sweet Poison 1, out of the shop, the way in unknown" shop so1.txt "$N" no
+EXTRA="DOOR=x" one "Sweet Poison 1, the same, only a blow opens the door" shop so1.txt "$N"
+EXTRA="PLAIN=1" one "Sweet Poison 1, the door looks like a wall to the ray" shop so1.txt "$N"
 [ $BAD = 0 ] && echo "ALL OK" || { echo "SOMETHING FAILED"; exit 1; }

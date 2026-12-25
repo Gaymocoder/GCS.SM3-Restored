@@ -234,6 +234,12 @@ static void reader()
             w32(e_up, yes);
             for (int i = 0; i < 9; ++i)
                 look();
+            check(h.n_mark == 2 && h.mark[0].ent == w.handle && h.mark[0].lift == (yes != 0 && h.mark[0].kind != 2) && !h.mark[1].lift, "what lies under a marker can be taken");
+            w32(g32(g32(g_recs + 5 * 8 + 4) + 0x1C) + 0x24, 0), g_thing.h = w.handle; // no life bar: a thing
+            look();
+            check(h.mark[0].lift == (yes != 0) && h.thing_ok && h.thing_at.x == where(w).x, "a thing under a marker can be taken, its place");
+            w32(g32(g32(g_recs + 5 * 8 + 4) + 0x1C) + 0x24, 2), g_thing = Thing{};
+            look();
             check(may(0x5B2960) == (yes != 0) && !h.lift_ok && h.n_lift == (int)yes && (!yes || h.lift[0] == w.handle), "who can be taken");
         }
         w32(core + 0xB4, 0), w32(core + 0xB8, 0);
@@ -261,6 +267,22 @@ static void reader()
         for (int i = 0; i < 9; ++i)
             look();
         check(!h.n_zone && !h.n_lift, "and none again");
+    }
+    { // a scene of the script: the hero is held and the script's own camera is on
+        const uintptr_t mm = g32(0xDEAD88), gm = g32(0xDEAA1C), cams = alloc(0x80), was50 = g32(gm + 0x50), was_n = g32(mm + 0x3B0);
+        w32(gm + 0x50, cams);
+        int same = 0;
+        for (int i = 0; i < 6; ++i)
+        {
+            const int held = i / 2 - 1; // -1, 0, 1
+            w32(mm + 0x3B0, (uint32_t)held), w32(cams + 0x5C, (uint32_t)(i & 1));
+            look();
+            same += h.scene == (held > 0 && (((uint32_t(TC *)(void *))0x7E2760)((void *)gm) & 0xFF));
+        }
+        check(same == 6, "the script's camera is on = game, and only with the hero held");
+        w32(gm + 0x50, was50), w32(mm + 0x3B0, was_n);
+        look();
+        check(!h.scene, "no scene again");
     }
     // buttons and bars
     const uintptr_t q = widget(0xA770B4), bar = widget(0xA771C4);

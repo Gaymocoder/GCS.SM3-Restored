@@ -409,9 +409,12 @@ static void city_doors(Sim &s, const Pad &p)
     if (!s.level)
         return;
     std::vector<Level::Box> &box = const_cast<Level *>(s.level)->box;
-    if (of != s.level)
+    if (of != s.level || lean.size() != box.size())
         of = s.level, lean.assign(box.size(), 0);
-    if (s.frame < 5) // a new run: all of them are shut again
+    static double last;
+    const bool anew = s.t < last; // a new run: all of them are shut again
+    last = s.t;
+    if (anew)
         for (auto &q : box)
             if (q.ent && q.c.y > 5000)
                 q.c.y -= 10000;
@@ -421,7 +424,7 @@ static void city_doors(Sim &s, const Pad &p)
         if (!q.ent || q.c.y > 5000)
             continue;
         const Vec3 r{s.pos.x - q.c.x, 0, s.pos.z - q.c.z};
-        const bool at = fabsf(Level::dot(r, q.ax[0])) < q.h[0] + 0.75f && fabsf(Level::dot(r, q.ax[2])) < q.h[2] + 0.1f && fabsf(s.pos.y - q.c.y) < q.h[1] + 1;
+        const bool at = fabsf(Level::dot(r, q.ax[0])) < q.h[0] + (q.h[0] < q.h[2] ? 0.75f : 0.1f) && fabsf(Level::dot(r, q.ax[2])) < q.h[2] + (q.h[0] < q.h[2] ? 0.1f : 0.75f) && fabsf(s.pos.y - q.c.y) < q.h[1] + 1;
         lean[i] = !at ? 0 : how && *how == 'x' ? (p.buttons & s.attack ? 1000.0f : 0.0f) : p.lx || p.ly ? lean[i] + 16 : 0;
         if (lean[i] > 330)
         {
@@ -1623,11 +1626,68 @@ static int limits()
     expect("no flood of lines", s.out.size() - lines < 10);
     return bad != 0;
 }
+// travel_sim out [seeds]: a room of 14 x 14 m with a roof, "goto ... out=1": an opening, a door, a window over a sill with the street a metre
+// lower, nothing at all; an opening far off and a door near by.
+static int out_(int seeds)
+{
+    int bad = 0;
+    struct Case { const char *name; int gap; bool door, window; const char *want; };
+    static const Case CASES[] = {{"an opening", 1, false, false, "done"}, {"a door", 0, true, false, "done"}, {"a window over a sill", 0, false, true, "done"}, {"a door and a window: the door", 0, true, true, "done"}, {"shut on all sides", 0, false, false, "stuck"}};
+    for (const Case &k : CASES)
+    {
+        static Level l;
+        l = Level();
+        auto box = [&](float x, float y, float z, float hx, float hy, float hz, uint32_t ent = 0) { l.box.push_back({{x, y, z}, {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}, {hx, hy, hz}, ent}); };
+        box(0, -1, 0, 7.2f, 1, 7.2f);                       // the floor
+        box(0, -2, 0, 60, 1, 60);                           // the street
+        box(0, 6.2f, 0, 7.2f, 0.2f, 7.2f);                  // the roof
+        box(-7, 3, 0, 0.1f, 3, 7), box(0, 3, -7, 7, 3, 0.1f), box(0, 3, 7, 7, 3, 0.1f);
+        auto wall = [&](float z0, float z1, float y0, float y1, uint32_t ent) { box(7, (y0 + y1) / 2, (z0 + z1) / 2, ent ? 0.05f : 0.1f, (y1 - y0) / 2, (z1 - z0) / 2, ent); };
+        wall(-7, -5, 0, 6, 0), wall(-5, -3, 2.6f, 6, 0), wall(-3, 2, 0, 6, 0), wall(2, 5, 0, 0.9f, 0), wall(2, 5, 3, 6, 0), wall(5, 7, 0, 6, 0);
+        box(8.3f, -0.5f, -4, 1.4f, 0.5f, 1.5f);             // a step before the door
+        if (!k.gap)
+            wall(-5, -3, 0, 2.6f, k.door ? 0xd0001 : 0);
+        wall(2, 5, 0.9f, 3, k.window ? 0xd0002 : 0);
+        l.index();
+        setenv("DOOR", k.window && !k.door ? "x" : "", 1);
+        for (int seed = 1; seed <= seeds; ++seed)
+        {
+            static Sim s;
+            s = Sim();
+            s.level = &l;
+            W = &s;
+            s.floor_y = -200;
+            city_start(s, seed);
+            s.foot = 1;
+            memset((void *)&g_steps, 0, sizeof(g_steps)); // the doors of the room before
+            s.pos = Vec3{-4, 1.2f, (float)(seed % 5) - 2};
+            s.ground = false;
+            for (int i = 0; i < 40; ++i)
+                city_frame(s, nullptr);
+            const double t0 = s.t;
+            const std::string r = city_run(s, "goto 0 1 0 out=1 t=60", nullptr, 90000);
+            bool window = false;
+            for (auto &q : s.out)
+                window = window || q.find("far: a window") != std::string::npos;
+            const bool ok = r.find(k.want) != std::string::npos && (k.want[0] == 's' || s.pos.x > 7) && window == (k.window && !k.door);
+            bad += !ok;
+            if (!ok || seed == 1)
+                printf("%-34s seed %d: %s %.1f s %.110s\n", k.name, seed, ok ? "ok" : "FAILED", (s.t - t0) / 1000, r.c_str());
+            if (getenv("SHOW") && !ok)
+                for (auto &q : s.out)
+                    puts(q.c_str());
+        }
+    }
+    printf("out of a room: %d failed\n", bad);
+    return bad != 0;
+}
 #endif
 
 int main(int c, char **v)
 {
 #ifndef V5
+    if (c > 1 && !strcmp(v[1], "out"))
+        return out_(c > 2 ? atoi(v[2]) : 5);
     if (c > 1 && !strcmp(v[1], "limits"))
         return limits();
     if (c > 1 && !strcmp(v[1], "high"))

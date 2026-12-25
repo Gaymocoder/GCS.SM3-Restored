@@ -30,6 +30,7 @@ struct Marker // entity_tracker of the game: icon on the radar and in the world
     int icon; // 2 = enemy
     int kind; // 0 plain, 1 egg timer, 2 life bar
     float cur, max;
+    bool lift; // a thing, not a person, and the mission lets the hero pick it up now
 };
 struct QteButton
 {
@@ -69,6 +70,7 @@ struct Hud
 {
     bool ok; // the front end was found and its layout is the known one
     bool loading, icons_off;
+    bool scene; // the script holds the hero (suspend) and shows a camera of its own: a scene, though not a cutscene to the game
     int menu;
     bool timer_on, timer_run;
     float timer;
@@ -92,6 +94,8 @@ struct Hud
     int n_lift, n_zone;
     uint32_t lift[MAX_LIFT], look[MAX_LIFT]; // who can be taken now; what they look like (name of the model variant), 0 = unknown
     Zone zone[MAX_ZONE];
+    bool thing_ok; // g_thing.h is there, at thing_at
+    Vec3 thing_at;
 };
 static Hud g_hud;
 
@@ -601,6 +605,17 @@ struct Play
     uint32_t use_h, use_off, use_ms, use_near_ms, use_at_ms;
     int uses, use_fails, use_n; // use_n: presses at this one now
     float use_best;
+    uint32_t scene_ms; // the script plays a scene of its own since then
+    uint32_t goal_ms, no_job_ms; // when the newest goal appeared; since when nothing but a switch is left to be done
+    struct
+    {
+        uint32_t ent, ms;
+    } sw_on[32]; // since when each switch can be used
+    int n_sw_on;
+    // a thing to be picked up and taken somewhere: see play_thing()
+    uint32_t thing_ms, thing_off, thing_near_ms, thing_out;
+    float thing_best;
+    Vec3 thing_from;
     // somebody in the arms whom the mission lets him put down only at its place: see play_zone()
     uint32_t zone_old[MAX_ZONE], zone_seen[24], zone_h, zone_ms, zone_in, zone_none, bar_ms, place_off, lay_h, lay_who, lay_until, lay_ms;
     int n_zone_old, n_zone_seen, zone_round, zone_tried, lays;
@@ -869,7 +884,7 @@ static bool play_go(const View &v, const Vec3 &to, float r, bool climb = false, 
     g_play.go_plain = false;
     const char *style = g_play.show ? " style=show" : " style=fast";
     // With somebody in the arms on foot, but not across half the city: the scripts of the deliveries ("taxi") leave swinging on meanwhile.
-    if (!g_play.no_travel && (!under || (g_play.leaves && fly)) && !climb && (fly || !carried(v) || way > CARRY_FLY) && (fly || far_))
+    if (!g_play.no_travel && (!under || (g_play.leaves && fly)) && !climb && (fly || !laden(v) || way > CARRY_FLY) && (fly || far_))
     {
         Str s;
         s.s("~g travel ").f(to.x).c(' ').f(to.y).c(' ').f(to.z).s(" t=180").s(style);
@@ -878,7 +893,7 @@ static bool play_go(const View &v, const Vec3 &to, float r, bool climb = false, 
     }
     Str s;
     s.s("~g goto ").f(to.x).c(' ').f(to.y).c(' ').f(to.z).s(" r=").f(r).s(" t=60");
-    if (climb || under || (carried(v) && (hdist(to, v.hero.pos) > TRAVEL_FROM || fabs_(to.y - v.hero.pos.y) > 8))) // a part of the way is better than 14 s of planning for nothing (24.12.2026)
+    if (climb || under || (laden(v) && (hdist(to, v.hero.pos) > TRAVEL_FROM || fabs_(to.y - v.hero.pos.y) > 8))) // a part of the way is better than 14 s of planning for nothing (24.12.2026)
         s.s(" climb=1");
     if (g_play.go_opts[0])
         s.c(' ').s(g_play.go_opts);
@@ -961,6 +976,13 @@ static void play_see(Str &s, const View &v) // what is on the screen, for a pers
         s.s(", hint ").i(h.hint.id);
     if (carried(v))
         s.s(", somebody in the arms");
+    if (g_thing.held)
+        s.s(", a thing in the hands");
+    int sw = 0;
+    for (int i = 0; i < h.n_sw; ++i)
+        sw += h.sw[i].usable && hdist(h.sw[i].pos, v.hero.pos) < 200;
+    if (sw)
+        s.s(", switches that can be used ").i(sw);
     if (g_play.res[0])
         s.s(", last command ").s(g_play.res).c(' ').s(g_play.why);
 }
@@ -971,6 +993,7 @@ static void play_end(const View &v, const char *res, const char *why)
     Play &p = g_play;
     play_tail(v);
     p.on = false;
+    g_thing = Thing{};
     if (p.launch_only)
         return result(p.id, "mission", res, why);
     const int fl = host_flags();
@@ -1101,6 +1124,11 @@ static void play_look(const View &v) // speeds, deaths, damage, goals: everythin
         play_progress(v);
         play_forget();
         p.carries = 0;
+        if (!g.done)
+        {
+            p.goal_ms = stamp(v.ms);
+            p.use_fails = 0; // another goal, other switches
+        }
         ++p.stages;
         Str s;
         s.s("E ").u(v.ms).s(" play: stage ").i(p.stages).s(g.done ? " goal done" : old < 0 ? " new goal" : " goal open again").s(" idx=").i(g.idx).s(" text=").i(g.text);
@@ -1558,7 +1586,7 @@ static void play_walk(const View &v, const Vec3 &to_, float r) // keeps one "got
         {
             g_c.dest = p.child_to = to;
             g_c.radius = r;
-            if (!p.no_travel && !p.under && !p.leaves && p.save_step < 2 && !p.alt && !carried(v) && hdist(to, v.hero.pos) > travel_from(v) * 1.25f && play_order_due(v, 1e9f)) // it drove far away
+            if (!p.no_travel && !p.under && !p.leaves && p.save_step < 2 && !p.alt && !laden(v) && hdist(to, v.hero.pos) > travel_from(v) * 1.25f && play_order_due(v, 1e9f)) // it drove far away
                 play_go(v, to, r);
         }
 #ifdef __GCS_PILOT_TRAVEL_H__
@@ -2898,15 +2926,64 @@ static bool play_save(const View &v, Pad *pad, bool *out)
 // then it can be used again and he goes back to it.
 static const float USE_D = 2.0f, USE_FAR = 150; // the game takes 2.5 m
 static const int USE_CYCLE = 1100, USE_TRIES = 8;
+// Other goals do not name it: "cut off the generator" with 70 s on the clock and four switches 60-90 m away, no marker on them
+// ("Atomic Punks 7", 25.12.2026: he beat two enemies and stood still until the time was out). What tells the switches of the goal is
+// that they can be used only since the goal is there. With a clock they come before the fight, without one after it. When nothing
+// else at all is left to be done, any switch in reach is better than standing still.
+static const uint32_t USE_FRESH = 1500, USE_IDLE = 3000; // ms, GUESS
+enum
+{
+    USE_NOT,
+    USE_SAVE,
+    USE_GOAL,
+    USE_LEFT
+};
+static int play_use_why(const View &v, const Pick &k, uint32_t on_ms)
+{
+    const Play &p = g_play;
+    const Hud &h = g_hud;
+    if (play_saves(v))
+        return USE_SAVE;
+    bool open = false;
+    for (int i = 0; i < v.n_goals; ++i)
+        open = open || !v.goals[i].done;
+    if (!open || k.place || k.person || k.guard || k.suspect || h.dist_on || next_place(v, HINT_GO))
+        return USE_NOT;
+    const bool fresh = p.goal_ms && on_ms && (int32_t)(on_ms + USE_FRESH - p.goal_ms) >= 0;
+    if (fresh && (h.timer_on || !k.enemy))
+        return USE_GOAL;
+    return p.no_job_ms && v.ms - p.no_job_ms > USE_IDLE ? USE_LEFT : USE_NOT;
+}
+static uint32_t play_switch_on(const View &v, const Switch &s) // since when it can be used
+{
+    Play &p = g_play;
+    for (int i = 0; i < 32; ++i)
+        if (p.sw_on[i].ent == s.ent)
+        {
+            if (!s.usable)
+                p.sw_on[i].ms = 0;
+            else if (!p.sw_on[i].ms)
+                p.sw_on[i].ms = stamp(v.ms);
+            return p.sw_on[i].ms;
+        }
+    p.sw_on[p.n_sw_on % 32].ent = s.ent;
+    return p.sw_on[p.n_sw_on++ % 32].ms = s.usable ? stamp(v.ms) : 0;
+}
 static bool play_use(const View &v, const Pick &k, Pad *pad, bool *out)
 {
     Play &p = g_play;
     const Hud &h = g_hud;
     const Switch *t = 0;
-    const bool want = h.n_sw && !carried(v) && p.use_fails < 4 && play_saves(v) && !k.threat && !combat::guards(v);
+    int why_t = USE_NOT;
+    const bool want = h.n_sw && !carried(v) && !g_thing.held && p.use_fails < 4 && !k.threat && !combat::guards(v);
+    if (k.enemy || k.place || k.person || k.guard || k.suspect || h.dist_on || carried(v) || g_thing.held)
+        p.no_job_ms = 0;
+    else if (!p.no_job_ms)
+        p.no_job_ms = stamp(v.ms);
     for (int i = 0; i < h.n_sw; ++i)
     {
         const Switch &s = h.sw[i];
+        const uint32_t on_ms = play_switch_on(v, s);
         if (s.ent == p.use_h && !s.usable && p.use_n) // that was his press
         {
             if (++p.uses <= 12)
@@ -2916,8 +2993,9 @@ static bool play_use(const View &v, const Pick &k, Pad *pad, bool *out)
             p.use_h = 0;
             p.use_fails = 0;
         }
-        if (want && s.usable && hdist(s.pos, v.hero.pos) < USE_FAR && (!t || s.ent == p.use_h || (t->ent != p.use_h && hdist(s.pos, v.hero.pos) < hdist(t->pos, v.hero.pos))))
-            t = &s;
+        const int w = want && s.usable && hdist(s.pos, v.hero.pos) < USE_FAR ? play_use_why(v, k, on_ms) : USE_NOT;
+        if (w != USE_NOT && (!t || s.ent == p.use_h || (t->ent != p.use_h && hdist(s.pos, v.hero.pos) < hdist(t->pos, v.hero.pos))))
+            t = &s, why_t = w;
     }
     if (!t || (int32_t)(v.ms - p.use_off) < 0)
     {
@@ -2938,7 +3016,9 @@ static bool play_use(const View &v, const Pick &k, Pad *pad, bool *out)
         p.use_n = 0;
         p.go_bad = 0;
         Str s;
-        host_line(s.s("E ").u(v.ms).s(" play: somebody is to be saved and a switch can be used, first that: ent=").x(t->ent).s(" at ").v(t->pos).s(" d=").f(d, 1).b);
+        s.s("E ").u(v.ms).s(why_t == USE_SAVE ? " play: somebody is to be saved and a switch can be used, first that: ent="
+                                              : why_t == USE_GOAL ? " play: a switch that came with the goal, first that: ent=" : " play: nothing else to do, a switch can be used: ent=");
+        host_line(s.x(t->ent).s(" at ").v(t->pos).s(" d=").f(d, 1).b);
     }
     if (d < p.use_best - 0.7f)
         p.use_best = d, p.use_near_ms = v.ms;
@@ -2970,7 +3050,7 @@ static bool play_use(const View &v, const Pick &k, Pad *pad, bool *out)
     if (!here)
     {
         p.use_at_ms = 0;
-        play_act(v, ACT_GO, "to a switch, the fight waits");
+        play_act(v, ACT_GO, k.enemy ? "to a switch, the fight waits" : "to a switch");
         play_nearer(v, t->ent, d);
         float y;
         Vec3 to = t->pos;
@@ -2994,6 +3074,102 @@ static bool play_use(const View &v, const Pick &k, Pad *pad, bool *out)
         g_c.pad.buttons |= p.use_n % 4 == 2 ? (uint16_t)B_B : g_s.attack;
     if (q >= 260)
         ++p.use_n; // counts from the press on
+    g_c.pad_on = true;
+    *pad = g_c.pad;
+    *out = true;
+    return true;
+}
+// A thing to be picked up and carried, not a person ("Atomic Punks 7": the bomb, 70 s for four switches, the bomb and 270 m to the
+// water). The marker lies on it and its mind says "allow_pickup". Straight there and X, no waiting at the marker; then to the next
+// marker, without a fight. In the hands = it was where he pressed X, its marker is gone or it has moved with him.
+static bool play_thing(const View &v, const Pick &k, Pad *pad, bool *out)
+{
+    Play &p = g_play;
+    Thing &t = g_thing;
+    const Hud &h = g_hud;
+    const float off = h.thing_ok ? dist3(h.thing_at, v.hero.pos) : 1e9f;
+    if (t.held)
+    {
+        if (off < 3)
+            p.thing_out = 0;
+        else if (!p.thing_out)
+            p.thing_out = stamp(v.ms);
+        if (p.thing_out && v.ms - p.thing_out > 700)
+        {
+            Str s;
+            host_line(s.s("E ").u(v.ms).s(" play: the thing is out of his hands").b);
+            t = Thing{};
+            play_drop_child(v);
+        }
+    }
+    else if (t.h && h.thing_ok && off < 3)
+    {
+        bool marked = false;
+        for (int i = 0; i < h.n_mark; ++i)
+            marked = marked || (h.mark[i].ent == t.h && h.mark[i].lift);
+        if (!marked || hdist(h.thing_at, p.thing_from) > 1.5f)
+        {
+            t.held = true;
+            p.thing_out = p.thing_off = 0;
+            p.thing_best = 1e9f;
+            p.thing_near_ms = v.ms;
+            Str s;
+            host_line(s.s("E ").u(v.ms).s(" play: has the thing in his hands, ent=").x(t.h).b);
+            play_progress(v);
+            play_drop_child(v);
+        }
+    }
+    if (carried(v) || k.threat || k.person || !k.place || k.moving || next_place(v, HINT_GO) || (int32_t)(v.ms - p.thing_off) < 0 || (!t.held && !k.place->lift))
+        return false;
+    if (!t.held && t.h != k.place->ent)
+    {
+        t = Thing{};
+        t.h = k.place->ent;
+        p.thing_ms = 0;
+        p.thing_best = 1e9f;
+        p.thing_near_ms = v.ms;
+        p.thing_from = k.place->pos;
+        Str s;
+        host_line(s.s("E ").u(v.ms).s(" play: a thing to be picked up, ent=").x(t.h).s(" at ").v(k.place->pos).b);
+    }
+    const Vec3 to = k.place->pos;
+    const float d = hdist(to, v.hero.pos), dy = to.y - v.hero.pos.y;
+    if (d < p.thing_best - 0.7f)
+        p.thing_best = d, p.thing_near_ms = v.ms;
+    float foe = 1e9f;
+    for (int i = 0; i < v.n; ++i)
+        if (alive(v.a[i]) && is_enemy(v, v.a[i]) && dist3(v.a[i].pos, v.hero.pos) < foe)
+            foe = dist3(v.a[i].pos, v.hero.pos);
+    const bool here = d <= 1.9f && fabs_(dy) <= g_s.max_dy + 1;
+    const bool tired = v.ms - p.thing_near_ms > (foe < 4 ? 3000u : 15000u);
+    if (tired || (t.held && here) || (p.thing_ms && v.ms - p.thing_ms > 6000)) // the ordinary rules: fight, wait at the marker, another way
+    {
+        p.thing_off = v.ms + (foe < 4 ? 5000 : 8000);
+        p.thing_near_ms = p.thing_off;
+        p.thing_best = 1e9f;
+        p.thing_ms = 0;
+        return false;
+    }
+    if (!here)
+    {
+        p.thing_ms = 0;
+        play_act(v, t.held ? ACT_CARRY : ACT_GO, t.held ? "the thing to the marked place" : "to the thing to be picked up");
+        play_nearer(v, k.place->ent, d);
+        play_walk(v, to, t.held ? 1.5f : 1.4f);
+        *out = play_child_tick(v, pad);
+        return true;
+    }
+    if (!p.thing_ms)
+    {
+        play_drop_child(v);
+        play_act(v, ACT_PICK, "the thing");
+        p.thing_ms = stamp(v.ms);
+    }
+    const uint32_t e = v.ms - p.thing_ms, q = e % 1200;
+    if (q < 150)
+        world_to_stick(v, hnorm(to.x - v.hero.pos.x, to.z - v.hero.pos.z), d > 0.6f ? 0.5f : 0, &g_c.pad);
+    else if (q < 270)
+        g_c.pad.buttons |= e / 1200 % 3 == 2 ? (uint16_t)B_B : g_s.attack;
     g_c.pad_on = true;
     *pad = g_c.pad;
     *out = true;
@@ -3790,6 +3966,8 @@ static bool play_decide(const View &v, Pad *pad)
         p.leaves = false;
         p.use_h = p.use_off = 0;
         p.uses = p.use_fails = 0;
+        p.no_job_ms = p.thing_off = 0;
+        g_thing = Thing{};
         p.zone_h = p.lay_h = p.lay_who = p.call_h = p.lift_h = 0;
         p.lays = 0;
         p.n_call_seen = p.lift_tries = p.n_laid = 0;
@@ -3941,6 +4119,19 @@ static bool play_decide(const View &v, Pad *pad)
             *pad = g_c.pad;
             return true;
         }
+        return false;
+    }
+    // A scene the script plays itself: he can still be walked about in it, unseen, and spoil what comes after ("Crime Spree 5",
+    // 25.12.2026: put 58 m away from the car to be tailed, walked up to its driver, 14 m from it when the scale began at 20).
+    if (!h.scene)
+        p.scene_ms = 0;
+    else if (!p.scene_ms)
+        p.scene_ms = stamp(v.ms);
+    if (h.scene && v.ms - p.scene_ms < 120000) // longer: the script forgot to let him go, he goes on as he can
+    {
+        play_drop_child(v);
+        play_act(v, ACT_CUT, "the script holds him and shows something");
+        play_progress(v);
         return false;
     }
     if (quiet_act || (p.child == 2 && !p.ended && car::g.chase_h && car::g.n_skip < 3)) // a car is not caught up with in a moment
@@ -4155,7 +4346,7 @@ static bool play_decide(const View &v, Pad *pad)
     if (play_save(v, pad, &saves))
         return saves;
 
-    if (play_use(v, k, pad, &saves))
+    if (play_use(v, k, pad, &saves) || play_thing(v, k, pad, &saves))
         return saves;
 
     // enemies: those near, those next to somebody with a life bar, those the marker points at, or all when there is nothing else to do

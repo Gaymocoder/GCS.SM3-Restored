@@ -9,6 +9,9 @@
 
 namespace pilot
 {
+// "play" writes down where he has walked: has he gone through this place? Then what stands there now is the door he came in by, whatever
+// the ray says about it ("Sweet Poison 1", 25.12.2026: that the ray names the door as a prop was not seen in the game yet).
+static bool (*g_walked)(const Vec3 &at, const Vec3 &n) = 0; // n: across which wall
 
 struct FarWay
 {
@@ -29,7 +32,8 @@ struct FarWay
         DROP,
         VAULT, // a hop with a low ceiling: FACT: the shortest jump is 3 m high, a window over a sill is a matter of luck
         CLIMB,
-        DOOR
+        DOOR,
+        GLASS // a window that is a prop, over a sill or with another floor behind it: a blow, then over it
     };
     enum Stage
     {
@@ -131,12 +135,67 @@ struct FarWay
         if (fabs_(w.n.y) > 0.3f)
             return false;
         const Vec3 in = hnorm(-w.n.x, -w.n.z), q = {w.p.x + in.x * 1.2f, a.y, w.p.z + in.z * 1.2f};
-        if (!g_rays.cast(Vec3{q.x, a.y + CHEST, q.z}, Vec3{q.x - in.x * 1.6f, a.y + CHEST, q.z - in.z * 1.6f}, &r) || r.ent != w.ent || hdist(r.p, w.p) > 0.6f)
+        const bool own = g_walked && g_walked(w.p, w.n);
+        if ((!w.ent && !own) || !thin(a, w, q, in) || (!own && g_rays.cast(Vec3{a.x, a.y + 0.55f, a.z}, Vec3{q.x, a.y + 0.55f, q.z}, &r) && !r.ent)) // a sill below it: no door
             return false;
         if (!g_rays.cast(Vec3{q.x, a.y + 1, q.z}, Vec3{q.x, a.y - 1, q.z}, &r) || r.n.y < 0.6f || fabs_(r.p.y - a.y) > 0.6f || !g_rays.free(Vec3{q.x, r.p.y + 0.3f, q.z}, Vec3{q.x, r.p.y + HEAD, q.z}))
             return false;
         *b = Vec3{q.x, r.p.y, q.z};
+        amidst(a, w, in, b);
         return true;
+    }
+    // b to the middle of the leaf, as far as there is a floor: at its edge he would run against the post
+    static void amidst(const Vec3 &a, const RayHit &w, const Vec3 &in, Vec3 *b)
+    {
+        if (!w.ent)
+            return;
+        float end[2] = {0, 0};
+        RayHit r;
+        const Vec3 t = {-in.z, 0, in.x};
+        for (int k = 0; k < 2; ++k)
+            for (float s = 0.3f; s < 2.6f; s += 0.3f)
+            {
+                const float o = k ? -s : s;
+                const Vec3 c = {w.p.x + t.x * o, a.y + CHEST, w.p.z + t.z * o};
+                if (!g_rays.cast(Vec3{c.x - in.x * 0.5f, c.y, c.z - in.z * 0.5f}, Vec3{c.x + in.x * 0.5f, c.y, c.z + in.z * 0.5f}, &r) || r.ent != w.ent)
+                    break;
+                end[k] = o;
+            }
+        const float m = (end[0] + end[1]) / 2;
+        const Vec3 q = {b->x + t.x * m, b->y, b->z + t.z * m};
+        if (g_rays.cast(Vec3{q.x, q.y + 1, q.z}, Vec3{q.x, q.y - 0.6f, q.z}, &r) && r.n.y > 0.6f && g_rays.free(Vec3{q.x, r.p.y + 0.3f, q.z}, Vec3{q.x, r.p.y + HEAD, q.z}))
+            *b = Vec3{q.x, r.p.y, q.z};
+    }
+    static bool thin(const Vec3 &a, const RayHit &w, const Vec3 &q, const Vec3 &in) // the same prop from the other side, and little of it
+    {
+        RayHit r;
+        return g_rays.cast(Vec3{q.x, a.y + CHEST, q.z}, Vec3{q.x - in.x * 1.6f, a.y + CHEST, q.z - in.z * 1.6f}, &r) && r.ent == w.ent && hdist(r.p, w.p) <= 0.6f;
+    }
+    static bool glass(const Vec3 &a, const RayHit &w, Vec3 *b)
+    {
+        RayHit r;
+        if (fabs_(w.n.y) > 0.3f)
+            return false;
+        const Vec3 in = hnorm(-w.n.x, -w.n.z), q = {w.p.x + in.x * 1.2f, a.y, w.p.z + in.z * 1.2f};
+        if (!thin(a, w, q, in) || !g_rays.cast(Vec3{q.x, a.y + CHEST, q.z}, Vec3{q.x, a.y - 4, q.z}, &r) || r.n.y < 0.6f || !g_rays.free(Vec3{q.x, r.p.y + 0.3f, q.z}, Vec3{q.x, r.p.y + HEAD, q.z}))
+            return false;
+        *b = Vec3{q.x, r.p.y, q.z};
+        amidst(a, w, in, b);
+        return true;
+    }
+    // Outside: nothing above, and that is no hole in a roof, for two of the four places 6 m round it have nothing above either
+    static bool sky(const Vec3 &p)
+    {
+        const Vec3 h = {p.x, p.y + 1.6f, p.z};
+        if (!g_rays.free(h, Vec3{h.x, h.y + 120, h.z}))
+            return false;
+        int n = 0;
+        for (int i = 0; i < 4 && n < 2; ++i)
+        {
+            const Vec3 q = {h.x + (i == 0 ? 6.0f : i == 1 ? -6.0f : 0), h.y, h.z + (i == 2 ? 6.0f : i == 3 ? -6.0f : 0)};
+            n += g_rays.free(h, q) && g_rays.free(q, Vec3{q.x, q.y + 120, q.z});
+        }
+        return n > 1;
     }
     static const float SIDE[5];
     static float floor_(float f)
@@ -152,7 +211,7 @@ struct FarWay
         uint16_t hash[HASH];
         Open heap[HEAP];
         int n, hn, now_c, now_d;
-        bool full, back;
+        bool full, back, out; // out: to no place, but to the nearest open sky
         float lo, hi; // no higher and no lower
         float roof;   // over the cell that is being opened
         Vec3 org, goal;
@@ -180,7 +239,7 @@ struct FarWay
                 return;
             }
             const Vec3 p = pos(c);
-            const Open e = {cell[c].g + 1.5f * (hdist(p, goal) + fabs_(p.y - goal.y)), cell[c].g, (uint16_t)c};
+            const Open e = {cell[c].g + (out ? 0 : 1.5f * (hdist(p, goal) + fabs_(p.y - goal.y))), cell[c].g, (uint16_t)c};
             int i = hn++;
             for (; i && heap[(i - 1) / 2].f > e.f; i = (i - 1) / 2)
                 heap[i] = heap[(i - 1) / 2];
@@ -234,9 +293,10 @@ struct FarWay
             q.y = p.y, q.g = g, q.par = (uint16_t)from, q.how = (uint8_t)how, q.closed = false;
             push(c);
         }
-        void begin(const Vec3 &a, const Vec3 &b, bool from_goal, const Vec3 *no, int n_no, float room, float cost)
+        void begin(const Vec3 &a, const Vec3 &b, bool from_goal, const Vec3 *no, int n_no, float room, float cost, bool to_sky)
         {
             wall = cost;
+            out = to_sky;
             org = a, goal = b, back = from_goal, ban = no, n_ban = n_no;
             lo = (a.y < b.y ? a.y : b.y) - room, hi = (a.y > b.y ? a.y : b.y) + room;
             n = hn = now_d = 0;
@@ -246,12 +306,12 @@ struct FarWay
                 h = NIL;
             put(NIL, a, 0, WALK);
         }
-        // GUESS: a wall is worth 30 m of running (more after every one that did not work) and half as much again as its height, a fall 3 m, a door 12 m
+        // GUESS: a wall is worth 30 m of running (more after every one that did not work) and half as much again as its height, a fall 3 m, a door 12 m, a window 60 m
         float wall; // what a climb costs
         float worth(How how, const Vec3 &a, const Vec3 &b) const
         {
             const float up = fabs_(b.y - a.y);
-            return how == CLIMB ? wall + up * 1.5f : how == DOOR ? 12.0f : how == VAULT ? wall : hdist(a, b) + (how == HOP ? 6.0f : how == DROP ? 3 + up * 0.5f : up);
+            return how == CLIMB ? wall + up * 1.5f : how == DOOR ? 12.0f : how == GLASS ? 60.0f : how == VAULT ? wall : hdist(a, b) + (how == HOP ? 6.0f : how == DROP ? 3 + up * 0.5f : up);
         }
         void open(int c, int d)
         {
@@ -274,8 +334,10 @@ struct FarWay
                     RayHit r;
                     if (i || !g_rays.cast(Vec3{p.x, p.y + CHEST, p.z}, Vec3{b.x, p.y + CHEST, b.z}, &r))
                         continue;
-                    if (r.ent && door(p, r, &b))
-                        put(c, b, a.g + worth(DOOR, p, b), DOOR);
+                    if (door(p, r, &b))
+                        put(c, b, a.g + worth(DOOR, p, b) - (g_walked && g_walked(r.p, r.n) ? 9.0f : 0.0f), DOOR); // the one he came in by first
+                    else if (r.ent && !back && glass(p, r, &b))
+                        put(c, b, a.g + worth(GLASS, p, b), GLASS);
                     break; // a wall, and no opening that only lies a little aside
                 }
                 if (back && how != WALK) // the other way: can he come up here?
@@ -330,7 +392,7 @@ struct FarWay
                     return -2;
                 cell[e.c].closed = true;
                 const Vec3 p = pos(e.c);
-                if (hdist(p, goal) < 1.1f && fabs_(p.y - goal.y) < 1.3f)
+                if (out ? sky(p) : hdist(p, goal) < 1.1f && fabs_(p.y - goal.y) < 1.3f)
                     return e.c;
                 now_c = e.c;
                 now_d = 0;
@@ -352,7 +414,7 @@ struct FarWay
     int np, at;
     Stage stage;
     Vec3 from, goal, ban[8];
-    bool wide;
+    bool wide, out;
     int n_ban, tries;
     uint32_t began, t0, took, frames, rays, by[2];
     // on the way
@@ -374,8 +436,8 @@ struct FarWay
     void both() // first near the height of the two places, else the roofs over the rooms are looked at too
     {
         const float cost = 30 + 20.0f * (float)tries;
-        side[0].begin(from, goal, false, ban, n_ban, wide ? 60.0f : 14.0f, cost); // GUESS
-        side[1].begin(goal, from, true, ban, n_ban, wide ? 60.0f : 14.0f, cost);
+        side[0].begin(from, goal, false, ban, n_ban, wide ? 60.0f : 14.0f, cost, out); // GUESS
+        side[1].begin(goal, from, true, ban, n_ban, wide ? 60.0f : 14.0f, cost, false); // not used on the way out
         by[0] = by[1] = 0;
     }
     // Nothing here asks for memory: two searches of a fixed size, a way of a fixed length, and all of it ends by itself. A place that is
@@ -388,7 +450,8 @@ struct FarWay
         g_rays.new_frame(v);
         if (g_rays.broken || !v.ground_ok || !v.on_ground || !measure_foot(v, &f))
             return false;
-        goal = floor_of(to, &found);
+        found = out;
+        goal = out ? f : floor_of(to, &found);
         if (!found || !sane(f) || !sane(goal) || hdist(f, goal) > FAR_OFF)
             return false;
         from = f;
@@ -402,8 +465,9 @@ struct FarWay
         frames = rays = 0;
         return true;
     }
-    void start(const View &v, const Vec3 &to, bool *ok) // a new goal: forgets what did not work
+    void start(const View &v, const Vec3 &to, bool *ok, bool outside = false) // a new goal: forgets what did not work. outside: any place under the open sky
     {
+        out = outside;
         n_ban = tries = falls = 0;
         began = v.ms;
         why = "";
@@ -446,7 +510,7 @@ struct FarWay
             res = -1, what = "out of time";
         for (int turns = 0; turns < TURNS && g_rays.can() && !res; ++turns)
         {
-            const int s = side[0].full ? 1 : side[1].full ? 0 : by[0] < by[1] / 4 ? 0 : by[1] < by[0] / 4 ? 1 : side[0].hn <= side[1].hn ? 0 : 1; // where fewer ways are open
+            const int s = out ? 0 : side[0].full ? 1 : side[1].full ? 0 : by[0] < by[1] / 4 ? 0 : by[1] < by[0] / 4 ? 1 : side[0].hn <= side[1].hn ? 0 : 1; // where fewer ways are open
             if (side[s].full)
             {
                 res = -1;
@@ -494,7 +558,7 @@ struct FarWay
         up = at + 1 < np && way[at + 1].how == CLIMB;
         wp = at;
         float s = 0;
-        shut = at + 1 < np && way[at + 1].how == DOOR;
+        shut = at + 1 < np && way[at + 1].how >= DOOR;
         while (!up && !shut && wp + 1 < np && way[wp + 1].how < CLIMB && s < 12)
         {
             s += dist3(way[wp].p, way[wp + 1].p) + (way[wp + 1].how == WALK ? 0.0f : 3.0f);
@@ -567,7 +631,7 @@ struct FarWay
         const Vec3 t = way[wp].p;
         const bool last = wp + 1 >= np, wall = !last && way[wp + 1].how >= CLIMB;
         const float d = hdist(feet, t);
-        if (last && d < 1.2f && fabs_(feet.y - t.y) < 1.2f)
+        if (last && d < (out ? 0.6f : 1.2f) && fabs_(feet.y - t.y) < 1.2f && (!out || v.on_ground))
         {
             stage = OFF_;
             walk->reset();
@@ -602,17 +666,26 @@ struct FarWay
         }
         return Nav::MOVING;
     }
-    // Against the door, then a blow at it now and then. FACT: in the model it opens by either; by what in the game, is not known.
+    // Against the door. FACT (game.exe 0x734340, 25.12.2026): a door of the game opens when the hero himself comes into the box "trig_enter"
+    // round it, unless a script has locked it (+0x174, bit 0); no blow opens it. The blows are for what is no such door.
     Nav::Res push(const View &v, Router *walk, Pad *p)
     {
         const Vec3 &h = v.hero.pos;
-        const Vec3 a = way[at].p, b = way[at + 1].p, k = hnorm(b.x - a.x, b.z - a.z);
+        const Vec3 a = way[at].p, b = way[at + 1].p;
+        if (!hold_ms) // straight at it, though he comes from aside
+        {
+            RayHit r;
+            in = hnorm(b.x - a.x, b.z - a.z);
+            if (g_rays.cast(Vec3{a.x, a.y + CHEST, a.z}, Vec3{b.x, a.y + CHEST, b.z}, &r) && fabs_(r.n.y) < 0.3f && hdot(r.n, in) < -0.3f)
+                in = hnorm(-r.n.x, -r.n.z);
+        }
+        const Vec3 k = in;
         const float left = (b.x - h.x) * k.x + (b.z - h.z) * k.z, side = (b.x - h.x) * -k.z + (b.z - h.z) * k.x;
         if (!hold_ms)
         {
             hold_ms = stamp(v.ms);
             Str s;
-            host_line(s.s("E ").u(v.ms).s(" far: something shut in the way, against it; pos=").v(h).b);
+            host_line(s.s("E ").u(v.ms).s(way[at + 1].how == GLASS ? " far: a window in the way, through it; pos=" : " far: something shut in the way, against it; pos=").v(h).b);
         }
         const uint32_t e = v.ms - up_on;
         if (left < 0.35f && fabs_(side) < 1.5f && v.on_ground)
@@ -624,9 +697,20 @@ struct FarWay
             aim(v);
             return Nav::MOVING;
         }
-        if (e > 14000 || (v.on_ground && hdist(h, a) > 6))
+        if (!jumped && (e < 200 || left < up_y - 0.2f))
+            up_y = left, up_ms = stamp(v.ms);
+        const bool frame = way[at + 1].how == DOOR && e > 1500 && v.ms - up_ms > 1500 && g_rays.free(Vec3{h.x, h.y - g_foot + CHEST, h.z}, Vec3{b.x, h.y - g_foot + CHEST, b.z});
+        if (e > (way[at + 1].how == GLASS ? 14000u : 8000u) || frame || (v.on_ground && hdist(h, a) > 6))
         {
             const Vec3 bad = b;
+            if (frame) // it is open, and he stands against the post: another place of the same opening
+            {
+                walk->reset();
+                if (again(v, "it is open, he is against its edge", tries ? &bad : 0))
+                    return Nav::MOVING;
+                stage = OFF_;
+                return Nav::STUCK;
+            }
             walk->reset();
             if (!again(v, "it stays shut", &bad))
             {
@@ -636,8 +720,14 @@ struct FarWay
             return Nav::MOVING;
         }
         g_cam.along(k, 0.1f);
-        g_steer.go(v, hnorm(k.x - k.z * clampf(side, -1, 1), k.z + k.x * clampf(side, -1, 1)), 1, p, 25);
-        if (e > 3000 && e % 1500 < 110)
+        const float on = left < 2.2f && fabs_(side) > 0.45f ? 0.15f : 1.0f, aside = clampf(side * 1.5f, -1, 1); // before its middle first
+        g_steer.go(v, hnorm(k.x * on - k.z * aside, k.z * on + k.x * aside), 1, p, 25);
+        if (way[at + 1].how == GLASS)
+        {
+            const bool open = g_rays.free(Vec3{h.x, h.y - g_foot + CHEST, h.z}, Vec3{b.x, h.y - g_foot + CHEST, b.z});
+            p->buttons |= e % 1000 >= 120 ? 0 : open ? g_s.jump : g_s.attack; // it is broken: over the sill
+        }
+        else if (e > 3000 && e % 1500 < 110)
             p->buttons |= g_s.attack;
         return Nav::MOVING;
     }
