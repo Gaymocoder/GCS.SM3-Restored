@@ -1,0 +1,626 @@
+diff -ruN work/base_v4/experiments/fps-fix/tools/device.h base/experiments/fps-fix/tools/device.h
+--- work/base_v4/experiments/fps-fix/tools/device.h	2026-12-26 01:17:04.112104318 +0300
++++ base/experiments/fps-fix/tools/device.h	2026-12-26 01:17:37.336280220 +0300
+@@ -17,7 +17,8 @@
+ typedef HR(WINAPI *reset_t)(void *, uint32_t *);
+ typedef HR(WINAPI *present_t)(void *, const void *, const void *, HWND, const void *);
+ typedef HR(WINAPI *mode_t)(void *, UINT, uint32_t *);
+-enum { M_CREATE = 16, M_ADAPTER_MODE = 8, M_RESET = 16, M_PRESENT = 17, M_MODE = 8 }; // numbers of methods
++typedef HR(WINAPI *scene_t)(void *);
++enum { M_CREATE = 16, M_ADAPTER_MODE = 8, M_RESET = 16, M_PRESENT = 17, M_MODE = 8, M_BEGIN = 41, M_END = 42 }; // numbers of methods
+ struct Table // one for each class of device there is; the same class has the same table
+ {
+     void **vt;
+@@ -26,10 +27,11 @@
+ };
+ static Table g_table[4];
+ static int g_tables;
+-static void *g_d3d, *g_dev; // of the game: other people make devices as well, theirs are none of our business
++static void *g_d3d[4], *g_dev; // of the game: other people make devices as well, theirs are none of our business
+ static create_t g_create;
+ static bool g_frames; // some part wants frame()
+-static int g_resets;
++static int g_resets, g_d3ds;
++static uint32_t g_told, g_asked; // Hz at the last look; when it was asked last
+ 
+ static void line(const char *text) { mod::g_now = 0, mod::g_line ? mod::g_line("screen", text, 0) : (void)0; }
+ static bool hang(void **slot, void *ours) // a word of a table of methods
+@@ -50,7 +52,7 @@
+     uint32_t m[4] = {0, 0, 0, 0};
+     if (((mode_t)(*(void ***)dev)[M_MODE])(dev, 0, m) < 0)
+         m[2] = 0;
+-    interp::monitor(m[2]);
++    interp::monitor(m[2]), g_told = m[2];
+     char t[160];
+     wsprintfA(t, "%ux%u, %s, monitor %u Hz, vsync %s", pp[0], pp[1], pp[8] ? "window" : "full screen", m[2], pp[13] == 0x80000000u ? "off" : pp[13] <= 1 ? "on" : "on, every second beat or slower");
+     line(t);
+@@ -63,8 +65,12 @@
+ static HR WINAPI my_Present(void *dev, const void *a, const void *b, HWND w, const void *c)
+ {
+     const Table *t = under(dev);
+-    if (dev == g_dev)
+-        mod::frame(dev, interp::g.extra_now);
++    if (dev == g_dev) // the game has ended its scene long ago (0x8C4A2F), and nothing may be drawn outside of one
++    {
++        void **vt = *(void ***)dev;
++        if (((scene_t)vt[M_BEGIN])(dev) >= 0)
++            mod::frame(dev, interp::g.extra_now), ((scene_t)vt[M_END])(dev);
++    }
+     return t->present(dev, a, b, w, c);
+ }
+ static HR WINAPI my_Reset(void *dev, uint32_t *pp)
+@@ -91,7 +97,7 @@
+     Table *t = table_of(dev);
+     if (!t)
+     {
+-        if (g_tables == 4 || !mod::there((uintptr_t)vt, 72))
++        if (g_tables == 4 || !mod::there((uintptr_t)vt, 43 * 4))
+             return line("too many kinds of devices, this one is left alone");
+         t = &g_table[g_tables++];
+         t->vt = vt, t->reset = (reset_t)vt[M_RESET], t->present = (present_t)vt[M_PRESENT];
+@@ -103,12 +109,27 @@
+ }
+ static void check() // now and then, from the thread of the game
+ {
+-    if (g_dev && *(void *volatile *)0x10FFA24 == g_dev) // still the device of the game
+-        hold(g_dev);
++    if (!g_dev || *(void *volatile *)0x10FFA24 != g_dev) // still the device of the game
++        return;
++    hold(g_dev);
++    const uint32_t now = fr::clock_us();
++    if (now - g_asked < 1000000)
++        return;
++    g_asked = now;
++    uint32_t m[4] = {0, 0, 0, 0}; // a laptop on its battery, another monitor: the rate may change without a Reset
++    if (((mode_t)(*(void ***)g_dev)[M_MODE])(g_dev, 0, m) < 0 || !m[2] || m[2] == g_told)
++        return;
++    interp::monitor(m[2]), g_told = m[2];
++    char t[40];
++    wsprintfA(t, "the monitor has %u Hz now", m[2]);
++    line(t);
+ }
+ static HR WINAPI my_CreateDevice(void *d3d, UINT ad, int type, HWND focus, DWORD flags, uint32_t *pp, void **out)
+ {
+-    if (d3d != g_d3d)
++    bool ours = false; // whoever asks for Direct3D through us may be the game: several are remembered
++    for (int i = 0; i < 4; ++i)
++        ours = ours || g_d3d[i] == d3d;
++    if (!ours)
+         return g_create(d3d, ad, type, focus, flags, pp, out);
+     if (g_dev)
+         mod::lost(), g_dev = 0; // a new one: what belongs to the old one goes
+@@ -138,7 +159,10 @@
+         if (!hang(&vt[M_CREATE], (void *)&my_CreateDevice))
+             return line("CreateDevice could not be hooked: no news of the screen, parts that draw stay without Reset");
+     }
+-    g_d3d = d3d;
++    for (void *p : g_d3d)
++        if (p == d3d)
++            return;
++    g_d3d[g_d3ds++ & 3] = d3d;
+ }
+ 
+ } // namespace device
+diff -ruN work/base_v4/experiments/fps-fix/tools/module.h base/experiments/fps-fix/tools/module.h
+--- work/base_v4/experiments/fps-fix/tools/module.h	2026-12-26 01:17:04.104104275 +0300
++++ base/experiments/fps-fix/tools/module.h	2026-12-26 01:25:32.841435687 +0300
+@@ -3,7 +3,7 @@
+ // Agreement in words, with an example: MODULES.md and mod_example.h. No CRT: only kernel32 and user32, no exceptions, no new, no 64-bit division.
+ //
+ // Everything runs in the one thread of the game. Order: init() of each part before the first step of the world; then again and again
+-// step(dt), [the drawing of the game], frame(dev); lost() before the device is reset or made anew.
++// step(dt), [the drawing of the game], frame(dev) in a scene of its own (device.h begins and ends it); lost() before the device is reset or made anew.
+ // Bytes of the exe are changed through patch()/call() only: these compare first, remember who has changed what, and put it back when the
+ // part is switched off, whether its init() said no or it gave up later with quit().
+ #ifndef __GCS_MODULE_H__
+@@ -100,7 +100,13 @@
+     fr::jump(a, 0xE8, site, from, 5), fr::jump(b, 0xE8, site, (uintptr_t)to, 5);
+     return patch(site, a, b, 5);
+ }
+-static void quit(const char *why) // from step() or frame(): switch me off. Happens after this function has returned
++struct Here // the first line of a function that the game calls through call() or patch(): mod::Here here(&MODULE); so say() and quit() know whose it is
++{
++    const Module *was;
++    explicit Here(const Module *m) : was(g_now) { g_now = m; }
++    ~Here() { g_now = was; }
++};
++static void quit(const char *why) // switch me off: from step(), frame(), or below a Here. Happens in the next turn, after this function has returned
+ {
+     say(why);
+     for (int i = 0; i < g_n; ++i)
+@@ -169,13 +175,7 @@
+     }
+     g_now = 0;
+ }
+-static bool wants_steps()
+-{
+-    for (int i = 0; i < g_n; ++i)
+-        if (g_on[i]->step)
+-            return true;
+-    return false;
+-}
++static bool wants_steps() { return g_n > 0; } // with a step(), or without: quit() takes effect there
+ static void leavers()
+ {
+     for (int i = g_n - 1; i >= 0; --i)
+diff -ruN work/base_v4/experiments/fps-fix/tools/sm3fix.cpp base/experiments/fps-fix/tools/sm3fix.cpp
+--- work/base_v4/experiments/fps-fix/tools/sm3fix.cpp	2026-12-26 01:17:04.100104254 +0300
++++ base/experiments/fps-fix/tools/sm3fix.cpp	2026-12-26 01:27:39.062623109 +0300
+@@ -223,6 +223,6 @@
+     copy(g_logpath, MAX_PATH, dir), copy(g_logpath + n, 16, L"sm3fix.log");
+     copy(g_inipath, MAX_PATH, dir), copy(g_inipath + n, 16, L"sm3fix.ini");
+     g_log = CreateFileW(g_logpath, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+-    logf("sm3fix 4 loaded");
++    logf("sm3fix 5 loaded");
+     return TRUE;
+ }
+diff -ruN work/base_v4/experiments/fps-fix/tools/sm3fix.ini base/experiments/fps-fix/tools/sm3fix.ini
+--- work/base_v4/experiments/fps-fix/tools/sm3fix.ini	2026-12-26 01:17:04.100104254 +0300
++++ base/experiments/fps-fix/tools/sm3fix.ini	2026-12-26 01:25:32.841435687 +0300
+@@ -3,6 +3,7 @@
+ [fixes]
+ ; Frames a second: 0 = no limit, 60, or 30 (as the game itself does it). The world, the fights and the button tests run at their old speed with each of them.
+ ; 0 with VSync in the settings of the game: one picture for every beat of the monitor, 60, 75, 144 Hz or whatever it has: the smoothest.
++; A limiter of the driver or of another program works as well, each picture then shows the moment it was drawn at.
+ ; 0 without VSync: as many pictures as the computer can draw, with the shortest delay of the mouse
+ fps=0
+ ; The Goblin's button tests with a keyboard: the space bar that has started the scene is no longer taken for a wrong button. 1 = on, 0 = off
+diff -ruN work/base_v4/experiments/fps-fix/tools/test/dll_test.cpp base/experiments/fps-fix/tools/test/dll_test.cpp
+--- work/base_v4/experiments/fps-fix/tools/test/dll_test.cpp	2026-12-26 01:17:04.104104275 +0300
++++ base/experiments/fps-fix/tools/test/dll_test.cpp	2026-12-26 01:27:39.066623146 +0300
+@@ -127,7 +127,7 @@
+     w32(0x400000, sp[0] > 2 ? 0 : 0x5A4D), w32(0x40003C, 0x100), w32(0x400108, 0x46D2EBDD), w32(0x400150, 0xDF8000);
+     g_tdev_vt[8] = g_td3d_vt[8] = (void *)&t_mode, g_tdev_vt[16] = (void *)&t_reset, g_td3d_vt[16] = (void *)&t_create;
+     load(av[1]);
+-    check(g_opened == 1 && has(g_log_text, "sm3fix 4 loaded"), "the log is written in a folder with foreign letters");
++    check(g_opened == 1 && has(g_log_text, "sm3fix 5 loaded"), "the log is written in a folder with foreign letters");
+     if (!exported("Direct3DCreate9Ex") || !exported("Direct3DCreate9"))
+         say("no exports\n"), sys(1, 1);
+     int32_t off = 1;
+diff -ruN work/base_v4/experiments/fps-fix/tools/test/fix_test.cpp base/experiments/fps-fix/tools/test/fix_test.cpp
+--- work/base_v4/experiments/fps-fix/tools/test/fix_test.cpp	2026-12-26 01:17:04.104104275 +0300
++++ base/experiments/fps-fix/tools/test/fix_test.cpp	2026-12-26 01:20:06.437853668 +0300
+@@ -243,13 +243,16 @@
+     const bool ok = mod::patch(0x5461AF, A, B, 2) && mod::call(0x5F42D8, 0x5FB820, (const void *)&p_init);
+     return g_seen[5] ? ok && !mod::patch(0x5461AF, A, B, 2) : false;
+ }
++static const mod::Module *g_p;
++static void p_handler() { mod::Here here(g_p); mod::quit("the shader failed"); }
+ static void p_step(float) { if (++g_seen[1] == 3) mod::quit("three steps are enough"); }
+ static void p_frame(void *, bool) { ++g_seen[2]; }
+ static void p_lost() { ++g_seen[3]; }
+ static void p_off() { ++g_seen[4]; }
+ // ---- device.h: toys of Direct3D with tables of methods; an overlay that comes later; a table that the system renews
+-static int g_calls[4], g_order[8], g_ordered; // create, reset, present, of the overlay
+-static long __stdcall d_mode(void *, UINT, uint32_t *m) { return m[0] = 1920, m[1] = 1080, m[2] = 75, m[3] = 22, 0; }
++static int g_calls[4], g_order[8], g_ordered, g_open, g_in_scene; // create, reset, present, of the overlay
++static uint32_t g_mode_hz = 75;
++static long __stdcall d_mode(void *, UINT, uint32_t *m) { return m[0] = 1920, m[1] = 1080, m[2] = g_mode_hz, m[3] = 22, 0; }
+ static long __stdcall d_reset(void *, uint32_t *) { return g_order[g_ordered++ & 7] = 2, ++g_calls[1], 0; }
+ static long __stdcall d_present(void *, const void *, const void *, HWND, const void *) { return ++g_calls[2], 0; }
+ static device::present_t g_under;
+@@ -257,12 +260,14 @@
+ static void *g_vt_dev[120], *g_vt_d3d[20], *g_devs[2][2] = {{g_vt_dev}, {g_vt_dev}}, *g_d3ds[2][2] = {{g_vt_d3d}, {g_vt_d3d}};
+ static int g_give;
+ static long __stdcall d_create(void *, UINT, int, HWND, DWORD, uint32_t *, void **out) { return *out = g_devs[g_give], ++g_calls[0], 0; }
++static long __stdcall d_begin(void *) { return g_open ? -1 : (g_open = 1, 0); }
++static long __stdcall d_end(void *) { return g_open ? (g_open = 0, 0) : -1; }
+ static int g_frames_seen, g_lost_seen;
+ static void test_device()
+ {
+-    static const mod::Module M = {"drawer", true, [] { return true; }, 0, [](void *d, bool) { g_frames_seen += d == g_devs[0]; }, [] { ++g_lost_seen, g_order[g_ordered++ & 7] = 1; }, 0};
++    static const mod::Module M = {"drawer", true, [] { return true; }, 0, [](void *d, bool) { g_frames_seen += d == g_devs[0], g_in_scene += g_open; }, [] { ++g_lost_seen, g_order[g_ordered++ & 7] = 1; }, 0};
+     static const mod::Module *const L[] = {&M};
+-    g_vt_dev[8] = g_vt_d3d[8] = (void *)&d_mode, g_vt_dev[16] = (void *)&d_reset, g_vt_dev[17] = (void *)&d_present, g_vt_d3d[16] = (void *)&d_create;
++    g_vt_dev[8] = g_vt_d3d[8] = (void *)&d_mode, g_vt_dev[16] = (void *)&d_reset, g_vt_dev[17] = (void *)&d_present, g_vt_d3d[16] = (void *)&d_create, g_vt_dev[41] = (void *)&d_begin, g_vt_dev[42] = (void *)&d_end;
+     g_map[g_maps++] = Map{(uintptr_t)g_vt_dev & ~0xFFFu, ((uintptr_t)g_vt_dev + sizeof(g_vt_dev) + 0xFFF) & ~0xFFFu, true}, g_map[g_maps++] = Map{(uintptr_t)g_vt_d3d & ~0xFFFu, ((uintptr_t)g_vt_d3d + sizeof(g_vt_d3d) + 0xFFF) & ~0xFFFu, true};
+     mod::start(L, 1, false), device::g_frames = true, g_said[0] = 0;
+     uint32_t pp[14] = {1920, 1080, 21, 1, 0, 0, 1, 0, 0, 1, 75, 0, 0, 1};
+@@ -275,6 +280,7 @@
+     create(1, 1), check(!device::g_dev && g_calls[0] == 1 && g_vt_dev[16] == (void *)&d_reset, "a device of somebody else is left alone");
+     create(0, 0), check(device::g_dev == g_devs[0] && interp::g_hz == 75 && has(g_said, "1920x1080, full screen, monitor 75 Hz, vsync on"), "the device of the game");
+     present(0), present(1), check(g_frames_seen == 1 && g_calls[2] == 2, "frame() for the device of the game only");
++    check(g_in_scene == 1 && !g_open, "frame() runs inside of a scene, and the scene is ended");
+     g_ordered = 0, reset(1), check(!g_lost_seen && g_calls[1] == 1, "their Reset is not ours");
+     g_ordered = 0, reset(0), check(g_lost_seen == 1 && g_order[0] == 1 && g_order[1] == 2, "lost() before Reset");
+     g_under = (device::present_t)g_vt_dev[17], g_vt_dev[17] = (void *)&d_overlay; // it comes after us
+@@ -282,7 +288,16 @@
+     check(g_vt_dev[17] == (void *)&d_overlay && g_calls[3] == 1 && g_frames_seen == 2 && g_calls[2] == 3, "an overlay on top: called once each, no circle");
+     g_vt_dev[16] = (void *)&d_reset, g_vt_dev[17] = (void *)&d_present, device::hold(g_devs[0]), present(0), reset(0);
+     check(g_frames_seen == 3 && g_lost_seen == 2, "a renewed table: we are in it again");
+-    create(0, 1), check(g_lost_seen == 3 && device::g_dev == g_devs[1], "a second device: the things of the first go before");
++    { // an overlay asks us for Direct3D between the game and its device
++        const int seen = g_frames_seen;
++        device::on_d3d9(g_d3ds[1]), create(0, 0), present(0);
++        check(device::g_dev == g_devs[0] && g_frames_seen == seen + 1 && g_lost_seen == 3, "the device of the game is known all the same");
++        const uint32_t keep = g32(0x10FFA24); // another rate without a Reset
++        w32(0x10FFA24, (uint32_t)(uintptr_t)g_devs[0]), g_us += 2e6, g_mode_hz = 60, device::check(), w32(0x10FFA24, keep);
++        check(interp::g_hz == 60 && has(g_said, "60 Hz now"), "the monitor has another rate now");
++        g_mode_hz = 75;
++    }
++    create(0, 1), check(g_lost_seen == 4 && device::g_dev == g_devs[1], "a second device: the things of the first go before");
+     mod::stop(), device::g_dev = 0, interp::g_hz = 0;
+ }
+ static void test_parts()
+@@ -302,6 +317,14 @@
+     check(mod::g_n == 1 && g_seen[1] == 2 && g_seen[2] == 1 && g_seen[3] == 1, "its functions are called");
+     mod::step(0), mod::step(0), mod::frame(0, true);
+     check(!mod::g_n && g_seen[1] == 3 && g_seen[2] == 1 && g_seen[3] == 2 && g_seen[4] == 1 && text_sum() == is && !mod::g_patches && has(g_said, "a: three steps are enough") && has(g_said, "a: switched off"), "it gives up: everything back");
++    { // the same from a function that the game calls, by a part without step() and frame()
++        static const mod::Module H = {"handler", false, &p_init, 0, 0, 0, 0};
++        static const mod::Module *const LH[] = {&H};
++        g_p = &H, g_said[0] = 0, mod::start(LH, 1, true);
++        check(mod::g_n == 1 && mod::wants_steps(), "a part without step() needs the steps too, to be switched off");
++        p_handler(), check(!mod::g_now && mod::g_n == 1 && text_sum() != is, "not while its function runs");
++        mod::step(0), check(!mod::g_n && text_sum() == is && has(g_said, "handler: the shader failed") && has(g_said, "handler: switched off"), "quit() out of a handler");
++    }
+     check(mod::entity(g_e[T_HERO]->handle) == g_e[T_HERO]->p && !mod::entity(g_e[T_HERO]->handle + 0x4000) && !mod::entity(0) && !mod::entity(0x3FFF), "an entity by its handle, and only the living one");
+     const uint32_t vt = g32(g_e[T_HERO]->p);
+     w32(g_e[T_HERO]->p, 0xA43100); // something else in the table
+@@ -353,7 +376,7 @@
+     const double sec = (g_us - t0) * 1e-6, hz = (g_n - n0) / sec, fps = g_draws / sec;
+     check(hz > 29.7 && hz < 30.3, "30 steps a second");
+     if (!(hz > 29.7 && hz < 30.3))
+-        say("   %d.%02d, %d Hz, behind %d ms, seen %d ms ahead, queue %d, beat %d, late %u\n", (int)hz, (int)(hz * 100) % 100, (int)g_s.hz, (int)(interp::g.mon.seen - interp::g.mon.off - interp::g.mon.shown) / 1000, (int)(interp::g.mon.seen - fr::clock_us()) / 1000, interp::g.mon.queue, interp::g.mon.beat >> 8, interp::g.mon.late);
++        say("   %d.%02d, %d Hz, behind %d ms, seen %d ms ahead, queue %d, beat %d, late %u\n", (int)hz, (int)(hz * 100) % 100, (int)g_s.hz, (int)(interp::g.mon.seen - interp::g.mon.shown) / 1000, (int)(interp::g.mon.seen - fr::clock_us()) / 1000, interp::g.mon.queue, interp::g.mon.beat >> 8, interp::g.mon.late);
+     check(fits(fps), "as many pictures as before");
+     if (!fits(fps))
+         say("   %d Hz: %d.%02d fps, foreseen %u, late %u, waits %d, slow %d, draws %d\n", (int)g_s.hz, (int)fps, (int)(fps * 100) % 100, interp::g.mon.missed, interp::g.mon.late, g_on_flip != 0, interp::g.slows, g_draws);
+diff -ruN work/base_v4/experiments/fps-fix/tools/test/mon_test.cpp base/experiments/fps-fix/tools/test/mon_test.cpp
+--- work/base_v4/experiments/fps-fix/tools/test/mon_test.cpp	2026-12-26 01:17:04.104104275 +0300
++++ base/experiments/fps-fix/tools/test/mon_test.cpp	2026-12-26 01:42:56.661789935 +0300
+@@ -37,6 +37,77 @@
+     say("  %s: %d fps, speed %d.%d%%, uneven %d.%d%%, worst %d us, foreseen %u, not %u, hz %u;", what, (int)(e.fps + .5), (int)(e.speed * 1000 + .5) / 10, (int)(e.speed * 1000 + .5) % 10, (int)(e.uneven * 10 + .5) / 10, (int)(e.uneven * 10 + .5) % 10, e.worst, e.missed, e.late,
+         interp::g.mon.beat ? 256000000u / interp::g.mon.beat : 0);
+ }
++// Present that does not simply wait for the monitor. A picture is seen when it is sent, but no sooner than one way after the last one; the driver may
++// hold a queue of three; a limiter sleeps after that. Judged for every picture: how far has the world moved in it, against how long it was away
++struct Pacer { double way, limit, lim_at, last, pend[8], over, worst_wait; int n; float world; bool judge; uint32_t pics, toggles; bool was; };
++static Pacer g_p2;
++static void __cdecl pacer()
++{
++    Pacer &p = g_p2;
++    while (p.n && p.pend[0] <= g_us)
++        for (int i = 1, k = p.n--; i < k; ++i)
++            p.pend[i - 1] = p.pend[i];
++    if (p.way > 0 && p.n >= 3)
++    {
++        g_us = p.pend[0] + g_jit * rnd();
++        for (int i = 1, k = p.n--; i < k; ++i)
++            p.pend[i - 1] = p.pend[i];
++    }
++    const double at = g_us > p.last + p.way ? g_us : p.last + p.way;
++    if (p.way > 0)
++        p.pend[p.n++] = at;
++    const float w = *(float *)(g_hero.m + 0x30);
++    const double off = (double)(w - p.world) / g_speed_x * 33333.33 - (at - p.last);
++    if (p.judge)
++        ++p.pics, p.over += off > 5000 || off < -5000;
++    p.world = w, p.last = at;
++    if (p.limit > 0)
++        g_us = p.lim_at = g_us < p.lim_at + 1e6 / p.limit ? p.lim_at + 1e6 / p.limit : g_us;
++    if (interp::g.mon.on != p.was)
++        p.was = !p.was, ++p.toggles;
++}
++struct Paced { double speed, uneven, fps; uint32_t toggles; };
++static Paced paced(double hz, double limit, uint32_t said, bool vsync, double step, double draw, double flick = 0) // flick: us, so often the driver changes its mind
++{
++    interp::stop(), interp::g_hz = said, interp::start(2, 0), interp::g_host = interp::Host{0, 0, &fix::sent};
++    memset(&g_p2, 0, sizeof(g_p2)), g_p2.way = hz > 0 ? 1e6 / hz : 0, g_p2.limit = limit, g_p2.last = g_us;
++    screen(hz > 0 ? hz : 60, 3), w32(0x10FF8EC, vsync ? 1 : 0x80000000u);
++    g_base_step = step, g_base_draw = draw, g_wobble = 1000, g_mode = 0, g_quiet_cam = true, g_true[T_HERO][12] = -2314;
++    run_us(12e6), zero(), g_p2.judge = true;
++    const double t0 = g_us, w0 = g_world_s, way = g_p2.way;
++    for (double t = 0; t < 30e6; t += flick > 0 ? flick : 30e6)
++    {
++        run_us(flick > 0 ? flick : 30e6);
++        if (flick > 0)
++            g_p2.way = g_p2.way > 0 ? 0 : way;
++    }
++    const double s = (g_us - t0) * 1e-6;
++    const Paced r = {(g_world_s - w0) / s, g_p2.over * 100 / g_p2.pics, g_p2.pics / s, g_p2.toggles};
++    say("monitor %d, said %d, limit %d, vsync %d, %d+%d us: %d fps, speed %d.%d%%, uneven %d%%, changes %u\n", (int)hz, said, (int)limit, vsync, (int)step, (int)draw, (int)(r.fps + .5), (int)(r.speed * 1000 + .5) / 10, (int)(r.speed * 1000 + .5) % 10, (int)(r.uneven + .5), r.toggles);
++    check(r.speed > 0.995 && r.speed < 1.005, "the world at 100 %, whoever makes us wait");
++    return r;
++}
++static void pace_tests()
++{
++    static const struct { double step, draw; } C[] = {{2000, 700}, {3000, 1000}, {4000, 1500}, {5000, 2000}, {6000, 2500}, {9500, 4400}};
++    static const double HZ[] = {59.94, 143.98, 240, 360, 480};
++    static const double FLICKS[] = {300e3, 700e3, 1500e3, 4000e3}, LIMITS[] = {60, 90, 120}, RATES[] = {60, 143.98, 240};
++    static const uint32_t TOLD[] = {60, 144, 240};
++    jump_to(0x8C9980, (uintptr_t)&pacer), g_jit = 200;
++    for (const auto &c : C)
++        for (double hz : HZ) // the driver synchronises, the game does not know
++            paced(hz, 0, (uint32_t)hz, false, c.step, c.draw);
++    for (double flick : FLICKS) // and now and then it does not: every change of the pace
++        for (int v = 0; v < 2; ++v)
++            paced(240, 0, 240, v, 3000, 1000, flick), paced(143.98, 0, 144, v, 6000, 2500, flick), paced(60, 0, 60, v, 9500, 4400, flick);
++    for (uint32_t said : TOLD) // the driver has switched the synchronisation of the game off
++        check(paced(0, 0, said, true, 9500, 4400).uneven < 2, "nobody waits: every picture shows its moment");
++    for (double limit : LIMITS) // variable refresh with a limiter
++        for (int v = 0; v < 2; ++v)
++            check(paced(143.98, limit, 144, v, 9500, 4400).uneven < 10, "a limiter"), paced(143.98, limit, 144, v, 4000, 1500);
++    for (double hz : RATES) // variable refresh alone
++        check(paced(hz, 0, (uint32_t)(hz + .5), true, 4000, 1500).uneven < 2, "variable refresh");
++}
+ // the life of a player with fps=0: another window, Reset, loading, pause, a film, long pictures, a slow machine, a scene, a hidden window, the clock
+ static bool g_short;
+ static void life(bool second)
+@@ -58,7 +129,7 @@
+     }
+     again(60, 9500, 4400), g_on_flip = 0, interp::g_hz = 60, interp::monitor(60), run_us(1e6); // synchronised, but nobody makes us wait
+     Pace p = pace(200);
+-    check(p.fps > 59 && p.fps < 66 && p.speed > 0.99 && p.speed < 1.01, "a hidden window: we wait ourselves");
++    check(p.fps > 59 && p.speed > 0.99 && p.speed < 1.01, "nobody makes us wait: no limit is no limit");
+     say("   nobody waits, 60 Hz said: %d fps, speed %d%%\n", (int)(p.fps + .5), (int)(p.speed * 100 + .5));
+     interp::g_hz = 0, interp::monitor(0), p = pace(60);
+     check(p.speed > 0.99 && p.speed < 1.01, "and no monitor known either");
+@@ -90,6 +161,11 @@
+         g_mode = 0, run_us(1e6), g_short = av[3][4] == 's', life(av[3][4] == '2');
+         say("%d checks, %d failed\n", g_checks, g_failed), sys(1, g_failed ? 1 : 0);
+     }
++    if (sp[0] > 3 && av[3][0] == 'p')
++    {
++        pace_tests();
++        say("%d checks, %d failed\n", g_checks, g_failed), sys(1, g_failed ? 1 : 0);
++    }
+     static const double HZ[] = {24, 30, 50, 59.94, 60, 75, 100, 120, 143.98, 165, 240};
+     static const struct { double step, draw; } C[] = {{4000, 1500}, {9500, 4400}, {14000, 6000}};
+     for (const auto &c : C)
+@@ -114,8 +190,8 @@
+         g_jit = w.jit;
+         const Even e = even(0, w.hz, 3, w.step, w.draw, w.said);
+         say("%d Hz, said %u, late up to %d us:", (int)(w.hz + .5), w.said, (int)w.jit), row("0", e), say("\n");
+-        if (w.said == 60 && w.hz > 100) // believed: 60 of its beats
+-            check(e.fps > 59 && e.fps < 61 && e.speed > 0.995 && e.speed < 1.005, "a faster monitor than the system says: 60");
++        if (w.said > w.hz * 1.1) // Present comes slower than the monitor should: as with a limiter, no beats are counted
++            check(e.speed > 0.995 && e.speed < 1.005 && e.fps > w.hz * 0.97, "a slower monitor than the system says: the speed is right");
+         else
+             check(e.uneven < 1 && e.fps > w.hz * 0.99 && e.speed > 0.995 && e.speed < 1.005, "the monitor is found out by measuring");
+     }
+diff -ruN work/base_v4/experiments/fps-fix/tools/test/run_fix_tests.sh base/experiments/fps-fix/tools/test/run_fix_tests.sh
+--- work/base_v4/experiments/fps-fix/tools/test/run_fix_tests.sh	2026-12-26 01:17:04.104104275 +0300
++++ base/experiments/fps-fix/tools/test/run_fix_tests.sh	2026-12-26 01:18:14.204475635 +0300
+@@ -1,10 +1,10 @@
+ #!/bin/bash
+ # Generated by Claude (Opus 5.6), 25.12.2026.
+-# Offline checks of sm3fix.h (fps=60 and 30) next to the mapped game.exe. Usage: run_fix_tests.sh <scratch dir> [screen | r1 | r2 | mon | dll]
++# Offline checks of sm3fix.h (fps=60 and 30) next to the mapped game.exe. Usage: run_fix_tests.sh <scratch dir> [screen | r1 | r2 | mon [pace] | dll]
+ # No second argument: everything but these five. They do not depend on each other. dll: the built d3d9.dll itself, DLL=file or built here
+ set -e
+ HERE=$(cd "$(dirname "$0")" && pwd); S=$1; P=$HERE/../../../t13-pilot/tools/pilot
+-[ -n "$S" ] || { echo "usage: $0 <scratch dir> [screen | r1 | r2 | mon | dll]"; exit 1; }
++[ -n "$S" ] || { echo "usage: $0 <scratch dir> [screen | r1 | r2 | mon [pace] | dll]"; exit 1; }
+ EXE=${GAME_EXE:-$HOME/.cache/claude-tools/sm3-vm/installed/game.exe}
+ mkdir -p "$S/fix_world"
+ build() {
+diff -ruN work/base_v4/experiments/t13-pilot/tools/pilot/interp.h base/experiments/t13-pilot/tools/pilot/interp.h
+--- work/base_v4/experiments/t13-pilot/tools/pilot/interp.h	2026-12-26 01:17:01.332089608 +0300
++++ base/experiments/t13-pilot/tools/pilot/interp.h	2026-12-26 01:42:56.661789935 +0300
+@@ -83,7 +83,7 @@
+     bool locked;          // seen and shown are good
+     uint32_t beat;        // way between two beats, us * 256
+     uint32_t seen, frac;  // of the last picture that was sent, as far as we can tell; frac: 1/256 us of it
+-    uint32_t shown, off;  // the moment of the world in it; seen - shown, as it should be
++    uint32_t shown;       // the moment of the world in it. As it should be: the same, g.start is of the same clock whoever sets the pace
+     uint32_t beat_at;     // the last time that Present has waited, so a beat
+     bool known;           // beat_at is good
+     int queue, less, more; // beats from the end of a waiting Present to the picture on the screen; how often in a row it was not so
+@@ -96,6 +96,7 @@
+     bool blind;           // it could not be found out, nobody knows it: go on without
+     uint32_t probe_at, probe_ways, probe_rest, probe_beat; // since when; g.mon.ways then; how long not to ask again; what it was before
+     int idle;             // so many pictures in a row only we have waited, not Present
++    bool away;            // synchronisation is asked for, but Present does not wait for this monitor (driver, limiter): every picture shows its moment
+     uint32_t missed;      // beats without a new picture, foreseen
+     uint32_t late;        // and those that were not
+ };
+@@ -553,6 +554,14 @@
+ static const uint32_t BEAT_MIN = 2000 * 256, BEAT_MAX = 60000 * 256;
+ static uint32_t hz_beat() { return g_hz >= 20 && g_hz <= 500 ? 256000000u / g_hz : 0; }
+ static bool like(uint32_t a, uint32_t b) { return a > b - b / 32 && a < b + b / 32; } // 3 %
++static bool ways_like_hz(int most_other) // do the pictures that have waited come at the beat the system tells?
++{
++    const uint32_t b = hz_beat() >> 8, d = b / 32 > 300 ? b / 32 : 300; // Present is not exact to 0.3 ms
++    int other = 0;
++    for (const uint32_t w : g.mon.way)
++        other += w < b - d || w > b + d;
++    return b && other <= most_other;
++}
+ static void monitor(uint32_t hz) // from the device: made anew or reset
+ {
+     g_hz = hz;
+@@ -577,7 +586,7 @@
+         m.probe = true, m.blind = false, m.probe_at = now, m.probe_ways = m.ways = 0, m.idle = 0;
+         m.probe_beat = m.beat, m.beat = 4000 * 256, m.known = false;
+     }
+-    else if (m.probe && (m.ways >= 32 || now - m.probe_at > 4000000)) // found, or nobody waits at all
++    else if (m.probe && (m.ways >= 32 || now - m.probe_at > (m.ways >= 4 ? 12000000u : 4000000u))) // found, or nobody waits at all
+     {
+         if (m.ways < 16)
+             m.beat = m.probe_beat, m.blind = true;
+@@ -585,23 +594,52 @@
+         m.probe_rest = !m.probe_rest ? 60000000 : m.probe_rest < 960000000 ? m.probe_rest * 2 : m.probe_rest;
+     }
+ }
++static uint32_t ways_even() // the beat, * 256, when the last 16 pictures that have waited came evenly, else 0
++{
++    uint32_t s[16], sum = 0;
++    for (int i = 0; i < 16; ++i)
++    {
++        int k = i;
++        for (; k && s[k - 1] > g.mon.way[i]; --k)
++            s[k] = s[k - 1];
++        s[k] = g.mon.way[i];
++    }
++    for (int i = 4; i < 12; ++i)
++        sum += s[i]; // the middle eight
++    const uint32_t b = sum * 32;
++    return s[11] - s[4] <= (b >> 8) / 12 && b >= BEAT_MIN && b <= BEAT_MAX ? b : 0;
++}
+ static bool mon_wanted() // synchronised by the game, or by the driver all the same: then the pictures that wait come at the way of the monitor
+ {
++    Mon &m = g.mon;
+     if (g.period_us)
+         return false;
+-    if (r(VA_INTERVAL) == 1)
+-        return !g.mon.blind;
+-    int n = 0;
+-    for (const uint32_t w : g.mon.way)
+-        n += hz_beat() && like(w * 256, hz_beat());
+-    return n >= 12 && g.waits;
++    if (r(VA_INTERVAL) != 1)
++        return g.waits && ways_like_hz(m.on ? 10 : 4); // not to and fro at the edge
++    if (!m.away && !m.blind)
++    {
++        if (hz_beat() && m.idle >= 60)
++            m.away = true, m.ways = 0;
++        return !m.away;
++    }
++    if (!g.waits || m.ways < 16) // since it was given up
++        return false;
++    const uint32_t b = ways_even();
++    if (hz_beat() ? !ways_like_hz(4) && !(b && b < hz_beat() - hz_beat() / 16) : !b)
++        return false;
++    if (b)
++        m.beat = m.fast = b;
++    if (b && hz_beat() && b < hz_beat() - hz_beat() / 16) // a faster monitor than the system says
++        g_hz = (256000000u + b / 2) / b;
++    m.away = m.blind = m.known = false, m.learn = true, m.idle = 0;
++    return true;
+ }
+ static void mon_lock(uint32_t now, uint32_t world) // from here on: the next picture is seen after now and shows what comes after world
+ {
+     Mon &m = g.mon;
+     if (!m.beat)
+         m.beat = hz_beat() ? hz_beat() : 256000000u / 60;
+-    m.seen = now, m.shown = world, m.off = now - world, m.frac = 0;
++    m.seen = now, m.shown = world, m.frac = 0;
+     m.known = false, m.learn = true, m.less = m.more = 0;
+     m.locked = true;
+ }
+@@ -628,7 +666,7 @@
+             n.seen = ready, n.frac = 0; // no beat known: the moment it is ready
+     }
+     n.shown = m.shown + (n.seen - m.seen);
+-    int32_t c = (int32_t)(n.seen - m.off - n.shown) / 16; // slowly back to where it should be: nobody sees a world that is 8 % faster for a moment
++    int32_t c = (int32_t)(n.seen - n.shown) / 16; // slowly back to where it should be: nobody sees a world that is 8 % faster for a moment
+     const int32_t most = (int32_t)(m.beat >> 8) / 12;
+     n.shown += (uint32_t)(c > most ? most : c < -most ? -most : c);
+     return n;
+@@ -645,25 +683,21 @@
+     m.way[m.ways++ & 15] = way;
+     if (m.ways < 16 || (m.ways & 7))
+         return;
+-    uint32_t s[16], sum = 0;
+     int other = 0;
+-    for (int i = 0; i < 16; ++i)
+-    {
+-        int k = i;
+-        for (; k && s[k - 1] > m.way[i]; --k)
+-            s[k] = s[k - 1];
+-        s[k] = m.way[i];
+-        other += m.way[i] * 256 > m.beat + m.beat / 8 || m.way[i] * 256 < m.beat - m.beat / 8;
+-    }
+-    if (other < 12)
++    for (const uint32_t w : m.way)
++        other += w * 256 > m.beat + m.beat / 8 || w * 256 < m.beat - m.beat / 8;
++    const uint32_t b = other < 12 ? 0 : ways_even();
++    if (!b)
+         return;
+-    for (int i = 4; i < 12; ++i)
+-        sum += s[i];
+-    const uint32_t b = sum * 32; // the mean of the middle eight, * 256
+     if (b < hz_beat() - hz_beat() / 16) // the video card was waited for, not the monitor
+         return;
+-    if (s[11] - s[4] > (b >> 8) / 12 || b < BEAT_MIN || b > BEAT_MAX || (b > m.beat - m.beat / 16 && b < m.beat + m.beat / 16))
++    if (b > m.beat - m.beat / 16 && b < m.beat + m.beat / 16)
++        return;
++    if (hz_beat() && b > hz_beat() + hz_beat() / 16) // slower than the monitor: a limiter or the video card sets the pace, and the picture is seen when it is ready
++    {
++        m.away = true, m.ways = 0;
+         return;
++    }
+     m.fast = !m.fast || b < m.fast ? b : m.fast;
+     m.beat = b, m.known = false, m.learn = true; // another monitor, or the video card is the slower clock: one picture for each of its turns
+ }
+@@ -999,6 +1033,7 @@
+     check::turn();
+ #endif
+     const uint32_t turn = fr::clock_us();
++    bool changed = false; // the pace of the pictures
+     g.watch = (volatile long long *)(a + 0x10);
+     costs(turn);
+     if (!ctx || *skip != 0 || !usable(ctx)) // loading, a pause of the pilot, frames the game itself leaves out
+@@ -1022,14 +1057,14 @@
+     }
+     g.flipped = 0;
+     mon_probe(turn);
+-    if (g.mon.on != mon_wanted())
+-        g.mon.on = !g.mon.on, g.synced = false;
+     if (g.mon.on ? g.synced && fr::clock_us() - g.sent_at > 1000000 : g.synced && until(g.start) > 0) // that was in the past: half the round of the clock is over, 36 minutes in another window. Never wait for it
+         g.synced = false;
+     if (g.ours && !g.noted) // the last step was not drawn
+         note(ctx);
+     if (g.ours && g.noted && !g.hidden && g.synced)
+         more_frames(ctx);
++    if (g.mon.on != mon_wanted()) // only the pace of the pictures changes: g.start goes on, or every change would give the world up to 1/30 s
++        g.mon.on = !g.mon.on, g.mon.locked = false, changed = true;
+     account(turn);
+     const bool was_slow = g.slow;
+     judge(fr::clock_us());
+@@ -1046,7 +1081,10 @@
+         ; // judge() has set the beginning of this step
+     else if (!g.synced)
+     {
++        const uint32_t gone = since_watch(); // 1/30 s after the last step began, not at once
+         g.start = fr::clock_us();
++        if (g.turn_at && gone < STEP_US)
++            g.start += STEP_US - gone, wait_until(g.start);
+         g.next_draw = g.start + g.period_us / 2;
+         g.synced = true;
+         g.mon.locked = false;
+@@ -1055,7 +1093,9 @@
+     {
+         g.third = (g.third + 1) % 3;
+         g.start += STEP_US + (g.third == 0);
+-        if (!g.mon.on)
++        if (until(g.start) > 250000) // never so far ahead: a wrong clock
++            g.start = fr::clock_us();
++        if (!g.mon.on || changed) // the queue of the monitor is ahead by some beats, that is given back here
+             wait_until(g.start);
+     }
+     if (was_slow || !g.mon.on)
+@@ -1064,19 +1104,26 @@
+     if (!g.mon.on)
+         behind = -until(g.start);
+     else if (!g.mon.locked)
+-        mon_lock(fr::clock_us(), g.start);
+-    else if ((int32_t)(g.mon.seen - g.mon.off - g.mon.shown) > (scene() ? 200000 : 100000)) // a film or loading inside of the last step: that time is over
+-        ++g.late, g.mon.off = g.mon.seen - g.mon.shown;
++    {
++        const uint32_t now = fr::clock_us();
++        if ((int32_t)(now - g.start) > (scene() ? 200000 : 100000))
++            ++g.late, g.start = now;
++        mon_lock(now, g.start);
++    }
++    else if ((int32_t)(g.mon.seen - g.mon.shown) > (scene() ? 200000 : 100000)) // a film or loading inside of the last step: that time is over
++    {
++        const uint32_t gone = g.mon.seen - g.mon.shown;
++        ++g.late, g.start += gone, g.mon.shown += gone;
++    }
+     else // how far behind the end of this step is the picture that comes after it?
+         behind = (int32_t)(mon_next(fr::clock_us() + g.cost_us).shown - g.start) - (int32_t)STEP_US;
+     const int32_t most = behind > 100000 && scene() ? 200000 : 100000;
+     if (behind > most) // the machine was busy with something else: the world does not run after it. The game: 50 ms, or 200 while a scene runs
+     {
+         ++g.late;
++        g.start = g.mon.on ? mon_next(fr::clock_us() + g.cost_us).seen : fr::clock_us(); // the time in between is lost
+         if (g.mon.on)
+-            mon_lock(mon_next(fr::clock_us() + g.cost_us).seen, g.start); // the time in between is lost
+-        else
+-            g.start = fr::clock_us();
++            mon_lock(g.start, g.start);
+         g.next_draw = g.start + g.period_us / 2;
+     }
+     places();
