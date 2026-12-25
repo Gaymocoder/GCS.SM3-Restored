@@ -4,10 +4,13 @@
 #   * rebuild a pack with records of a different size                         <- sm3-vm/level/tools/pack_rebuild.py
 #   * add one record to a pack's directory                                    <- experiments/e2/tools/pack_add.py
 #   * amalga.toc read/write, set_size, add_pack (sorted insertion)            <- sm3-vm/level/tools/toc_patch.py
+#   * deltas: a file as pieces of other files plus new bytes (25.12.2026, Claude Opus 5.6)
 # Behaviour is unchanged on purpose: rebuild() reproduces every original pack byte for byte (checked by
 # `sm3_t11.py selftest`), and TOC.write(TOC(b)) == b for the RU and US tables.
 # NOT verified in the game here: the formats are those already used by the in-game variants (cut-mission-1c, e2 V5/V7).
+import json
 import struct
+import zlib
 
 
 class FormatError(Exception):
@@ -235,3 +238,48 @@ class TOC:
     def check_sorted(self):
         ks = [struct.unpack_from('<II', e[0], 0) for e in self.entries]
         return ks == sorted(ks)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# deltas
+# ---------------------------------------------------------------------------------------------------------------
+# File: b'SM3D', u32 version = 1, u32 length of the packed segment list, the list (zlib, JSON), the new bytes (zlib).
+# Segments in order: [source index, offset, length] copies from a source file, [-1, 0, length] takes the next new bytes.
+
+def delta_pack(segments, literal):
+    seg = zlib.compress(json.dumps(segments, separators=(',', ':')).encode(), 9)
+    return b'SM3D' + struct.pack('<II', 1, len(seg)) + seg + zlib.compress(literal, 9)
+
+
+def delta_unpack(blob):
+    if blob[:4] != b'SM3D' or struct.unpack_from('<I', blob, 4)[0] != 1:
+        raise FormatError('not a delta file of version 1')
+    n, = struct.unpack_from('<I', blob, 8)
+    try:
+        return json.loads(zlib.decompress(blob[12:12 + n]).decode()), zlib.decompress(blob[12 + n:])
+    except (ValueError, zlib.error) as e:
+        raise FormatError('damaged delta file: %s' % e)
+
+
+def delta_chunks(segments, literal, sources, step=1 << 20):
+    """sources: paths in the order the segments number them."""
+    files, pos = {}, 0
+    try:
+        for src, off, n in segments:
+            if src < 0:
+                yield literal[pos:pos + n]
+                pos += n
+                continue
+            if src not in files:
+                files[src] = open(sources[src], 'rb')
+            f = files[src]
+            f.seek(off)
+            while n:
+                c = f.read(min(n, step))
+                if not c:
+                    raise FormatError('%s is shorter than the delta needs' % sources[src])
+                n -= len(c)
+                yield c
+    finally:
+        for f in files.values():
+            f.close()
