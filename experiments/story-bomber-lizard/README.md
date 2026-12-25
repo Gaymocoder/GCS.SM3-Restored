@@ -37,6 +37,8 @@
 
 - `main/` — все три миссии, тексты и TOC.
 - `main/amalga.toc` сделан из TOC `photo-hero`, поэтому сначала ставится набор 27, потом `res/photo-hero/build/pack`, потом `main/`.
+- **Пак «Подрывника 1» брать из `../build_fix/`** (`main` или `quick/bomber1`): в `build/` герой после сцены с бомбами падает — наш вызов
+  закрывал район MA1I02 с полом коридора. `amalga.toc` тот же. В `listings/` уже исправленная версия.
 - `quick/bomber1`, `quick/lizard1_park`, `quick/lizard1_castle`, `quick/lizard2` — ставить поверх `main/`: пак и свой `amalga.toc`. Запуск — F9 из T7:
 
 | Папка | `instance=` | `checkpoint=` | Откуда начинается |
@@ -53,6 +55,7 @@
 
     slot.sh tools/build_all.sh ПАПКА_РЕЗУЛЬТАТА ПАПКА_PHOTO_HERO ПАПКА_НАБОРА_27 ПАПКА_РУССКОЙ_ИГРЫ
     slot.sh python3 tools/check_build.py (те же папки в том же порядке)
+    slot.sh python3 tools/check_districts.py ЛИСТИНГ_ПОДРЫВНИКА_1 ПАПКА_РУССКОЙ_ИГРЫ (есть ли пол на пробеге при открытых районах)
     slot.sh python3 tools/memcheck.py ЛИСТИНГ_ЯЩЕРА_1 amalga.toc -v
 
 Каждый файл берётся из первой папки, где он есть. Скрипт кладёт только наши правки на любой набор и сам считает номера строк.

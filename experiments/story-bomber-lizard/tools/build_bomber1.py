@@ -6,6 +6,9 @@ The core run (hint 1486, camera tour, bombs going off one after another), the sc
 import math, re, sys
 RUN_SECONDS = 10.0      # THE number to change after a measured run: from the start of the run to the last bomb, which fails a player who is not in the office yet (December 2006: 10.8)
 HEAD_START = 2.0        # December 2006: the first bomb
+# Argument of #701b3502, the set of open districts; its jump table starts at argument -1. 6 = MA1I 01 02 03 06 11 16.
+# 7 leaves only 01 and 16: the walkway (02) is unloaded and the hero falls (run 133). check_districts.py checks it.
+RUN_STAGE = 6.0
 PRESS_SECONDS = 12.0    # the rescue goes on by itself if no button comes through
 from sxedit import Listing, expand
 O = '_story_mad_bomber_1'; X = lambda s: expand(s, O)
@@ -30,13 +33,13 @@ s.set_body('last_core_run_with_bombs()', X('''
     POP D(256)
     PSH_NUM 0.0
     POP D(408)
-    PSH_NUM 7.0
+    PSH_NUM %.1f
     BSR F(#701b3502)
     PSH gv(28, 0)
     MOD_A1_4 5.0
     PSH D(164)
     BSR F(trigger_checkpoint(entity))
-''' + ('' if always else '''    PSH sp(-4)
+''' % RUN_STAGE + ('' if always else '''    PSH sp(-4)
     LT_K 5.0
     BF @run
 ''') + '''    PSH_STR "cam_ma1_corebomb"
