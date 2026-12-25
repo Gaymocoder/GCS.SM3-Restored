@@ -98,11 +98,10 @@ def check(a):
         import struct
         u = make(); u.mem_write(0x2002000, struct.pack('<53f', *grm)); return u
     C.E.make_uc = uc_with_randoms; ours = [num[n] for n in todo]; story = sorted(set().union(*(need[n] for n in ours), {n for n in M if n < 50 or n in (190, 193, 194, 205)}))
-    used = sorted({abs(x) for n in todo for x in todo[n]['random_prereq']})
+    used = sorted(set(range(39, 49)) | {abs(x) for n in todo for x in todo[n]['random_prereq']})        # 39..48: the random side missions of the release
     def offered(n, gm):
         if n in ours: return C.run_emu(M[n][1], gm, 0)
         return C.H.eligible(M[n][1], gm, grm, 0)[0]
-    skip = num['PRETTY_THEFT_1_BURGLARY']
     for title, first, last in (('ours as early as possible, random missions late', True, False), ('ours as late as possible, random missions late', False, False), ('random missions first', True, True)):
         gm = [0.] * 215; grm[:] = [0.] * 53; done, opened, step = [], {}, 0; left = list(used)
         while True:
@@ -112,9 +111,18 @@ def check(a):
             if free and (last or not can): r = left.pop(0); grm[r] = 1.; step += 1; done.append('r%d' % r); continue
             if not can: break
             can.sort(key=lambda n: ((n in ours) != first, n)); n = can[0]; gm[n] = 1.; step += 1; done.append(n)
-        miss = [n for n in story if not gm[n]]; ok = set(miss) <= {skip} and (not miss or last); print('\n## %s: %d missions and %d random ones done, never open: %s' % (title, len([x for x in done if isinstance(x, int)]), len(used) - len(left), [M[n][0] for n in miss] or 'none'))
+        miss = [n for n in story if not gm[n]]; ok = not miss; print('\n## %s: %d missions and %d random ones done, never open: %s' % (title, len([x for x in done if isinstance(x, int)]), len(used) - len(left), [M[n][0] for n in miss] or 'none'))
         print('   ' + ' '.join(str(x) for x in done)); print('   opened at step: ' + ', '.join('%s %s' % (M[n][0].replace('_INSTANCE', ''), opened.get(n)) for n in ours))
         if not ok: bad.append('%s: not reachable %s' % (title, [M[n][0] for n in miss]))
+    print('\n## random missions decide nothing: the same answer with every one of 39..48 won and not won')
+    for n in ours:
+        gm = [0.] * 215
+        for q in C.prereqs(M[n][1]): gm[abs(q)] = 1.
+        ans = []
+        for won in [()] + [(r,) for r in range(39, 49)] + [tuple(range(39, 49))]:
+            grm[:] = [1. if r in won else 0. for r in range(53)]; ans.append(offered(n, gm))
+        print('%-28s offered in %d of %d' % (M[n][0], sum(ans), len(ans)))
+        if not all(ans): bad.append('%s depends on a random mission' % M[n][0])
     gm = [0.] * 215; grm[:] = [0.] * 53; early = [M[n][0] for n in ours if offered(n, gm)]; early and bad.append('offered in an empty game: %s' % early)
     print('\nRESULT: %s' % ('; '.join(bad) or 'all places and conditions hold')); return bool(bad)
 
