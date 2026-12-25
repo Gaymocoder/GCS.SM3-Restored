@@ -70,6 +70,7 @@ struct En
     float ball = 0, ball_a = 0; // rides on a ball of this height
     Vec3 home{0, 0, 0};
     double from = 0; // comes in later
+    bool hang = false; // in the air until a web pulls him down
     double angry = 0; // in the bank: goes for the hero until then, otherwise for a policeman
 };
 struct Hero
@@ -259,6 +260,7 @@ static void hero_step(Sim &s, float dt, const Pad &p, const Vec3 &dir)
                 const Vec3 k = hnorm(e.pos.x - s.pos.x, e.pos.z - s.pos.z);
                 if (const Vec3 to{s.pos.x + k.x * 1.5f, s.pos.y, s.pos.z + k.z * 1.5f}; !s.solid || !blocked(s, to.x, to.y, to.z))
                     e.pos = to;
+                e.hang = false;
                 e.stun = g_now + 1;
             }
             return;
@@ -419,7 +421,7 @@ static void enemy_step(Sim &s, En &e, float dt, bool lb)
     else
     {
         const float g = support(s, e.pos.x, e.pos.y, e.pos.z);
-        e.pos.y = e.pos.y > g ? fmaxf(g, e.pos.y - 9 * dt) : g;
+        e.pos.y = e.hang ? e.pos.y : e.pos.y > g ? fmaxf(g, e.pos.y - 9 * dt) : g;
     }
     if (e.stun > g_now || e.busy > g_now)
         return;
@@ -734,6 +736,12 @@ static Stat run_world(int w, int seed, const char *style)
             E.push_back(en(CIVILIAN, -8 + (float)i * 4, 3 + (float)(i % 3) * 2));
         E.push_back(en(POLICE, 1, -3));
         E.push_back(en(POLICE, -5, 0));
+    }
+    if (w == 9) // the sewer: one on the floor, one 3.7 m higher in the middle of the room (run of 25.12.2026)
+    {
+        E.push_back(en(LIGHT, 4, 2));
+        E.push_back(en(LIGHT, -5, 3));
+        E.back().pos.y += 3.7f, E.back().hang = true;
     }
     if (w == 5)
     {
@@ -1113,6 +1121,10 @@ static int checks() // what must hold for this version; exit code for run_tests.
         }
     }
 #endif
+    {
+        const Stat st = run_world(9, 3, "-");
+        expect("one hangs in the air: pulled down and beaten", st.won ? "won" : "left " + g_result, "won", 3);
+    }
     { // the lists typed in here against those the generator made for the pilot
         int bad = 0;
         for (auto &r : rules::RULES)

@@ -190,6 +190,7 @@ struct State
     Vec3 look;
     bool look_ok;
     int pulls;
+    int high_n; // webs at one who hangs in the air
     uint32_t pull_ms;
     int tried[N_SERIES];
     uint32_t traced[2];
@@ -1615,6 +1616,26 @@ static void act(const View &v, const Actor *tp, bool *frozen)
         start_series(v, *t, N_SERIES - 1);
         return run_series(v, *t);
     }
+    // Up there with nothing under his feet, and no way leads there ("sewer, B11", 25.12.2026: 3.7 m above the floor in the middle
+    // of a room): the web pulls him down. Three tries; one on a gallery has a floor and is left to the route.
+    if (g_c.high && g_b.los && d < 14 && dy < 9 && !cls(*t) && web_ok(v, *t) && !t->blocking && t->pos.y > v.hero.pos.y && rays_ok() &&
+        g_b.high_n < 3 && (!g_b.pull_ms || v.ms - g_b.pull_ms > 2500))
+    {
+        g_rays.new_frame(v);
+        if (g_rays.can() && g_rays.free(Vec3{t->pos.x, t->pos.y, t->pos.z}, Vec3{t->pos.x, t->pos.y - g_foot - 1.5f, t->pos.z}))
+        {
+            if (!turned_to(v, *t))
+                return;
+            g_b.pull_ms = stamp(v.ms);
+            ++g_b.high_n;
+            Str s;
+            host_line(s.s("E ").u(v.ms).s(" the enemy hangs in the air, a web to pull him down; dy=").f(dy).s(" d=").f(d).b);
+            start_series(v, *t, N_SERIES - 1);
+            return run_series(v, *t);
+        }
+    }
+    if (g_c.high && g_b.high_n && g_b.high_n < 3 && v.ms - g_b.pull_ms <= 2500) // what the web did is seen first
+        return;
     if (was_in && !g_c.in_range)
         g_c.nav.reset();
     g_b.idle[I_FAR] += g_b.last_ms && v.ms - g_b.last_ms < 200 ? v.ms - g_b.last_ms : 0;

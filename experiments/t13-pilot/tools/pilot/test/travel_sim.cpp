@@ -5,6 +5,7 @@
 //   travel_sim one LEVEL.txt x y z X Y Z [travel|goto] [seed]      one way with every event
 //   travel_sim stuck CITY.txt [runs] [name]  the closed yard of PT1 and the gallery of CS8, city.txt with convex hulls
 //   travel_sim high BAY.txt [runs] [name]    onto a bridge over the bay, out of the water and from the shore
+//   travel_sim limits                       what must not grow: the long way round, a missing level
 //   travel_sim follow [runs]                 a runner and cars on the streets of the box city, jumping onto a car
 // The flight in the simulator. FACT = read from game.exe / CH_SPIDERMAN.PCPACK, GUESS = chosen by hand:
 //   FACT  web 12..130 m long, only to real collision; wanted incline 45 degrees, wanted distance 30 m; the swinging length is
@@ -150,6 +151,7 @@ static void push_out(Sim &s)
             }
         }
 }
+static void city_doors(Sim &s, const Pad &p);
 static void city_step(Sim &s, float ms, const Pad &in)
 {
     ++s.frame, ++s.polls, ++s.renders;
@@ -234,7 +236,20 @@ static void city_step(Sim &s, float ms, const Pad &in)
         F.crawl_t += dt;
         const float into = -hdot(want, F.n), v = lt ? 9 : 6;
         s.vel = Vec3{0, into > 0.3f ? v * into : into < -0.5f ? -v : 0, 0};
+        // STRICT=1: a lattice does not hold him, it takes a face as broad as he is ("Voluntary 6", 25.12.2026: six times off the tower)
+        static const bool strict = getenv("STRICT") != nullptr;
         const Vec3 side{-F.n.z, 0, F.n.x};
+        if (strict)
+            for (float e : {-0.45f, 0.45f})
+                if (F.state == 2 && !solid_ray(Vec3{s.pos.x + side.x * e, s.pos.y + 1, s.pos.z + side.z * e}, Vec3{s.pos.x + side.x * e - F.n.x * 1.5f, s.pos.y + 1, s.pos.z + side.z * e - F.n.z * 1.5f}, &hp, &hn) &&
+                    solid_ray(Vec3{s.pos.x, s.pos.y + 2.5f, s.pos.z}, Vec3{s.pos.x - F.n.x * 1.5f, s.pos.y + 2.5f, s.pos.z - F.n.z * 1.5f}, &hp, &hn)) // at the top edge he gets over it as ever
+                    F.state = 4, F.crawl_t = -0.5, s.vel = Vec3{F.n.x * 3, -2, F.n.z * 3};
+        // SLIP=x0,x1,z0,z1,y: nothing holds him in there above y. The towers of the bridge of "Voluntary 6" as the game had them:
+        // six walls tried, five of them ended below 7 m, the best at 23 (run bg11, 25.12.2026)
+        static float slip[5];
+        static const bool slips = getenv("SLIP") && sscanf(getenv("SLIP"), "%f,%f,%f,%f,%f", slip, slip + 1, slip + 2, slip + 3, slip + 4) == 5;
+        if (slips && F.state == 2 && s.pos.x > slip[0] && s.pos.x < slip[1] && s.pos.z > slip[2] && s.pos.z < slip[3] && s.pos.y > slip[4])
+            F.state = 4, F.crawl_t = -0.5, s.vel = Vec3{F.n.x * 3, -2, F.n.z * 3};
         const float sd = hdot(want, side) * 4;
         s.vel.x = side.x * sd, s.vel.z = side.z * sd;
         const bool under = F.round && !lt && into > 0.3f && solid_ray(Vec3{s.pos.x, s.pos.y + 0.5f, s.pos.z}, Vec3{s.pos.x, s.pos.y + 2.1f, s.pos.z}, &hp, &hn);
@@ -353,7 +368,7 @@ static void city_step(Sim &s, float ms, const Pad &in)
                     s.pos.y = np.y;
                 push_out(s);
                 const float g = floor_at(s, s.pos.x, s.pos.y, s.pos.z);
-                if (s.pos.y <= g && s.vel.y <= 0 && !(F.state == 2 && F.crawl_t < 0.3f))
+                if (s.pos.y <= g + 0.02f && s.vel.y <= 0 && !(F.state == 2 && F.crawl_t < 0.3f))
                 {
                     s.pos.y = g;
                     s.ground = true;
@@ -382,7 +397,40 @@ static void city_step(Sim &s, float ms, const Pad &in)
         if (fabsf(a) < 2.4f)
             s.yaw += a * dt * 0.8f;
     }
+    city_doors(s, p);
     s.prev = p;
+}
+// Doors ("D" lines of a level file): shut until he has leaned on one for a third of a second; DOOR=x: only a blow at it opens it.
+static void city_doors(Sim &s, const Pad &p)
+{
+    static const Level *of;
+    static std::vector<float> lean;
+    const char *how = getenv("DOOR");
+    if (!s.level)
+        return;
+    std::vector<Level::Box> &box = const_cast<Level *>(s.level)->box;
+    if (of != s.level)
+        of = s.level, lean.assign(box.size(), 0);
+    if (s.frame < 5) // a new run: all of them are shut again
+        for (auto &q : box)
+            if (q.ent && q.c.y > 5000)
+                q.c.y -= 10000;
+    for (size_t i = 0; i < box.size(); ++i)
+    {
+        Level::Box &q = box[i];
+        if (!q.ent || q.c.y > 5000)
+            continue;
+        const Vec3 r{s.pos.x - q.c.x, 0, s.pos.z - q.c.z};
+        const bool at = fabsf(Level::dot(r, q.ax[0])) < q.h[0] + 0.75f && fabsf(Level::dot(r, q.ax[2])) < q.h[2] + 0.1f && fabsf(s.pos.y - q.c.y) < q.h[1] + 1;
+        lean[i] = !at ? 0 : how && *how == 'x' ? (p.buttons & s.attack ? 1000.0f : 0.0f) : p.lx || p.ly ? lean[i] + 16 : 0;
+        if (lean[i] > 330)
+        {
+            q.c.y += 10000;
+            char b[100];
+            snprintf(b, sizeof(b), "    door open at %.0f ms", s.t);
+            s.out.push_back(b);
+        }
+    }
 }
 static void city_frame(Sim &s, Meter *mt)
 {
@@ -1511,9 +1559,77 @@ static int high(int c, char **v)
 }
 #endif
 
+#ifndef V5
+// What must never grow: the long way round over two endless floors with a gap between them, places that are no places, a level that is not there.
+static int limits()
+{
+    int bad = 0;
+    auto expect = [&](const char *what, bool ok) { printf("%-60s %s\n", what, ok ? "ok" : "FAILED"); bad += !ok; };
+    static Level none;
+    expect("a level that is missing is refused", !none.load("/nonexistent/level.txt") && none.grid.empty());
+    static Level l;
+    for (float x : {-450.0f, 450.0f})
+        l.box.push_back({{x, -1, 0}, {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}, {400, 1, 600}, 0});
+    l.index();
+    static Sim s;
+    s.level = &l;
+    W = &s;
+    city_start(s, 1);
+    s.pos = Vec3{-60, 0, 0};
+    s.ground = true;
+    for (int i = 0; i < 30; ++i)
+        city_frame(s, nullptr);
+    fill(s);
+    rusage a, b;
+    getrusage(RUSAGE_SELF, &a);
+    bool ok = false;
+    const float nan_ = nanf("");
+    g_far.start(V, Vec3{nan_, 0, 0}, &ok);
+    expect("a goal that is no number is refused", !ok);
+    g_far.start(V, Vec3{1e9f, 0, 1e9f}, &ok);
+    expect("a goal outside of the world is refused", !ok);
+    expect("the place check", !FarWay::sane(Vec3{0, 1e30f, 0}) && !FarWay::sane(Vec3{0, 0, nan_}) && FarWay::sane(Vec3{-2500, 40, -1300}));
+    g_far.start(V, Vec3{60, 0, 0}, &ok);
+    expect("the search begins", ok);
+    int r = 0, frames = 0, n = 0, h = 0;
+    const size_t lines = s.out.size();
+    for (; ok && !r && frames < 5000; ++frames) // the same frame again and again: no rays are given to it
+    {
+        s.t += 33;
+        fill(s);
+        r = g_far.look(V);
+    }
+    expect("without rays it gives up after 30 s", r == -1 && frames < 1000);
+    s.frame += 1;
+    fill(s);
+    g_far.start(V, Vec3{60, 0, 0}, &ok);
+    r = frames = 0;
+    while (ok && !r && frames < 20000)
+    {
+        s.t += 33;
+        ++s.frame;
+        fill(s);
+        g_rays.new_frame(V);
+        r = g_far.look(V);
+        ++frames;
+        for (auto &q : FarWay::side)
+            n = q.n > n ? q.n : n, h = q.hn > h ? q.hn : h;
+    }
+    getrusage(RUSAGE_SELF, &b);
+    printf("   end=%d after %d frames, cells %d of %d, open %d of %d, %ld KB more, %ld KB in all\n", r, frames, n, (int)FarWay::MAX, h, (int)FarWay::HEAP, b.ru_maxrss - a.ru_maxrss, b.ru_maxrss);
+    expect("two endless floors: it gives up", r == -1 && frames < 2000);
+    expect("inside of its fixed size", n <= FarWay::MAX && h <= FarWay::HEAP);
+    expect("no more memory than its own tables", b.ru_maxrss - a.ru_maxrss < 8000);
+    expect("no flood of lines", s.out.size() - lines < 10);
+    return bad != 0;
+}
+#endif
+
 int main(int c, char **v)
 {
 #ifndef V5
+    if (c > 1 && !strcmp(v[1], "limits"))
+        return limits();
     if (c > 1 && !strcmp(v[1], "high"))
         return high(c, v);
 #endif

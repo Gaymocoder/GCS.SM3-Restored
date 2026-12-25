@@ -524,8 +524,87 @@ static int high_play(int c, char **v)
     printf("up to the marker: %d of %d, %.0f s on average, %.0f at the worst\n", ok, seeds, sum / seeds, worst);
     return ok != seeds;
 }
+// mission_travel_sim flasks LEVEL.txt [seeds] [first last]: "Connors 2", the hall (25.12.2026). The mission lays its one marker on the
+// nearest flask that is left, so it jumps from one to the other while he runs; 20 s after every flask nothing is marked. As he takes
+// one within 1.8 m, whichever is marked. LEVEL: MA4I06.PCPACK and R03.PCPACK of the variant.
+static std::vector<Vec3> FLASKS;
+static double FLASK_T;
+static int FLASKS_N;
+static void flasks_each(Sim &q, double now)
+{
+    memset((void *)&g_hud, 0, sizeof(g_hud));
+    g_hud.ok = true;
+    float best = 1e9f;
+    int b = -1;
+    for (size_t i = 0; i < FLASKS.size(); ++i)
+    {
+        const Vec3 h{q.pos.x, q.pos.y + 1, q.pos.z};
+        const float d = dist3(h, FLASKS[i]);
+        if (d < 1.8f)
+        {
+            char s[100];
+            snprintf(s, sizeof(s), "    flask %.1f %.1f %.1f taken at %.0f s", FLASKS[i].x, FLASKS[i].y, FLASKS[i].z, now / 1000);
+            q.out.push_back(s);
+            FLASKS.erase(FLASKS.begin() + (long)i);
+            FLASK_T = now;
+            ++FLASKS_N;
+            b = -1;
+            break;
+        }
+        if (d < best)
+            best = d, b = (int)i;
+    }
+    if (FLASKS.empty())
+        q.status = 7;
+    if (dist3(q.pos, LAST) > 1.5f)
+        LAST = q.pos, STOOD = now;
+    LONGEST = fmax(LONGEST, now - STOOD);
+    if (b >= 0 && now - FLASK_T > 20000)
+        g_hud.n_mark = 1, g_hud.mark[0] = Marker{0x5a11, true, true, true, FLASKS[(size_t)b], 1, 0, 0, 0};
+}
+static int flasks(const char *file, int seeds, bool two)
+{
+    static Level level;
+    if (!level.load(file))
+        return 2;
+    int ok = 0;
+    double sum = 0, worst = 0;
+    for (int seed = 1; seed <= seeds; ++seed)
+    {
+        static Sim s;
+        s = Sim();
+        s.level = &level;
+        W = &s;
+        city_start(s, seed);
+        s.foot = 1;
+        FLASKS = {{-2843.23f, 7.64f, -915.27f}, {-2791.96f, 7.6f, -931.16f}};
+        if (!two)
+            FLASKS.push_back({-2800.96f, 0.36f, -905.89f}), FLASKS.push_back({-2819.54f, 1.3f, -915.99f});
+        s.pos = LAST = two ? Vec3{-2819.54f, 1, -914.5f} : Vec3{-2799.5f, 1, -894};
+        s.ground = false;
+        F.state = 4;
+        STOOD = LONGEST = 0;
+        FLASK_T = two ? -5000 : -20000, FLASKS_N = 0;
+        memset((void *)&g_play, 0, sizeof(g_play));
+        for (int i = 0; i < 30; ++i)
+            flasks_each(s, 0), city_frame(s, nullptr);
+        const double t0 = s.t;
+        const std::string r = city_run(s, "play", nullptr, 600000, flasks_each);
+        const double t = (s.t - t0) / 1000;
+        const bool good = r.find("play done honest=1") == 0;
+        ok += good, sum += t, worst = fmax(worst, t);
+        if (getenv("SHOW") && atoi(getenv("SHOW")) == seed)
+            for (auto &l : s.out)
+                puts(l.c_str());
+        printf("   seed %d: %.0f s, %d flasks, longest stand %.1f s, %.150s\n", seed, t, FLASKS_N, LONGEST / 1000, r.c_str());
+    }
+    printf("all the flasks: %d of %d, %.0f s on average, %.0f at the worst\n", ok, seeds, sum / seeds, worst);
+    return ok != seeds;
+}
 int main(int c, char **v)
 {
+    if (c > 2 && !strcmp(v[1], "flasks"))
+        return flasks(v[2], c > 3 ? atoi(v[3]) : 5, c > 4);
     if (c > 8 && !strcmp(v[1], "high"))
         return high_play(c, v);
     if (c > 2 && !strcmp(v[1], "metro"))
