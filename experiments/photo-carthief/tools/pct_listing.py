@@ -221,29 +221,38 @@ add('create_car()', find(0, 15) + none('@Lplace') + find(0, 40) + none('@Lplace'
 ''' % dict(vman=S['VMAN'], car=S['CAR'], veh=S['VEH'], pos=S['POS'], dir=S['DIR']) + worthy('CAR') + 'RET')          # tracker off and flags 1|2|4 at once: X360
 add('car_back()', '+PSH %s\n+BSL entity::is_valid()\nBF @Lgone\nRET\n@Lgone:\n' % S['CAR'] + call('create_car()') + 'RET')          # the game has removed the waiting car: put it there again
 
-def walk(p, limit, n):          # X360 waits for the puppet; here also a limit, or a bandit held up by a pedestrian would stop the mission
-    return '+DC %d\n' % (len(VIA[n - 1]) + 1) + ''.join('+PSH sp(-4)\nPSH_NL %s\nDPS.12\n' % v3(q) for q in VIA[n - 1] + (p,)) + '''+PSH %(t)s
-    PSH sp(-8)
-    PSH_NL [2.0, 1.0, 0.0, 1.0, 1.0, 1.0]
-    +BSR sfr(%(m)s, #cd1eaa91)
-    SPA -4
-    +PSH sp(-4)
-    DD
-    SPA -4
-    +PSH_NUM 0.0
+def path(q):          # the order of X360: #cd1eaa91(who, points, radius 2, speed 1, 0, 1, 1, 1)
+    return '+DC %d\n' % len(q) + ''.join('+PSH sp(-4)\nPSH_NL %s\nDPS.12\n' % v3(x) for x in q) + '+PSH %s\nPSH sp(-8)\nPSH_NL [2.0, 1.0, 0.0, 1.0, 1.0, 1.0]\n+BSR sfr(%s, #cd1eaa91)\nSPA -4\n+PSH sp(-4)\nDD\nSPA -4\n' % (S['T0'], M)
+def go_on(n):
+    """The order for walk n from where the thief is now.  An order given while the last one still runs only changes its points and is lost
+    (0x5F98E0; run 126d: he stood on the crossing until the time was over), X360 waits for AI_PUPPET_SUCCESS.  So the last one is ended first"""
+    q = VIA[n - 1] + (WALK[n - 1],); up = q[-1][2] > q[0][2]
+    s = '+PSH %s\n+BSR sfr(%s, puppet_stop(entity))\n+WF\n+WF\n+WF\n' % (S['T0'], M) + living('T0', '@Lend')
+    for j, x in enumerate(q[:-1]): s += pos(S['T0']) + '+BSL vector3d::z()\n%s %r\nBF @Lpast%d\n' % (*(('LT_K', x[2] - 2) if up else ('GT_K', x[2] + 2)), j) + path(q[j:]) + 'BRA @Lend\n@Lpast%d:\n' % j
+    add('go_on_%d()' % n, s + path(q[-1:]) + '@Lend:\nRET')
+if not QUICK: go_on(1); go_on(2)
+def walk(limit, near, n):          # X360 waits for the puppet; here also a limit, and a new order when he has not come 2 m nearer in 6 s: a pedestrian or a car may hold him up
+    return call('go_on_%d()' % n) + '''+PSH_NL [0.0, 0.0, 999.0]          // seconds, seconds since the last look, metres left then
     @Lwalk%(n)d:
     +WF
     +PSH %(stage)s
     GT_K 3.0
     BF @Lon%(n)d
-    SPA -4
+    SPA -12
     RET
     @Lon%(n)d:
+    +PSH %(t)s
+    +BSL entity::is_valid()
+    BF @Lwalk%(n)d
     +BSL global::get_time_inc()
-    PSH sp(-8)
+    PSH sp(-16)
     ADD
-    POP sp(-8)
-    +PSH sp(-4)
+    POP sp(-16)
+    +BSL global::get_time_inc()
+    PSH sp(-12)
+    ADD
+    POP sp(-12)
+    +PSH sp(-12)
     GT_K %(lim)r
     BF @Lin%(n)d
     BRA @Lthere%(n)d
@@ -252,11 +261,33 @@ def walk(p, limit, n):          # X360 waits for the puppet; here also a limit, 
     +BSL entity::get_abs_position()
     PSH_NL %(p)s
     +BSR sfr(%(m)s, distance2d(vector3d,vector3d))
-    LT_K 2.5
-    BF @Lwalk%(n)d
-    @Lthere%(n)d:
+    +PSH sp(-4)
+    LT_K %(near)r
+    BF @Lfar%(n)d
     SPA -4
-''' % dict(p=v3(p), t=S['T0'], m=M, stage=S['STAGE'], n=n, lim=float(limit))
+    BRA @Lthere%(n)d
+    @Lfar%(n)d:
+    +PSH sp(-12)
+    GT_K 6.0
+    BF @Lkeep%(n)d
+    +PSH_NUM 0.0
+    POP sp(-16)
+    +PSH sp(-4)
+    PSH_NUM 2.0
+    ADD
+    PSH sp(-12)
+    GT
+    BF @Lmoves%(n)d
+    +BSR sfr(%(m)s, go_on_%(n)d())
+    @Lmoves%(n)d:
+    +PSH sp(-4)
+    POP sp(-12)
+    @Lkeep%(n)d:
+    SPA -4
+    BRA @Lwalk%(n)d
+    @Lthere%(n)d:
+    SPA -12
+''' % dict(p=v3(WALK[n - 1]), t=S['T0'], m=M, stage=S['STAGE'], n=n, lim=float(limit), near=float(near))
 
 there = '+PSH %s\n+BSL entity::is_valid()\nBF @Lgone\n' % S['T0']          # a killed bandit is removed at once when the hero is farther than 60 m (entity_utility_main.ai_wait_go_away)
 wait_for = lambda cond, n: '@Lw%d:\n%sBF @Lnot%d\nBRA @Lok%d\n@Lnot%d:\n+WF\n+WF\n+WF\n+BRA @Lw%d\n@Lok%d:\n' % (n, cond, n, n, n, n, n)
@@ -268,7 +299,7 @@ job += call('create_thieves()') + call('create_car()') + delay(0.5) + call('sett
 if QUICK: job += delay(3) + call('car_back()') + put(2, 'STAGE') + call('watch_theft()') + '+PSH %s\nPSH %s\nPSH_NL [0.0, 0.0]\n+BSL entity::force_ai_enter_car(entity,num,num)\nSPA -4\n' % (S['T0'], S['CAR']) + delay(2) + call('drive_off()') + 'RET'
 else:
     job += wait_for(there + d3(S['T0']) + 'LT_K 110.0\n', 4) + say('CM3_G03A_001A_SPID') + tell('look') + wait_for(there + d3(S['T0']) + 'LT_K 45.0\n', 5) + call('car_back()') + put(1, 'STAGE') + run('guard()')          # X360: 45 m start the walk
-    job += delay(3) + '+PSH %s\nPSH_NUM 0.0\n+BSL entity::set_immobile(num)\n' % S['T0'] + walk(WALK[0], 40, 1) + walk(WALK[1], 110, 2) + say('CM3_G03A_002A_SPID') + delay(5) + call('steal_car()') + 'RET\n@Lgone:\n' + call('finish()') + 'RET'
+    job += delay(3) + '+PSH %s\nPSH_NUM 0.0\n+BSL entity::set_immobile(num)\n' % S['T0'] + walk(40, 2.5, 1) + walk(75, 4, 2) + say('CM3_G03A_002A_SPID') + delay(5) + call('steal_car()') + 'RET\n@Lgone:\n' + call('finish()') + 'RET'
 
 # X360 triggers of 45, 15, 10 and 5 m, here one loop until the thief sits in the car
 far = lambda i, d, lab: '+PSH %s\n+BSL entity::is_valid()\nBF %s\n' % (S['T%d' % i], lab) + d3(S['T%d' % i]) + 'LT_K %r\nBF %s\n' % (float(d), lab)

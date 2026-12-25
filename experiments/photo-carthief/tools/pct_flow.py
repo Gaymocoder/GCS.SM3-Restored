@@ -29,7 +29,7 @@ OWN -= {(M, f) for f in ('#cd1eaa91', '#0990e8aa', 'set_hood_gang()', 'camera_re
 
 
 class Ent:
-    def __init__(s, kind, pos=(0, 0, 0)): s.kind, s.pos, s.alive, s.valid, s.seat, s.goal, s.speed, s.hooks, s.anger, s.sit_at = kind, list(pos), True, True, -1.0, [], 1.5, {}, False, None
+    def __init__(s, kind, pos=(0, 0, 0)): s.kind, s.pos, s.alive, s.valid, s.seat, s.goal, s.speed, s.hooks, s.anger, s.sit_at, s.busy = kind, list(pos), True, True, -1.0, [], 1.5, {}, False, None, False
     def __repr__(s): return s.kind
 class World:
     def __init__(w, policy, stage=0.0, walk=True, door=3.0, found=True, gang=1.0, finished=2.5):          # finished: seconds from the seat to AI_GET_IN_CAR_FINISHED, None = no signal
@@ -134,10 +134,11 @@ class World:
         if f == '#38812dd8': return [1365.0, 131.0, 181.0]
         if f == '#cd1eaa91':
             assert a[0].kind == 'bandit0' and a[2:] == [2.0, 1.0, 0.0, 1.0, 1.0, 1.0]
-            if w.walk: a[0].goal = [list(p) for p in a[1]]
+            if a[0].busy: w.say('ORDER LOST'); return [1.0]          # as in the run 126d: the last order had not ended
+            a[0].busy = True; w.say('order to go', len(a[1])); a[0].goal = [list(p) for p in a[1]] if w.walk is True or w.walk and w.t > w.walk else []
             return [1.0]
         if f == 'puppet_start(entity)': return [1.0]
-        if f == 'puppet_stop(entity)': a[0].goal = []
+        if f == 'puppet_stop(entity)': a[0].goal = []; a[0].busy = False
         elif f == 'set_3d_mission_text(num)': w.texts.append(int(a[0])); w.say('text', int(a[0]))
         elif f == '#ad138092': w.reason = a[1]
         elif f == '#361dd427': w.say('Robbie', a[1][0]); w.talk = w.t + 5
@@ -239,6 +240,8 @@ else:
     case('photo of the theft, thief caught', OK, player('thief'), **full); case('photo of the car, thief lost', OK, player('car', 'lose'), texts=(522,)); case('photo of the car, thief caught', OK, player('car')); case('photo of the theft, thief lost', OK, player('thief', 'lose'))
     case('no photo, thief caught', 'failure 1727', player(), texts=(129, 258)); case('no photo, thief lost', 'failure 1727', player(end='lose')); case('hero closer than 15 m', 'failure 1672', player(near=8), logs=("'attacks the hero', bandit0",)); case('a photo before the theft does not count', 'failure 1727', player('early'), logs=('photo does not count',))
     case('after a failure, from the checkpoint', OK, player('thief'), stage=1.0, logs=('checkpoint',)); case('the thief cannot get to the door: put in the car', OK, player('thief'), door=99, logs=("'order to get in', 0.0",)); case('the thief is held up on his walk', OK, player('thief'), walk=False); case('no parking place found', OK, player('thief'), found=False, logs=('1974.0',)); case('gang: punks', OK, player('thief'), gang=0.0); case('gang: neutral zone', OK, player('thief'), gang=3.0)
+    w = case('the thief is held up for a while on his walk: a new order', OK, player('thief'), walk=60.0); L = [x[1:] for x in w.log]; n = sum(x[0] == 'order to go' for x in L); ok = n > 2 and not any(x[0] == 'ORDER LOST' for x in L); print('  %s     orders to go: %d' % ('ok   ' if ok else 'FAIL ', n)); ok or fails.append('held up')
+    w = case('the walk without trouble', OK, player('thief')); L = [x for x in w.log if x[1] in ('order to go', 'ORDER LOST', 'order to get in')]; ok = [x[1] for x in L] == ['order to go'] * 2 + ['order to get in'] and L[2][0] - L[1][0] < 70; print('  %s     two orders, %.0f s from the crossing to the car' % ('ok   ' if ok else 'FAIL ', L[-1][0] - L[1][0])); ok or fails.append('walk')
     def gone(w, th):          # the body is removed at once when the hero is far
         if w.t > 28 and th.valid: w.kill(th); th.valid = False; h = w.hero; h.pos = [1976, 20, 1130]
         return not th.valid
