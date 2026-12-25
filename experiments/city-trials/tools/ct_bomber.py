@@ -46,7 +46,9 @@ def apply(text, k18):
     f = s.funcs(); ctor, dtor = f[0][1], f[1][1]; assert ctor.startswith(M) or ctor.startswith('#'), f[:2]
     body(ctor, ''.join(SET(S(i), 0) for i in range(say_patch.NSLOT)) + ''.join('+PSH_NUM 0.0\nPSH_NUM %d.0\nPAE 4\nPOP sdr(%s, %d)\n' % (i, M, q) for q in (TRACKER, MEN, BALL, 876) for i in range(NMEN))
          + '+WF\n+BSL global::hero()\nBSL entity::get_abs_position()\nPSH_NL %s\nBSL global::distance3d(vector3d,vector3d)\nPSH_NUM 150.0\nGT\nBF @Lnear\n' % START
-         + '+PSH_NL %s\nPSH_NUM 0.0\nBSL global::malor(vector3d,num)\n+WF\nBSL global::wait_for_streamer_to_reach_equilibrium()\n+WF\n+PSH_NUM 1.0\nBSL global::blackscreen_off(num)\n@Lnear:\n' % START
+         + '+PSH_NL %s\nPSH_NUM 0.0\nBSL global::malor(vector3d,num)\n+WF\nBSL global::wait_for_streamer_to_reach_equilibrium()\n+WF\n@Lnear:\n' % START
+         # a start from the icon: the manager of missions darkens the screen and leaves it to the script to lift that (run 170 stood on the loading screen); the lines of crime_spree_3_drive_by
+         + '+BSL global::is_blackscreen()\nBF @Lclear\n+PSH_NUM 0.5\nBSL global::blackscreen_off(num)\n+PSH_NUM 0.5\nBSL global::delay(num)\n@Lclear:\n'
          + '+PSH sdr(%s, %d)\nPSH popo(0)\nBSR %s\n+BST %s\nRETS -8' % (M, WRAP, F('ct_params(unstable_bomber)'), F('brain()')))
     body(dtor, '+PSH sdr(%s, 8)\nBF @Lno\n+PSH sdr(%s, 12)\nBSR sfr(local_timer, hide_timer())\n@Lno:\n+BSR %s\nRET' % (M, M, F('goal_off()')))
     # 2. markers: a bomb until it is picked up, the two drop points while one is carried

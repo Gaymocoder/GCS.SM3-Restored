@@ -23,13 +23,15 @@ rep("            elif op in ('SCO', 'SCB'):", """            elif op == 'SCB' an
 rep("elif g == '#a1f5f941': st.pop()", "elif g == 'never': pass")
 rep("assert a[0] is not w.carry, 'the man in the hands of the hero is destroyed'; ", "w.carry = None if a[0] is w.carry else w.carry; ")
 rep('return q[1][q[2] + 4 * i]', 'return q[1].get(q[2] + 4 * i, 0.0)')          # the release leaves the direction of a drop point empty
+# the dark screen of a start from the icon: only the script lifts it (experiments/cut-mission-1c/RESEARCH.md, F2...F9)
+rep("        if g == 'hero': return w.hero\n", "        if g == 'hero': return w.hero\n        if g == 'is_blackscreen': return float(w.dark is None)\n        if g == 'blackscreen_off': w.dark = w.t if w.dark is None else w.dark; return\n        if g == 'blackscreen_on': w.dark = None; return\n")
 exec(src); sys.setrecursionlimit(5000); LOST = 1004          # slot 8 of ct_bomber.py
 
 
 def scene(path, name, seed, trace):
     global DT
     DT = 1 / 144 if '144' in name else 1 / 30
-    w = World(path, seed, trace); w.hero.pos = [446.0, 1.0, 145.0] if 'far' not in name else [2000.0, 1.0, 0.0]
+    w = World(path, seed, trace); w.dark = None; w.hero.pos = [446.0, 1.0, 145.0] if 'far' not in name else [2000.0, 1.0, 0.0]
     w.run(2.0); men = lambda i: w.slot.get(68 + 4 * i); ball = lambda i: w.slot.get(132 + 4 * i); trig = lambda i: w.slot.get(876 + 4 * i); drops = [[484.19153, 1.013657, 132.63425], [413.65204, 1.013657, 17.75002]]
     order = [1, 0, 2, 3, 5, 4]; q = re.search(r'late ([\d.]+)', name); notice = float(q.group(1)) if q else 0.15; w.second = None
     if name == 'time': w.run(230)
@@ -58,8 +60,8 @@ def scene(path, name, seed, trace):
 if __name__ == '__main__':
     p = sys.argv[1]; trace = '--trace' in sys.argv; bad = 0
     for name, want in (('win', 1.0), ('win at 144 fps', 1.0), ('win from far', 1.0), ('late 0.45 s', 1.0), ('late 0.45 s at 144 fps', 1.0), ('late 0.7 s', 0.0), ('one lost', 1.0), ('two lost', 0.0), ('time', 0.0), ('time in hands', 0.0), ('death', 0.0)):
-        try: w, left = scene(p, name, 1, trace); ok = w.over == want and not any(left.values()) and (name != 'two lost' or w.second is not None and w.t - w.second < 12); why = ''
+        try: w, left = scene(p, name, 1, trace); ok = w.over == want and w.dark is not None and w.dark < 3 and not any(left.values()) and (name != 'two lost' or w.second is not None and w.t - w.second < 12); why = ''
         except AssertionError as e: ok = False; why = 'ASSERT %s' % (e,); w = None
-        bad += not ok; print('%-16s %s' % (name, 'ok ' if ok else 'BAD'), why or 'end %s at %.0f s, defused %s, left behind %s' % (w.over, w.t, w.slot.get(804), left))
+        bad += not ok; print('%-16s %s' % (name, 'ok ' if ok else 'BAD'), why or 'screen lifted at %s s, end %s at %.0f s, defused %s, left behind %s' % (w.dark and round(w.dark, 2), w.over, w.t, w.slot.get(804), left))
         if w: print('      texts', w.shown[:16], w.sounds)
     print('scenes that went wrong: %d' % bad); sys.exit(bool(bad))

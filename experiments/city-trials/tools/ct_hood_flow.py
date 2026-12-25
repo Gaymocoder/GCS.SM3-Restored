@@ -24,7 +24,7 @@ for l in T.split('\n'):
         x = re.sub(r' +; [A-Z_ ]+$', '', l).strip().lstrip('+').strip()
         if x.startswith('@'): cur[1][x[:-1]] = len(cur[0])
         else: cur[0].append(tuple((x.split(None, 1) + [''])[:2]))
-RETURNS = {'hero()': 1, 'get_abs_position()': 3, 'get_z_facing()': 3, 'random(num)': 1, 'is_valid()': 1, 'distance3d(vector3d,vector3d)': 1, 'get_mission_key_position()': 3, 'operator_plus(vector3d)': 3, 'operator_minus(vector3d)': 3, 'x()': 1, 'y()': 1, 'z()': 1,
+RETURNS = {'is_blackscreen()': 1, 'hero()': 1, 'get_abs_position()': 3, 'get_z_facing()': 3, 'random(num)': 1, 'is_valid()': 1, 'distance3d(vector3d,vector3d)': 1, 'get_mission_key_position()': 3, 'operator_plus(vector3d)': 3, 'operator_minus(vector3d)': 3, 'x()': 1, 'y()': 1, 'z()': 1,
            'get_flatbed()': 1, 'get_com_van()': 1, '#31bfd5af': 1, 'get_pedestrian(num,str)': 1, 'get_sparta_thug(num,str)': 1, 'spawn_it(entity,vector3d,vector3d,num)': 1, 'create_checkpoint(num,vector3d,num,vector3d)': 1, 'spawn_vehicle(entity,num,vector3d,vector3d)': 1}
 REAL = {(M, M + '(num)')} | {k for k in F if k[0] in ('goal_tracker', 'neighborhood')} | {(M, n) for n in ('crew_spot(num)', 'crew_mark(num)', 'watch_hood()')}
 SIG = {0x810162ef: 1, 0x4e6e4067: 2}
@@ -35,13 +35,17 @@ class Ref:
 
 
 class World:
-    def __init__(w, made=(1,) * 8):
+    def __init__(w, made=(1,) * 8, checkpoint=0):
+        w.dark = None          # the dark screen of a start from the icon: only the script lifts it
         w.made, w.t, w.over = made, 0.0, None; w.hero = [214.5, 1.0, -775.0]; w.heli = [201.9, 6.0, -848.84]; w.crew, w.marks, w.log, w.threads, w.hooks, w.stage2 = [], [], [], [], {}, 0
-        w.goal = {k: 0.0 for k in range(0, 52, 4)}; w.goal[0] = 1.0; w.gv = {'28, 0': 0.0, '44, 0': 1.0}; w.boxes = [{4: [258.0, 2.6, -847.2], 16: [0, 0, 1.0], 28: 0.0} for _ in range(8)]
+        w.goal = {k: 0.0 for k in range(0, 52, 4)}; w.goal[0] = 1.0; w.gv = {'28, 0': float(checkpoint), '44, 0': 1.0}; w.boxes = [{4: [258.0, 2.6, -847.2], 16: [0, 0, 1.0], 28: 0.0} for _ in range(8)]
         w.g = {60: Ref(w.goal), 104: Ref({0: 'boxes'}), 116: Ref({}), 124: [], 128: 'cars', 132: 'truck', 136: 'van', 140: 'heli', 144: Ref({}), 148: Ref({}), 152: [], 156: [], 88: 'tm', 56: 0.0, 120: 'multi'}
     def call(w, f, a):
         if f == 'terminate_script(num)': w.over = a[0]; return []
         if f == 'hero()': return ['hero']
+        if f == 'is_blackscreen()': return [float(w.dark is None)]
+        if f == 'blackscreen_off(num)': w.dark = w.t if w.dark is None else w.dark; return []
+        if f == 'blackscreen_on(num)': w.dark = None; return []
         if f == 'get_abs_position()': return {'hero': w.hero, 'heli': w.heli}.get(a[0], [201.9, 1.0, -863.8])
         if f == 'is_valid()': return [float(a[0] is not None and a[0][0] == 'e')]
         if f == 'distance3d(vector3d,vector3d)': return [math.dist(a[:3], a[3:])]
@@ -162,6 +166,7 @@ def play(first, second=1, leave=None, made=(1,) * 8, early=0, till=1500):
 w = play(8); say([c[1] for c in w.crew] == [tuple(p) for p in ct_hood.SPOTS] and [c[0] for c in w.crew] == ['e%d' % i for i in range(8)], 'eight enemies at eight different points: %s' % ' '.join('(%.1f %.1f)' % (c[1][0], c[1][2]) for c in w.crew))
 say(min(math.dist(a[1], b[1]) for i, a in enumerate(w.crew) for b in w.crew[:i]) > 1.7 and [c[2] for c in w.crew] == [b[28] for b in w.boxes], 'at least 1.8 m between them'); say(w.marks == ['o%d' % i for i in range(8)], 'a mark on the radar for each')
 say(w.over == 1.0 and w.log == ['success'] and w.stage2 == 1, 'all beaten, then the last one: a win at %.0f s' % w.t)
+say(w.dark is not None and w.dark < 3, 'the dark screen of the start is lifted at %s s' % (w.dark and round(w.dark, 2)))
 w = play(8, early=3); say(w.over == 1.0, 'three beaten before the stage was announced: still a win at %.0f s' % w.t)
 w = play(6, made=(1, 1, 0, 1, 1, 0, 1, 1)); say(w.over == 1.0 and w.stage2 == 1 and w.t < 60 and len(w.marks) == 6, 'two could not be made: the stage waits for six, a win at %.0f s' % w.t)
 w = play(0, made=(0,) * 8); say(w.over == 0.0 and w.log == ['failure'], 'none could be made: failed at %.0f s, does not count' % w.t)
@@ -169,4 +174,5 @@ w = play(7); say(w.over == 1.0 and w.stage2 == 1, 'one is stuck: the stage ends 
 w = play(8, 0); say(w.over == 1.0, 'the enemy of the second stage never comes: a win at %.0f s' % w.t)
 w = play(0); say(w.over == 0.0 and w.log == ['failure'], 'nobody is beaten: failed at %.0f s' % w.t)
 w = play(3, leave=30.0); say(w.over == 0.0 and w.t < 40 and w.log == ['failure'], 'the hero is gone: failed at %.0f s' % w.t)
+w = World(checkpoint=1); w.spawn((M, M + '(num)'), [0.0]); w.go(20); say(w.dark is not None and w.dark < 3 and w.stage2 == 1, 'from the second checkpoint: lifted at %s s, the last enemy comes' % (w.dark and round(w.dark, 2)))
 print('RESULT: %s' % ('FAILED' if bad else 'ALL OK')); sys.exit(bool(bad))

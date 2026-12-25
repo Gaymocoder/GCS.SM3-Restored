@@ -14,3 +14,7 @@
 Откат: `MEGACITY.PCPACK` и `amalga.toc` из `all_v27`, `NEIGHBORHOOD_PROTO1.PCPACK` из `rollback/`, два новых пака убрать.
 Поверх другого набора: `ct_mega.py IN OUT --packs normal [--only hood bomber shop] [--open]`, готовые `MEGACITY` не копировать.
 Суммы — `sha1.txt`.
+
+Правка после прогона 170: `UNSTABLE_BOMBER` и `NEIGHBORHOOD_PROTO1` сами снимают экран «ЗАГРУЗКА…» после запуска со значка.
+От `build/` отличаются только эти два пака, остальные файлы и `amalga.toc` те же байт в байт.
+В игре правка не проверена, шаг — `tools/170b_trials.sh`.

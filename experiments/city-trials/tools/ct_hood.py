@@ -42,6 +42,8 @@ def apply(t):
     # the main function: the result, a failure is not a win
     main = s.funcs()[0][1]; s.put(main, '+BSR %s' % s.F('hood_mission_success()'), SET(S(RESULT), 1)); s.put(main, '+BSR %s' % s.F('initialize_hood_mission()'), SET(S(RESULT), 0) + SET(S(LAST), -1) + SET(S(WAIT), 0))
     s.put(main, '+PSH_NUM 1.0\n+BSL global::terminate_script(num)', '+PSH %s\n+BSL global::terminate_script(num)' % S(RESULT), cut=1)
+    # a start from the icon: the manager of missions darkens the screen and leaves it to the script to lift that; the release does it on the second checkpoint only (run 170 stood on the loading screen)
+    s.put(main, '+PSH sdr(%s, 116)\n+BSR sfr(neighborhood, set_entities())' % M, '+WF\n+BSL global::is_blackscreen()\nBF @Lclear\n+PSH_NUM 0.5\n+BSL global::blackscreen_off(num)\n+PSH_NUM 0.5\n+BSL global::delay(num)\n@Lclear:', after=False)
     s.new('crew_spot(num)', ''.join('+PSH sp(-4)\nEQ_K %.1f\nBF @Ln%d\n+PSH_NL %s\nPOP.12 %s\n@Ln%d:\n' % (i, i, list(p), S(SPOT), i) for i, p in enumerate(SPOTS)) + 'RETS -4', 4)
     s.new('crew_mark(num)', '+PSH sp(-4)\nPAE 4\nPSH sdr(%s, 152)\n+BSL entity::is_valid()\nBF @Lno\n+PSH sp(-4)\nPAE 4\nPSH sdr(%s, 156)\n+BSR sfr(entity_utility_main, #58eafa7e)\n@Lno:\nRETS -4' % (M, M), 4)
     # once a second: the hero left -> failed; nobody beaten for a long time -> the stage is over if somebody was, else failed
