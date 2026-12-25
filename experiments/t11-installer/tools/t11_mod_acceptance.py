@@ -3,12 +3,14 @@
 """Tests of the whole mod as a player gets it, on COPIES of a clean game. Linux only (fork).
 
   slot.sh python3 -B -I t11_mod_acceptance.py --clean CLEAN_GAME --dist OUT/SM3-Restored --set SET_DIR [--dist2 OUT2/SM3-Restored --set2 DIR]
-                       --us US_ORIG --work WORK [--part install|refuse|kill|mini|upgrade]
+                       --us US_ORIG --work WORK [--part install|refuse|kill|mini|fps|upgrade]
+--dist2/--set2: a newer release, --dist/--set then is the older one (upgrade)
 
 A test game is a tree of hard links to CLEAN_GAME: the installer replaces files and never writes into one; the last check proves CLEAN_GAME untouched.
 WORK is deleted at the end."""
 import argparse
 import contextlib
+import importlib.util
 import io
 import json
 import os
@@ -24,6 +26,16 @@ sys.argv = _argv
 import sm3_t11 as T                              # noqa: E402
 
 check, tree, link, wipe = L.check, L.tree, L.link, L.wipe
+
+
+def known(clean):
+    """The sums of the clean game from data/clean_ru.sha1 instead of reading 5 GB for every part: t11_release.py has just compared them.
+    A later write into a file changes its time, so it is read again and a difference shows."""
+    with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'data', 'clean_ru.sha1')) as f:
+        for line in f:
+            sha, rel = line.rstrip('\n').split('  ', 1)
+            s = os.stat(os.path.join(clean, rel))
+            L.CACHE[(s.st_dev, s.st_ino, s.st_mtime_ns, s.st_size)] = sha
 
 
 def front(dist, *args):
@@ -267,21 +279,154 @@ def part_mini(a, clean, want):
         check('mini: an error (%s) at each step of the install: whole old or whole new game, at the latest after recover' % mode, not bad, bad[:2])
 
 
+def front_in(dist):
+    """restored.py of a release as a function, so that Steps can stop it at any step."""
+    spec = importlib.util.spec_from_file_location('front_' + str(abs(hash(dist))), os.path.join(dist, 'restored.py'))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    need_same = [os.path.join(dist, 'sm3_t11.py'), T.__file__]
+    if L.rd(need_same[0]) != L.rd(need_same[1]):
+        raise SystemExit('STOP: the release holds another sm3_t11.py than this folder')
+
+    def call(*args):
+        sys.argv = ['restored.py', *args]
+        real = T.print
+        try:
+            return m.main()
+        finally:
+            T.print = real
+    return call
+
+
+def part_fps(a, clean, want):
+    """The optional part: alone, with the mod, with the settings the player changed, next to a foreign d3d9.dll, killed at every step."""
+    pj = json.load(open(os.path.join(a.dist, 'fps', 'patch.json')))
+    files = {o['path']: pj['payload_sha1'][o['data']] for o in pj['ops']}
+    dll, ini = 'd3d9.dll', 'sm3fix.ini'
+    check('the part is the DLL and its ini', set(files) == {dll, ini})
+    g = link(a.clean, os.path.join(a.work, 'f'))
+
+    def put(name, data):
+        L.replace_text(os.path.join(g, name), data) if os.path.exists(os.path.join(g, name)) else open(os.path.join(g, name), 'wb').write(data)
+
+    rc, out = front(a.dist, 'fps-off', g)
+    check('fps-off when it is not there: nothing', rc == 0 and tree(g, state=True) == clean, out)
+    rc, out = front(a.dist, 'fps-on', g)
+    check('fps-on on a clean game: only the two files are added', rc == 0 and tree(g) == dict(clean, **files), out)
+    rc, out = front(a.dist, 'fps-on', g)
+    check('fps-on again changes nothing', rc == 0 and 'nothing changed' in out and tree(g) == dict(clean, **files), out)
+    mine = L.rd(g, ini).replace(b'fps=60', b'fps=30')
+    put(ini, mine)
+    put('sm3fix.log', b'log')
+    rc, out = front(a.dist, 'install', g)
+    both = dict(want, **files)
+    both[ini], both['sm3fix.log'] = L.sha(os.path.join(g, ini)), L.sha(os.path.join(g, 'sm3fix.log'))
+    check('the mod goes in after it, the changed ini stays', rc == 0 and tree(g) == both and L.rd(g, ini) == mine, out + str(differ(tree(g), both)))
+    rc, out = front(a.dist, 'check', g)
+    check('check: whole, though the ini was changed', rc == 0 and 'part: installed' in out, out)
+    rc, out = front(a.dist, 'install', g)
+    check('install again changes nothing', rc == 0 and 'nothing changed' in out and tree(g) == both, out)
+    rc, out = L.run('remove', g, 'sm3-restored')
+    t = {k: v for k, v in tree(g).items() if k != 'sm3fix.log'}
+    check('only the mod out: the part and the changed ini stay', rc == 0 and t == dict(clean, **{dll: files[dll], ini: both[ini]}), out)
+    front(a.dist, 'install', g)
+    rc, out = front(a.dist, 'fps-off', g)
+    check('fps-off: the mod stays, the ini and the log are gone', rc == 0 and tree(g) == want, out + str(differ(tree(g), want)))
+    front(a.dist, 'fps-on', g)
+    put(ini, mine)
+    put('sm3fix.log', b'log')
+    rc, out = front(a.dist, 'remove', g)
+    check('remove takes out both: the clean game', rc == 0 and tree(g, state=True) == clean, out + str(differ(tree(g, state=True), clean)))
+
+    link(a.clean, g)
+    for what, name, data in (('a d3d9.dll of something else', dll, b'reshade'), ('our own files copied in by hand', dll, L.rd(a.dist, 'fps', 'files', dll))):
+        put(name, data)
+        before = tree(g, state=True)
+        rc, out = front(a.dist, 'fps-on', g)
+        check('refused: %s; nothing written' % what, rc == 1 and 'ReShade' in out and tree(g, state=True) == before, out)
+        rc, out = front(a.dist, 'install', g)
+        rc2, out2 = front(a.dist, 'remove', g)
+        check('... the mod goes in and out beside it', (rc, rc2) == (0, 0) and tree(g, state=True) == before, out + out2)
+
+    link(a.clean, g)
+    front(a.dist, 'fps-on', g)
+    os.remove(os.path.join(g, dll))
+    rc, out = front(a.dist, 'check', g)
+    rc, out = front(a.dist, 'fps-on', g)
+    check('the DLL was deleted by hand: refused with a hint', rc == 1 and '--force' in out and 'переустановите' not in out, out)
+    rc, out = front(a.dist, 'fps-on', g, '--force')
+    check('... --force puts it back', rc == 0 and tree(g) == dict(clean, **files), out)
+
+    # another version of the part: the values of the player go over to the new ini
+    new = os.path.join(a.work, 'dist_new')
+    shutil.copytree(a.dist, new, copy_function=os.link)
+    p2 = json.loads(json.dumps(pj))
+    text = L.rd(a.dist, 'fps', 'files', ini).replace(b'fps=60', b'; new text\r\nfps=60\r\nnew_key=7')
+    L.replace_text(os.path.join(new, 'fps', 'files', ini), text)
+    p2['version'], p2['payload_sha1']['files/' + ini] = '99', T.sha1_bytes(text)
+    L.replace_text(os.path.join(new, 'fps', 'patch.json'), json.dumps(p2).encode())
+    put(ini, mine.replace(b'web_slam=1', b'web_slam = 0 ; mine'))
+    rc, out = front(new, 'fps-on', g)
+    want_ini = text.replace(b'\nfps=60', b'\nfps=30').replace(b'web_slam=1', b'web_slam=0')
+    check('a new version keeps the values of the player', rc == 0 and L.rd(g, ini) == want_ini, out + repr(L.rd(g, ini)[-300:]))
+
+    # killed at every step
+    link(a.clean, g)
+    call = front_in(a.dist)
+    n = steps_of(lambda: call('fps-on', g))
+    base = link(g, os.path.join(a.work, 'fps_in'))
+    full = tree(g)
+    m = steps_of(lambda: call('fps-off', g))
+    bad = []
+    for at in range(1, n + 1):
+        link(a.clean, g)
+        if not (killed(lambda: call('fps-on', g), at) and front(a.dist, 'fps-on', g)[0] == 0 and tree(g) == full):
+            bad.append(('on', at))
+    for at in range(1, m + 1):
+        link(base, g)
+        if not (killed(lambda: call('fps-off', g), at) and front(a.dist, 'fps-off', g)[0] == 0 and tree(g) == clean):
+            bad.append(('off', at))
+    check('killed at each of %d steps of fps-on and %d of fps-off, then the same command again' % (n, m), n > 5 and m > 5 and not bad, bad)
+    for d in (g, base, new):
+        wipe(d)
+
+
 def part_upgrade(a, clean, want):
     if not a.dist2:
         return
     g = link(a.clean, os.path.join(a.work, 'u'))
-    w2 = dict(want, **{('packs/' + n): L.sha(os.path.join(a.set2, n)) for n in os.listdir(a.set2) if n.endswith('.PCPACK')})
-    front(a.dist, 'install', g)
+    w2 = expected(clean, a.set2)
+    rc, out = front(a.dist, 'install', g)
+    check('the older version is in', rc == 0 and tree(g) == want, out)
+    old = link(g, os.path.join(a.work, 'old'))
     rc, out = front(a.dist2, 'install', g)
     t = tree(g)
-    rest = [k for k in differ(t, w2) if k != 'amalga.toc']
-    check('a newer version of the mod over the old one: only the new pack and amalga.toc differ', rc == 0 and not rest and t != want, out + str(rest))
+    check('a newer version over the old one: the clean game plus the new set, byte for byte', rc == 0 and t == w2 != want, out + str(differ(t, w2)))
     rc, out = front(a.dist2, 'check', g)
     check('... check: whole', rc == 0, out)
     rc, out = front(a.dist2, 'remove', g)
     check('... remove: the clean game', rc == 0 and tree(g, state=True) == clean, out)
+    if os.path.isdir(os.path.join(a.dist2, 'fps')):
+        call = front_in(a.dist2)
+        link(old, g)
+        n = steps_of(lambda: call('install', g))
+        for k, at in enumerate([n // 40, n // 12, n // 5, n // 2, n - 250, n - 100, n - 12]):
+            link(old, g)
+            ok = killed(lambda: call('install', g), at)
+            cmd = ('install', w2) if k % 3 != 2 else ('remove', clean)
+            rc, out = front(a.dist2, cmd[0], g)
+            check('the update killed at step %d of %d, then %s' % (at, n, cmd[0]), ok and rc == 0 and tree(g) == cmd[1], out + str(differ(tree(g), cmd[1])))
+    link(old, g)
+    p = os.path.join(g, 'packs', 'MEGACITY.PCPACK')
+    L.replace_text(p, b'other')
+    before = tree(g)
+    rc, out = front(a.dist2, 'install', g)
+    check('the update refuses over a file changed after the install', rc == 1 and '--force' in out and tree(g) == before, out)
+    rc, out = front(a.dist2, 'install', g, '--force')
+    check('... with --force it goes on and keeps the changed file', rc == 0 and tree(g) == w2 and any(
+        L.rd(dp, f) == b'other' for dp, _, fn in os.walk(os.path.join(g, '.sm3mod', 'forced')) for f in fn), out)
     wipe(g)
+    wipe(old)
 
 
 def main():
@@ -295,13 +440,13 @@ def main():
     if T.running_game():
         raise SystemExit('STOP: a process called Game.exe runs on this computer, every install would be refused: %s' % T.running_game())
     os.makedirs(a.work)
+    known(a.clean)
     clean = tree(a.clean)
     want = expected(clean, a.set)
-    for n in ('install', 'refuse', 'kill', 'mini', 'upgrade'):
+    for n in ('install', 'refuse', 'kill', 'mini', 'fps', 'upgrade'):
         if a.part in (None, n):
             print('--- ' + n, flush=True)
             globals()['part_' + n](a, clean, want)
-    L.CACHE.clear()
     check('the clean game itself was not touched', tree(a.clean) == clean)
     wipe(a.work)
     bad = [n for n, ok in L.RESULTS if not ok]

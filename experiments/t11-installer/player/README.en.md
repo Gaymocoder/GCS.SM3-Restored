@@ -8,22 +8,37 @@ It needs the **Russian PC version** of 2007. On any other version it writes noth
 
 ## Install and remove
 
-You need Python 3 (tested with 3.13) and 1.7 GB of free space during the install; about 0.6 GB stays in use. Close the game first.
+You need 1.7 GB of free space during the install; about 0.6 GB stays in use. Close the game first. There is nothing to install: Python for Windows lies in the folder
+of the mod and does not get into the system. On Linux you need your own Python 3 (tested with 3.13).
 
 | | Windows | Linux |
 |---|---|---|
 | Install | drop the game folder on `install.bat` | `sh install.sh "/path/to/game"` |
 | Remove | drop the game folder on `remove.bat` | `sh remove.sh "/path/to/game"` |
+| Add 60 fps | drop the game folder on `fps-on.bat` | `sh fps-on.sh "/path/to/game"` |
+| Remove only 60 fps | drop the game folder on `fps-off.bat` | `sh fps-off.sh "/path/to/game"` |
 
-The game folder is the one with `game.exe`, `amalga.toc` and `packs`. The installer has not been tried on Windows yet.
+The game folder is the one with `game.exe`, `amalga.toc` and `packs`. You can also just start a `.bat`: it asks for the folder,
+and finds it by itself if the mod folder lies inside the game folder. The installer has not been tried on real Windows yet, only in Wine.
 
 - The mod goes onto a clean game. If another mod has changed the files it needs, it refuses and names them.
 - The originals are kept in the game folder, in `.sm3mod`. **Do not delete it:** the mod is removed from it, and every file comes back byte for byte.
 - If the install was interrupted, run install or remove again, and do not start the game before that.
 - A new version goes over the old one with the same command.
-- The mod does not change `game.exe` and adds no programs to the game. The installer does not touch saves, but make a copy of `Documents/Activision/Spider-Man 3`.
+- No right to write (the game is in `Program Files`): start the `.bat` as administrator.
+- The mod does not change `game.exe` and adds no programs to the game. The exception is the 60 fps part, which is installed apart. The installer does not touch saves, but make a copy of `Documents/Activision/Spider-Man 3`.
 
-To see if everything is in place: `python3 restored.py check "/path/to/game"`.
+To see if everything is in place (Linux): `python3 restored.py check "/path/to/game"`.
+
+## 60 fps, if you like
+
+**This part has not been checked in the game itself yet.** The mod works without it, and it works without the mod.
+
+It puts two files beside `game.exe`: `d3d9.dll` and `sm3fix.ini`. The picture is drawn 60 times a second instead of 30, while the world, the fights and the button tests keep their
+speed. It also repairs two things: the space bar that started the scene with the Goblin no longer counts as a wrong button, and the slam after the web is not cut off. Each can be
+turned off in `sm3fix.ini`; an update keeps your settings.
+
+If there is a `d3d9.dll` in the game folder already (ReShade, DXVK), this part does not go in and touches nothing.
 
 ## What is back
 
@@ -36,14 +51,15 @@ To see if everything is in place: `python3 restored.py check "/path/to/game"`.
 - Voluntary 6 and 8, Collectible, Cat Lady;
 - Black Cat 1, Apocalypse 2, Dr. Connors 2, the bomb disposal trial.
 
-They were tested by a program, with god mode on, on working builds of the mod. It has not finished four of them yet: Voluntary 6, Apocalypse 2 and the bomb disposal trial;
-Dr. Connors 2 was finished in parts, but not in one go.
+They were tested by a program, with god mode on, on working builds of the mod. One of them it has not finished yet: Dr. Connors 2 was done in parts,
+but not in one go. It finished Abduction before, but not on the latest builds.
 
 **City:** four street events: an attack on passers-by, a carjacking, a drive-by shooting, several gangs at once.
 
 **Sewers:** 19 closed sections, six manholes, and lizards, gangs and an ambush in the tunnels.
 
 **Missions of the release:** lines that were recorded but never played, in 15 missions (we have not heard all of them in the game yet), and six scenes of which only the voices were left.
+In the Chinese restaurant (Self Defense, Kingpin 1) a lamp is on that was off in the release.
 
 ## What is ours, not the developers'
 
@@ -53,4 +69,5 @@ Dr. Connors 2 was finished in parts, but not in one go.
 - **The staging of scenes** of which only the sound was left: movement and camera are ours, the voices are real. They are in Apocalypse 7, Dragon Tails 5, Sweet Poison 5, Scorpion 2, and the bail bonds scene in Bank Robbery 9.
 - **The Russian names** of the cut missions, translated from the names in the developers' files.
 - **The places of the snipers** in The Hit, the number of thugs in the street events, tougher policemen in Bank Robbery 6.
+- **The helicopter in Dragon Tails 5** comes down a third slower at the end, so that there is time for the buttons.
 - **The bomb disposal trial:** the building there was changed since, so we moved two of the four bombs to the street and lifted the third one to the new roof; the lamps, the markers and the hint about the lamps are ours.

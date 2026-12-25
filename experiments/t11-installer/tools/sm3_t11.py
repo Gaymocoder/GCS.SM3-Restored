@@ -32,6 +32,7 @@ import collections
 import re
 import shutil
 import socket
+import stat
 import subprocess
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -139,6 +140,7 @@ def _drop(tmp):
 
 
 ANY = object()
+RETRY_WAITS = (0.1, 0.3, 1, 2)                      # seconds, Windows only
 
 
 def guard(path, expect):
@@ -185,6 +187,26 @@ def content_size(c):
     return c.size if isinstance(c, Delta) else len(c)
 
 
+def replace_file(tmp, path):
+    """os.replace for Windows too: there a read-only target or a file an antivirus is just looking at is a refusal, not a wait."""
+    _insist(lambda: os.replace(tmp, path), path)
+
+
+def remove_file(path):
+    _insist(lambda: os.remove(path), path)
+
+
+def _insist(act, path):
+    for wait in RETRY_WAITS if os.name == 'nt' else ():
+        try:
+            return act()
+        except PermissionError:
+            if os.path.isfile(path) and not os.access(path, os.W_OK):
+                os.chmod(path, stat.S_IWRITE | stat.S_IREAD)      # games copied from a disc are often read-only
+            time.sleep(wait)
+    return act()
+
+
 def write_atomic(path, data, expect=ANY):
     d = os.path.dirname(path)
     if d:
@@ -197,7 +219,7 @@ def write_atomic(path, data, expect=ANY):
             f.flush()
             os.fsync(f.fileno())
         guard(path, expect)
-        os.replace(tmp, path)
+        replace_file(tmp, path)
     except BaseException:
         _drop(tmp)
         raise
@@ -218,7 +240,7 @@ def copy_atomic(src, dst, expect=ANY):
             fo.flush()
             os.fsync(fo.fileno())
         guard(dst, expect)
-        os.replace(tmp, dst)
+        replace_file(tmp, dst)
     except BaseException:
         _drop(tmp)
         raise
@@ -529,9 +551,10 @@ def classify(root, store, known=()):
     st = store.load_state()
     jours = [store.load_journal(x) for x in st['applied']]
     ev, bad, votes, ours = [], [], collections.defaultdict(list), []
-    recorded = {f['path']: f['after'] for j in jours for f in j['files']}
-    for rel, want in sorted(recorded.items()):
-        if sha1_or_none(os.path.join(root, *rel.split('/'))) != want:
+    recorded = {f['path']: f for j in jours for f in j['files']}
+    for rel, f in sorted(recorded.items()):
+        cur = sha1_or_none(os.path.join(root, *rel.split('/')))
+        if cur != f['after'] and not edited_settings(f, cur):
             bad.append('%s is not as the installer left it' % rel)
     exe = sha1_or_none(os.path.join(root, 'game.exe'))
     exe_of = [n for n, p in PROFILES.items() if exe in p['exe']]
@@ -742,6 +765,7 @@ class Plan:
         self.new_packs = []                                  # (name, bytes, parents, template)
         self.files = []                                      # (rel, bytes)
         self.deltas = []                                     # Delta
+        self.settings = set()                                # files the player may edit after the install
         self.pack_pass = {}                                  # (pack NAME upper, (t,h)) -> rebuild pass of the replacement
         self.todo = 0
         self.skipped = 0
@@ -934,6 +958,8 @@ def build_plan(view, patch, profile, idx):
                 if rel.lower() == 'amalga.toc' or rel.lower().startswith('packs/') or rel.startswith(STATE_DIRNAME):
                     raise Refuse('%s: %s is managed through pack operations' % (what, rel))
                 data = patch.payload(per_profile(op.get('data'), profile, what + ' data'), what)
+                if op.get('settings'):
+                    plan.settings.add(rel)
                 if 'expect' not in op:
                     raise Refuse('%s: "expect" is required (a sha1, null for "must not exist", or "any")' % what)
                 exp = per_profile(op['expect'], profile, what + ' expect')
@@ -1080,6 +1106,11 @@ def cmd_detect(a):
     return 0 if prof and verdict not in ('unknown', 'interrupted') else 1
 
 
+def edited_settings(f, cur):
+    """A file the player may edit (an ini): there, with other content than the installer wrote. Not a sign of damage."""
+    return bool(f.get('settings')) and cur is not None and cur != f['after']
+
+
 def journal_state(store, root, j, later=()):
     """Per-file state of a journal against the disk: 'after' (as this patch wrote it, or as the last later patch
     that touched the same file wrote it) | 'before' | 'other'."""
@@ -1091,7 +1122,7 @@ def journal_state(store, root, j, later=()):
                 if g['path'] == f['path']:
                     want = g['after']
         cur = sha1_or_none(os.path.join(root, *f['path'].split('/')))
-        out.append((f['path'], 'after' if cur == want else 'before' if cur == f['before'] else 'other', cur))
+        out.append((f['path'], 'after' if cur == want or edited_settings(f, cur) else 'before' if cur == f['before'] else 'other', cur))
     return out
 
 
@@ -1335,6 +1366,8 @@ def execute(root, store, st, patch, prof, plan, changes):
         files.append({'path': rel, 'before': before, 'size_before': os.path.getsize(path) if before else None,
                       'after': content_sha1(new), 'size_after': content_size(new),
                       'backup': ('backup/%s/%s' % (jid, rel)) if before else None})
+        if rel in plan.settings:
+            files[-1]['settings'] = True
         d = os.path.dirname(path)
         while d and d != root and not os.path.isdir(d):
             created_dirs.append(os.path.relpath(d, root).replace(os.sep, '/'))
@@ -1521,7 +1554,7 @@ def do_rollback(root, store, jid, force=False, quiet=False, purge=False, leave=(
         cur = sha1_or_none(path)
         if cur == f['before']:
             continue                                     # already original (interrupted apply / earlier partial rollback)
-        if cur != f['after']:
+        if cur != f['after'] and (f['path'] in leave or not edited_settings(f, cur)):
             if f['path'] in leave:
                 print('left as it is, changed by something else: %s' % f['path'])
                 continue
@@ -1547,14 +1580,14 @@ def do_rollback(root, store, jid, force=False, quiet=False, purge=False, leave=(
     for f in todo:
         path = os.path.join(root, *f['path'].split('/'))
         cur = sha1_or_none(path)
-        if force and cur is not None and cur not in (f['before'], f['after']):
+        if force and cur is not None and cur not in (f['before'], f['after']) and not edited_settings(f, cur):
             # keep what we are about to overwrite (somebody changed it after the install)
             keep = os.path.join(store.dir, 'forced', jid, *f['path'].split('/'))
             copy_atomic(path, keep)
             print('kept the modified %s in %s' % (f['path'], keep))
         if f['before'] is None:
             if os.path.isfile(path):
-                os.remove(path)
+                remove_file(path)
         else:
             copy_atomic(store.backup_path(jid, f['path']), path, {cur})
         if not quiet:
@@ -1617,7 +1650,7 @@ def remove_modules(root, store, st, drop, force, ready):
     """Take the journals `drop` out. Later modules are planned again over the folder without them, from the kept patch copies."""
     js = [store.load_journal(x) for x in st['applied']]
     tail = js[min(i for i, j in enumerate(js) if j['id'] in drop):]
-    over, now_sha, want, problems = {}, {}, {}, []
+    over, now_sha, want, problems, settings = {}, {}, {}, [], set()
     for j in tail:
         for f in j['files']:
             rel = f['path']
@@ -1627,8 +1660,12 @@ def remove_modules(root, store, st, drop, force, ready):
                     raise Refuse('backup of %s is missing or damaged (%s): nothing was changed' % (rel, bp))
                 over[rel] = bp
             want[rel] = f['after']
+            if f.get('settings'):
+                settings.add(rel)
     for rel in over:
         now_sha[rel] = sha1_or_none(os.path.join(root, *rel.split('/')))
+        if now_sha[rel] is not None and rel in settings:
+            want[rel] = now_sha[rel]                     # what the player made of it is the right content
         if now_sha[rel] != want[rel]:
             problems.append('%s is not the file the installer wrote: it changed after the install' % rel)
     if problems and not force:
@@ -1647,6 +1684,10 @@ def remove_modules(root, store, st, drop, force, ready):
                 idx = PackIndex(view)
                 plan = build_plan(view, patch, j['profile'], idx)
                 changes = materialize(view, plan, idx)
+                for rel in plan.settings & set(changes):         # a module that stays keeps the settings of the player
+                    if now_sha.get(rel) is not None:
+                        with open(os.path.join(root, *rel.split('/')), 'rb') as f:
+                            changes[rel] = f.read()
             except Refuse as e:
                 raise Refuse(['module %s cannot stay without the removed one(s); remove it too, or remove it first' % j['patch']['id']] + e.problems)
             check_space([(store.dir, sum(content_size(b) for b in changes.values()) +
@@ -1667,6 +1708,8 @@ def remove_modules(root, store, st, drop, force, ready):
                 nj['files'].append({'path': rel, 'before': before, 'size_before': os.path.getsize(old) if old else None,
                                     'after': content_sha1(new), 'size_after': content_size(new),
                                     'backup': 'backup/%s/%s' % (nj['id'], rel) if old else None})
+                if rel in plan.settings:
+                    nj['files'][-1]['settings'] = True
                 nj['created_dirs'] += [d for d in dirs if rel.startswith(d + '/') and not any(d in x['created_dirs'] for x in staged)]
             store.save_journal(nj)
         files = []
@@ -1712,7 +1755,7 @@ def finish_tx(root, store):
         if cur not in (f['from'], None):                 # a file that is gone has nothing to lose: write the right one
             raise Refuse('%s changed while a removal was unfinished (sha1 %s); move the file away and run "recover"' % (f['path'], cur))
         if f['to'] is None:
-            os.remove(path)
+            remove_file(path)
         else:
             copy_atomic(os.path.join(store.dir, *f['src'].split('/')), path, {cur})
             if sha1_file(path) != f['to']:
