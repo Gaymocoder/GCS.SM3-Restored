@@ -15,7 +15,7 @@ Every item stands alone. Files: `~/.cache/claude-tools/sm3-exp/res/city-extras/b
 | `camera` | in `MEGACITY` | The camera upgrade without the DLL. Not together with `photo_upgrade` |
 | `hello` | in `MEGACITY` | Trial only: a greeting line from a script |
 
-`release/` holds `csi health praise icecream pole ambush` on set 27. `trial_icon82/` holds only the files that differ when a test icon (number 82) stands at the subway entrance: lay it over `release/` for a trial, **never into the mod**.
+`release/` holds `csi health praise icecream pole ambush` on set 27. `trial_icon82/` holds only the files that differ when a test icon (number 82) stands at the subway entrance: lay it over `release/` for a trial, **never into the mod**. `build_fix/` (after run 145b) holds the same two folders with the icon of the pole lesson moved to the pavement, (1382, 1, 257); only `MEGACITY.PCPACK` differs from `build/`.
 
 ## Build
 `tools/build_all.sh SET_DIR OUT_DIR ITEM...` lays the items over any set and writes only the changed files. Run it with `tools/lap.sh` (project root) or `slot.sh`.
