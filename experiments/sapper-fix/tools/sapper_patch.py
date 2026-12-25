@@ -17,7 +17,7 @@ PLACES = [  # old, new, why
     ('[458.4799, 1.013657, 87.558]', '[458.4799, 1.5, 74.0]', 'right courtyard, now solid up to 24 m: the street behind the same courtyard (ours)'),
     ('[446.69135, 20.012789, 110.74181]', '[446.69135, 25.0, 110.74181]', 'the same front roof, it is 5 m higher now (his place)'),
     ('[424.5463, 1.013657, 67.81596]', '[424.5463, 1.5, 67.81596]', 'his place, the pavement is 0.49 m higher')]
-T_GOAL, T_SENSE, T_PICK, T_CARRY, T_DOWN, T_WON, T_LOST = 661, 1439, 1281, 362, 1282, 117, 1675
+T_GOAL, T_SENSE, T_PICK, T_CARRY, T_DOWN, T_WON, T_LOST = 661, 1509, 1281, 362, 1282, 117, 1675   # 1439 was too long for the field: game.exe writes six lines of its own over it (igct_ru.bnx)
 
 
 def at(arr): return '+PSH sp(-4)\nPAE 4\nPSH sdr(%s, %d)\n' % (M, arr)
@@ -68,8 +68,9 @@ def apply(text, press):
     w = lambda f, *v: '+PSH %s\nPSH %s\n' % (W, I) + ''.join(('PSH_NL %s\n' if '[' in x else 'PSH_NUM %s\n') % x for x in v) + '+BSL widget_3d::%s\n' % f
     mk = lambda slot, name, pos: '+PSH_STR "%s"\n+BSL global::create_3d_widget(str)\nPOP %s\n+PSH %s\nPSH_NL %s\n+BSL widget_3d::set_position(num,num)\n' % (name, slot, slot, pos) + ''.join(
         '+PSH %s\nPSH_NUM %s\n+BSL widget_3d::%s(num)\n' % (slot, v, f) for f, v in (('set_scale', '1.0'), ('set_tilt', '0.0'), ('set_spin', '0.02'), ('set_rotation', '0.0'), ('set_widescreen_alignment', '1.0')))
-    # the yellow line of the goal: init_3d_mission_text_field_03 of bank_robbery_7_unstable, number for number
-    s.new('goal_open()', mk(W, 'ui_ingame_text', '[58.0, 240.0]') + mk(B, 'ui_helptextbacker', '[-10.0, 355.0]') + '+PSH %s\nPSH_STR "text field 03"\n+BSL widget_3d::get_text_id(str)\nPOP %s\n' % (W, I)
+    # the yellow line of the goal: init_3d_mission_text_field_03 of bank_robbery_7_unstable, but 50 to the right and 45 up (it was [58, 240] and [-10, 355]):
+    # the game keeps the marks of far goals at the left and the lower edge, right on top of the letters there
+    s.new('goal_open()', mk(W, 'ui_ingame_text', '[108.0, 195.0]') + mk(B, 'ui_helptextbacker', '[40.0, 310.0]') + '+PSH %s\nPSH_STR "text field 03"\n+BSL widget_3d::get_text_id(str)\nPOP %s\n' % (W, I)
           + w('set_text_pos(num,num,num)', '[0.01, -61.0]') + w('set_text_dimensions(num,num,num)', '[230.0, 85.0]') + w('set_text_scale(num,num)', '0.28') + w('set_text_button_scale(num,num)', '1.8') + w('set_text_valign(num,num)', '1.0')
           + w('set_text_halign(num,num)', '1.0') + w('set_text_font(num,num)', '7.0') + w('set_text_color(num,vector3d)', '[0.8, 0.7, 0.0]') + w('set_text_wordwrap(num,num)', '1.0') + w('set_text_shadow(num,vector3d)', '[1.0, 1.0, -2.0]') + w('set_text_shadow_alpha(num,num)', '0.95') + 'RET')
     s.new('goal_off()', ''.join('+PSH %s\nBF @Lno%d\n+PSH %s\n+BSL global::destroy_3d_widget(widget_3d)\n+PSH_NUM 0.0\nPOP %s\n@Lno%d:\n' % (x, i, x, x, i) for i, x in enumerate((W, B))) + SET(L, 0) + 'RET')
