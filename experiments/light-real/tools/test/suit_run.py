@@ -57,23 +57,41 @@ def put(C,d): C=dict(C); C.update({'c%d'%k:np.array(v,float) for k,v in d.items(
 if __name__=='__main__':
     b=open(sys.argv[1],'rb').read(); old=open(sys.argv[2],'rb').read() if len(sys.argv)>2 else None; rng=np.random.default_rng(3)
     for i,s in enumerate(SUIT):
-        new=text(b[i*8192:(i+1)*8192]); own=D.dis(D.v2f(s['va']))[1]; was=text(old[i*6144:(i+1)*6144]) if old else None; worst=0; w2=0; keep=[]
+        new=text(b[i*8192:(i+1)*8192]); own=D.dis(D.v2f(s['va']))[1]; was=text(old[i*8192:(i+1)*8192]) if old else None; worst=0; w2=0; keep=[]
         for t in range(400):
             C,V,T=scene(rng,s['va'],(.10,.11,.18),1.); a=run(own,put(C,OFF),V,T); worst=max(worst,np.abs(run(new,put(C,OFF),V,T)-a).max())
             if was: # the black suit: the numbers of before and of now must give the same
-                x=run(was,put(C,{200:(.22,.30,.6,0),201:(1,1,1,3)}),V,T); y=run(new,put(C,{200:(.22,.30,.6,1e-4),201:(0,1,0,3),203:(0,0,0,0),204:(0,0,0,0)}),V,T); w2=max(w2,np.abs(x-y).max())
+                Q=put(C,{200:(.22,.30,.6,1e-4),201:(0,1,0,3),203:(0,0,0,0),204:(0,0,0,0)}); x,y=run(was,Q,V,T),run(new,Q,V,T); w2=max(w2,np.abs(x-y).max())
         print(hex(s['va']),'all numbers 0: differs from the game by %.1e'%worst,'| black suit: from the build before by %.1e'%w2); assert worst<1e-9 and w2<1e-9
-    # the sky: the numbers 0 give the release; ours by the height of the look, with the numbers of the module at 18:30, power 2
-    N={205:(.8,1,0,0),206:(1.3,1.05,.43,0),207:(1.7,1.05,.62,0),208:(.3,.59,.11,0),209:(2.14,1.82,1.37,0)}; Z={i:np.zeros(4) for i in N}
+    # the sky: the numbers 0 give the release; then ours at three hours, from light_tune.h itself, by the height of the look: away from the sun and towards it
+    import ctypes,subprocess,tempfile; from model import light,L as _
+    d=tempfile.mkdtemp(dir=os.environ.get('TMPDIR')); open(d+'/s.cpp','w').write('#include "light_tune.h"\nextern "C" void sky(int p,float h,const float*d,float*s,float*g){light::heaven(light::POWER[p],h,0,d,(light::Sky*)s,g,g+1);}')
+    subprocess.check_call(['clang++','-shared','-fPIC','-O1','-I',os.path.join(H,'..'),'-o',d+'/s.so',d+'/s.cpp']); LS=ctypes.CDLL(d+'/s.so'); P=lambda a:a.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
+    def numbers(h,p=2):
+        o,_,_=light(0,h); s=np.zeros(28,np.float32); g=np.zeros(2,np.float32); u=o[0x14:0x17].copy(); LS.sky(p,ctypes.c_float(h),P(u),P(s),P(g)); return {205+k:s[4*k:4*k+4].astype(float) for k in range(7)},u.astype(float),g
+    Z={i:np.zeros(4) for i in range(205,212)}
+    REL={12.:((1.02,1.22,1.54),(1.34,1.43,1.59)),18.5:((.19,.16,.32),(.73,.58,.62)),23.:((.02,.02,.045),(.15,.15,.17))} # the dome of the release as light, zenith and horizon, read off run 181 and 182
     for i,s in enumerate(SKY,len(SUIT)):
         new=text(b[i*8192:(i+1)*8192]); own=D.dis(D.v2f(s['va']))[1]; worst=0
         for t in range(400):
             C={'c%d'%j:rng.uniform(.1,1,4) for j in range(20)}; C['c1']=np.full(4,-2.); C['c2']=np.zeros(4) if s['va']==0xa9afa8 else C['c2']; V={'v0':rng.uniform(-1,1,4),'v1':rng.uniform(0,1,4),'v2':rng.uniform(0,1,4),'v3':rng.uniform(0,1,4),'vP0':rng.uniform(0,900,4)}; T={'s0':rng.uniform(0,1,4)}
             worst=max(worst,np.abs(run(new,put(C,Z),V,T)-run(own,C,V,T)).max())
         print(hex(s['va']),'all numbers 0: differs from the game by %.1e'%worst); assert worst<1e-9
-        if s['va']==0xb0e470:
-            for lit,dark in (((.62,.52,.56,0),(-.2,-.17,-.14,0)),): # as on the pictures of run 131
-                for v in (0,.5,1): V['v1'][3]=v; q=put(C,{0:lit,1:dark}); print('   cloud',np.round(run(own,q,V,T)[:3],2),'->',np.round(np.clip(run(new,put(q,N),V,T)[:3],0,1),2))
-        else:
-            V['vP0']=np.zeros(4); T['s0']=np.full(4,.5)
-            for h in (-.05,.05,.2,.4,.7): V['v0']=np.array([(1-h*h)**.5,h,0,1]); print('   dome, sine of the height %.2f:'%h,np.round(run(new,put(C,N),V,T)[:3],2))
+        for hour,(zen,hor) in REL.items():
+            N,u,g=numbers(hour); f=u*[1,0,1]/np.hypot(u[0],u[2])
+            if s['va']==0xb0e470:
+                for lit,dark in {12.:((.95,.95,.96),(-.25,-.22,-.2)),18.5:((.62,.52,.56),(-.2,-.17,-.14)),23.:((.36,.36,.36),(-.2,-.2,-.2))}[hour],:
+                    for v in (0,1): V['v1'][3]=v; q=put(C,{0:(*lit,0),1:(*dark,0),2:(1,1,1,1),3:(1,0,0,0)}); x,y=run(own,q,V,T),run(new,put(q,N),V,T); print('   %4.1f cloud'%hour,np.round(x[:3],2),'->',np.round(np.clip(y[:3],0,1),2),'solid x%.2f'%(y[3]/x[3]))
+            else:  # ours over the dome of the release: our words alone, the game's own part replaced by what was seen
+                for a in (0.,.09,.17,.34,.5,.77,1.):
+                    w=max(1-a,0)**2; rel=np.array(zen)*(1-w**1.5)+np.array(hor)*w**1.5; r=[]
+                    for sign in (-1,0,1):
+                        side=np.array([f[2],0,-f[0]]); e=(f*sign if sign else side); v=e*(1-a*a)**.5+np.array([0,a,0]); k=(v@u*.5+.5)**2*(1-a); c=N[207][:3]+N[206][:3]*w+N[211][:3]*k; c=rel+(c-rel)*N[205][0]; r.append('%.2f %.2f %.2f'%tuple(1-2**(-2*c)))
+                    if s['va']==0xa9afa8: print('   %4.1f dome, sine of the height %.2f: from the sun %s | beside %s | to the sun %s'%(hour,a,*r))
+    # the same formula against the shader itself, over a dome of the release that is known: one number for c0 and full cover
+    for i,s in enumerate(SKY[:2],len(SUIT)):
+        N,u,g=numbers(18.5); new=text(b[i*8192:(i+1)*8192]); worst=0; full={**N,205:(1,.5,0,0)}
+        for t in range(200):
+            v=rng.normal(size=3); v/=np.linalg.norm(v); v[1]=abs(v[1]); C={'c%d'%j:rng.uniform(.1,1,4) for j in range(20)}; C['c1']=np.full(4,-2.); C['c2']=np.zeros(4) if s['va']==0xa9afa8 else C['c2']; V={'v0':np.array([*v*7.,1]),'vP0':np.zeros(4)}; T={'s0':np.full(4,.5)}
+            C['c4']=np.zeros(4) if s['va']==0xa9afa8 else C['c4']; w=(1-v[1]); c=N[207][:3]+N[206][:3]*w**2+N[211][:3]*(v@u*.5+.5)**2*w; got=run(new,put(C,full),V,T)[:3]; worst=max(worst,np.abs(got-np.clip(1-2**(-2*c),0,1)).max())
+        print(hex(s['va']),'our dome: the shader against the formula %.1e'%worst); assert worst<2e-3

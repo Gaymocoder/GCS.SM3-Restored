@@ -169,12 +169,12 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     eval(g_other, g_other, o, e);
     check(o[0x32] == 0.3f && e[0x9F] == 0.7f && *(float *)0xDE8280 == 1.f, "another light: untouched");
     hour(18.5f), eval(g_city, g_out, o, e);
-    check(o[0x10] > 0.23f && o[0x12] < 0.12f && light::g_sky.mix > 0.79f && light::g_glow < 0.7f && e[0x9C] > e[0x9E] * 1.5f, "18:30: gold");
+    check(o[0x10] > 0.23f && o[0x12] < 0.12f && light::g_sky.mix > 0.79f && light::g_sky.mix < 0.81f && light::g_glow < 0.7f && light::g_sky.sun[1] == o[0x15] && light::g_sky.rise[0] > 1.4f && o[0x20] < 0.095f && e[0x9C] > e[0x9E] * 1.5f, "18:30: gold");
     const float *const su = light::g_suit; // what the suit gets instead: the sun of the release (here the toy's), nearly its colour, only a part brighter
     { const float s[3] = {o[0x10] * (1 + su[0]), o[0x11] * (1 + su[1]), o[0x12] * (1 + su[2])}, k = light::lum(s) / light::lum(g_sun);
-      check(k > 0.9f && k < 1.3f && s[2] / s[0] > g_sun[2] / g_sun[0] && s[2] / s[0] < 1 && su[0] < -0.1f && su[2] > 0.1f, "18:30: the suit does not take the gold"); }
+      check(k > 0.9f && k < 1.15f && su[7] < -0.49f && s[2] / s[0] > g_sun[2] / g_sun[0] && s[2] / s[0] < 1 && su[0] < -0.1f && su[2] > 0.1f, "18:30: the suit does not take the gold"); }
     hour(23), eval(g_city, g_out, o, e);
-    check(o[0x32] == 0.3f && o[0x10] > g_sun[0] * 1.07f && o[0x20] < 0.175f && su[0] > -0.001f && su[0] < 0.001f, "23:00: the moon is as wide as in the release and as much brighter as the streets; the suit takes it as it is");
+    check(o[0x32] == 0.3f && o[0x10] > g_sun[0] * 1.07f && o[0x20] < 0.13f && su[3] > 0.2f && su[6] == 0 && light::g_cut < 0.55f && light::g_glow > 1.2f, "23:00: the moon is as wide as in the release, the shade is darker, the hero is not; windows glow");
     hour(18.5f), eval(g_city, g_out, o, e);
     light::strength(0), eval(g_city, g_out, o, e);
     check(o[0x32] == 0.3f && o[0x10] == g_sun[0] && e[0x9F] == 0.7f, "strength 0 is the release"); light::strength(2);
@@ -189,7 +189,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     for (int i = 0; i < g_rn; ++i) say("  %d: 0x%x <- 0x%x 0x%x shader 0x%x blend %d %d %d\n", i, g_r[i].target, g_r[i].tex0, g_r[i].tex1, g_r[i].ps, g_r[i].blend, g_r[i].src, g_r[i].dst);
     check(g_rn == 11 && g_r[10].target == 0x1100 && g_r[10].tex0 == 0x400 && g_r[10].tex1 == 0x200 && g_r[10].blend && g_r[10].src == 2 && g_r[10].dst == 4, "four of the game, seven of ours, the last is added");
     for (int i = 4; i < g_rn; ++i) check(g_r[i].target != g_r[i].tex0 + 0x1000, "ours draw nothing into itself (the blur of the game does)");
-    check(!g_rs[27] && g_c[200][0] > 0.2f && g_c[201][3] == 4 && g_c[201][0] == 1 && g_c[201][2] == light::POWER[2].relief && g_c[205][0] > 0.47f && g_c[205][0] < 0.49f && g_c[209][2] > g_c[209][0] && g_c[203][0] == light::g_suit[0] && g_c[204][2] == light::g_suit[5], "blending off again; the suit has its numbers");
+    check(!g_rs[27] && g_c[200][0] > 0.09f && g_c[200][0] < 0.11f && g_c[201][3] == 4 && g_c[201][0] == 1 && g_c[201][2] == light::POWER[2].relief && g_c[205][0] > 0.63f && g_c[205][0] < 0.65f && g_c[205][1] == 0.5f && g_c[211][0] > 0.29f && light::g_cut > 0.84f && g_c[209][2] > g_c[209][0] && g_c[203][0] == light::g_suit[0] && g_c[204][2] == light::g_suit[5], "blending off again; the suit has its numbers");
     // the black suit
     const uintptr_t world = alloc(0x400), hero = alloc(0x100), parts = alloc(0x40), list = alloc(0x40), pi = alloc(0x40);
     w32(0x10D2F20, world), w32(world + 0x214, hero), w32(hero + 0x1C, parts), w32(parts + 0x28, 0x805), w32(parts + 8, list), w32(list + 8, pi), w32(pi, 0xA6C9F4);

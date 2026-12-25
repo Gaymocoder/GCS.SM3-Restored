@@ -5,7 +5,7 @@ import sys,os,struct,re
 ROOT=os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0,os.path.join(ROOT,'../../../research/lighting/tools'))
 import d3dbc as D
-OPS=dict(mov=(1,2),add=(2,3),mad=(4,4),mul=(5,3),rcp=(6,2),dp3=(8,3),min=(10,3),max=(11,3),lrp=(18,4),pow=(32,3),texld=(66,3)); KIND={'r':0,'v':1,'c':2,'oC':8,'s':10}
+OPS=dict(mov=(1,2),add=(2,3),mad=(4,4),mul=(5,3),rcp=(6,2),dp3=(8,3),nrm=(36,2),min=(10,3),max=(11,3),lrp=(18,4),pow=(32,3),texld=(66,3)); KIND={'r':0,'v':1,'c':2,'oC':8,'s':10}
 f2u=lambda x:struct.unpack('<I',struct.pack('<f',float(x)))[0]
 def reg(s,src):
     neg=s.startswith('-'); s=s.lstrip('-'); m=re.fullmatch(r'(oC|[rvcs])(\d+)(?:\.([xyzw]+))?',s); assert m,s
@@ -75,21 +75,31 @@ SUIT=[ # shader, the push that creates it, after which line to insert what. The 
   dict(va=0xaa5808,push=0x4f9f18,I=[('mad r3.xy, c47.x, r2.wyzw, c47.y','mad r3.xy, r3, c201.z, r3'),('mul r13.xyz, r0.z, c40','mad r13.xyz, r13, c203, r13\nmov r23.xyz, r13'),('mul r6.xyz, r0.w, c40','mad r6.xyz, r6, c203, r6'),('mad r19.xyz, c38, r1.w, r2',light('r19','c38','r1.w')),('add sat r2.xyz, r2, c23','mov r27.xyz, r2'),('mul r5.xyz, r3.y, r5','mov r26.xyz, r5'),('mad r5.xyz, r1, r2, r5',rim('r5.w','r17','c41','c38','r26'))]),
 ]
 # The sky. At sunset the release has a violet dome and violet clouds over a gold city: in the shots of 2006 the whole sky is gold, bright at the horizon, and it
-# is what the light seems to come from. c205.x = how far to ours; c207 + c206 (1-height)^3 = our dome, as light before the exposure; clouds: c208 = weights of
-# their own brightness, c209 = the colour. All 0 = as it was. 1-height is in r0.w for one line, so it is kept in r4.x.
+# is what the light seems to come from, light and yellow low and under the sun, darker and rose above. c205.x = how far to ours, .y = 0.5; our dome, as light
+# before the exposure = c207 + c206 (1-height)^2 + c211 (1-height) s^2, s = 0..1 from away from the sun (c210) to it. Clouds: c208 = weights of their own
+# brightness and one for all, c209 = the colour and how much less solid they are. All 0 = as it was. 1-height is in r0.w for one line, so it is kept in r4.x.
 def dome(r): return [('mad r0.w, v0.y, -r0.w, %s.x'%r[0],'mov_sat r4.x, r0.w'),('lrp r0.xyz, r1.w, c0, %s'%r[1],'''mul r4.y, r4.x, r4.x
-mul r4.x, r4.x, r4.y
-mul r5.xyz, r4.x, c206
+nrm r5.xyz, v0
+dp3 r4.z, r5, c210
+mad_sat r4.z, r4.z, c205.y, c205.y
+mul r4.z, r4.z, r4.z
+mul r4.z, r4.z, r4.x
+mul r5.xyz, r4.z, c211
+mad r5.xyz, r4.y, c206, r5
 add r5.xyz, r5, c207
 add r5.xyz, r5, -r0
 mad r0.xyz, r5, c205.x, r0''')]
 SKY=[dict(va=0xa9afa8,push=0x501408,I=dome(('c17','r2'))),dict(va=0xa9b720,push=0x50146a,I=dome(('c8','r1'))),
   dict(va=0xb0e470,push=0x48f1b8,I=[('mad oC0.xyz, r0, v1.w, c0','''mad r1.xyz, r0, v1.w, c0
 dp3 r2.x, r1, c208
+add r2.x, r2.x, c208.w
 mul r2.xyz, r2.x, c209
 add r2.xyz, r2, -r1
 mad r1.xyz, r2, c205.x, r1
-mov oC0.xyz, r1''',True)])]   # True: ours instead of the line, oC0 is written once
+mov oC0.xyz, r1''',True),('mul oC0.w, r0.w, v0.w','''mul r1.x, r0.w, v0.w
+mul r1.y, r1.x, c205.x
+mad r1.x, r1.y, c209.w, r1.x
+mov oC0.w, r1.x''',True)])]   # True: ours instead of the line, oC0 is written once
 # Direct3D 9: pixel i of a target is drawn with uv = i / size, which is the corner of a texel, not its middle, and the vertex shader and the rectangle of
 # the game add nothing. So each pass begins with half a pixel of ITS OWN target, c3.xy (c1.xy in GLOW3).
 COPY='''dcl_uv v0.xy
@@ -179,7 +189,7 @@ def make():
         I=[]
         text=[t for _,t in L]
         for find,add,*instead in s['I']:
-            assert text.count(find)==1,(hex(s['va']),find,text.count(find)); k=text.index(find); I.append((L[k][0],asm(add),L[k+1][0]-L[k][0]) if instead else (L[k+1][0],asm(add),0))
+            assert text.count(find)==1,(hex(s['va']),find,text.count(find)); k=text.index(find); after=L[k+1][0] if k+1<len(L) else n-1; I.append((L[k][0],asm(add),after-L[k][0]) if instead else (after,asm(add),0))
         for r in ('r23','r24','r25','r26','r27') if s in SUIT else ('r4','r5') if s['va']!=0xb0e470 else ('r2',): assert not any(re.search(r'\b%s\b'%r,t) for t in text),r
         if s in SUIT: I.insert(0,(L[0][0],asm('def c202, 0.5, 0, 0, 0'),0))
         assert [i[0] for i in I]==sorted(i[0] for i in I)

@@ -78,7 +78,7 @@ static void light_command(const Args &a)
     s.s(" room=").i(light::g_room).s(" place=").s(!g_pl.known ? "unknown" : g_pl.room ? "room" : "city").s(" out=").f(light::g_out);
     s.s(" lit=").u(light::g_lit).s(" fogged=").u(light::g_fogged).s(" glows=").u(light::g_glows).s(" greys=").u(light::g_greys).s(" pictures=").u(light::g_pictures);
     s.s(" gpu_us=").i(light::g_cost_n ? (int)(light::g_cost_us / light::g_cost_n) : light::g_last_cost ? (int)light::g_last_cost : -1).s(" show=").f(light::g_show).s(" autoexp=").i(*(volatile uint8_t *)0xDE30E8);
-    s.s(" suits=").i(light::g_suits).s(" sky=").i(light::g_skies).s(" gold=").f(light::g_sky.mix).s(" suit_sun=").f(light::g_suit[0]).s(",").f(light::g_suit[1]).s(",").f(light::g_suit[2]);
+    s.s(" suits=").i(light::g_suits).s(" sky=").i(light::g_skies).s(" skymix=").f(light::g_sky.mix).s(" suit_sun=").f(light::g_suit[0]).s(",").f(light::g_suit[1]).s(",").f(light::g_suit[2]);
     if (light::g_error)
         s.s(" ERROR ").s(light::g_error);
     result(id, "light", "done", s.b);

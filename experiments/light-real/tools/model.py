@@ -7,7 +7,7 @@ H=os.path.dirname(os.path.abspath(__file__))
 from release import O,T,key
 d=tempfile.mkdtemp(dir=os.environ.get('TMPDIR')); open(d+'/t.cpp','w').write('#include "light_tune.h"\nextern "C" void tune(float*o,float*e,int p,float h,float g,float*q,float*s){light::outdoors(o,light::POWER[p],h,g,q,s);light::fog(e,light::POWER[p],h,g);}')
 subprocess.check_call(['clang++','-shared','-fPIC','-O1','-I',H,'-o',d+'/t.so',d+'/t.cpp']); L=ctypes.CDLL(d+'/t.so')
-SUIT=np.zeros(6,np.float32) # what the last call has said for the suit: factor - 1 of the sun and of the fill
+SUIT=np.zeros(8,np.float32) # what the last call has said for the suit: factor - 1 of the sun and of the fill
 def light(p,h,grey=0.):
     o=np.zeros(0x38,np.float32); e=np.zeros(0xB4,np.float32); q=np.zeros(8,np.float32)
     o[0x10:0x13]=key(O['sun_color'][1],h)[:3]*key(O['sun_intensity'][1],h)[0]

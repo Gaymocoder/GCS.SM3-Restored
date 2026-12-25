@@ -43,7 +43,7 @@ def align(path,inc):
         c=np.frombuffer(open(path,'rb').read(),'<f4',16,k*100+36).reshape(4,4); r=rnd[...,:3]; y=(r*c[0,:3]).sum(-1); red=np.clip((r[...,0]-r[...,1:].max(-1))*c[1,0],0,1); lamp=np.clip(r.max(-1)*c[1,1]+c[1,2],0,1)
         m=(c[0,3]*(1-np.maximum(red,lamp)))[...,None]; e=float(np.abs(a[...,:3]-np.clip(m*y[...,None]*c[2,:3]+(1-m)*r,0,1)).max())
         ok=e<1e-3; bad+=not ok; print('grey pass, rounding %+d: largest difference to the same pixel %.4f %s'%(1 if lean>0 else -1,e,'ok' if ok else 'FAIL: the picture moves'))
-    lamp=np.zeros((h,w,4)); lamp[h//2-8:h//2+8,w//2-8:w//2+8]=1; c0=((w-1)/2,(h-1)/2)
+    lamp=np.zeros((h,w,4)); lamp[h//2-32:h//2+32,w//2-32:w//2+32]=1; c0=((w-1)/2,(h-1)/2) # 64 points: a smaller one, averaged in the small picture, stays under the cut of noon and has no far glow
     for name,g in (('far glow',0),('near glow',1)):
         a=passes(path,P,lamp,1e-3,g)[-1][1][...,:3].sum(-1); x=(a.sum(0)*np.arange(w)).sum()/a.sum()-c0[0]; y=(a.sum(1)*np.arange(h)).sum()/a.sum()-c0[1]
         ok=max(abs(x),abs(y))<.5; bad+=not ok; print('%s: %+.2f to the right, %+.2f down, in points of 1280x720 %s'%(name,x,y,'ok' if ok else 'FAIL: beside its lamp'))
