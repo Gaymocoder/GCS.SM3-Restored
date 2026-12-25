@@ -17,6 +17,12 @@ static double __attribute__((cdecl)) ceil_(double x) // msvcr71 ceil, the import
     const double t = (double)(int)x;
     return t < x ? t + 1 : t;
 }
+static float game_axis(int16_t raw) // 0x8AF200: cx in, xmm0 out
+{
+    float f;
+    __asm__ volatile("call *%1\n\tmovss %%xmm0, %0" : "=m"(f) : "r"((void *)0x8AF200), "c"((int)(uint16_t)raw) : "eax", "xmm0", "xmm1", "xmm2", "cc", "memory");
+    return f;
+}
 extern "C" void stick_main(uint32_t *sp)
 {
     char **av = (char **)(sp + 1);
@@ -79,6 +85,14 @@ extern "C" void stick_main(uint32_t *sp)
             held_bad += pilot::dot3(g2, pilot::unit3(pilot::add3(pilot::add3(Vec3{0, 0, 0}, x, c[10]), z, sign * c[11]))) < 0.999f;
     }
     say("  0x7A4EA0: %d cases, moved stick wrong %d, resting stick wrong %d, view turned with the surface %d, y sign %d\n", n, moved_bad, held_bad, kept, (int)sign);
-    sys(1, moved_bad || held_bad || kept < n * 99 / 100 || n < 5000);
+    int axis_bad = 0; // what pad_axis() sends is read by the game as it was meant; a bare 0.2 is not read at all
+    for (int i = -1000; i <= 1000; ++i)
+    {
+        const float a = (float)i / 1000, g = game_axis(pilot::pad_axis(a));
+        axis_bad += pilot::fabs_(g - (pilot::fabs_(a) < 0.01f ? 0 : a)) > 0.001f;
+    }
+    axis_bad += game_axis(6553) != 0 || game_axis(-7000) != 0 || game_axis(7100) == 0 || pilot::fabs_(game_axis(32767) - 1) > 0.001f;
+    say("  0x8AF200: 2001 values of one axis through pad_axis(), wrong %d\n", axis_bad);
+    sys(1, axis_bad || moved_bad || held_bad || kept < n * 99 / 100 || n < 5000);
 }
 __asm__(".globl _start\n_start:\n movl %esp,%eax\n andl $-16,%esp\n subl $12,%esp\n pushl %eax\n call stick_main\n");

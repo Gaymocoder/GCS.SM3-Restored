@@ -52,6 +52,14 @@ static Stick stick_for(const Vec3 &dir, const Vec3 &x, const Vec3 &z, float mag)
         q.x /= l, q.y /= l;
     return q;
 }
+// What the pad has to say for the game to read `a` on this axis. FACT (code 0x8AF200, and it fits the log of bg10b to 2 degrees):
+// EACH axis has a dead zone of its own, 7000 of 32767, and is stretched after it. Without this every direction is bent towards
+// the nearest axis by up to 14 degrees and a small correction beside a straight run is not seen at all.
+static int16_t pad_axis(float a)
+{
+    const float m = fabs_(a) > 1 ? 1 : fabs_(a);
+    return m < 0.01f ? (int16_t)0 : (int16_t)((a < 0 ? -1.0f : 1.0f) * (7000.0f + m * 25766.0f));
+}
 static float apart2(const Stick &a, const Stick &b) { return (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y); }
 static Vec3 turned(const Vec3 &d, const Vec3 &n, float c, float s) { return unit3(add3(add3(Vec3{0, 0, 0}, d, c), cross3(n, d), s)); }
 
@@ -89,7 +97,7 @@ struct CrawlPath
     // the step
     uint32_t ph_ms, best_ms, step_ms, off_ms, rot_ms, part_ms;
     float best;
-    Vec3 from, foot, last_n, last_dir, drive_n;
+    Vec3 from, foot, last_n, last_dir, drive_n, aim_dir;
     int tries, falls, resets, part;
     bool corner, scene_seen, released, mag_low;
     // the stick
@@ -313,8 +321,8 @@ struct CrawlPath
         else if (cam || game)
         {
             // the stick has been moving all the time and the game still goes by another view: v.cam_* is not the camera it uses
-            if (game && moved >= 6 && dot3(x, gx) < 0.94f)
-                foreign = true;
+            if (game && moved >= 6)
+                foreign = dot3(x, gx) < 0.94f; // for as long as it is seen: a fast turn of the camera looks the same for a moment
             const bool own = game && (foreign || !cam);
             q = own ? stick_for(d, gx, gz, mag) : stick_for(d, x, z, mag);
             if (apart2(q, last) < 0.01f) // the game would take it for resting
@@ -323,6 +331,25 @@ struct CrawlPath
         moved = apart2(q, last) >= 0.0025f ? moved + 1 : 0;
         last = q;
         put_stick(p);
+    }
+    // He turns slowly: measured in the log of bg10b (59 stretches between two points of it), his course closes about 2/s of the
+    // angle to the stick, 0.1 s late. So the stick asks for more than is wanted: twice the angle he is off, 80 degrees at most.
+    Vec3 ahead(const Vec3 &want, const Vec3 &u) const
+    {
+        const Vec3 w = on_plane(g_mo.vel, u), c = unit3(w);
+        const float sp = fsqrt(dot3(w, w)), co = dot3(c, want), si = dot3(cross3(c, want), u);
+        if (sp < 1.2f || co < 0.17f) // stands, or is off by more than 80 degrees already
+            return want;
+        const float c2 = co * co - si * si, s2 = 2 * si * co; // twice the angle
+        return c2 > 0.17f ? turned(c, u, c2, s2) : turned(c, u, 0.174f, si < 0 ? -0.985f : 0.985f);
+    }
+    // To the leg a-b from anywhere near it: the nearest point of it and `far_` metres on. Off the leg in space, so round an inner
+    // corner as well: from the wall back up to the ceiling
+    static Vec3 pull(const Vec3 &h, const Vec3 &a, const Vec3 &b, const Vec3 &u, float far_)
+    {
+        const Vec3 l = sub3(b, a), d = unit3(l);
+        const float len = fsqrt(dot3(l, l)), s = clampf(dot3(sub3(h, a), d) + far_, 0, len);
+        return unit3(on_plane(sub3(add3(a, d, s), h), u));
     }
     // The answer of the game itself. Off for long with everything else at rest: turned by what it was off, and said in the log
     void watch_stick(const View &v, const Vec3 &u, const Vec3 &dir)
@@ -354,7 +381,7 @@ struct CrawlPath
     }
     void put_stick(Pad *p) const
     {
-        p->lx = (decltype(p->lx))(last.x * 32767.0f), p->ly = (decltype(p->ly))(last.y * 32767.0f);
+        p->lx = (decltype(p->lx))pad_axis(last.x), p->ly = (decltype(p->ly))pad_axis(last.y);
     }
 
     int walk(const View &v, const Vec3 &to, float r, Router *nav, Pad *p) // 1 there, 0 on the way, -1 no way
@@ -497,7 +524,7 @@ struct CrawlPath
             }
             // FACT (log of bg7): he does not turn on the spot but in an arc of about 1.2 m at 3.3 m/s
             const bool turn = !last_one && !bend && dot3(unit3(sub3(st[at + 1].p, s.p)), d) < 0.8f;
-            const float pace = fsqrt(dot3(g_mo.vel, g_mo.vel)), lead = clampf(pace * 0.27f, s.r, full > 2.4f ? 1.0f : 0.6f);
+            const float pace = fsqrt(dot3(g_mo.vel, g_mo.vel)), lead = clampf(pace * 0.4f, s.r, full > 2.4f ? 1.5f : 0.6f);
             const float r = s.first ? 1.0f : bend ? 0.9f : last_one ? 0.5f : turn ? lead : s.r;
             if (left < r || (chain && full > 0.05f && s0 > full && sd < 1.5f))
             {
@@ -509,7 +536,7 @@ struct CrawlPath
                     hold(p); // a stick let go for one frame would lose the kept view right at an edge
                 return 0;
             }
-            float c = s0 + 1.2f;
+            float c = s0 + 1.6f;
             c = !chain || c > full ? full : c < 0 ? 0 : c;
             const Vec3 aim = chain && full > 0.05f ? add3(a, d, c) : s.p;
             want = unit3(on_plane(sub3(aim, h), u));
@@ -552,7 +579,7 @@ struct CrawlPath
         else // some other face: back to the leg
         {
             corner = false;
-            want = unit3(on_plane(sub3(s.p, h), u));
+            want = chain ? pull(h, a, s.p, u, 0.7f) : unit3(on_plane(sub3(s.p, h), u));
             left = dist3(s.p, h);
         }
         if (part == 3 && v.ms - best_ms > 150 && back(v, u)) // slipped round an edge to a face he had left
@@ -578,7 +605,8 @@ struct CrawlPath
             hold(p);
             return 0;
         }
-        drive(v, u, want, mag, p);
+        aim_dir = want;
+        drive(v, u, part == 2 ? want : ahead(want, u), mag, p);
         return 0;
     }
     bool back(const View &v, const Vec3 &u)
@@ -663,7 +691,7 @@ struct CrawlPath
             return 1; // hangs at the height that was asked for
         float speed = left * 1.6f + (land ? 1.2f : 0.3f);
         speed = speed > 9 ? 9 : speed;
-        p->ly = (decltype(p->ly))(ly_sign * fsqrt(speed / 10) * 32767.0f * (float)(g_s.swap ? 1 : g_s.sy)); // 10 * y * |y| metres a second
+        p->ly = (decltype(p->ly))pad_axis(ly_sign * fsqrt(speed / 10) * (float)(g_s.swap ? 1 : g_s.sy)); // 10 * y * |y| metres a second
         if (v.ms - web_ms > 700)
         {
             if (v.hero.pos.y > web_y + 0.7f && !released) // the axis is the other way round
@@ -878,8 +906,8 @@ struct CrawlPath
             return;
         trail_ms = stamp(v.ms);
         Str s;
-        s.s("E ").u(v.ms).s(" trail at=").i(at + 1).s(" pos=").v(v.hero.pos).s(" n=").v(v.hero_up).s(" side=").f(sd).s(" off=").f(of).s(" v=").v(g_mo.vel).s(" want=").v(last_dir);
-        s.s(" game=").v(v.stick_dir).s(" stick=").f(last.x).c(',').f(last.y).s(" cam=").v(v.cam_f);
+        s.s("E ").u(v.ms).s(" trail at=").i(at + 1).s(" pos=").v(v.hero.pos).s(" n=").v(v.hero_up).s(" side=").f(sd).s(" off=").f(of).s(" v=").v(g_mo.vel).s(" want=").v(aim_dir).s(" asked=").v(last_dir);
+        s.s(" game=").v(v.stick_dir).s(" stick=").f(last.x).c(',').f(last.y).s(" read=").f(v.sb_x).c(',').f(v.sb_y).s(" cam=").v(v.cam_f);
         host_line(s.b);
     }
     void start(const View &v)
@@ -1037,6 +1065,7 @@ static bool crawl_play(const View &v, Pad *pad, bool *ret) // true = this frame 
     const uint32_t dt = v.ms - p.tick_ms;
     p.spent[p.act] += dt < 1000 ? dt : 0;
     p.tick_ms = v.ms;
+    p.window = 0; // the next window is another one, even with the same title: its 45 s begin with it
     play_look(v);
     play_drop_child(v);
     play_act(v, ACT_GO, "crawls along the points of the mission");

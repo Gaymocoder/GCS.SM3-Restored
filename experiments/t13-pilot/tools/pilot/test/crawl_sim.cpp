@@ -5,7 +5,8 @@
 // Read from the code of the game and rebuilt here: how the stick becomes a direction on a surface, the view of the camera
 // that is kept while the stick rests, the conditions and the speed of the web down. GUESSES of this model, changed by the
 // seed: speed of crawling, distance of the hero from the surface, how long a corner takes, how a thin edge is taken. Set after
-// the log of bg7: he turns in an arc, hangs in the air for 16 s before the first window. It shows that the control closes its loops, not that the game looks like this.
+// the logs of bg7 and bg10b: his course closes about 2/s of the angle to the stick, 0.1 s late; a wall beside him draws him over
+// from 0.7 m; he hangs in the air for 16 s before the first window. The dead zone of each axis is code (0x8AF200). It shows that the control closes its loops, not that the game looks like this.
 #include "mission_world.inc" // mission_sim.cpp with another name for main(), made by run_crawl_tests.sh
 
 static Vec3 rot_about(const Vec3 &v, const Vec3 &k, float a)
@@ -24,9 +25,9 @@ struct Body
     Pad prev{};
     std::vector<Pad> late;
     int latency = 2, kicks = 0; // kicks: something pushes the camera about
-    float omega = 3, other_cam = 0; // rad/s at which he turns; other_cam: the camera that is read is not the one the game goes by
+    float omega = 2, draw = 0.7f, other_cam = 0; // omega: 1/s, how fast his course follows the stick; draw: from here a wall beside him takes him; other_cam: the camera that is read is not the one the game goes by
     Vec3 go{};
-    bool no_basis = false, edge_lock = false;
+    bool no_basis = false, edge_lock = false, cling = false;
     Vec3 lock_at{};
     int lock = 0; // 1 = refused at an edge, has to go back a little first
     bool no_dir = false, no_stick = false, no_web = false, web_up = false, falls_at_edge = false;
@@ -100,7 +101,8 @@ static void body_step(Sim &s, float ms, const Pad &in)
         return;
     }
     const float dt = ms / 1000;
-    float lx = p.lx / 32767.0f, ly = p.ly / 32767.0f;
+    const auto axis = [](int a) { return a > 7000 ? (a - 7000) / 25767.0f : a < -7000 ? (a + 7000) / 25767.0f : 0.0f; }; // 0x8AF200
+    float lx = axis(p.lx), ly = axis(p.ly);
     if (s.swap)
         std::swap(lx, ly);
     lx *= (float)s.sx, ly *= (float)s.sy;
@@ -122,7 +124,7 @@ static void body_step(Sim &s, float ms, const Pad &in)
         B.go = B.w;
     else // in an arc
     {
-        const float a = acosf(clampf(dot3(B.go, B.w), -1, 1)), k = B.omega * dt;
+        const float a = acosf(clampf(dot3(B.go, B.w), -1, 1)), k = a * fminf(1, B.omega * dt);
         const Vec3 ax = dot3(cross3(B.go, B.w), B.N) < 0 ? Vec3{-B.N.x, -B.N.y, -B.N.z} : B.N;
         B.go = a <= k ? B.w : unit3(on_plane(rot_about(B.go, ax, k), B.N));
     }
@@ -150,6 +152,7 @@ static void body_step(Sim &s, float ms, const Pad &in)
             B.state = 2;
             s.ground = false;
             land_on(s, h.p, h.n);
+            B.cling = true;
         }
         return;
     }
@@ -186,9 +189,14 @@ static void body_step(Sim &s, float ms, const Pad &in)
         const float whole = acosf(clampf(dot3(B.N, B.to), -1, 1)), k = fminf(1, ms / fmaxf(1, (1 - B.turn) * B.turn_ms));
         B.turn = fminf(1, B.turn + ms / B.turn_ms);
         if (!zero3(ax))
-            B.N = rot_about(old, ax, whole * k), B.F = rot_about(B.F, ax, whole * k), B.U = rot_about(B.U, ax, whole * k);
+            B.go = rot_about(B.go, ax, whole * k), B.N = rot_about(old, ax, whole * k), B.F = rot_about(B.F, ax, whole * k), B.U = rot_about(B.U, ax, whole * k);
         if (B.turn >= 1)
+        {
             B.N = B.to;
+            if (B.cling && fabsf(B.N.y) < 0.9f) // has just stuck to it: goes up at once, both times in the log
+                B.go = unit3(on_plane(Vec3{0, 1, 0}, B.N));
+            B.cling = false;
+        }
         put_centre(s, add3(B.p0, sub3(B.p1, B.p0), B.turn));
         if (B.turn >= 1 && B.N.y > 0.8f) // on a floor he stands up
             B.state = 1, s.ground = true, s.pos = add3(B.p1, B.N, -B.off);
@@ -208,8 +216,14 @@ static void body_step(Sim &s, float ms, const Pad &in)
     }
     if (mag < 0.1f)
         return;
+    for (int side = -1; side < 2; side += 2) // a wall beside him that he comes nearer to, however slowly
+    {
+        const Vec3 c = cross3(B.N, B.go), d = {c.x * side, c.y * side, c.z * side};
+        if (cast(q, add3(q, d, B.draw), &h) && dot3(h.n, B.N) < 0.7f && dot3(B.go, h.n) < -0.08f)
+            return land_on(s, h.p, h.n);
+    }
     const Vec3 np = add3(q, B.go, B.speed * dt * (mag > 1 ? 1 : mag));
-    if (cast(q, add3(np, B.go, B.off), &h) && dot3(h.n, B.N) < 0.7f)
+    if (cast(q, add3(np, B.go, fmaxf(B.off, B.draw * 0.6f)), &h) && dot3(h.n, B.N) < 0.7f)
         return land_on(s, h.p, h.n);
     if (B.lock == 1 && dist3(q, B.lock_at) > 0.35f)
         B.lock = 2;
@@ -313,8 +327,9 @@ static void ready(Mission &m, int seed)
     g_frame_lo = 14, g_frame_hi = 36;
     B.latency = 1 + seed % 3;
     B.off = 0.12f + 0.06f * (float)(seed % 6);
-    B.speed = 2.4f + 0.4f * (float)(seed % 6); // 3.2-3.4 in the game
-    B.omega = seed % 3 == 0 ? 2.75f : seed % 3 == 1 ? 3.5f : 7;
+    B.speed = 2.8f + 0.3f * (float)(seed % 6); // 3.6 in the game, 2.8-4.6
+    B.omega = seed % 3 == 0 ? 1.6f : seed % 3 == 1 ? 2 : 3;
+    B.draw = 0.55f + 0.1f * (float)(seed / 2 % 4);
     B.kicks = seed % 4 == 1;
     B.no_basis = seed % 11 == 6;
     B.edge_lock = seed % 5 == 2;
@@ -389,6 +404,7 @@ static void rule_step(Rule &r, const Vec3 &c, bool crawl)
     }
 }
 static Rule RULE[3];
+static bool SAME_WINDOW; // in the log of bg10b the window of the failure had the same title and first line as the one of the start
 static void read_rules() // the points of the mission itself; the normals come from the file, which has as many points
 {
     static std::vector<std::vector<Vec3>> P;
@@ -535,7 +551,7 @@ static void ap2(Mission &m)
                 m.next();
         },
         [](Mission &m) {
-            if (m.window(1048, 332))
+            if (m.window(1048, SAME_WINDOW ? 328 : 332))
                 m.next();
         },
         [](Mission &m) {
@@ -692,6 +708,22 @@ static std::vector<Case> cases()
         });
         return want_(got, "play done") + want_(got, "fails=1");
     }});
+    c.push_back({"play: seen late, the window is like the first one", true, [](Mission &m, int seed) {
+        m.s.pos = Vec3{1104.656f, 14.14f, -773.668f};
+        ap2(m);
+        ready(m, seed);
+        B.kicks = 0, B.no_dir = B.no_basis = B.edge_lock = false;
+        const float fast = B.speed;
+        B.speed = 1; // so that 46 s go by
+        SAME_WINDOW = true;
+        bool cut = false;
+        const std::string got = crawl_run(m, "play t=900 retries=2", 1000000, [&](Mission &q) {
+            if (!cut && q.stage == 2 && q.age() > 46000)
+                cut = true, B.speed = fast, RULE[0].left = true; // 46 s after the first window
+        });
+        SAME_WINDOW = false;
+        return want_(got, "play done") + (cut ? "" : " (never cut)");
+    }});
     c.push_back({"play: seen three times, never fights", true, [](Mission &m, int seed) {
         m.s.pos = Vec3{1104.656f, 14.14f, -773.668f};
         ap2(m);
@@ -708,6 +740,26 @@ static std::vector<Case> cases()
         B.other_cam = seed % 2 ? 0.9f : -0.7f;
         const std::string e = want_(crawl_run(m, "crawl -10 3 -4 -10 12 -4 5 12 -6 t=60", 200000), "done");
         return e.size() ? e : near_(m, Vec3{5, 11.7f, -6}, 0.8f);
+    }});
+    c.push_back({"to the clue, body and camera as in the log of bg10b", true, [](Mission &m, int seed) {
+        m.s.pos = Vec3{1104.656f, 14.14f, -773.668f};
+        ready(m, seed);
+        read_rules();
+        B.speed = 3.6f + 0.3f * (float)(seed % 3), B.omega = 1.6f + 0.2f * (float)(seed % 4), B.draw = 0.85f, B.off = 0.31f;
+        B.kicks = 1, B.no_dir = B.no_basis = B.edge_lock = false;
+        float wall = 9;
+        crawl_run(m, "crawl GANG_ATOMIC_PUNK_02 t=90", 100000, [&](Mission &q) {
+            const Vec3 p = centre(q.s);
+            for (int i = 0; i < 2; ++i)
+                rule_step(RULE[i], p, B.state == 2);
+            if (B.state == 2 && B.N.y < -0.9f && p.z < -777 && !RULE[1].done && p.x < 1075)
+                wall = fminf(wall, p.x - 1066.85f);
+        });
+        char b[160];
+        snprintf(b, sizeof(b), "path 1 done=%d left=%d side %.2f off %.2f, path 2 done=%d left=%d side %.2f off %.2f, from the wall %.2f", RULE[0].done, RULE[0].left, RULE[0].side, RULE[0].off, RULE[1].done, RULE[1].left, RULE[1].side, RULE[1].off, wall);
+        if (getenv("SHOW"))
+            puts(b);
+        return RULE[0].done && !RULE[0].left && RULE[1].done && !RULE[1].left ? std::string() : std::string(b);
     }});
     c.push_back({"play: without the file", true, [](Mission &m, int seed) {
         const std::string keep = FILES["crawl_GANG_ATOMIC_PUNK_02.txt"];
