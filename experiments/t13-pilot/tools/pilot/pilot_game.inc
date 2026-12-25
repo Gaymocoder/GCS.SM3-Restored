@@ -387,9 +387,20 @@ static void read_mission(View *v, uint32_t mm)
         v->mission = ptr_at(mm + 0x160);
     if (r32(mm + 0x3A8, &t))
         v->freeze = (int)t;
-    uint8_t a = 0, b = 0;
-    if (ptr_at(VA_CUT) && r8(VA_CUT + 0xC1, &a) && r8(VA_CUT + 0xC2, &b))
-        v->cutscene = a || b;
+    uint8_t a = 0, b = 0, bg = 0;
+    uint32_t cut = ptr_at(VA_CUT);
+    if (cut)
+        r8(cut + 0x25, &bg);
+    if (cut && r8(VA_CUT + 0xC1, &a) && r8(VA_CUT + 0xC2, &b))
+        v->cutscene = (a || b) && !bg; // a background scene leaves the hero to the player: 0x887760 locks him only when the byte is 0
+    static bool was;
+    const bool now = (a || b) && bg;
+    if (now != was)
+    {
+        Str t2;
+        host_line(t2.s("E ").u(v->ms).s(now ? " background scene starts, the hero stays with the player" : " background scene ends").b);
+    }
+    was = now;
     uint32_t im = ptr_at(VA_INPUT_MGR);
     if (im && r8(im + 0x6FC, &a))
         v->pretend_cutscene = a != 0;

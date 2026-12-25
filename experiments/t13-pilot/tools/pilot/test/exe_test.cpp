@@ -610,11 +610,13 @@ static void compare_with_game()
     wfl(g32(g32(g_hero.pi + 8) + 0x10) + 0x14, 0.98f);
     check(th(0x7E24F0, g32(0xDEAA1C)) == g32(g32(0xDEAA1C) + 0x5C), "camera = game");
     check(th(0x542300, g_mm) == v.mission, "mission object = game");
-    for (int k = 0; k < 4; ++k)
+    uintptr_t scene = alloc(0x80);
+    for (int k = 0; k < 8; ++k)
     {
-        w32(0x10D12B0, 1), *(uint8_t *)(0x10D12B0 + 0xC1) = k & 1, *(uint8_t *)(0x10D12B0 + 0xC2) = (uint8_t)(k >> 1);
+        w32(0x10D12B0, (uint32_t)scene), *(uint8_t *)(scene + 0x25) = (uint8_t)(k >> 2);
+        *(uint8_t *)(0x10D12B0 + 0xC1) = k & 1, *(uint8_t *)(0x10D12B0 + 0xC2) = (uint8_t)(k >> 1 & 1);
         fill_view(false);
-        check((th(0x883890, 0x10D12B0) != 0) == v.cutscene, "cutscene = game");
+        check(((th(0x883890, 0x10D12B0) & 0xFF) && !(th(0x883870, 0x10D12B0) & 0xFF)) == v.cutscene, "cutscene = game, not a background scene");
     }
     memset((void *)0x10D12B0, 0, 0xD0);
     ((void(TC *)(void *, float))0x88CE90)((void *)(g_world + 0x1E4), 0.5f);

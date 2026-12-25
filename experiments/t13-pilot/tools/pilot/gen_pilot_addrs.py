@@ -76,6 +76,7 @@ T = [
  ('MISSION', 0x45DEAC, 12, 'freeze_hero counter [mm+0x3A8]', [u32(0xDEAD88), u32(0x3A8)]),
  ('MISSION', 0x886D0A, 5,  'cutscene player object 0x10D12B0', [u32(0x10D12B0)]),
  ('MISSION', 0x883890, 28, 'playing: [p] and (byte +0xC1 or +0xC2)', [u32(0xC1), u32(0xC2)]),
+ ('MISSION', 0x883870, 17, 'background scene: byte [[0x10D12B0]+0x25]', [b'\x80\x78\x25\x00']),
  ('MISSION', 0x88984F, 6,  'pretend cutscene byte [input_mgr+0x6FC]', [u32(0x6FC)]),
  ('GOALS',   0x79DE76, 5,  'goal tracker [0xE92D50]', [u32(0xE92D50)]),
  ('GOALS',   0x7CD8EC, 5,  'list head [tracker+8]', [b'\x08']),

@@ -451,7 +451,7 @@ static void tests()
     place(g_hero, -2314, 6, -600);
 
     // ---- normal by itself
-    w32(0x10D12B0, 1);
+    w32(0x10D12B0, 0x10D1300); // a readable scene whose byte +0x25 is 0
     g_count = 0, g_in_step = &cut_after_3;
     r = frames(1);
     g_in_step = 0;
