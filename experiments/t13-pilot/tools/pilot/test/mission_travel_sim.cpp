@@ -482,8 +482,52 @@ static std::string fall(int seed)
         roof(s, 0), city_frame(s, nullptr);
     return city_run(s, "play retries=0", nullptr, 400000, roof);
 }
+// mission_travel_sim high LEVEL.txt x y z X Y Z [seeds] [sea]: "play" to a marker high above him, on a bridge ("Voluntary 6") or on a
+// balcony ("Connors 2"), in the collision of the real place (export_level.py; game data, not kept here). sea: no web from the bed of the bay.
+static int high_play(int c, char **v)
+{
+    static Level level;
+    if (!level.load(v[2]))
+        return 2;
+    const Vec3 a = {(float)atof(v[3]), (float)atof(v[4]), (float)atof(v[5])};
+    const int seeds = c > 9 ? atoi(v[9]) : 5;
+    int ok = 0;
+    double sum = 0, worst = 0;
+    for (int seed = 1; seed <= seeds; ++seed)
+    {
+        static Sim s;
+        s = Sim();
+        s.level = &level;
+        W = &s;
+        city_start(s, seed);
+        F.sea = c > 10;
+        s.foot = 1;
+        s.pos = LAST = a;
+        s.ground = false;
+        F.state = 4;
+        DRIVES = false;
+        GOAL = Vec3{(float)atof(v[6]), (float)atof(v[7]), (float)atof(v[8])};
+        STOOD = LONGEST = 0;
+        memset((void *)&g_play, 0, sizeof(g_play));
+        for (int i = 0; i < 30; ++i)
+            each(s, 0), city_frame(s, nullptr);
+        const double t0 = s.t;
+        const std::string r = city_run(s, "play", nullptr, 480000, each);
+        const double t = (s.t - t0) / 1000;
+        const bool good = r.find("play done honest=1") == 0;
+        ok += good, sum += t, worst = fmax(worst, t);
+        if (getenv("SHOW") && atoi(getenv("SHOW")) == seed)
+            for (auto &l : s.out)
+                puts(l.c_str());
+        printf("   seed %d: %.0f s, longest stand %.1f s, travel %d goto %d, %.120s\n", seed, t, LONGEST / 1000, orders("A ~g travel"), orders("A ~g goto"), r.c_str());
+    }
+    printf("up to the marker: %d of %d, %.0f s on average, %.0f at the worst\n", ok, seeds, sum / seeds, worst);
+    return ok != seeds;
+}
 int main(int c, char **v)
 {
+    if (c > 8 && !strcmp(v[1], "high"))
+        return high_play(c, v);
     if (c > 2 && !strcmp(v[1], "metro"))
         return metro(v[2], c > 3 ? atoi(v[3]) : 3);
     if (c > 2 && !strcmp(v[1], "drop"))

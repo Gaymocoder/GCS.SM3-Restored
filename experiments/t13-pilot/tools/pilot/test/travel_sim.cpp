@@ -4,6 +4,7 @@
 //   travel_sim city LEVEL.txt|boxes [runs] [metres] [first seed]   "travel" between random places (not in a -DV5 build)
 //   travel_sim one LEVEL.txt x y z X Y Z [travel|goto] [seed]      one way with every event
 //   travel_sim stuck CITY.txt [runs] [name]  the closed yard of PT1 and the gallery of CS8, city.txt with convex hulls
+//   travel_sim high BAY.txt [runs] [name]    onto a bridge over the bay, out of the water and from the shore
 //   travel_sim follow [runs]                 a runner and cars on the streets of the box city, jumping onto a car
 // The flight in the simulator. FACT = read from game.exe / CH_SPIDERMAN.PCPACK, GUESS = chosen by hand:
 //   FACT  web 12..130 m long, only to real collision; wanted incline 45 degrees, wanted distance 30 m; the swinging length is
@@ -34,6 +35,7 @@ struct Fly
     float pitch = -0.3f;
     bool cam_dead = false, auto_cam = true;
     double water = 0, crawl_t = 0;
+    bool sea = false; // FACT (log of "Voluntary 6", 25.12.2026): he stands on the bed of the bay, 8 m down, no ray meets it, and no web starts there
     long hooks = 0, misses = 0, tricks = 0;
 };
 static Fly F;
@@ -126,6 +128,11 @@ static bool find_anchor(const Sim &s, const Vec3 &fwd, Vec3 *out)
         }
     return bs < 1e8f;
 }
+static float floor_at(const Sim &s, float x, float y, float z)
+{
+    const float g = support(s, x, y, z);
+    return F.sea && g < -50 ? -9 : g;
+}
 // slid down into the edge of something: the engine pushes a body out, it does not let it in
 static void push_out(Sim &s)
 {
@@ -167,7 +174,7 @@ static void city_step(Sim &s, float ms, const Pad &in)
     const bool rt = p.rt > 60, rt_new = rt && s.prev.rt <= 60, lt = p.lt > 60, lt_new = lt && s.prev.lt <= 60;
     const Vec3 fw = m > 0.2f ? wd : hnorm(s.vel.x, s.vel.z).x != 0 ? hnorm(s.vel.x, s.vel.z) : f;
     Vec3 hp, hn;
-    const float floor = support(s, s.pos.x, s.pos.y, s.pos.z);
+    const float floor = floor_at(s, s.pos.x, s.pos.y, s.pos.z);
     const bool water = floor < -50 && s.pos.y < -1;
     F.water = water ? F.water + dt : 0;
     if (water)
@@ -207,7 +214,7 @@ static void city_step(Sim &s, float ms, const Pad &in)
             F.hold_a = 0;
             F.state = 5;
         }
-        else if (rt && F.web_ok && s.t - F.launch_t < 60 && s.t - F.launch_t >= 0)
+        else if (rt && F.web_ok && !(F.sea && s.pos.y < -8) && s.t - F.launch_t < 60 && s.t - F.launch_t >= 0)
         {
             s.vel.y = sqrtf(2 * F.g * 10);
             s.vel.x += fw.x * 6, s.vel.z += fw.z * 6;
@@ -345,7 +352,7 @@ static void city_step(Sim &s, float ms, const Pad &in)
                 else
                     s.pos.y = np.y;
                 push_out(s);
-                const float g = support(s, s.pos.x, s.pos.y, s.pos.z);
+                const float g = floor_at(s, s.pos.x, s.pos.y, s.pos.z);
                 if (s.pos.y <= g && s.vel.y <= 0 && !(F.state == 2 && F.crawl_t < 0.3f))
                 {
                     s.pos.y = g;
@@ -1384,10 +1391,132 @@ static int stuck(int c, char **v)
     printf("stuck: %d runs, %d failed\n", n, bad);
     return bad != 0;
 }
+// "Voluntary 6", 25.12.2026: the goal is on a bridge 41 m over the bay, and he circles in the water under it.
+// BAY = Q03, Q16, Q17, Q18 of the game.
+static int high(int c, char **v)
+{
+    static const struct
+    {
+        const char *name;
+        Vec3 a;
+        float limit;
+    } PLACE[] = {
+        {"in the bay under it, 120 m along", {-2497, -7, -1168}, 150},
+        {"in the bay under it, by the tower", {-2497, -7, -1210}, 150},
+        {"in the bay, right below the goal", {-2520, -7, -1290}, 150},
+        {"on the shore beside it", {-2478, 1, -1018}, 150},
+        {"on the shore, 130 m off", {-2350, 4, -950}, 150},
+        {"far off in the streets", {-1990, 2, -650}, 200},
+        {"on its ramp", {-2500, 30, -840}, 120},
+        {"on it, 150 m along", {-2500, 43, -1140}, 60},
+    };
+    static Level level;
+    if (c < 3 || !level.load(v[2]))
+        return 2;
+    const int runs = c > 3 ? atoi(v[3]) : 20;
+    int bad = 0, n = 0;
+    for (auto &q : PLACE)
+    {
+        if (c > 4 && !strstr(q.name, v[4]))
+            continue;
+        int ok = 0;
+        double sum = 0, worst = 0;
+        for (int k = 1; k <= runs; ++k)
+        {
+            static Sim s;
+            s = Sim();
+            s.level = &level;
+            W = &s;
+            city_start(s, k);
+            F.sea = true;
+            s.foot = 1;
+            s.pos = q.a;
+            s.ground = false;
+            F.state = 4;
+            for (int i = 0; i < 30; ++i)
+                city_frame(s, nullptr);
+            char cmd[120];
+            snprintf(cmd, sizeof(cmd), "travel -2522.6 42.2 -1290 t=%g", q.limit);
+            const double t0 = s.t;
+            const std::string r = city_run(s, cmd, nullptr);
+            if (getenv("LOG") && atoi(getenv("LOG")) == k)
+                for (auto &l : s.out)
+                    puts(l.c_str());
+            const double t = (s.t - t0) / 1000;
+            const bool good = r.find("done") != std::string::npos;
+            ok += good;
+            sum += t;
+            worst = t > worst ? t : worst;
+            if (!good && getenv("SHOW"))
+                printf("   seed %d: %.1f s, %s\n", k, t, r.c_str());
+        }
+        printf("%-40s %2d/%d  mean %5.1f s  worst %5.1f s\n", q.name, ok, runs, sum / runs, worst);
+        bad += runs - ok;
+        n += runs;
+    }
+    // "Connors 2": a beaker on a balcony 5 m over the floor of a warehouse, a ladder and a railing on its edge. SHED = MH2I02 of the mission.
+    static const struct
+    {
+        const char *name, *cmd;
+        Vec3 a, b;
+    } ROOM[] = {
+        {"shed: right below the beaker, goto", "goto", {-2927.6f, 1.95f, -822.2f}, {-2927.91f, 6.94f, -822.73f}},
+        {"shed: the same as play asks for it", "goto climb", {-2927.6f, 1.95f, -822.2f}, {-2927.91f, 6.94f, -822.73f}},
+        {"shed: from the gate", "goto climb", {-2923, 1.95f, -811.2f}, {-2927.91f, 6.94f, -822.73f}},
+        {"shed: from its far end, travel", "travel", {-2926, 1.95f, -804}, {-2927.91f, 6.94f, -822.73f}},
+    };
+    static Level shed;
+    if (getenv("SHED") && !shed.load(getenv("SHED")))
+        return 2;
+    for (auto &q : ROOM)
+    {
+        if (!getenv("SHED") || (c > 4 && !strstr(q.name, v[4])))
+            continue;
+        int ok = 0;
+        double sum = 0, worst = 0;
+        for (int k = 1; k <= runs; ++k)
+        {
+            static Sim s;
+            s = Sim();
+            s.level = &shed;
+            W = &s;
+            city_start(s, k);
+            s.foot = 1;
+            s.pos = q.a;
+            s.ground = false;
+            F.state = 4;
+            for (int i = 0; i < 30; ++i)
+                city_frame(s, nullptr);
+            char cmd[120];
+            snprintf(cmd, sizeof(cmd), "%s %g %g %g t=60%s", strstr(q.cmd, "goto") ? "goto" : "travel", q.b.x, q.b.y, q.b.z, strstr(q.cmd, "climb") ? " climb=1" : "");
+            const double t0 = s.t;
+            const std::string r = city_run(s, cmd, nullptr);
+            if (getenv("LOG") && atoi(getenv("LOG")) == k)
+                for (auto &l : s.out)
+                    puts(l.c_str());
+            const double t = (s.t - t0) / 1000;
+            const bool good = r.find("done") != std::string::npos && s.pos.y > 5;
+            ok += good;
+            sum += t;
+            worst = t > worst ? t : worst;
+            if (!good && getenv("SHOW"))
+                printf("   seed %d: %.1f s, %s\n", k, t, r.c_str());
+        }
+        printf("%-40s %2d/%d  mean %5.1f s  worst %5.1f s\n", q.name, ok, runs, sum / runs, worst);
+        bad += runs - ok;
+        n += runs;
+    }
+    printf("high: %d runs, %d failed\n", n, bad);
+    return bad != 0;
+}
 #endif
 
 int main(int c, char **v)
 {
+#ifndef V5
+    if (c > 1 && !strcmp(v[1], "high"))
+        return high(c, v);
+#endif
 #ifndef V5
     if (c > 1 && !strcmp(v[1], "stuck"))
         return stuck(c, v);
