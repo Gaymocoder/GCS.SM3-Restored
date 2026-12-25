@@ -3,7 +3,8 @@
 """vo8_flow.py (the mission without the game) with the pose of the wounded man.    usage: vo8p_flow.py LISTING.sxa [--mutate | --old]
 The model of the engine, from game.exe: ai_is_carrying() is 0 from the first frame of the put-down animation, the signal PUT_DOWN comes when it is over
 (about 1.1 s in the film of 25.12), and he stands on his feet then.  An animation asked for during the put-down one counts as an error.
-Every run of the old tool must also have him sitting (and held) from the first line at the hospital to the win window.
+Every run of the old tool must also have him sitting (and held) from the first line at the hospital to the win window.  With the hero beside him the cut
+of the camera must be the side view of the two (autocorrect puts it behind the hero, game.exe 0x65C670), and then they face each other.
 --old: the listing before the patch, must fail.  --mutate: broken patches must be caught."""
 import os, re, sys
 sys.dont_write_bytecode = True; H = os.path.dirname(os.path.abspath(__file__)); D = H + '/../../vo6-vo8-x360/tools'; T = os.path.realpath(D + '/vo8_flow.py'); sys.path[:0] = [D, H + '/../../pt6-x360/tools']
@@ -13,11 +14,15 @@ s = open(T).read()
 def sub(a, b, n=1):
     global s
     assert s.count(a) == n, (a, s.count(a)); s = s.replace(a, b)
+if '--old' not in sys.argv: sub("HOSP = par['store_door'], par['street_inside'], par['street_outside'], par['hospital']", "HOSP = par['store_door'], par['street_inside'], par['street_outside'], [1916.2, 1.01, 91.0]")
 sub("DEAD, UP = 0x61e2ac73, 0xa32b5f14\n", "DEAD, UP, PUT = 0x61e2ac73, 0xa32b5f14, 0xa0b12550\nSIT = 'Ped_M_Hurt_Knee_Ground'\n")
-sub("self.inv, self.up, self.down = kind, list(pos), True, True, 1, True, 0, 0, 1\n", "self.inv, self.up, self.down = kind, list(pos), True, True, 1, True, 0, 0, 1; self.pose, self.still, self.ends = 'stand', 0, None\n")
+sub("self.inv, self.up, self.down = kind, list(pos), True, True, 1, True, 0, 0, 1\n", "self.inv, self.up, self.down = kind, list(pos), True, True, 1, True, 0, 0, 1; self.pose, self.still, self.ends, self.face = 'stand', 0, None, [0.0, 0.0, 1.0]\n")
 sub("    def physics(self):\n", """    def lay(self):
         \"\"\"the player puts him down: the hands are free now, the animation goes on\"\"\"
-        h = self.hurt; self.carry = False; h.pose = 'put-down animation'; h.ends = self.t + 1.1
+        h = self.hurt; self.carry = False; self.aside(); h.pose = 'put-down animation'; h.ends = self.t + 1.1
+    def aside(self): h = self.hurt; a = self.player.side; h.pos = [self.hero.pos[0] + a[0], self.hero.pos[1], self.hero.pos[2] + a[1]]
+    def faces(self, e, to):
+        d = [to.pos[0] - e.pos[0], to.pos[2] - e.pos[2]]; n = math.hypot(*d); return (e.face[0] * d[0] + e.face[2] * d[1]) / n
     def sits(self, what):
         h = self.hurt
         if h.pose != SIT or not h.still or self.carry: raise Bad('%s: the wounded man: %s, held %s' % (what, h.pose, h.still))
@@ -25,7 +30,7 @@ sub("    def physics(self):\n", """    def lay(self):
     def physics(self):
         h = self.hurt
         if self.carry and h: h.pose, h.ends = 'carried', None
-        elif h and h.pose == 'carried': h.pose = 'stand'                      # fell out of the hands
+        elif h and h.pose == 'carried': h.pose = 'stand'; self.aside()        # fell out of the hands
         if h and h.ends is not None and self.t >= h.ends - 1e-6 and h.valid:
             h.ends, h.pose = None, 'stand'; q = self.player.signal
             if q == 'late': h.late = self.t + 4
@@ -36,6 +41,20 @@ sub("        if f == 'ai_carry_putdown(entity)': w.carry = False; return []\n", 
             w.carry = False
             if w.hurt and w.hurt.valid: w.fire(w.hurt, PUT)
             return []
+        if f == 'normal(vector3d)':
+            n = math.hypot(*a)
+            if n < .01: raise Bad('normal of nothing')
+            return [x / n for x in a]
+        if f == 'operator_minus(vector3d)': return [x - y for x, y in zip(a[:3], a[3:])]
+        if f == 'operator_multiply(num)': return [x * a[3] for x in a[:3]]
+        if f == 'x()': return [a[0]]
+        if f == 'set_xz_facing(vector3d)':
+            if not (isinstance(a[0], Ent) and a[0].valid): raise Bad('facing of a missing entity')
+            if a[0].still or a[0].ends is not None: raise Bad('a turn of a held man')
+            n = math.hypot(a[1], a[3]); assert n > .01; a[0].face = [a[1] / n, 0.0, a[3] / n]; return []
+        if f == 'spiderman_camera_autocorrect(num)' and w.stage and w.stage[-1] >= 8:
+            if abs(w.faces(w.hero, w.hurt)) > .02 or w.hero.face[0] < -.01 or not w.passive: raise Bad('not the side view: %s' % w.hero.face)
+            w.say('side view'); return []
         if f == 'set_immobile(num)':
             if not (isinstance(a[0], Ent) and a[0].valid): raise Bad('set_immobile of a missing entity')
             a[0].still = a[1]; return []
@@ -48,13 +67,19 @@ sub("        if f.startswith('create_entity_at_point'):\n", """        if f == '
         if f == 'hood_mission_success()': self.sits('win window')
         if f.startswith('create_entity_at_point'):
 """)
+sub("            elif op == 'LNT': s[-1]", "            elif op == 'MUL': y = s.pop(); s[-1] *= y\n            elif op == 'LNT': s[-1]")
+sub("        if f == 'spiderman_camera_inhibit_auto_reset(num)': w.inh", """        if f == 'spiderman_camera_inhibit_auto_reset(num)' and a[0] and w.stage and w.stage[-1] >= 8:
+            if not w.did('side view') or w.faces(w.hero, w.hurt) < .99 or w.faces(w.hurt, w.hero) < .99 or w.hurt.pose != SIT: raise Bad('they do not face each other')
+            w.say('face to face')
+        if f == 'spiderman_camera_inhibit_auto_reset(num)': w.inh""")
 sub("class Player:\n", "def w_carried(w, e): return w.carry and e is w.hurt\n\n\nclass Player:\n")
-sub("drops = False; can = True;", "signal = True; drops = False; can = True;")
+sub("drops = False; can = True;", "side = (.8, .6); signal = True; drops = False; can = True;")
 sub("w.carry = False; w.say('put down'); return True", "w.lay(); w.say('put down'); return True")
 sub("                else: yield from self.run(f, arg)\n", "                else:\n                    if f.startswith('say_line') and arg[0] in (1856, 1857): self.sits('line %d' % arg[0])\n                    yield from self.run(f, arg)\n")
 sub("w.did('unforce') and not w.did('unloaded wounded')", "w.did('unforce') and not w.did('unloaded wounded') and [x for _, x in w.log if x.startswith('sits')] == ['sits: line 1856', 'sits: line 1857', 'sits: win window'] and not (w.hurt.up and w.did('put down'))")
-sub("('enemies vanish without DESTROYED', dict(kill='vanish')),", "('NEW PUT_DOWN never comes', dict(signal=False)), ('NEW PUT_DOWN comes 4 s late', dict(signal='late')), ('enemies vanish without DESTROYED', dict(kill='vanish')),")
-sub("            out('  voices',", "            t = {x: a for a, x in w.log}; a = [t[x] for x in ('put down', 'PUT_DOWN', 'pose at 8', 'sits: line 1856', 'sits: line 1857', 'sits: win window')]; out('  NEW pose at the hospital', a == sorted(a) and a[2] - a[1] < .11 and a[3] - a[1] < .7, 'put down, PUT_DOWN, pose, line 1, line 2, window: %s' % a)\n            out('  voices',")
+sub("('enemies vanish without DESTROYED', dict(kill='vanish')),", "('NEW PUT_DOWN never comes', dict(signal=False)), ('NEW PUT_DOWN comes 4 s late', dict(signal='late')), *[('NEW he stands to the %s of the hero' % n, dict(side=v)) for n, v in (('road', (-1, 0)), ('wall', (1, 0)), ('north', (0, 1)), ('south', (0, -1)))], ('enemies vanish without DESTROYED', dict(kill='vanish')),")
+if '--old' not in sys.argv: sub("if w.carry and math.dist(w.hero.pos, HOSP) < 7: w.carry = False", "if w.carry and math.dist(w.hero.pos, HOSP) < 5: w.carry = False")
+sub("            out('  voices',", "            t = {x: a for a, x in w.log}; a = [t[x] for x in ('put down', 'PUT_DOWN', 'pose at 8', 'side view', 'face to face', 'sits: line 1856', 'sits: line 1857', 'sits: win window')]; out('  NEW pose at the hospital', a == sorted(a) and a[2] - a[1] < .11 and a[5] - a[1] < .7, 'put down, PUT_DOWN, pose, side view, face to face, line 1, line 2, window: %s' % a)\n            out('  voices',")
 sub("'picked', 'put', 'given', 'unforce')", "'picked', 'put', 'PUT_DOWN', 'pose', 'sits', 'given', 'unforce')")
 sub("('stands with him, leaves the zone, returns', shy, 1),", "('stands with him, leaves the zone, returns', shy, 1), ('NEW left the zone, dropped on the road, fetched', shydrop, 1),")
 sub("    def lose(p, w):", """    def shydrop(p, w):                    # at the hospital, 40 m off, falls out of the hands there with the signal, taken again
@@ -64,13 +89,18 @@ sub("    def lose(p, w):", """    def shydrop(p, w):                    # at the
         if w.carry and not hasattr(p, 'r'): p.r = 1; w.lay()
         return True
     def lose(p, w):""")
+sub("(self.step(w, w.hurt.pos) if w.hurt.valid else None)", "(self.step(w, w.hurt.pos) if w.hurt.valid and math.dist(w.hero.pos, w.hurt.pos) > 1.5 else None)")
 if '--old' not in sys.argv and '--mutate' in sys.argv:
     i = s.index("        for n, m in (('no set_text_shown'"); j = s.index("            got = check(m, False)")
-    s = s[:i] + """        DL = 'vo8_delivery()'; PD = 'vo8_put_down()'; LIE = r'   \\+PSH +sdr\\(\\w+, 164\\)\\n    PSH_STR +"Ped_M_Hurt_Knee_Ground"\\n    PSH_NUM +1\\.0\\n   \\+BSR[^\\n]*\\n    SPA +-4\\n'
-        for n, m in (('no pose on the signal', cut(PD, LIE)),
+    s = s[:i] + """        DL = 'vo8_delivery()'; PD = 'vo8_put_down()'; ST = 'vo8_sit()'; SIT_ = r'   \\+BSR[^\\n]*vo8_sit\\(\\)\\)\\n'; LIE = r'   \\+PSH +sdr\\(\\w+, 164\\)\\n    PSH_STR +"Ped_M_Hurt_Knee_Ground"\\n    PSH_NUM +1\\.0\\n   \\+BSR[^\\n]*\\n    SPA +-4\\n'
+        for n, m in (('no pose on the signal', cut(ST, LIE)),
                      ('no signal is waited for', cut(DL, r'(PSH +sdr\\(\\w+, 532\\)\\n    EQ_K +)2\\.0\\n    LNT', r'\\1 9.0')),
-                     ('no pose without the signal', cut(DL, r'(GT_K +3\\.0\\n    BF [^\\n]*\\n[^\\n]*\\n[^\\n]*\\n)' + LIE, r'\\1')),
+                     ('no pose without the signal', cut(DL, r'(GT_K +3\\.0\\n    BF [^\\n]*\\n[^\\n]*\\n[^\\n]*\\n)' + SIT_, r'\\1')),
                      ('no way out without the signal', cut(DL, r'GT_K +3\\.0\\n', 'GT_K 99999.0\\n')),
+                     ('the hero is not turned across for the camera', cut(ST, r'PSH_NUM +-1\\.0\\n    MUL', 'PSH_NUM 1.0\\n    MUL')),
+                     ('the camera from the wall', cut(ST, r'LT_K +0\\.0', 'GT_K 0.0')),
+                     ('he looks away from the hero', cut(ST, r'(PSH\\.12 +sdr\\(\\w+, 536\\)\\n)    PSH_NUM +-1\\.0\\n[^\\n]*\\n(   \\+BSL +entity::set_xz)', r'\\1\\2')),
+                     ('the camera is not brought closer', cut(ST, r'(?:   \\+PSH_NUM[^\\n]*\\n   \\+BSL +global::spiderman_camera_set_passive[^\\n]*\\n){2}')),
                      ('he is not held', cut(DL, r'   \\+BSL +entity::set_immobile\\(num\\)\\n', '    POP\\n    POP\\n')),
                      ('the signal is not asked for again', cut(DL, r'EQ_K +1\\.0(\\n    LNT\\n    BF +@Lwaits)', r'GT_K 0.0\\1')),
                      ('a late signal puts the pose on twice', cut(PD, r'EQ_K +1\\.0\\n    BF +@Lend', 'POP'))):

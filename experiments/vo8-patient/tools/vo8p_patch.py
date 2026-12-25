@@ -7,14 +7,21 @@ Only this edit, on any build of the mission: every anchor must stand exactly onc
 
 Pattern of the release: PHOTO_STUNTMAN thanks_spidey(): signal PUT_DOWN of the carried person -> puppet_play_anim() on her;
 GANG_GOTHIC_LOLITA_05: put down -> puppet_play_anim() -> three frames -> set_immobile(1).
-STATE (new word)  0 nothing, 1 PUT_DOWN is waited for, 2 he was put down and the pose is on"""
+bank_robbery_3_pursuit: hero set_xz_facing(normal(minus)) -> spiderman_camera_autocorrect(), in one tick.
+STATE (new word)  0 nothing, 1 PUT_DOWN is waited for, 2 he was put down and the pose is on;  DIR (3 new words)  from the hero to him
+The place: at the hospital wall and not at the kerb, and he may be put down only there (run 130a: he sat at the kerb, 3 m to the side of the hero,
+the camera hung 7 m away over the road, so he was at the edge of the picture behind a car).
+The camera: 3-4 m away while they are there (the default is 6.7-8.5, that is over the road), and one ready cut to the side view of the two."""
 import os, re, sys
 sys.dont_write_bytecode = True
 H = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [H + '/../../t1/tools']
 import sxasm
 M = '_voluntary_8_self_defense'; NAME = 'VOLUNTARY_8_SELF_DEFENSE'
-HURT, CLEAN, DIED, WAIT = ('sdr(%s, %d)' % (M, n) for n in (164, 224, 212, 240))      # slots of vo8_listing.py
+HURT, CLEAN, DIED, WAIT, CAR, ZONE, TK3 = ('sdr(%s, %d)' % (M, n) for n in (164, 224, 212, 240, 232, 236, 332))      # slots of vo8_listing.py
 SLOW = 3.0      # s on the ground without PUT_DOWN (he fell out of the hands): the pose is put on without the signal
+OLDP, PLACE = '[1912.83, 1.01, 91.0]', '[1916.2, 1.01, 91.0]'      # own number: the kerb is at x 1910.25, the wall at x 1920.25, nothing stands between
+NEAR, FAR, TAKEN = 2.2, 2.8, 6.0        # m from it, own numbers: put down from here / no longer / he counts as delivered (were 10, 14, 13)
+CAMERA = 3.0, 4.0       # m, STORY_LIZARD_2 and STORY_MAD_BOMBER_5
 
 
 def fmt(s):
@@ -47,19 +54,41 @@ def patch(t):
     a, b = obj(); names = {m[1] for m in re.finditer(r'^\.func \S+ (\S+) ', t[a:b], re.M)}
     if names & {'vo8_put_down()', hx('vo8_put_down()')}: stop('already patched')
     F = lambda f: 'sfr(%s, %s)' % (M, f)
-    head = re.search(r'^\.object .*\n', t[a:], re.M)[0]; data = int(re.search(r' data=(\d+) ', head)[1]); STATE = 'sdr(%s, %d)' % (M, data)
-    t = t[:a] + head.replace(' data=%d ' % data, ' data=%d ' % (data + 4)) + t[a + len(head):]
+    head = re.search(r'^\.object .*\n', t[a:], re.M)[0]; data = int(re.search(r' data=(\d+) ', head)[1]); STATE = 'sdr(%s, %d)' % (M, data); DIR = 'sdr(%s, %d)' % (M, data + 4)
+    t = t[:a] + head.replace(' data=%d ' % data, ' data=%d ' % (data + 16)) + t[a + len(head):]
     s, _ = span(M + '(num)'); t = t[:s] + fmt('+PSH_NUM 0.0\nPOP %s' % STATE) + t[s:]
     DOWN1 = '+PSH %s\nPSH_STR "carry"\nPSH_STR "allow_putdown"\nPSH_NUM 1.0\n+BSL entity::set_inode_param_int(str,str,num)\n' % HURT
-    LIE = '+PSH %s\nPSH_STR "Ped_M_Hurt_Knee_Ground"\nPSH_NUM 1.0\n+BSR %s\nSPA -4\n' % (HURT, F('puppet_play_anim(entity,str,num)'))
+    a, b = obj()
+    if t[a:b].count(OLDP) != 2: stop('the place of the hospital stands %d times' % t[a:b].count(OLDP))
+    t = t[:a] + t[a:b].replace(OLDP, PLACE) + t[b:]; POINT = '+PSH sdr(%s, 92)\nPSH.12 popo(184)\n' % M; RESET = '+BSR %s\n' % F('camera_reset_to_defaults()')
+    DIST = POINT.lstrip('+') + '+BSL global::distance3d(vector3d,vector3d)\nGT_K %.1f\n'
+    for f, n in ((10.0, NEAR), (14.0, FAR), (13.0, TAKEN)): t = put('vo8_delivery()', DIST % f, DIST % n)
+    OUT = DIST % FAR + 'BF LABEL\n'; t = put('vo8_delivery()', OUT, OUT.replace('LABEL', 'LABEL0') + RESET)
+    GONE = '+PSH %s\nGT_K 1.5\nBF LABEL\n+PSH_NUM 0.0\nPOP %s\n' % (WAIT, CAR)
+    t = put('vo8_delivery()', GONE, GONE.replace('LABEL', 'LABEL0') + '+PSH %s\nBF @Lfar\n+PSH_NUM 0.0\nPOP %s\n%s@Lfar:\n' % (ZONE, ZONE, RESET))
+    CLOSE = '+PSH_NUM %.1f\n+BSL global::spiderman_camera_set_passive_normal_min_distance(num)\n+PSH_NUM %.1f\n+BSL global::spiderman_camera_set_passive_normal_max_distance(num)\n' % CAMERA
+    LIE = '+PSH %s\nPSH_STR "Ped_M_Hurt_Knee_Ground"\nPSH_NUM 1.0\n+BSR %s\nSPA -4\n' % (HURT, F('puppet_play_anim(entity,str,num)')); SIT = '+BSR %s\n' % F('vo8_sit()')
     # the hospital zone: from here on he may be put down, so the end of the put-down animation is waited for
-    t = put('vo8_delivery()', DOWN1, '+PSH %s\nEQ_K 1.0\nLNT\nBF @Lwaits\n+PSH_NUM 1.0\nPOP %s\n+PSH %s\nPSH psig(0xa0b12550)\nSCO lsig_%s\nSPA -4\n@Lwaits:\n' % (STATE, STATE, HURT, F('vo8_put_down()')) + DOWN1)
+    t = put('vo8_delivery()', DOWN1, '+PSH %s\nEQ_K 1.0\nLNT\nBF @Lwaits\n+PSH_NUM 1.0\nPOP %s\n+PSH %s\nPSH psig(0xa0b12550)\nSCO lsig_%s\nSPA -4\n@Lwaits:\n' % (STATE, STATE, HURT, F('vo8_put_down()')) + DOWN1
+            + CLOSE)
     # lying at the hospital, 0.5 s in one place -> the end of the stage; now only with the pose on
     t = put('vo8_delivery()', '+PSH %s\nLNT\nBF LABEL\n+PSH %s\nGT_K 0.5\nBF LABEL\n+BRA LABEL\n' % (DIED, WAIT),
-            '+PSH %s\nLNT\nBF LABEL0\n+PSH %s\nGT_K 0.5\nBF LABEL1\n+PSH %s\nEQ_K 2.0\nLNT\nBF @Lsits\n+PSH %s\nGT_K %.1f\nBF LABEL1\n+PSH_NUM 2.0\nPOP %s\n' % (DIED, WAIT, STATE, WAIT, SLOW, STATE) + LIE
+            '+PSH %s\nLNT\nBF LABEL0\n+PSH %s\nGT_K 0.5\nBF LABEL1\n+PSH %s\nEQ_K 2.0\nLNT\nBF @Lsits\n+PSH %s\nGT_K %.1f\nBF LABEL1\n+PSH_NUM 2.0\nPOP %s\n' % (DIED, WAIT, STATE, WAIT, SLOW, STATE) + SIT
             + '@Lsits:\n+WF\nWF\nWF\n+PSH %s\n+BSL entity::is_valid()\nBF LABEL2\n+PSH %s\nPSH_NUM 1.0\n+BSL entity::set_immobile(num)\n+BRA LABEL2\n' % (HURT, HURT))
+    VEC = '+BSL entity::get_abs_position()\n'; XZ = '+BSL entity::set_xz_facing(vector3d)\n'; HERO = '+BSL global::hero()\n'; TURN = 'PSH_NUM -1.0\nBSL vector3d::operator_multiply(num)\n'
+    OFF = ''.join('+PSH %s\nPSH_NUM 0.0\n+BSL entity_tracker::%s(num)\n' % (TK3, n) for n in ('set_poi_active', 'set_mini_map_active', 'set_fog_active'))
+    # he turns to the hero and sits down; if the hero is with him: the camera to their side, with the wall behind them; the hero turns to him
+    # the ready function puts the camera behind the hero at once, so for that call he faces across; no frame is drawn in between
+    SITS = ('+PSH %s\n+BSL entity::is_valid()\nBF @Lend\n+PSH %s\n' % (HURT, HURT) + VEC + HERO + VEC + 'BSL vector3d::operator_minus(vector3d)\n+BSL global::normal(vector3d)\nPOP.12 %s\n' % DIR
+            + '+PSH %s\nPSH.12 %s\n' % (HURT, DIR) + TURN + XZ + LIE + OFF
+            + HERO + VEC + 'PSH %s\n' % HURT + VEC + '+BSL global::distance3d(vector3d,vector3d)\nLT_K 3.0\nBF @Lend\n' + CLOSE
+            + HERO + 'PSH.12 %s\n+BSL vector3d::z()\nPSH_NUM 0.0\nPSH.12 %s\n+BSL vector3d::x()\nPSH_NUM -1.0\nMUL\n' % (DIR, DIR)
+            + 'PSH.12 %s\n+BSL vector3d::z()\nLT_K 0.0\nBF @Lwall\n' % DIR + TURN + '@Lwall:\n' + XZ
+            + '+PSH_NUM 1.0\n+BSL global::spiderman_camera_autocorrect(num)\n' + HERO + 'PSH.12 %s\n' % DIR + XZ
+            + '+PSH_NUM 1.0\n+BSL global::spiderman_camera_inhibit_auto_reset(num)\n@Lend:\nRET')
     _, e = obj()
-    t = t[:e].rstrip('\n') + '\n.func new vo8_put_down() parms=0 flags=0x9\n' + fmt('+PSH %s\nLNT\nBF @Lend\n+PSH %s\nEQ_K 1.0\nBF @Lend\n+PSH %s\n+BSL entity::is_valid()\nBF @Lend\n+PSH_NUM 2.0\nPOP %s\n' % (CLEAN, STATE, HURT, STATE) + LIE + '@Lend:\nRET') + '\n' + t[e:]
+    t = t[:e].rstrip('\n') + '\n.func new vo8_put_down() parms=0 flags=0x9\n' + fmt('+PSH %s\nLNT\nBF @Lend\n+PSH %s\nEQ_K 1.0\nBF @Lend\n+PSH %s\n+BSL entity::is_valid()\nBF @Lend\n+PSH_NUM 2.0\nPOP %s\n' % (CLEAN, STATE, HURT, STATE) + SIT + '@Lend:\nRET') \
+        + '.func new vo8_sit() parms=0 flags=0x9\n' + fmt(SITS) + '\n' + t[e:]
     return t
 
 

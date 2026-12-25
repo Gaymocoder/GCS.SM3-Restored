@@ -23,16 +23,19 @@ def funcs(t):
             cur.append(re.sub(r'@L\w+', lambda m: lab.setdefault(m[0], '@%d' % len(lab)), l))
     return F
 F0, F1 = funcs(t0), funcs(t1); hx = lambda f: '#%08x' % sxasm.sh(f); ch = sorted(k for k in F0 if F0[k] != F1.get(k)); M = V.M
-ok(ch == sorted([(M, ''), (M, M + '(num)'), (M, hx('vo8_delivery()'))]) and set(F1) - set(F0) == {(M, hx('vo8_put_down()'))}, 'of %d functions changed: %s; new: %s' % (len(F0), ch, sorted(set(F1) - set(F0))))
+PLACED = [k for k in ch if k[1] not in ('', M + '(num)', hx('vo8_delivery()')) and [l.replace(V.OLDP, V.PLACE) for l in F0[k]] == F1[k]]; ok(len(PLACED) == 2, 'only the place differs in %s' % [k[1] for k in PLACED])
+ok(ch == sorted([(M, ''), (M, M + '(num)'), *PLACED, (M, hx('vo8_delivery()'))]) and set(F1) - set(F0) == {(M, hx('vo8_put_down()')), (M, hx('vo8_sit()'))}, 'of %d functions changed: %s; new: %s' % (len(F0), ch, sorted(set(F1) - set(F0))))
 hdr = lambda t: re.findall(r'^\.string .*$', t, re.M); ok(hdr(t0) == hdr(t1), 'no new strings (%d)' % len(hdr(t1)))
 rel = open(os.path.expanduser('~/.cache/claude-tools/sm3-exp/f2-story/work/all/GANG_GOTHIC_LOLITA_05.sxa')).read(); ok('entity::set_immobile(num)' in rel, 'set_immobile(num) is called by the release')
 r = open(os.path.expanduser('~/.cache/claude-tools/sm3-exp/f2-story/work/all/PHOTO_STUNTMAN.sxa')).read(); ok(re.search(r'psig\(0xa0b12550\) +; PUT_DOWN\n +SCO +lsig_sfr\(_photo_stuntman, thanks_spidey\(\)\)\n +SPA +-4', r) and re.search(r'thanks_spidey\(\) .*\n(?:.*\n){1,6}.*puppet_play_anim', r), 'pattern: PHOTO_STUNTMAN, PUT_DOWN -> puppet_play_anim')
-# depth of the stack by hand: every opcode of the three functions
-D = {'PSH_NUM': 1, 'PSH_STR': 1, 'INC_L': 0, 'WF': 0, 'LNT': 0, 'EQ_K': 0, 'GT_K': 0, 'LT_K': 0, 'ADD': -1, 'BRA': 0, 'BF': -1, 'SCO': -2}
+r = open(os.path.expanduser('~/.cache/claude-tools/sm3-exp/f2-story/work/all/bank_robbery_3_pursuit.sxa')).read(); ok(re.search(r'global::normal\(vector3d\)\n +\+BSL +entity::set_xz_facing\(vector3d\)\n +\+PSH_NUM +[01]\.0\n +\+BSL +global::spiderman_camera_autocorrect', r), 'pattern: bank_robbery_3_pursuit, hero set_xz_facing -> spiderman_camera_autocorrect in one tick')
+# depth of the stack by hand: every opcode of the changed and new functions
+D = {'PSH_NUM': 1, 'PSH_STR': 1, 'INC_L': 0, 'WF': 0, 'LNT': 0, 'EQ_K': 0, 'GT_K': 0, 'LT_K': 0, 'ADD': -1, 'MUL': -1, 'BRA': 0, 'BF': -1, 'SCO': -2}
 C = {'is_valid()': 0, 'is_alive()': 0, 'get_abs_position()': 2, 'ai_is_carrying()': 0, 'y()': -2, 'z()': -2, 'hero()': 1, 'distance3d(vector3d,vector3d)': -5, 'set_inode_param_int(str,str,num)': -4, 'set_immobile(num)': -2, 'delay(num)': -1,
      'set_poi_active(num)': -2, 'set_mini_map_active(num)': -2, 'to_string_hash(str)': 0, 'unforce_region(uint)': -1, 'puppet_play_anim(entity,str,num)': -2, 'set_3d_mission_text(num)': -1, 'turn_off_3d_mission_text()': 0, 'camera_reset_to_defaults()': 0,
-     hx('vo8_outside()'): 0, hx('vo8_lost()'): 0}
-for f in ('vo8_delivery()', 'vo8_put_down()'):
+     'normal(vector3d)': 0, 'operator_minus(vector3d)': -3, 'operator_multiply(num)': -1, 'set_xz_facing(vector3d)': -4, 'x()': -2, 'set_fog_active(num)': -2, 'spiderman_camera_autocorrect(num)': -1, 'spiderman_camera_inhibit_auto_reset(num)': -1,
+     'spiderman_camera_set_passive_normal_min_distance(num)': -1, 'spiderman_camera_set_passive_normal_max_distance(num)': -1, hx('vo8_sit()'): 0, hx('vo8_outside()'): 0, hx('vo8_lost()'): 0}
+for f in ('vo8_delivery()', 'vo8_put_down()', 'vo8_sit()'):
     I, L = [], {}
     for l in F1[(M, hx(f))][1:]:
         if l.startswith('@'): L[l.rstrip(':')] = len(I)
