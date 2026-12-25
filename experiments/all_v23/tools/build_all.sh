@@ -35,3 +35,4 @@ cmp "$I/MEGACITY.PCPACK" "$O/MEGACITY.PCPACK"; mkdir -p "$W/mm"; ln -f "$O/MEGAC
 $S "$T/long_text.py" "$J" verify "$Q/all_v21/set_icons.json" "$W/mm" > "$L/mm_verify.log" || echo "mm_verify FAILED"; tail -n 1 "$L/mm_verify.log"
 $K/slot.sh python3 "$Q/t10-factory/build/check_textures.py" "$O/BR9_BAILBNDS.PCPACK" BR9_BAILBNDS -m "$O/BANK_ROBBERY_9_FINAL.PCPACK" > "$L/check_textures.log"; tail -n 1 "$L/check_textures.log"
 (cd "$O" && sha1sum *.PCPACK amalga.toc d3d9.dll sm3hook.ini > SHA1SUMS.txt); cp "$O/SHA1SUMS.txt" "$L/"; diff "$I/SHA1SUMS.txt" "$O/SHA1SUMS.txt" | grep '^>' || true; wc -l < "$O/SHA1SUMS.txt"
+$S "$Q/bc1-mission/tools/check_text_ids.py" "$O" > "$L/text_ids.log" || echo "text ids FAILED"; tail -n 1 "$L/text_ids.log"  # a row that the table lacks crashes the game
