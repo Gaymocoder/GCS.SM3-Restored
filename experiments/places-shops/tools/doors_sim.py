@@ -23,10 +23,10 @@ def load(folder, pack='MEGACITY', names=None):
 
 class World:
     def __init__(s, B):
-        s.B = B; s.pos, s.face = [0., 0., 0.], [0., 0., 1.]; s.mission = s.event = s.fight = s.photo = s.carry = s.black = 0; s.alive = s.ground = s.ctrl = s.valid = 1; s.type = 1; s.press = 0
-        s.rooms = s.street = True; s.stream = 0.6; s.unlocked, s.forced, s.mem, s.log, s.time = set(), set(), {}, [], 0.; s.threads = []; s.tips = 0; s.cut = {}; s.unsafe = 0; s.arrive = None
+        s.B = B; s.pos, s.face = [0., 0., 0.], [0., 0., 1.]; s.mission = s.event = s.fight = s.photo = s.carry = s.black = 0; s.alive = s.ground = s.ctrl = s.valid = 1; s.type = 0; s.press = 0
+        s.rooms = s.street = True; s.stream = 0.6; s.unlocked, s.forced, s.mem, s.log, s.time = set(), set(), {}, [], 0.; s.threads = []; s.tips = 0; s.cut = {}; s.unsafe = 0; s.arrive = None; s.swaps, s.ifc = [], {}
         s.bank, s.bugle, s.loading, s.dead_wait = M.NARRATOR, 0, None, 0
-        for f in ('gcs_door_thread()', 'gcs_voice()'):
+        for f in ('gcs_door_thread()', 'gcs_voice()', 'gcs_suit()'):
             if f in B: s.start(f, [])
 
     def start(s, f, a): s.threads.append([s.time, f, s.run(f, a)])
@@ -66,7 +66,9 @@ class World:
         if n == 'is_district_loaded': return [float(s.loaded(a[0]))]
         if n == 'add_tip': s.tips += 1; return [1.]
         if n == 'voice_pack_is_loaded': return [float(s.bank == a[0])]
-        if n in ('retrieve_camera_from_wall', 'spiderman_camera_autocorrect', 'remove_tip'): return []
+        if n == 'swap_hero_costume': s.swaps.append((a[0], s.black)); s.type = {'ch_spiderman': 0, 'ch_blacksuit': 2}[a[0]]; return []
+        if n == 'set_ifc_num': s.ifc[a[-2]] = a[-1]; return []
+        if n in ('enable_mini_map', 'letterbox', 'set_allow_photo_mode', 'spiderman_camera_autocorrect', 'retrieve_camera_from_wall', 'spiderman_camera_autocorrect', 'remove_tip'): return []
         raise KeyError(f)
 
     def mem_in(s): return len(s.log) % 2 == 0
@@ -78,7 +80,12 @@ class World:
             if l.startswith('@'): continue
             op, _, a = l.partition(' '); a = a.strip(); steps += 1; assert steps < 3000000
             sd = re.match(r'sdr\(\w+, (\d+)\)', a); sp = re.match(r'sp\((-?\d+)\)', a)
-            if op == 'PSH_NUM': st.append(float(a))
+            if op == 'PSH_NL': st += [float(x) for x in a.strip('[]').split(',')]
+            elif op == 'RAS': st.pop()
+            elif op == 'PSH' and a.startswith('psig'): st.append(0.)
+            elif op == 'PSH' and a.startswith('gv('): st.append(s.mem.get(a, 0.))
+            elif op == 'POP' and a.startswith('gv('): s.mem[a] = st.pop()
+            elif op == 'PSH_NUM': st.append(float(a))
             elif op == 'PSH_STR': st.append(a.strip('"'))
             elif op == 'PSH': st.append(s.mem.get(int(sd[1]), 0.) if sd else st[int(sp[1]) // 4] if sp else 0. if a.startswith('clv') else int(re.match(r'uint\((0x\w+)\)', a)[1], 16))
             elif op == 'PSH.12': st += [s.mem.get(int(sd[1]) + 4 * k, 0.) for k in range(3)]
@@ -161,6 +168,8 @@ def main():
         def no(name, **kw):
             w = W(); [setattr(w, a_, b_) for a_, b_ in kw.items()]; enter(w); case('%s %s: nothing' % (r, name), not w.log and fine(w))
         no('street event', event=1); no('mission', mission=1); no('fight', fight=1); no('crawls on the wall or in the air', ground=0); no('carries a man', carry=1); no('dead', alive=0); no('New Goblin', type=3)
+        w = W(); q = spot(r, 1, tz); w.put(*q[:3], q[3] * .3 + q[4] * .95, q[4] * .3 - q[3] * .95); w.go(3); w.press = 1; w.go(4); case('%s stands half sideways, 70 degrees off: the button works' % r, inside(w))
+        w = W(); w.mem[M.WARPING] = 1.; enter(w); case('%s the Bugle warps him: nothing' % r, not w.log)
         for name, kw in (('an event starts', {'event': 1}), ('a fight starts', {'fight': 1}), ('he dies', {'alive': 0}), ('a mission starts', {'mission': 1})): w = W(); w.cut = kw; enter(w); case('%s %s while the screen goes dark: he stays' % (r, name), not w.log and fine(w))
         w = W(); q = spot(r, 1, tz); w.put(*q[:3], -q[3], -q[4]); w.go(3); w.press = 1; w.go(3); w.put(*spot(r, 1, tz, wd + .4)); w.go(3); w.press = 1; w.go(3); w.put(*spot(r, 1, 2.)); w.go(3); w.press = 1; w.go(3); w.put(q[0], q[1] + 3, *q[2:]); w.go(3); w.press = 1; w.go(3); case('%s back to the door, beside it, 2 m away, 3 m above: nothing' % r, not w.log)
         for name, kw in (('an event', {'event': 1}), ('a mission', {'mission': 1})): w = enter(W()); [setattr(w, a_, b_) for a_, b_ in kw.items()]; leave(w); case('%s %s starts while he is inside: the way out works' % (r, name), street(w) and fine(w))
@@ -171,6 +180,12 @@ def main():
         w = enter(W()); w.street = False; leave(w); w.go(40); ok = inside(w) and fine(w); w.street = True; leave(w); case('%s the street does not load: he is back in the room, later the door works' % r, ok and street(w) and fine(w))
         w = enter(W()); w.put(dx + 400, 1, dz, 0, 1); w.go(3); case('%s moved away from inside: the room is let go' % r, not w.forced)
         if g > 10: w = enter(W()); w.put(*spot(r, -1, -1.5, wd - .3)); w.go(4); case('%s steps through the inner doorway into nothing: taken to the street' % r, street(w) and fine(w))
+    def peter(name, want, pos=(100., 1., 100.), warp=0., black=0., **kw):
+        w = World(B); w.type = 1; w.pos = list(pos); w.mem[M.WARPING] = warp; w.mem['gv(56, 0)'] = black; [setattr(w, a_, b_) for a_, b_ in kw.items()]; w.go(12); ok = w.type == want and all(b_ for c_, b_ in w.swaps) and len(w.swaps) == (want != 1) and w.ctrl
+        case('suit: Peter %s' % name, ok and (want == 1 or not w.black and w.ifc.get('ENABLE_PLR_CMD_SWING') == 1 and not w.mem.get(M.WARPING)))
+    peter('on the street: the suit is back, he can swing', 0); peter('on the street, came in the black suit: the black one', 2, black=1.); peter('on the roof of the Bugle', 0, (1365., 131., 181.))
+    for n_, q in (('hallway', (1323., 115.5, 180.)), ('newsroom', (1313.5, 115.5, 196.7)), ('window', (1276., 119.7, 212.6)), ('office of Jameson', (1245.8, 115.5, 173.1))): peter('in the Bugle, %s: stays Peter' % n_, 1, q)
+    peter('in a mission: stays', 1, mission=1); peter('in an event: stays', 1, event=1); peter('while the Bugle warps him: stays', 1, warp=1.); peter('dead: stays', 1, alive=0); w = World(B); w.go(12); case('suit: Spider-Man is left alone', not w.swaps and w.type == 0)
     ours = M.TALKS[0]
     for name, bank, kw, want in (('newsroom unloaded in the middle of a talk: the narrator is back', ours, {}, M.NARRATOR), ('newsroom unloaded while the slot is being changed: the narrator is back', None, {}, M.NARRATOR),
                                  ('newsroom unloaded, narrator there: untouched', M.NARRATOR, {}, M.NARRATOR), ('a mission has its own bank: untouched', 'voice_X', {'mission': 1}, 'voice_X')):
