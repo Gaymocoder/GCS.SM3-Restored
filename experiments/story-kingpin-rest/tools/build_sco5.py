@@ -79,16 +79,19 @@ def edit(fast):
     c.insert(A, c.snip('D[%d] = 0\nspawn(mc5_second_wave())' % (o + 96), 'second'), before='RETS -20')
     for f in (W1, W2): c.sub(f, ['PSH sdr(_story_scorpion_5, 60)', 'LT_K 4.0'], ['   +PSH            sdr(_story_scorpion_5, %d)' % (o + 96), '    LNT'])
     ed = [A, W1, W2]
-    if fast:      # checkpoint 2 becomes the developers' start number 10: in front of the hall with Scorpion
+    if fast:      # a start from checkpoint 2 becomes the developers' start number 10: in front of the hall with Scorpion
         M = '_story_scorpion_5(num)'
-        c.sub(M, ['EQ 2.0'], ['    EQ             22.0'])
-        c.sub(M, ['EQ 10.0'], ['    EQ             2.0'])
+        # the hall is the way from checkpoint 1 to 2, and a checkpoint works only when its number is above the current one (enx_checkpoint, activate): with 2 the end of
+        # the hall reached nothing and checkpoint_2_scorpion_lasers() never ran (run 164)
+        c.insert(M, c.snip('if G[28] == 2: G[28] = 1', 'cp1'), before='BSR sfr(_story_scorpion_5, scorpion_5_init_checkpoints())')
+        c.sub(M, ['EQ 1.0'], ['    EQ             21.0'])
+        c.sub(M, ['EQ 10.0'], ['    EQ             1.0'])
         # the start of the developers hangs 60 m over the bottom of MC5I05: two places with a floor (-61.7, MC5I04) instead, the second in the trigger that starts the walk of Scorpion
         c.add("def mc5_fast():\n    delay(4.0)\n    malor(V(4778.5, -60.7, 702.0), 0)\n")
         run = ['BSL global::hero()', 'BSL entity::suspend()', 'PSH_NL [4762.273, -55.322, 696.906]', 'PSH_NUM 0.0', 'BSL global::malor(vector3d,num)', 'PSH_STR "mc5i05"', 'BSR sfr(_story_scorpion_5, wait_for_district(str))',
                'PSH_STR "mc5i04"', 'BSR sfr(_story_scorpion_5, wait_for_district(str))', 'PSH_NUM 0.0', 'BSL global::blackscreen_off(num)', 'BSL global::hero()', 'BSL entity::unsuspend()', 'BSR sfr(_story_scorpion_5, #f914c743)']
         at = 'V(4800.0, -60.7, 752.0)'
-        c.sub(M, run, c.snip(kit.fast_hold(at, 'scorpion5') + 'wait_for_district("MC5I05")\nwait_for_district("MC5I04")\n' + kit.fast_land(at) + 'blackscreen_off(0)', 'land') + ['   +BSR            sfr(_story_scorpion_5, #f914c743)'] + c.snip('spawn(mc5_fast())', 'fast'))
+        c.sub(M, run, c.snip(kit.fast_hold(at, 'scorpion5') + 'wait_for_district("MC5I05")\nwait_for_district("MC5I04")\n' + kit.fast_land(at) + 'blackscreen_off(0)', 'land') + ['   +PSH_NUM        1.0', '   +BSR            sfr(_story_scorpion_5, #a44d8469)', '   +BSR            sfr(_story_scorpion_5, #f914c743)'] + c.snip('spawn(mc5_fast())', 'fast'))
         ed.append(M)
     for l in c.check(ed[:1]): print('  stack', l)
     return c.text
