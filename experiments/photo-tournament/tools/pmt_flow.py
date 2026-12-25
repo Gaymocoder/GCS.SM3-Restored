@@ -42,7 +42,8 @@ class Ent:
     def __init__(s, kind, pos=(-999, -999, -999)): s.kind, s.pos, s.alive, s.valid, s.goal, s.hooks, s.still, s.foe, s.by, s.hp, s.team, s.next, s.off = kind, list(pos), True, True, None, {}, False, None, None, 100.0, 'SPIDERMAN', 0.0, False
     def __repr__(s): return s.kind
 class World:
-    def __init__(w, policy, stage=0.0, black=0.0, strong='red', weak=None, stuck=False, speed=2.0, codes=True, car=None):
+    def __init__(w, policy, stage=0.0, black=0.0, strong='red', weak=None, stuck=False, speed=2.0, codes=True, car=None, drift=None):
+        w.drift, w.out = drift, 0
         w.speed, w.codes, w.car, w.placed, w.fight_t, w.jump = speed, codes, car, None, 0.0, 0; w.t, w.pol, w.strong, w.stuck, w.weak = 0.0, policy, strong, stuck, weak; w.hero = Ent('hero', (1280, 115, 175)); w.threads = []; w.gsig = {}; w.log = []; w.gv = {28: stage, 3260: 0.0, 56: black}; w.sdr = {o: 0.0 for o in range(0, 900, 4)}; w.result = None; w.reason = 1671.0; w.returned = w.back = False; w.arrive = w.talk = w.forced = w.bank = w.go = None; w.texts = []; w.men = []; w.astray = []; w.crowd = []; w.nullo = []; w.pic = (); w.camera = False; w.shot = w.blow = 0.0; w.anims = {}
         w.goal = {'n': 'GOAL', **{o: 0.0 for o in range(0, 52, 4)}}; w.sdr.update({68: [], 76: w.goal, 300: {'n': 'BUGLE'}, 332: [], 340: {'n': 'FOG'}, 364: {'n': 'TMAN'}, SL['PEDS']: []})
     def say(w, *a): w.log.append((round(w.t, 1),) + a)
@@ -177,7 +178,8 @@ class World:
         if n == 'set_inode_param_float': a[0].pace = getattr(a[0], 'pace', {}); a[0].pace[a[2]] = a[3]; return []
         if n == 'set_inode_param_entity': a[0].foe = a[3]; return []
         if n == 'get_last_entity_that_damaged_me': return [a[0].by]
-        if n == 'get_ifc_num': return [100.0]
+        if n == 'get_ifc_num': return [a[0].hp if a[1] == 'HIT_POINTS' else 100.0]
+        if n in ('set_inode_param_int', 'set_ai_param_float'): a[0].pace = getattr(a[0], 'pace', {}); a[0].pace[a[-2]] = a[-1]; return []
         if n == 'set_ifc_num': a[1] == 'HIT_POINTS' and setattr(a[0], 'hp', w.weak or a[2]); return []
         if n == 'sound_event':
             b = BANKS[a[1].lower()]; assert w.bank in b, 'line %s is not in the loaded bank %s' % (a[1], w.bank); w.say('voice', a[1]); return []
@@ -218,6 +220,10 @@ class World:
             if w.placed is None and len(w.men) == 8 and len(w.crowd) == 25: w.placed = w.t + 1
             if w.placed and w.t > w.placed: w.placed = 0; places(w)
             if w.car and w.t > w.car[0] and w.men: e = w.men[w.car[1]]; w.car = None; e.hp = 1; w.hit(e, None)          # a car or a rival takes the whole health at once
+            if w.drift and w.t > w.drift[0]:          # a man leaves the ring: he and his rival are back and fight again in 8 s
+                e = w.men[w.drift[1]]
+                if not w.out: w.out = w.t; e.pos = [1680, 1, 934]
+                elif w.t > w.out + 8: w.drift = None; g = (e.pos[0] - 1672) ** 2 + (e.pos[2] - 910) ** 2; w.say('back in the ring' if g < 100 and isinstance(e.foe, Ent) and e.team != e.foe.team and e.foe.foe is e else 'STAYS OUTSIDE', e, e.pos)
             w.pol(w)
             for t in list(w.threads):
                 if t in w.threads:
@@ -230,9 +236,10 @@ class World:
         return w
 
 
+PACE = dict(attack_recovery_time=1.2, attack_recovery_time_var=0.4, attack_retry_time=0.5, attack_retry_time_var=0.25, pie_min_dist=2.0, pie_max_dist=3.0, allow_dodge=0.0, allow_counter_attack=0.0, **{'ATTACK_PREFERENCE_' + x: -5.0 for x in ('INNER_RING_WALL', 'INNER_RING_JUMP', 'INNER_RING_ROLL', 'INNER_RING_FLIP', 'OUTER_RING_WALL', 'OUTER_RING_JUMP', 'OUTER_RING_FLIP')})
 def places(w):
     """all 33 stand where they belong, a second after the last one was created"""
-    w.astray += [e for e in w.men if getattr(e, 'pace', {}) != {'attack_recovery_time': 2.0, 'attack_recovery_time_var': 0.5, 'attack_retry_time': 0.5, 'attack_retry_time_var': 0.25}]          # and every fighter has the pace of X360
+    w.astray += [e for e in w.men if getattr(e, 'pace', {}) != PACE]          # and every fighter has the pace and the choice of attacks
     for i, (e, p) in enumerate(list(zip(w.men, HOME)) + list(zip(w.crowd, [(x, 1.009, z) for x, z, _ in PEDS] + [ANN]))):
         if ((e.pos[0] - p[0]) ** 2 + (e.pos[2] - p[2]) ** 2) ** .5 > 3: w.astray.append(e)
 # ---- players
@@ -294,6 +301,8 @@ if not QUICK:
     case('pictures, red wins', OK, player(), texts=(517, 518, 525, 526, 258, 1224, 522), logs=FINE + ('CM2_G02A_001B_ROBB', 'checkpoint', 'CM2_G03A_001A_TOAN', '007A', '009A', '012A', '013A', '015A')); case('blue wins', OK, player(), strong='blue', logs=('010A', '008A')); case('equal rounds', OK, player(), strong='even')
     case('nobody comes: the second call', OK, player(call='no'), logs=('014A',) + FINE); case('no pictures', 'failure 520', player(shots=False)); case('few pictures', 'failure 520', player(every=60)); case('no codes of moves from the game', OK, player(every=6), codes=False); case('the winner walks slowly, the hero waits for him', OK, player(), speed=1.0); case('a fighter killed by a car in a round', OK, player(), car=(60, 5)); case('the winner killed by a car before the call: another one', OK, player(), car=(100, 7), logs=FINE + ('015A',))
     case('hits a contestant in a round and waits', 'failure 521', player(punch=60, beat='wait'), texts=(521,), logs=("clock', 30.0",)); case('after a failure, from the checkpoint', OK, player(), stage=1.0, logs=('checkpoint',))
+    for i in (0, 4): case('fighter %d leaves the ring' % i, OK, player(), drift=(26, i), speed=5.0, logs=('back in the ring',))
+    for i in (1, 5, 6): case('fighter %d leaves the ring in the second round' % i, OK, player(), drift=(63, i), speed=5.0, logs=('back in the ring',))
     case('goes out of the ring zone in 6 s', OK, player(zone=(60, 66)), texts=(1517,)); case('goes away', 'failure 1670', player(far=60)); case('the fighters are stuck: put on their places', OK, player(), stuck=True)
     case('hits a contestant in a round, beats him down', 'failure 521', player(punch=60), weak=60); case('hits a contestant in a round and flees', 'failure 1670', player(punch=60, beat=None)); case('10 s in the ring zone, the brawl, beats one down', 'failure 521', player(zone=(60, 72), punch=80), texts=(1517, 528), weak=60); case('10 s in the ring zone, runs 150 m away', 'failure 521', player(zone=(60, 72), punch=72, beat='wait'))
 print('RESULT: %s' % ('ALL OK' if not fails else '%d FAILED' % len(fails))); sys.exit(bool(fails))

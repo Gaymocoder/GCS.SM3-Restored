@@ -46,7 +46,7 @@ def drop(obj, names):
 
 # ---- slots
 SLOT = dict(LIST=68, INIT=72, GOAL=76, BUGLE=300, LINES=332, FOG=340, TMAN=364); n = 572
-for k in ('PEDS', 'TIMER', 'ANN', 'NULLO', 'POI', 'STAGE', 'TOKEN', 'ROUND', 'FIGHT', 'HB', 'HR', 'WB', 'WR', 'CONN', 'CTOK', 'TOTAL', 'PIC', 'BONUS', 'ACT', 'T', 'READY', 'ZONE', 'SAID', 'LEAD', 'HITS', 'WON', 'DEAD', 'LATE', 'SCOLD', 'GRACE', 'VIOL', 'SELF', 'DUEL', 'IDX', 'TAKEN', 'ZT') + tuple('F%d' % i for i in range(8)) + tuple('E%d' % i for i in range(8)) + ('CODES', 'BT', 'STRUCK'): SLOT[k] = n; n += 4
+for k in ('PEDS', 'TIMER', 'ANN', 'NULLO', 'POI', 'STAGE', 'TOKEN', 'ROUND', 'FIGHT', 'HB', 'HR', 'WB', 'WR', 'CONN', 'CTOK', 'TOTAL', 'PIC', 'BONUS', 'ACT', 'T', 'READY', 'ZONE', 'SAID', 'LEAD', 'HITS', 'WON', 'DEAD', 'LATE', 'SCOLD', 'GRACE', 'VIOL', 'SELF', 'DUEL', 'IDX', 'TAKEN', 'ZT') + tuple('F%d' % i for i in range(8)) + tuple('E%d' % i for i in range(8)) + ('CODES', 'BT', 'STRUCK', 'BK0', 'BK1'): SLOT[k] = n; n += 4
 DATA = n; S = {k: 'sdr(%s, %d)' % (M, v) for k, v in SLOT.items()}
 T = re.sub(r'(?<![A-Za-z0-9_])_photo_beauty_contest(?![A-Za-z0-9_])', M, T); T = re.sub(r'(?<![A-Za-z0-9_])photo_beauty_contest(?![A-Za-z0-9_])', 'photo_mission_1', T, flags=re.I); assert 'photo_beauty_contest' not in T.lower()
 drop(M, ['create_lolitas()', '#7363c88d', '#b6730d82', '#ad70b80d', 'attack_spidey()', '#0db3d904', 'warn()', '#8da1f6de', 'lolita_rush()', '#42d6d985', '#24f355bd', 'prep_beauty_three()', 'go_beauty_two()', 'go_beauty_three()', 'winners_walk()', 'go_beauty_one()', 'and_the_winner_is()', 'got_pictures()', '#dedee945', '#95a4c350', 'oh_noes()', 'end_mission()',
@@ -109,8 +109,14 @@ add('create_fighters()', code + 'RET')
 rewrite('entity_utility_main', 'set_my_place(entity,vector3d,num)', '+PSH sp(-20)\nPSH.12 sp(-20)\n+BSL entity::set_rel_position(vector3d)\n+PSH sp(-20)\nPSH_NUM 1.0\n+BSL entity::physical_ifc_manage_standing(num)\n+PSH sp(-20)\nPSH_NUM 1.0\n+BSL entity::set_visible(num)\nRETS -24')
 # ... and all 33 are looked at once more half a second later
 add('settle(entity,vector3d)', delay(0.5) + iff(valid('+PSH sp(-16)\n'), iff('+PSH sp(-16)\n' + pos + 'PSH.12 sp(-24)\n+BSR sfr(%s, distance2d(vector3d,vector3d))\nGT_K 3.0\n' % M, '+PSH sp(-16)\nPSH.12 sp(-16)\n+BSL entity::set_rel_position(vector3d)\n')) + 'RETS -16', 16, False)
-# X360 create_and_place_fighters(): the pace of the fighters.  Without it cpu_combat keeps the defaults of game.exe: 3 and 1 (0x62b280, 0x62b2b0), 1 and 0.25 (0x62b2e0, 0x62b310); run 150b: 12 hits in three rounds
-PACE = ''.join(P1 + 'PSH_STR "cpu_combat"\nPSH_STR "%s"\nPSH_NUM %r\n+BSL entity::set_inode_param_float(str,str,num)\n' % q for q in (('attack_recovery_time', 2.0), ('attack_recovery_time_var', 0.5), ('attack_retry_time', 0.5), ('attack_retry_time_var', 0.25)))
+# The pace.  The pack of ch_pal has recovery 2.5 var 1, retry 1.2 var 1, a ring ("pie") of 3.5..5.5 m where a man waits between two attacks, dodges, blocks and counters.  X360 create_and_place_fighters(): 2.0/0.5, 0.5/0.25.
+# Runs 150b, 150c: a man goes back to 3.5..5.5 m after every attack, and jumps, rolls and flips carry the pair away.
+# OURS: recovery 1.2/0.4, the ring 2..3 m (ch_punklight of the release sets the same two numbers), no dodges and no counters; blocks stay
+PACE = ''.join(P1 + 'PSH_STR "cpu_combat"\nPSH_STR "%s"\nPSH_NUM %r\n+BSL entity::set_inode_param_%s(str,str,num)\n' % q for q in (('attack_recovery_time', 1.2, 'float'), ('attack_recovery_time_var', 0.4, 'float'), ('attack_retry_time', 0.5, 'float'), ('attack_retry_time_var', 0.25, 'float'),
+    ('pie_min_dist', 2.0, 'float'), ('pie_max_dist', 3.0, 'float'), ('allow_dodge', 0.0, 'int'), ('allow_counter_attack', 0.0, 'int')))
+# ch_asian_ai_behavior() of the release reads ATTACK_PREFERENCE_<ring>_<attack> once, when the AI of the man starts (0x62c930, its first frame): added to the weight 1 of the attack, a sum <= 0 is never drawn (0x4666e0).
+# OURS: fists and feet on the spot; no jumps, no wall, no flips; a roll only as the way to a far rival (something must stay for that ring)
+PACE += ''.join(P1 + 'PSH_STR "ATTACK_PREFERENCE_%s"\nPSH_NUM -5.0\n+BSL entity::set_ai_param_float(str,num)\n' % q for q in ('INNER_RING_WALL', 'INNER_RING_JUMP', 'INNER_RING_ROLL', 'INNER_RING_FLIP', 'OUTER_RING_WALL', 'OUTER_RING_JUMP', 'OUTER_RING_FLIP'))
 add('set_fighter(entity)', PACE + P1 + 'PSH_STR "LIFE_BAR_HIDDEN"\nPSH_NUM 1.0\n+BSL entity::set_ifc_num(str,num)\n' + team(P1, 'SPIDERMAN') + ent(P1, 'set_distance_clip', 500) + e_call(P1, 'puppet_start(entity)') + 'SPA -4\n' + P1 + 'PSH_NUM 0.0\n+BSR sfr(%s, toggle_egg_abilities(entity,num))\n' % M
     + ent(P1, 'set_immobile', 1) + ent(P1, 'set_detectable', 0) + e_call(P1, 'make_entity_photoworthy(entity)') + P1 + 'PSH psig(0xfbef83a3)\nPSH sp(-12)\nSCB lsig_sfr(%s, damaged(entity))\nSPA -4\n' % M + P1 + 'PSH psig(0x61e2ac73)\nPSH sp(-12)\nSCO lsig_sfr(%s, died(entity))\nSPA -4\nRETS -4' % M, 4, False)
 code = ''
@@ -126,7 +132,8 @@ add('all_cheer()', ''.join('+PSH_NUM %d.0\n+BST sfr(%s, cheer(num))\nSPA -4\n+WF
 add('contact()', inc('CTOK') + E('CTOK') + put(1, 'CONN') + delay(0.25) + iff('+PSH %s\nPSH sp(-8)\nEQ\n' % S['CTOK'], put(0, 'CONN')) + 'RETS -4')          # X360: 0.25 s after a hit the picture counts as "connecting"
 REFILL = P1 + 'PSH_STR "HIT_POINTS"\nPSH sp(-12)\nPSH_STR "MAX_HIT_POINTS"\n+BSL entity::get_ifc_num(str)\n+BSL entity::set_ifc_num(str,num)\n'
 isblue = lambda code, els: iff(same(P1, F(0)), code, iff(same(P1, F(1)), code, iff(same(P1, F(2)), code, iff(same(P1, F(3)), code, els))))
-add('damaged(entity)', iff(num('STAGE', 'GT_K', 3), 'RETS -4\n') + iff(HERO + 'PSH sp(-8)\n+BSL entity::get_last_entity_that_damaged_me()\nBSL entity::operator_equals_equals(entity)\n', e_call(P1, 'hero_hit(entity)') + 'RETS -4\n') + iff(num('STAGE', 'LT_K', 3), REFILL) + iff(is_('FIGHT'), run('contact()') + isblue(inc('HR'), inc('HB'))) + 'RETS -4', 4, False)
+add('damaged(entity)', iff(num('STAGE', 'GT_K', 3), 'RETS -4\n') + iff(HERO + 'PSH sp(-8)\n+BSL entity::get_last_entity_that_damaged_me()\nBSL entity::operator_equals_equals(entity)\n', e_call(P1, 'hero_hit(entity)') + 'RETS -4\n') + iff(num('STAGE', 'LT_K', 3), iff(P1 + 'PSH_STR "HIT_POINTS"\n+BSL entity::get_ifc_num(str)\nLT_K 60.0\n', REFILL)) + iff(is_('FIGHT'), run('contact()') + isblue(inc('HR'), inc('HB'))) + 'RETS -4', 4, False)
+# OURS: the health goes back to the full one only below 60 of 100 (a hit takes 20), so every hit is seen in the log of a run
 # the hero's hits.  In a round: X360/DEC06 sick_em().  Between the rounds and the fight: nothing.  In the fight (DEC06 life_monitor(), check_for_death()): the first hit on the leader wins, he is healed until he has finished cheering, then no more
 # OURS: whoever is hit after that defends himself; the two lines of the announcer (016, 017) follow the hits that come after the time to leave the ring
 add('hero_hit(entity)', iff(num('STAGE', 'LT_K', 2), REFILL + put(1, 'STRUCK') + run('brawl()') + 'RETS -4\n') + iff(num('STAGE', 'EQ_K', 2), REFILL + 'RETS -4\n') + iff(isnt('WON'), REFILL + iff(P1 + 'PSH %s\nBSL entity::operator_equals_equals(entity)\n' % S['LEAD'], put(1, 'WON') + put(1, 'GRACE')) + 'RETS -4\n') + iff(is_('GRACE'), REFILL + 'RETS -4\n') + e_call(P1, 'defend(entity)')
@@ -154,14 +161,22 @@ def walk(name, speed, limit, tail, stop=''):          # X360: puppet_goto, and s
         + '+PSH sp(-32)\nPSH.12 sp(-20)\n+BSL entity::set_abs_xz_facing(vector3d)\n' + tail + '@Lgone:\nRETS -32', 28)
 walk('to_ring(entity,vector3d,vector3d)', 0.5, 20, inc('READY'), iff(is_('DUEL'), 'RETS -32\n'))
 walk('go_home(entity,vector3d,vector3d)', 1.0, 20, ent('+PSH sp(-32)\n', 'set_immobile', 1))
+for k in (0, 1): walk('back_%d(entity,vector3d,vector3d)' % k, 1.0, 8, inc('BK%d' % k), iff(isnt('FIGHT'), 'RETS -32\n'))
 to = lambda f, i, a, b: F(i) + 'PSH_NL %s\nPSH_NL %s\n+BST sfr(%s, %s(entity,vector3d,vector3d))\nSPA -4\n' % (v3(a), v3(b), M, f)
 calm = lambda i: team(F(i), 'SPIDERMAN') + target(F(i), NOBODY)
 gt = lambda a, b: '+PSH %s\nPSH %s\nGT\n' % (S[a], S[b])
+# OURS: a pair with a man more than 15 m from the middle of the ring breaks off, both run back to their places and go on
+def keep(name, k, i, j):
+    b = 'BK%d' % k; far = lambda a: iff(valid(F(a)), iff(F(a) + pos + 'PSH_NL %s\n+BSR sfr(%s, distance2d(vector3d,vector3d))\nGT_K 15.0\n' % (v3(CENTER), M), put(1, b)))
+    back = ''.join(live(F(a), calm(a)) for a in (i, j)) + put(0, b) + ''.join(to('back_%d' % k, a, SPOT[a], SPOT[PAIR[a]]) for a in (i, j)) + '+PSH_NUM 0.0\n' + loop(iff(isnt('FIGHT'), 'SPA -4\nRET\n') + iff(num(b, 'GT_K', 1), 'BREAK\n') + '+BSL global::get_time_inc()\nPSH sp(-8)\nADD\nPOP sp(-8)\n' + iff('+PSH sp(-4)\nGT_K 9.0\n', 'BREAK\n')) + 'SPA -4\n'
+    back += ''.join(live(F(a), wake(F(a), 'SPECIAL_B' if a in BLUES else 'SPECIAL_A', E('F%d' % PAIR[a]).lstrip('+'))) for a in (i, j)) + put(0, b)
+    add(name, put(0, b) + loop(delay(0.5) + iff(isnt('FIGHT'), 'RET\n') + far(i) + far(j) + iff(is_(b), back)) + 'RET')
 for r, who in enumerate(ROUNDS):
     red = [i for i in who if i not in BLUES]; blue = [i for i in who if i in BLUES]; lim = LIMIT[r]; rest = [i for i in ALL if i not in who]
     code = put(r, 'ROUND') + ''.join(put(0, k) for k in ('HB', 'HR', 'FIGHT', 'READY', 'SAID', 'T')) + ''.join(to('to_ring', i, SPOT[i], SPOT[PAIR[i]]) for i in who)
     code += loop(over() + tick('T') + iff(num('READY', 'GT_K', len(who) - 1), 'BREAK\n') + iff(num('T', 'GT_K', 25), 'BREAK\n')) + ''.join(live(F(i), anim(F(i), 'asian_light_cheer')) for i in who) + dl(2.5)
     code += ''.join(live(F(i), wake(F(i), 'SPECIAL_B' if i in BLUES else 'SPECIAL_A', E('F%d' % PAIR[i]).lstrip('+')) + e_call(F(i), 'enable_photo(entity)')) for i in who) + put(1, 'FIGHT') + put(0, 'T')
+    for k, i in enumerate(blue): keep('keep_%d()' % i, k, i, PAIR[i]); code += run('keep_%d()' % i)
     # lines of the announcer by what happens: 1-3 the red attack, 4 a hit of the blue, 5-6 the blue attack (banks CM02 and CM03)
     first = (iff(gt('HR', 'HB'), TOAN(1), TOAN(4)), iff(gt('HB', 'HR'), TOAN(5)), iff(gt('HB', 'HR'), TOAN(6)))[r]; second = (iff(gt('HR', 'HB'), TOAN(3)), iff(gt('HB', 'HR'), TOAN(6)), iff(gt('HB', 'HR'), TOAN(5)))[r]
     if r == 0: second = iff(gt('HR', 'HB'), TOAN(3), TOAN(4))
@@ -228,7 +243,7 @@ add('mission_job()', job + 'RET')
 START = E('BUGLE') + '+BSR sfr(bugle_mission, #38812dd8)\n+PSH.12 sp(-12)\nPSH.12 sp(-24)\nPSH_NL [1.0, 0.0, 0.0]\n+BSL vector3d::operator_plus(vector3d)\nPSH_NUM 1.0\n+BSL global::save_checkpoint(vector3d,vector3d,num)\n'
 add('robbie_done()', '+PSH_NL [20.0, 0.0]\n+BSL global::game_time_advance(num,num)\n' + START + run('mission_job()') + 'RETS -12')
 
-init = ''.join(put(0, k) for k in ('STAGE', 'TOKEN', 'ROUND', 'FIGHT', 'HB', 'HR', 'WB', 'WR', 'CONN', 'CTOK', 'TOTAL', 'PIC', 'BONUS', 'ACT', 'T', 'READY', 'SAID', 'DUEL', 'TAKEN', 'VIOL', 'CODES', 'BT', 'STRUCK') ) + zero + '+PSH obj(local_timer)\nPOP %s\n' % S['TIMER']
+init = ''.join(put(0, k) for k in ('STAGE', 'TOKEN', 'ROUND', 'FIGHT', 'HB', 'HR', 'WB', 'WR', 'CONN', 'CTOK', 'TOTAL', 'PIC', 'BONUS', 'ACT', 'T', 'READY', 'SAID', 'DUEL', 'TAKEN', 'VIOL', 'CODES', 'BT', 'STRUCK', 'BK0', 'BK1') ) + zero + '+PSH obj(local_timer)\nPOP %s\n' % S['TIMER']
 fresh = E('LINES') + 'PSH_STR "CM2_G02A_001B_ROBB"\nDPS\n' + E('BUGLE') + 'PSH %s\nPSH_NUM 0.0\n+BSR sfr(bugle_mission, #361dd427)\n' % S['LINES'] + order('0xc95d6021', 'robbie_done()')
 again = '+BSL global::is_blackscreen()\nBF @Lseen\n' + E('BUGLE') + '+BSR sfr(bugle_setup, #3aa9ecb7)\n+PSH_NL [20.0, 0.0]\n+BSL global::game_time_advance(num,num)\n+PSH_NUM 0.0\n+BSL global::blackscreen_off(num)\n@Lseen:\n' + START + 'SPA -12\n' + run('mission_job()')
 rewrite(M, M + '(num)', init + call('initialize_hood_mission()') + '+PSH_STR "voice_CM02"\nPSH_NUM 1.0\n+BSL global::load_voice_pack(str,num)\n' + (run('mission_job()') if QUICK else '+PSH gv(28, 0)\nEQ_K 0.0\nBF @Lagain\n' + fresh + 'BRA @Lplay\n@Lagain:\n' + again + '@Lplay:\n')
