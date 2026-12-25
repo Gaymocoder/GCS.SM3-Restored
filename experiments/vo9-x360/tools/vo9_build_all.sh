@@ -4,7 +4,7 @@
 # ROOM=i2_room takes the plainer room (change the two paths in header.json too)
 # T2 output $R/vo9.t1.sxa (vo9_convert.sh) -> hand edits (vo9_listing.py) -> SX -> pack -> MEGACITY + TOC (mm_build.py) -> hook files -> vo9_verify.py -> vo9_flow.py -> mm_verify.py
 set -e
-H="$(cd "$(dirname "$0")" && pwd)"; D="$H/../.."; C=~/.cache/claude-tools/sm3-exp; R=$C/vo9; V="$R/v2_icon"; I="$R/interior/${ROOM:-i4_front}"; M=VOLUNTARY_9_COLLECTIBLE; SXA=$C/t1/tools/sxasm.py; O="$H/../data"; P5=$C/f2-story/work/all/pretty_theft_5_lost.sxa
+H="$(cd "$(dirname "$0")" && pwd)"; D="$H/../.."; C=~/.cache/claude-tools/sm3-exp; R=$C/vo9; V="$R/v3_icon"; I="$R/interior/${ROOM:-i4_front}"; M=VOLUNTARY_9_COLLECTIBLE; SXA=$C/t1/tools/sxasm.py; O="$H/../data"; P5=$C/f2-story/work/all/pretty_theft_5_lost.sxa
 mkdir -p "$V" "$R/mm"
 python3 -I "$H/vo9_listing.py" "$R/vo9.t1.sxa" "$R/vo9.sxa" --vo10 "$R/vo10_src.sxa" --data "$O"
 python3 -I "$SXA" asm "$R/vo9.sxa" -o "$R/vo9.sx" | tail -n 1; python3 -I "$SXA" dis "$R/vo9.sx" -o "$R/vo9_back.sxa" > /dev/null

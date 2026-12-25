@@ -4,7 +4,7 @@
 # T2 output -> hand edits (cs49_listing.py) -> SX -> pack -> MEGACITY + TOC (mm_build.py) -> hook files -> checks
 set -e
 W=$1; case $W in cs4) M=CRIME_SPREE_4_SHOOT_OUT N=170;; cs9) M=CRIME_SPREE_9_FINAL N=182;; *) exit 2;; esac
-H="$(cd "$(dirname "$0")" && pwd)"; D="$H/../.."; K=~/.cache/claude-tools/sm3-exp; R=$K/$W; V="$R/v1_icon"; X="$D/$W-x360"; L="$X/data"
+H="$(cd "$(dirname "$0")" && pwd)"; D="$H/../.."; K=~/.cache/claude-tools/sm3-exp; R=$K/$W; V="$R/v1_icon"; [ $W = cs9 ] && V="$R/v2_icon"; X="$D/$W-x360"; L="$X/data"
 SXA=$K/t1/tools/sxasm.py; P5=$K/f2-story/work/all/pretty_theft_5_lost.sxa; U=$K/pt3/v1_icon
 mkdir -p "$V" "$R/mm"
 [ -f "$R/pt5.sxa" ] || { python3 -I "$SXA" asm "$P5" -o "$R/pt5.sx" > /dev/null; python3 -I "$SXA" dis "$R/pt5.sx" -o "$R/pt5.sxa" > /dev/null; }

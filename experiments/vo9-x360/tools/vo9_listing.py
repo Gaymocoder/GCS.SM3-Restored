@@ -248,7 +248,8 @@ PSH_NUM 7.5
 
 # ---- T
 TRAIN = '+BST %s\nSPA -4\n' % F('#aa9007cc')
-edit('puppet_it_zero()', [(TRAIN, START('vo9_train()'))] + [('PSH_NL [%s, -43.94, %s]' % (x, z), 'PSH_NL [%s, -46.89, %s]' % (x, z)) for x, z in (('1906.98', '-39.64'), ('1911.04', '-43.55'), ('1943.85', '-45.38'))] + [('PSH_NL [1945.87, -43.94, -47.85]', 'PSH_NL [1945.87, -46.6, -47.85]')])
+# the three points of the platform (y -43.94) stay as they are: its collision is not in the box dump, but a thief stood there in the game at y -43.95 (24.12)
+edit('puppet_it_zero()', [(TRAIN, START('vo9_train()'))] + [('PSH_NL [1945.87, -43.94, -47.85]', 'PSH_NL [1945.87, -46.6, -47.85]')])
 for i, f in enumerate(PATHS):                                              # a thief can be gone between two way points
     s, e = span(T, MAIN, f); t = T[s:e]; o = fmt('MOD_A1_4 %.1f\nPSH %s\nPSH_NL [1' % (i, S(THIEF))).rstrip('\n'); assert t.count(o) >= 6, (f, t.count(o))
     t = t.replace(o, fmt('+PSH %s\n' % S(THIEF + 4 * i) + VALID + 'BF @Lgone') + o); k = t.rindex('    RET'); assert t[k:].strip() == ('RET' if i else 'RETS           -4'); T = T[:s] + t[:k] + ('' if i else fmt('SPA -4')) + '@Lgone:\n' + fmt('+RET') + T[e:]

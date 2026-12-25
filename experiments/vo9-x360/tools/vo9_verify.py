@@ -70,7 +70,8 @@ par = json.load(open(HERE + '/../data/params.json')); K = W.City(d + '/H16.PCPAC
 f = K.floor(par['start']['pos'][0], par['start']['pos'][2]); check(abs(par['start']['pos'][1] - 1 - f) < .1 and W.exact(K, par['start']['pos'][0], par['start']['pos'][2]) is None, 'start and street point: floor %.2f, free' % f)
 for i, q in enumerate(par['thieves']): f = under(*q['pos']); check(f is not None and abs(q['pos'][1] - 1 - f) < .1, 'thief %d: floor %.2f' % (i + 1, f))
 pt = [[float(x) for x in m] for n in ('zero', 'one', 'two') for m in re.findall(r'PSH_NL +\[(1[89]\d\d\.?\d*), (-\d+\.?\d*), (-\d+\.?\d*)\]', '\n'.join(B[(CLS, 'puppet_it_%s()' % n)]))]
-fl = [(q, under(*q)) for q in pt]; badp = [(q, f) for q, f in fl if f is None or abs(q[1] - 1 - f) > .25]; check(len(pt) >= 28 and not badp, '%d way points stand 1 m above the PC floor %s' % (len(pt), badp))
+SEEN = {(1906.98, -39.64), (1911.04, -43.55), (1943.85, -45.38)}      # the south platform is not in the box dump; its floor, -44.95, is known from a thief who stood there in the game (24.12, y -43.95)
+fl = [(q, -44.95 if (q[0], q[2]) in SEEN else under(*q)) for q in pt]; badp = [(q, f) for q, f in fl if f is None or abs(q[1] - 1 - f) > .25]; check(len(pt) >= 28 and not badp, '%d way points stand 1 m above the PC floor %s' % (len(pt), badp))
 cells = W.G8.reach(Rm, (par['inside']['pos'][0], par['inside']['pos'][2]), 0.0, 1596, 1634, -158, -118, 3.0)
 for w, q in (('hero inside', par['inside']['pos']), ('owner', par['owner']['pos'])): f = Rm.floors(q[0], q[2], 2.5, 4); check(f and abs(q[1] - 1 - f[0]) < .1 and not Rm.free(q[0], q[2], f[0], .5) and any(math.dist((q[0], q[2]), c_[:2]) < .6 for c_ in cells.values()), '%s in the room, free, reachable' % w)
 iz, oz = par['inner_zone'], par['outer_zone']; s, i_ = par['street']['pos'], par['inside']['pos']
