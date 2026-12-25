@@ -296,7 +296,7 @@
 +            *out = play_child_tick(v, pad);
 +            return true;
 +        }
-+        if (p.ended && ieq(p.res, "done") && v.ms - p.child_ms < 2000) // out; the next look at the sky says so
++        if (p.ended && ieq(p.res, "done") && v.ms - (p.blind_from ? p.blind_from : p.blind_from = stamp(v.ms)) < 2000) // out; the next look at the sky says so
 +        {
 +            *out = false;
 +            return true;

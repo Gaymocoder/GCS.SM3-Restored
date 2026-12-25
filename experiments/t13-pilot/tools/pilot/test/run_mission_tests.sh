@@ -12,6 +12,11 @@ echo "== proofs against game.exe"
 echo "== missions by \"play\" (ASan, UBSan)"
 clang++ -std=c++17 -g -O1 -Wall -Wextra -Wno-missing-field-initializers -Wno-unused-function -fsanitize=address,undefined "$HERE/mission_sim.cpp" -o "$S/mission_sim"
 "$S/mission_sim" "$SEEDS" || BAD=1
+if grep -q "play_charge" "$HERE/../pilot_mission.h"; then
+    echo "== tips and texts of a script (ASan, UBSan)"
+    clang++ -std=c++17 -g -O1 -Wall -Wextra -Wno-missing-field-initializers -Wno-unused-function -fsanitize=address,undefined "$HERE/sign_sim.cpp" -o "$S/sign_sim"
+    "$S/sign_sim" "$SEEDS" || BAD=1
+fi
 if [ -f "$HERE/../pilot_car.h" ] && grep -q pilot_car.h "$HERE/../pilot_core.h"; then
     echo "== the roof of a car (ASan, UBSan)"
     clang++ -std=c++17 -g -O1 -Wall -Wextra -Wno-missing-field-initializers -Wno-unused-function -fsanitize=address,undefined "$HERE/car_sim.cpp" -o "$S/car_sim"

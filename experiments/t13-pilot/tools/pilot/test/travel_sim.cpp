@@ -38,6 +38,10 @@ struct Fly
     double water = 0, crawl_t = 0;
     bool sea = false; // FACT (log of "Voluntary 6", 25.12.2026): he stands on the bed of the bay, 8 m down, no ray meets it, and no web starts there
     long hooks = 0, misses = 0, tricks = 0;
+    // FACT (logs of "Apocalypse 7", "Voluntary 6", 25.12.2026, some fifty landings): coming down faster than 15 m/s along the ground he
+    // stops within 2.5 m and stands for 0.7-1.1 s; a launch in the same moment (up to 50 ms) keeps him going. SOFT=1: as it was before
+    double stun = 0, land_t = -1e9;
+    long stops = 0;
 };
 static Fly F;
 
@@ -197,15 +201,23 @@ static void city_step(Sim &s, float ms, const Pad &in)
     else if (s.ground)
     {
         F.state = 1;
+        if (s.t < F.stun)
+        {
+            if (rt && s.t - F.land_t < 60)
+                F.stun = 0, F.launch_t = s.t;
+            else
+                want = Vec3{0, 0, 0}, p.buttons &= ~s.jump, p.rt = 0, F.hold_a = 0;
+        }
+        const bool stunned = s.t < F.stun;
         const float sp = lt ? F.sprint : F.speed, k = fminf(1, dt * 8);
         s.vel.x += (want.x * sp - s.vel.x) * k;
         s.vel.z += (want.z * sp - s.vel.z) * k;
         s.vel.y = 0;
         if (p.buttons & s.jump)
             F.hold_a += dt;
-        if (rt_new)
+        if (rt_new && !stunned)
             F.launch_t = s.t;
-        if (released(s.jump)) // tapped or held: height and distance of the pack
+        if (released(s.jump) && !stunned) // tapped or held: height and distance of the pack
         {
             const float q = fminf(1, fmaxf(0, (float)(F.hold_a - 0.2) / 0.3f)), hs = sqrtf(s.vel.x * s.vel.x + s.vel.z * s.vel.z);
             const float h = 3 + (hs > 9 ? 12 : 15) * q, vy = sqrtf(2 * F.g * h), d = hs < 2 ? 0 : hs > 9 ? 9 + 48 * q : 6 + 24 * q;
@@ -216,7 +228,7 @@ static void city_step(Sim &s, float ms, const Pad &in)
             F.hold_a = 0;
             F.state = 5;
         }
-        else if (rt && F.web_ok && !(F.sea && s.pos.y < -8) && s.t - F.launch_t < 60 && s.t - F.launch_t >= 0)
+        else if (rt && !stunned && F.web_ok && !(F.sea && s.pos.y < -8) && s.t - F.launch_t < 60 && s.t - F.launch_t >= 0)
         {
             s.vel.y = sqrtf(2 * F.g * 10);
             s.vel.x += fw.x * 6, s.vel.z += fw.z * 6;
@@ -374,6 +386,10 @@ static void city_step(Sim &s, float ms, const Pad &in)
                     s.ground = true;
                     F.state = 1;
                     F.hold_a = 0;
+                    static const bool soft = getenv("SOFT") != nullptr;
+                    F.land_t = s.t;
+                    if (!soft && s.vel.x * s.vel.x + s.vel.z * s.vel.z > 15 * 15)
+                        F.stun = s.t + 700 + 400 * s.r01(), ++F.stops;
                     break;
                 }
             }
@@ -1011,10 +1027,35 @@ struct Car
                 s.pos.x += pos.x - o.x, s.pos.z += pos.z - o.z;
             s.walls.back() = {pos.x - ex, pos.z - ez, pos.x + ex, pos.z + ez, 0, 1.5f};
         }
-        s.foes[0].pos = pos;
+        if (!s.foes.empty())
+            s.foes[0].pos = pos;
     }
 };
 static Car CAR;
+// The van of "Apocalypse 7" by "fight": two men in it, nobody on foot; now one and now the other is missing from the list for five seconds
+// (GUESS after the log of 25.12.2026, where the chase ended with "out of sight" 8 m away from it).
+static int VAN_ON; // ms on its roof
+static bool VAN;
+static void van(Sim &s, float ms)
+{
+    const uint32_t H[2] = {0x20002, 0x20003};
+    const bool on = s.ground && fabsf(s.pos.y - 1.5f) < 0.25f && hdist(s.pos, CAR.pos) < 2.7f;
+    VAN_ON = on ? VAN_ON + (int)ms : VAN_ON > 500 ? VAN_ON : 0;
+    const int phase = (int)(s.t / 5000) % 4;
+    s.foes.clear();
+    for (int i = 0; i < 2; ++i)
+        if (VAN_ON < 500 && phase != 1 + 2 * i)
+        {
+            Foe f = lolita(H[i], CAR.pos.x, 0.1f, CAR.pos.z + (float)i * 0.6f, 50);
+            f.hover = true;
+            s.foes.push_back(f);
+        }
+    g_cars = Cars();
+    g_cars.ok = true;
+    g_cars.n = s.foes.empty() ? 0 : 1;
+    g_cars.car[0].h = 0x50001, g_cars.car[0].pos = CAR.pos, g_cars.car[0].inside = 2;
+    g_cars.car[0].seat[0] = H[0], g_cars.car[0].seat[1] = H[1];
+}
 static float want_d;
 static float want_min;
 static int follow(int c, char **v)
@@ -1034,7 +1075,8 @@ static int follow(int c, char **v)
                           {"PT6 ambulance 13 m/s", "d=8", 13, true, 4, 75, 0},
                           {"CS5 car 22 m/s", "d=140 min=20", 22, true, 4, 60, 20}, {"min, car 12 m/s", "d=140 min=20", 12, true, 4, 60, 20},
                           {"onto a car 8 m/s", "top=1", 8, true, 1, 35},    {"onto a car 14 m/s", "top=1", 14, true, 1, 35},
-                          {"onto a car 11 m/s, road", "top=1", 11, true, 4, 75}, {"onto a car 16 m/s, road", "top=1", 16, true, 4, 75}};
+                          {"onto a car 11 m/s, road", "top=1", 11, true, 4, 75}, {"onto a car 16 m/s, road", "top=1", 16, true, 4, 75},
+                          {"van with two, 11 m/s", "fight", 11, true, 4, 100}, {"van with two, 16 m/s", "fight", 16, true, 4, 100}, {"van with two, 20 m/s", "fight", 20, true, 4, 100}};
     for (auto &k : K)
     {
         if (getenv("ONLY") && !strstr(k.name, getenv("ONLY")))
@@ -1067,12 +1109,20 @@ static int follow(int c, char **v)
                 city_frame(s, nullptr);
             char b[100];
             snprintf(b, sizeof(b), "follow h=20002 t=60 %s", k.opt);
+            VAN = !strcmp(k.opt, "fight");
+            VAN_ON = 0;
+            memset((void *)&car::g, 0, sizeof(car::g));
+            memset((void *)&g_cars, 0, sizeof(g_cars));
+            if (VAN)
+                snprintf(b, sizeof(b), "fight t=300"), van(s, 0);
             want_d = strstr(k.opt, "top") ? 6.0f : (float)atof(k.opt + 2);
             want_min = k.least;
-            last = city_run(s, b, nullptr, 200000, [](Sim &q, double now) {
+            last = city_run(s, b, nullptr, 320000, [](Sim &q, double now) {
                 const float ms = (float)(now - CAR.last);
                 CAR.last = now;
                 CAR.drive(q, ms);
+                if (VAN)
+                    van(q, ms);
                 const float d = hdist(q.pos, CAR.pos);
                 CAR.t += ms, CAR.sum += d * ms;
                 CAR.near += want_min > 0 ? (d >= want_min && d <= want_d ? ms : 0) : d < want_d + 12 ? ms : 0;
@@ -1083,7 +1133,7 @@ static int follow(int c, char **v)
                     CAR.beside = now;
                 CAR.seen += Camera::in_frame(V, CAR.pos) ? ms : 0;
             });
-            const bool good = last.find("done") != std::string::npos;
+            const bool good = VAN ? VAN_ON >= 500 : last.find("done") != std::string::npos;
             ok += good;
             if (getenv("SHOW") && atoi(getenv("SHOW")) == seed && (!getenv("ONLY") || strstr(k.name, getenv("ONLY"))))
                 for (auto &o : s.out)
@@ -1624,6 +1674,51 @@ static int limits()
     expect("inside of its fixed size", n <= FarWay::MAX && h <= FarWay::HEAP);
     expect("no more memory than its own tables", b.ru_maxrss - a.ru_maxrss < 8000);
     expect("no flood of lines", s.out.size() - lines < 10);
+    // Under a ceiling too low for standing ("Connors 2", 25.12.2026: on a pipe): off its edge first, then the search from the floor.
+    static Level t;
+    auto box = [&](float x, float y, float z, float hx, float hy, float hz) { t.box.push_back({{x, y, z}, {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}, {hx, hy, hz}, 0}); };
+    box(0, -0.5f, 0, 40, 0.5f, 40);
+    box(0, 3.85f, 0, 1, 0.15f, 8);
+    box(0, 5.62f, 0, 10, 0.05f, 30);
+    t.index();
+    int down = 0, there = 0;
+    for (int seed = 1; seed <= 8; ++seed)
+    {
+        static Sim s2;
+        s2 = Sim();
+        s2.level = &t;
+        W = &s2;
+        city_start(s2, seed);
+        s2.pos = Vec3{0, 4, 2};
+        s2.ground = true;
+        for (int i = 0; i < 10; ++i)
+            city_frame(s2, nullptr);
+        static Router walk;
+        walk.reset();
+        fill(s2);
+        g_rays.new_frame(V);
+        g_far.start(V, Vec3{14, V.hero.pos.y - 4, 9}, &ok);
+        Nav::Res e = Nav::MOVING;
+        for (int i = 0; ok && i < 1500 && e == Nav::MOVING; ++i)
+        {
+            Pad p{};
+            fill(s2);
+            V.move_state = F.state;
+            V.on_ground = s2.ground;
+            V.cam_f = Vec3{sinf(s2.yaw), 0, cosf(s2.yaw)};
+            V.cam_pos = Vec3{s2.pos.x - V.cam_f.x * 5, s2.pos.y + 1.5f, s2.pos.z - V.cam_f.z * 5};
+            e = g_far.step(V, &walk, &p);
+            city_step(s2, 16, p);
+        }
+        there += e == Nav::ARRIVED;
+        for (auto &q : s2.out)
+            down += q.find("far: down, looks again") != std::string::npos;
+        if (getenv("SHOW") && atoi(getenv("SHOW")) == seed)
+            for (auto &q : s2.out)
+                puts(q.c_str());
+    }
+    printf("   off the shelf %d, there %d of 8\n", down, there);
+    expect("from a shelf where he cannot stand", down == 8 && there == 8);
     return bad != 0;
 }
 // travel_sim out [seeds]: a room of 14 x 14 m with a roof, "goto ... out=1": an opening, a door, a window over a sill with the street a metre

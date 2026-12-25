@@ -1193,6 +1193,107 @@ static int missions(int seeds)
                     puts(l.c_str());
         }
         {
+            // The sapper trial (25.12.2026): four men with marks, 160 s. The lamps over each run through 8 or 4 colours, half a second each and a
+            // short dark gap; LT turns the lamp that is on (red - green, and back), and the game shows LT for 0.4 s when a red one comes on for a man
+            // within 6 m. All green: he can be taken and brought to the car, 8 m round it he can be put down. X at him before that is a blow.
+            // The mark stands in the middle of the car, nobody gets nearer to it than 2.2 m.
+            static const Vec3 MEN[4] = {{40, 6, 0}, {21, 6, 40}, {-20, 6, 21}, {-21, 6, -40}}, CAR{0, 6, 21};
+            static bool lamp[4][8], open_[4], saved[4];
+            static int at[4], blows, wrong, right, held;
+            static double sw[4], hold_t, shown[4], pressed_t[4];
+            static bool lt;
+            for (int i = 0; i < 4; ++i)
+            {
+                for (int j = 0; j < 8; ++j)
+                    lamp[i][j] = j != (i + seed) % 4 && !(i < 2 && j == 4 + seed % 4);
+                open_[i] = saved[i] = false, at[i] = 0, sw[i] = 0, shown[i] = pressed_t[i] = -1e9;
+            }
+            blows = wrong = right = 0, held = -1, hold_t = 0, lt = false;
+            Mission m;
+            common_texts(m);
+            m.plan = {[](Mission &m) {
+                          if (m.enter())
+                          {
+                              m.s.pos = Vec3{0, 6, 0};
+                              m.s.foes.clear();
+                              for (int i = 0; i < 4; ++i)
+                                  m.add_person(MEN[i]), m.s.foes.back().handle = PERSON + (uint32_t)i, m.s.foes.back().hover = false;
+                          }
+                          const double now = m.s.t;
+                          m.hud.timer_on = m.hud.timer_run = true;
+                          m.hud.timer = 160 - (float)m.age() / 1000;
+                          const bool x = m.pressed(B_X), l = m.in.lt > 100 && !lt;
+                          lt = m.in.lt > 100;
+                          const Vec3 to{m.s.pos.x - CAR.x, 0, m.s.pos.z - CAR.z};
+                          const float dc = sqrtf(to.x * to.x + to.z * to.z);
+                          if (dc < 2.2f && dc > 0.01f)
+                              m.s.pos.x = CAR.x + to.x / dc * 2.2f, m.s.pos.z = CAR.z + to.z / dc * 2.2f;
+                          int done = 0;
+                          for (int i = 0; i < 4; ++i)
+                          {
+                              Foe *w = nullptr;
+                              for (auto &f : m.s.foes)
+                                  w = f.handle == PERSON + (uint32_t)i ? &f : w;
+                              const int n = i < 2 ? 8 : 4;
+                              const float d = dist3(w->pos, m.s.pos);
+                              done += saved[i];
+                              if (held == i)
+                              {
+                                  w->pos = Vec3{m.s.pos.x, m.s.pos.y + 1, m.s.pos.z}, w->ai = 0xE813F358;
+                                  m.hud.lift_ok = true, m.hud.lift_down = dc < 8;
+                                  if (x && now - hold_t > 700 && dc < 8 && m.s.ground)
+                                      held = -1, saved[i] = true, w->ai = 0xED39B818, w->pos.y = 6;
+                                  continue;
+                              }
+                              if (saved[i])
+                                  continue;
+                              m.marker(w->handle, w->pos);
+                              if (open_[i])
+                              {
+                                  m.hud.lift[m.hud.n_lift++] = w->handle;
+                                  if (x && held < 0 && d < 2.5f && m.s.ground)
+                                      held = i, hold_t = now;
+                                  continue;
+                              }
+                              blows += x && d < 2.5f;
+                              const double e = now - sw[i];
+                              if (now < pressed_t[i] + 500)
+                                  sw[i] = now;
+                              else if (e > 610)
+                                  at[i] = (at[i] + 1) % n, sw[i] = now, shown[i] = !lamp[i][at[i]] && d < 6 ? now : shown[i];
+                              else if (e < 500 && l && d < 6)
+                              {
+                                  (lamp[i][at[i]] ? wrong : right)++;
+                                  lamp[i][at[i]] = !lamp[i][at[i]];
+                                  pressed_t[i] = now;
+                                  open_[i] = true;
+                                  for (int j = 0; j < n; ++j)
+                                      open_[i] = open_[i] && lamp[i][j];
+                              }
+                              if (now - shown[i] < 400)
+                                  m.hud.qte[m.hud.n_qte++] = QteButton{0x900u + (uint32_t)i + 16u * (uint32_t)at[i], 6, -1, false};
+                          }
+                          if (held < 0)
+                              m.hud.lift_ok = false;
+                          m.hud.mark[m.hud.n_mark++] = Marker{PLACE, true, held >= 0, true, CAR, 1, 0, 0, 0};
+                          if (done == 4)
+                              m.s.status = 7, m.next();
+                          else if (m.age() > 160000)
+                              m.stage = 2, m.entered = false, m.t0 = m.s.t;
+                      },
+                      after_success, [](Mission &m) { m.fail(); }};
+            begin_model(m, seed);
+            const std::string r = play(m, "play retries=0", 400000);
+            expect("the sapper trial", r, "play done honest=1", seed);
+            num("the sapper trial: no blow at a man", !blows, seed, std::to_string(blows) + " blows");
+            num("the sapper trial: only red lamps", !wrong && right == 6, seed, std::to_string(right) + " right, " + std::to_string(wrong) + " wrong");
+            if (getenv("SHOWSAPPER"))
+                printf("sapper seed %d: %.0f s, right %d, wrong %d, blows %d | %s\n", seed, m.s.t / 1000, right, wrong, blows, r.substr(0, 160).c_str());
+            if (getenv("SHOWSAPPER") && atoi(getenv("SHOWSAPPER")) == seed)
+                for (auto &l : m.s.out)
+                    puts(l.c_str());
+        }
+        {
             Mission m; // the mission fails on the way, whatever he does: the next try goes in the other way
             common_texts(m);
             m.plan = {[](Mission &m) {

@@ -624,6 +624,8 @@ struct Play
     uint32_t call_seen[16], call_h, call_ms, lift_h; // people who may let themselves be taken once he comes up to them
     int n_call_seen, lift_tries;
     uint32_t laid[16]; // whom he has carried somewhere and put down himself
+    uint32_t shut_h, shut_ms, asked_ms; // the one next to him who cannot be taken yet: since when, the last prompt; see play_shut()
+    bool bar_seen;                      // the game did not let him put down the one in his arms, at some time since he took them
     int n_laid;
     Vec3 zone_at;
     bool zone_far;
@@ -1195,6 +1197,24 @@ static void stick_shape(int anim, float ph, float *x, float *y) // where the sti
     *y = sine(a);
     *x = sine(a + 90 >= 360 ? a - 270 : a + 90);
 }
+static const uint32_t SHUT_FIRST = 9000, SHUT_ASKED = 12000, SHUT_ALL = 90000; // ms, GUESS: eight lamps of half a second and a dark gap are 5 s a round
+static const float OPEN_D = 12;                                                 // m, GUESS: the sphere of the sapper's car is 8 m
+// Somebody the game would not let him take now, X next to him is a blow at him. The sapper trial: the lock is opened first, a prompt with a life of
+// its own comes each time the lamp is red. So he stands there without X while prompts come, and with the clock running a while before the first one.
+static bool play_shut(const View &v, uint32_t ent)
+{
+    Play &p = g_play;
+    if (has32(g_hud.lift, g_hud.n_lift, ent))
+    {
+        p.shut_h = 0;
+        return false;
+    }
+    if (p.shut_h != ent)
+        p.shut_h = ent, p.shut_ms = v.ms, p.asked_ms = 0;
+    if (p.asked_ms)
+        return v.ms - p.asked_ms < SHUT_ASKED && v.ms - p.shut_ms < SHUT_ALL;
+    return g_hud.timer_on && v.ms - p.shut_ms < SHUT_FIRST;
+}
 static bool play_buttons(const View &v) // true = the prompts on the screen own the pad now
 {
     Play &p = g_play;
@@ -1231,6 +1251,8 @@ static bool play_buttons(const View &v) // true = the prompts on the screen own 
             if (v.ms - p.qte_ms > 20000)
                 continue;
         }
+        if (!q.forever && q.type != 2 && p.shut_h)
+            p.asked_ms = stamp(v.ms);
         if (!n++)
         {
             if (v.ms - p.qte_flip >= 55 && v.frame - p.qte_frame >= 2)
@@ -4234,6 +4256,7 @@ static bool play_decide(const View &v, Pad *pad)
         p.zone_h = p.zone_none = p.bar_ms = p.place_off = p.lay_h = 0;
         p.lay_best = 1e9f;
         p.lay_ms = v.ms;
+        p.bar_seen = false;
     }
     if (!arms) // the triggers there were before he took somebody
         for (p.n_zone_old = 0; p.n_zone_old < h.n_zone; ++p.n_zone_old)
@@ -4276,6 +4299,9 @@ static bool play_decide(const View &v, Pad *pad)
             play_act(v, ACT_CARRY, place ? "to the marked place" : "puts down");
         const float d = hdist(to, v.hero.pos);
         bool here = !place || (d <= r + 0.5f && fabs_(to.y - v.hero.pos.y) <= g_s.max_dy);
+        p.bar_seen = p.bar_seen || barred;
+        if (p.bar_seen && h.lift_ok && h.lift_down && k.place && d < OPEN_D && fabs_(to.y - v.hero.pos.y) < 4 && v.on_ground)
+            here = true; // the game did not let him, now it does: this is the place, the marker stands inside of a car
         if (place)
             play_nearer(v, 1, d);
         if (here)
@@ -4525,7 +4551,9 @@ static bool play_decide(const View &v, Pad *pad)
         const Mover *m = mover(a.handle);
         if (play_fell(v, a.pos))
             return play_back_up(v, a.pos, 1.4f, false, pad);
-        if (dy > 8)
+        // Against the clock, he stands on a roof, nobody is there to throw him down: up to him, he will not come down.
+        const bool stands = dy > 8 && h.timer_on && !k.alive_n && (!m || (m->speed < 1 && fabs_(m->vy) < 1)) && play_floor(Vec3{a.pos.x, a.pos.y + 0.5f, a.pos.z}, 3, 0);
+        if (dy > 8 && !stands)
         {
             if (play_void(v, Vec3{a.pos.x, v.hero.pos.y, a.pos.z}))
                 return play_wait_edge(v);
@@ -4547,6 +4575,17 @@ static bool play_decide(const View &v, Pad *pad)
             if (!run || d > 5)
                 play_walk(v, a.pos, run ? 4.0f : 1.4f);
             return play_child_tick(v, pad);
+        }
+        if (play_shut(v, a.handle))
+        {
+            play_act(v, ACT_WAIT, "he cannot be taken yet, stands by him for a prompt");
+            play_drop_child(v);
+            p.pick_h = 0;
+            if (p.asked_ms && v.ms - p.asked_ms < 100)
+                play_progress(v);
+            g_c.pad_on = true;
+            *pad = g_c.pad;
+            return true;
         }
         if (p.pick_h != a.handle || p.act != ACT_PICK)
         {

@@ -606,13 +606,19 @@ static bool under_bridge(const Vec3 &h)
     const float under = r.p.y; // GUESS: 14 m of room are enough for a web
     if (g_rays.cast(a, Vec3{a.x, under - 14, a.z}, &r))
         return false;
-    int open = 0;
-    for (int i = 0; i < 8 && open < 3; ++i)
+    for (int k = 0; k < 2; ++k) // down between houses it is seen only from right below the deck ("Voluntary 6", at -2480,1,-1000)
     {
-        const Vec3 b = {a.x + C8[i][0] * 45, a.y, a.z + C8[i][1] * 45};
-        open += g_rays.free(a, b) && g_rays.free(b, Vec3{b.x, b.y + 120, b.z});
+        const Vec3 c = {a.x, k ? under - 2 : a.y, a.z};
+        int open = 0;
+        for (int i = 0; i < 8 && open < 3; ++i)
+        {
+            const Vec3 b = {c.x + C8[i][0] * 45, c.y, c.z + C8[i][1] * 45}, b2 = {c.x + C8[i][0] * 75, c.y, c.z + C8[i][1] * 75}; // the deck itself is 52 m wide
+            open += g_rays.free(c, b) && (g_rays.free(b, Vec3{b.x, b.y + 120, b.z}) || (g_rays.free(b, b2) && g_rays.free(b2, Vec3{b2.x, b2.y + 120, b2.z})));
+        }
+        if (open >= 3)
+            return true;
     }
-    return open >= 3;
+    return false;
 }
 // The map knows the tops only. Where the goal lies on a long narrow surface high over everything beside it, that surface is looked at
 // cell by cell: where it comes down to the ground, and which walls beside it go up past it (the towers of a bridge, the houses).
@@ -664,6 +670,19 @@ struct Bridge
         *out = r.p.y;
         return true;
     }
+    // A floor little lower than c, k cells beside it: does it reach up to the bridge? "Voluntary 6", 25.12.2026: over water, where no ray
+    // finds a floor, a roof 24 m aside and 6 m lower was taken for the ground, and the bridge got a foot in the air, 28 m up.
+    bool joined(int c, int d, int k, float f) const
+    {
+        float g;
+        for (int i = 1; i < k; ++i)
+        {
+            const int o = at(c, D[d][0] * i, D[d][1] * i);
+            if (o < 0 || (len[o] == OFF && !floor(o, top(c) + 3, f - 2.5f, &g)))
+                return false;
+        }
+        return true;
+    }
     // the ground beside it, within 40 m
     float ground(int c) const // nothing within 60 m: water, and as deep as that
     {
@@ -671,7 +690,7 @@ struct Bridge
         for (int d = 0; d < 8; ++d)
         {
             const int k = d % 2 ? 5 : 3, o = at(c, D[d / 2 % 4][0] * k, D[d / 2 % 4][1] * k);
-            if (o >= 0 && len[o] == OFF && floor(o, top(c) + 3, top(c) - 60, &f) && f < g)
+            if (o >= 0 && len[o] == OFF && floor(o, top(c) + 3, top(c) - 60, &f) && f < g && (top(c) - f > FOOT || joined(c, d / 2 % 4, k, f)))
                 g = f;
         }
         return g < 1e8f ? g : top(c) - 60;
@@ -762,6 +781,8 @@ struct Bridge
             {
                 if (k >= tail)
                 {
+                    if (!n_way && top(lowest) < goal.y - 12) // the street was not seen; so far down he still gets by walking along it
+                        add(lowest, mid(lowest), Vec3{0, 0, 0}, FOOT, false);
                     stage = deep >= 8 && narrow * 10 >= deep * 6 && len[q[tail - 1]] >= 8 ? 3 : 5;
                     k = 0;
                     continue;
@@ -2045,6 +2066,24 @@ struct Travel
         const float y = h.y > w.at.y + 1 ? h.y : w.at.y + 1;
         return off > 0.3f && g_rays.free(Vec3{h.x, y, h.z}, Vec3{w.at.x + w.n.x * 0.6f, y, w.at.z + w.n.z * 0.6f});
     }
+    // Above the bridge and in the air: does he come down on it? ("Voluntary 6", 25.12.2026: 5 m above its edge, gone past it 0.8 s later)
+    static bool lands(const View &v, float top)
+    {
+        const Vec3 &h = v.hero.pos;
+        const float up = h.y - g_foot - top, vy = g_mo.vel.y;
+        const float t = up > 0 ? (vy + fsqrt(vy * vy + 40 * up)) / 20 : 0; // GUESS: he falls with 20 m/s2; the stick takes back a part of the way
+        const int c = g_city.cell(Vec3{h.x + g_mo.vel.x * t * 0.7f, h.y, h.z + g_mo.vel.z * t * 0.7f});
+        return c >= 0 && g_bridge.len[c] != Bridge::OFF && !(up > 2 && g_bridge.edge(c));
+    }
+    // Along the bridge or to its foot: how far still, whatever the straight line says. Below 0: he is on no such way.
+    float bridge_left(const View &v) const
+    {
+        if (!via || g_bridge.stage < 2)
+            return -1;
+        const Vec3 &h = v.hero.pos;
+        const int c = runs ? g_bridge.on(Vec3{h.x, h.y - g_foot, h.z}) : -1;
+        return c >= 0 ? (float)g_bridge.len[c] * 8 : runs ? -1 : hdist(h, to) + (float)g_bridge.len[g_bridge.way[via_i].c] * 8;
+    }
     // True = this frame is used up.
     bool bridge(const View &v, Pad *p, Nav::Res *res)
     {
@@ -2086,7 +2125,7 @@ struct Travel
         if (b.stage != 4)
             return false;
         const int c = b.on(feet, v.on_ground || runs);
-        if (c >= 0 && b.len[c] > 3 && (runs || v.on_ground || (h.y - b.top(c) < 14 && !swinging(v) && !on_wall(v) && g_mo.hs < 25)))
+        if (c >= 0 && b.len[c] > 3 && (runs || v.on_ground || lands(v, b.top(c))) && (runs || v.on_ground || (h.y - b.top(c) < 14 && !swinging(v) && !on_wall(v) && g_mo.hs < 25)))
         {
             if (!runs)
             {
@@ -2422,7 +2461,7 @@ struct Travel
                 stalls = 0;
             stall_left = l;
             Str s;
-            host_line(s.s("E ").u(v.ms).s(" travel: no progress for 11 s, other way; pos=").v(h).s(" left=").f(l).b);
+            host_line(s.s("E ").u(v.ms).s(" travel: no progress for 11 s, other way; pos=").v(h).s(" left=").f(l).s(" best=").f(best).s(" v=").f(g_mo.vel.x).c('/').f(g_mo.vel.y).c('/').f(g_mo.vel.z).s(" looks=").f(v.cam_f.x).c('/').f(v.cam_f.z).s(" misses=").i(misses).c(' ').s(name(phase)).b);
             if (++stalls > 5)
             {
                 why = "no progress on five different ways";
@@ -2517,6 +2556,24 @@ struct Travel
             return do_air(v, p, d, dy);
         }
     }
+    // In the air, a long way over the floor, and to the sides it is open: that is no room, whatever hangs over him ("Voluntary 6", 25.12.2026:
+    // he let go of the web 10 m under the deck of the bridge, five times, and fell 25 m each time).
+    static bool airy(const Vec3 &h)
+    {
+        static const float C8[8][2] = {{1, 0}, {0.71f, 0.71f}, {0, 1}, {-0.71f, 0.71f}, {-1, 0}, {-0.71f, -0.71f}, {0, -1}, {0.71f, -0.71f}};
+        const Vec3 a = {h.x, h.y + 0.5f, h.z};
+        if (!g_rays.free(a, Vec3{a.x, a.y - 13, a.z}))
+            return false;
+        for (float y = a.y; y > a.y - 7; y -= 6) // up between the beams of the deck he sees nothing
+        {
+            int n = 0;
+            for (int i = 0; i < 8 && n < 3; ++i)
+                n += g_rays.free(Vec3{a.x, y, a.z}, Vec3{a.x + C8[i][0] * 45, y, a.z + C8[i][1] * 45});
+            if (n >= 3) // GUESS
+                return true;
+        }
+        return false;
+    }
     void look_round(const View &v, float d, float dy)
     {
         if (roof_ms && v.ms - roof_ms < 400)
@@ -2539,7 +2596,7 @@ struct Travel
         }
         // on the wall of a house a ledge overhead is not a roof
         bool in = hit >= (indoor ? 3 : v.on_ground ? 4 : 5) && !g_rays.free(Vec3{h.x, h.y + 1.6f, h.z}, Vec3{h.x, h.y + 28, h.z});
-        in = in && !under_bridge(h);
+        in = in && !under_bridge(h) && (v.on_ground || !airy(h));
         open_n = in ? 0 : open_n + 1;
         indoor = in || (indoor && open_n < 3); // a hole in the ceiling is not the sky
         // a high deck: nothing but a long fall beside it, floor all the way towards the goal
@@ -3658,7 +3715,7 @@ struct Chase
     bool top; // jump onto it
     Vec3 pos, vel, est_pos;
     bool flying;
-    uint32_t top_ms, near_ms, last_ms, jump_ms;
+    uint32_t top_ms, near_ms, last_ms, jump_ms, quick_ms;
     uint32_t fly_ms; // walking failed: at least this long by air
     uint32_t leap_ms; // took off with a long jump from behind it
     uint32_t hold_ms; // how long the button is held for it
@@ -3825,8 +3882,12 @@ struct Chase
             if (n_crumb > 0)
                 aim = trail[n_crumb - 1];
         }
-        const bool fast = (ts > 14 || (least > 0 && ts > 8)) && !top; // GUESS: he cannot keep up with that on foot
-        const bool away = d > (flying ? (ts > 10 ? 14 : 26) : ts > 10 ? 24 : 42) || dy > 6 || (!v.on_ground && !v.ground_ok);
+        // v17: also when he wants its roof. FACT ("Apocalypse 7", 25.12.2026): coming down beside it at 25 m/s stops him for a second, and
+        // that second is what the car gains; so he stays on the web behind it, and comes down only by onto(). GUESS: 8 m/s
+        if (ts > 8)
+            quick_ms = stamp(v.ms);
+        const bool fast = top ? quick_ms && v.ms - quick_ms < 1500 : ts > 14 || (least > 0 && ts > 8); // GUESS: he cannot keep up with that on foot
+        const bool away = d > (top && fast ? 12 : flying ? (ts > 10 ? 14 : 26) : ts > 10 ? 24 : 42) || dy > 6 || (!v.on_ground && !v.ground_ok);
         const bool midair = flying && !v.on_ground;
         if (away || midair || (flying && fast) || (fly_ms && v.ms - fly_ms < 4000))
         {

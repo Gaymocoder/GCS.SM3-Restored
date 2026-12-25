@@ -39,7 +39,8 @@ struct FarWay
     {
         OFF_,
         LOOK,
-        GO
+        GO,
+        DOWN
     };
     struct Cell
     {
@@ -93,6 +94,19 @@ struct FarWay
     {
         RayHit r, w;
         float low = 1; // the wall may begin over his head, above a niche: a jump takes him there (FACT: held it is 18 m high)
+        // Or it is a gallery with nothing under it, and no wall anywhere ("Connors 2", 25.12.2026: it stands on two thin posts). Then its rim.
+        if (!g_rays.cast(Vec3{a.x, a.y + 1, a.z}, Vec3{a.x + k.x * 1.7f, a.y + 1, a.z + k.z * 1.7f}, &w))
+        {
+            if (only > -1e8f && only > a.y + 2 && only < a.y + 8.7f && g_rays.free(Vec3{a.x, a.y + 1, a.z}, Vec3{a.x, only + 0.5f, a.z}) && g_rays.cast(Vec3{a.x, only - 0.1f, a.z}, Vec3{a.x + k.x * 1.7f, only - 0.1f, a.z + k.z * 1.7f}, &w))
+                low = only - 0.1f - a.y;
+            else if (only < -1e8f)
+            {
+                const float up = g_rays.cast(Vec3{a.x, a.y + 1, a.z}, Vec3{a.x, a.y + 9, a.z}, &r) ? r.p.y - 0.3f : a.y + 9;
+                const Vec3 q = {a.x + k.x * 1.7f, up, a.z + k.z * 1.7f};
+                if (up > a.y + 3 && g_rays.cast(q, Vec3{q.x, a.y + 2, q.z}, &r) && r.n.y > 0.6f && g_rays.cast(Vec3{a.x, r.p.y - 0.1f, a.z}, Vec3{q.x, r.p.y - 0.1f, q.z}, &w))
+                    low = r.p.y - 0.1f - a.y;
+            }
+        }
         while (!g_rays.cast(Vec3{a.x, a.y + low, a.z}, Vec3{a.x + k.x * 1.7f, a.y + low, a.z + k.z * 1.7f}, &w))
             if ((low += 2.5f) > 7 || !g_rays.free(Vec3{a.x, a.y + low - 2.5f, a.z}, Vec3{a.x, a.y + low + 1, a.z}))
                 return false;
@@ -111,7 +125,7 @@ struct FarWay
                 continue;
             }
             const Vec3 q = {c.x + in.x * 1.5f, y, c.z + in.z * 1.5f};
-            if (!g_rays.cast(q, Vec3{q.x, y - 1.5f, q.z}, &r) || r.n.y < 0.6f)
+            if (!g_rays.cast(q, Vec3{q.x, y - 2.3f, q.z}, &r) || r.n.y < 0.6f) // over a railing the floor lies deeper
                 continue;
             const float top = r.p.y;
             if (top < a.y + 1.2f)
@@ -425,6 +439,14 @@ struct FarWay
     bool shut;     // a door is next
     bool up, leap; // leap: no wall in front of him down here, it begins over his head
     int falls, jumps;
+    // off a perch
+    Vec3 off_at, off_k, off_land, off_no[4];
+    uint32_t off_ms;
+    int offs;
+    // the last search that found nothing: the same one again finds nothing again
+    Vec3 dead_from, dead_to, strayed;
+    uint32_t dead_ms;
+    bool astray;
     float apex; // how high the last jump took him
     bool jumped, high;
     const char *why;
@@ -459,7 +481,7 @@ struct FarWay
         both();
         np = at = 0;
         by[0] = by[1] = 0;
-        up = false;
+        up = astray = false;
         stage = LOOK;
         t0 = v.ms;
         frames = rays = 0;
@@ -468,7 +490,7 @@ struct FarWay
     void start(const View &v, const Vec3 &to, bool *ok, bool outside = false) // a new goal: forgets what did not work. outside: any place under the open sky
     {
         out = outside;
-        n_ban = tries = falls = 0;
+        n_ban = tries = falls = offs = 0;
         began = v.ms;
         why = "";
         *ok = begin(v, to);
@@ -551,6 +573,113 @@ struct FarWay
         return res;
     }
 
+    // ---- off a perch
+    // "Connors 2", 25.12.2026: he got onto a pipe under the ceiling, 0.8 m of room above it. Nobody can stand there, so no step from there was
+    // found, and the same search was made 19 times. Straight to the nearest edge below which is a floor the search has not seen.
+    bool perch(const View &v)
+    {
+        Vec3 f;
+        g_rays.left = g_rays.left < 400 ? 400 : g_rays.left;
+        if (offs >= 4 || !v.on_ground || !measure_foot(v, &f))
+            return false;
+        float best = 1e9f;
+        for (int i = 0; i < 16; ++i)
+        {
+            static const int8_t A[16] = {2, 2, 1, 1, 0, -1, -1, -2, -2, -2, -1, -1, 0, 1, 1, 2}, B[16] = {0, 1, 1, 2, 2, 2, 1, 1, 0, -1, -1, -2, -2, -2, -1, -1};
+            const Vec3 k = hnorm((float)A[i], (float)B[i]);
+            Vec3 p = f;
+            for (float s = 0.5f; s < 14; s += 0.5f)
+            {
+                const Vec3 q = {f.x + k.x * s, p.y, f.z + k.z * s};
+                RayHit r;
+                g_rays.left = g_rays.left < 400 ? 400 : g_rays.left; // once in a search that failed: 16 lines of 28 places
+                if (!level(p, q, p.y + 0.4f, 0.2f) || !g_rays.cast(Vec3{q.x, p.y + 0.4f, q.z}, Vec3{q.x, p.y - MAX_DROP, q.z}, &r) || r.n.y < 0.6f)
+                    break;
+                if (r.p.y > p.y - 1.2f)
+                {
+                    p = r.p;
+                    continue;
+                }
+                const Vec3 l = r.p;
+                const int x = (int)floor_(l.x - side[0].org.x + 0.5f), z = (int)floor_(l.z - side[0].org.z + 0.5f);
+                bool no = !g_rays.free(Vec3{l.x, l.y + 0.3f, l.z}, Vec3{l.x, l.y + HEAD, l.z}) || side[0].find(x, z, l.y, 0.7f) >= 0;
+                for (int j = 0; j < offs; ++j)
+                    no = no || dist3(off_no[j], l) < 1.5f;
+                const float w = s + (f.y - l.y) * 0.3f + hdist(l, goal) * 0.3f; // GUESS
+                if (!no && w < best)
+                    best = w, off_at = Vec3{q.x + k.x * 0.7f, p.y, q.z + k.z * 0.7f}, off_k = k, off_land = l;
+                break;
+            }
+        }
+        if (best > 1e8f)
+            return false;
+        off_no[offs++] = off_land;
+        off_ms = stamp(v.ms);
+        stage = DOWN;
+        up_y = f.y;
+        Str s;
+        host_line(s.s("E ").u(v.ms).s(" far: he cannot stand here (state ").i(v.move_state).s("), off the edge down to ").v(off_land).s("; pos=").v(v.hero.pos).b);
+        return true;
+    }
+    // The same search from the same place has failed already: from somewhere else then, the grid of the cells lies differently there.
+    bool stray(const View &v)
+    {
+        const bool same = dead_ms && v.ms - dead_ms < 120000 && dist3(dead_from, from) < 1.5f && dist3(dead_to, goal) < 1.5f;
+        dead_from = from, dead_to = goal, dead_ms = stamp(v.ms);
+        if (!same || out)
+            return false;
+        int b = -1;
+        float most = 4;
+        for (int i = 1; i < side[0].n; ++i)
+        {
+            const Cell &c = side[0].cell[i];
+            const Vec3 q = side[0].pos(i);
+            const float d = hdist(q, from);
+            if (c.closed && c.g < 40 && d < 25 && d > most && hdist(q, strayed) > 4)
+                most = d, b = i;
+        }
+        if (b < 0)
+            return false;
+        strayed = side[0].pos(b);
+        take(side[0], b);
+        astray = true;
+        Str s;
+        host_line(s.s("E ").u(v.ms).s(" far: the same search again, from another place then: ").v(strayed).s("; pos=").v(v.hero.pos).b);
+        return true;
+    }
+    Nav::Res down(const View &v, Router *walk, Pad *p)
+    {
+        const Vec3 &h = v.hero.pos;
+        const uint32_t e = v.ms - off_ms;
+        const bool low = h.y - g_foot < up_y - 1.2f;
+        if ((low && v.on_ground && e > 300) || e > 9000)
+        {
+            walk->reset();
+            const Vec3 to = goal;
+            if (v.on_ground && begin(v, Vec3{to.x, to.y + g_foot, to.z}))
+            {
+                Str s;
+                host_line(s.s("E ").u(v.ms).s(low ? " far: down, looks again; pos=" : " far: he did not come down, looks again; pos=").v(h).b);
+                return Nav::MOVING;
+            }
+            if (e < 14000)
+                return Nav::MOVING;
+            stage = OFF_;
+            why = "he does not get down from there";
+            return Nav::STUCK;
+        }
+        const bool hangs = v.move_state == MS_CRAWL || v.move_state == MS_WALLRUN;
+        g_cam.along(off_k, 0.2f);
+        if (low || (!v.on_ground && !hangs))
+            return Nav::MOVING; // falls
+        const float left = (off_at.x - h.x) * off_k.x + (off_at.z - h.z) * off_k.z;
+        const Vec3 d = {off_at.x - h.x, 0, off_at.z - h.z};
+        g_steer.go(v, left > 0.4f ? hnorm(d.x, d.z) : off_k, 1, p, 25);
+        if (hangs ? left < 0.5f || e > 3000 : e > 4000) // he holds on to the edge, or lies and does not move
+            p->buttons |= (v.ms / 150) % 2 ? g_s.jump : 0;
+        return Nav::MOVING;
+    }
+
     // ---- the way
     void aim(const View &v) // the next point: before a wall, or some metres ahead
     {
@@ -603,14 +732,22 @@ struct FarWay
         g_rays.new_frame(v);
         if (stage == LOOK)
         {
+            // Too low for standing: the steps from here would be looked at above that ceiling.
+            if (!frames && !out && !g_rays.free(Vec3{from.x, from.y + 0.3f, from.z}, Vec3{from.x, from.y + HEAD, from.z}) && perch(v))
+                return Nav::MOVING;
             const int r = look(v);
             if (!r)
                 return Nav::MOVING;
             if (r < 0)
             {
-                stage = OFF_;
-                why = "no way round either";
-                return Nav::NO_ROUTE;
+                if (perch(v))
+                    return Nav::MOVING;
+                if (!stray(v))
+                {
+                    stage = OFF_;
+                    why = "no way round either";
+                    return Nav::NO_ROUTE;
+                }
             }
             stage = GO;
             at = 0;
@@ -619,6 +756,8 @@ struct FarWay
             aim(v);
             return Nav::MOVING;
         }
+        if (stage == DOWN)
+            return down(v, walk, p);
         if (up)
             return climb(v, walk, p);
         if (shut)
@@ -633,6 +772,16 @@ struct FarWay
         const float d = hdist(feet, t);
         if (last && d < (out ? 0.6f : 1.2f) && fabs_(feet.y - t.y) < 1.2f && (!out || v.on_ground))
         {
+            if (astray)
+            {
+                walk->reset();
+                if (v.on_ground && !begin(v, Vec3{goal.x, goal.y + g_foot, goal.z}))
+                {
+                    stage = OFF_;
+                    return Nav::STUCK;
+                }
+                return Nav::MOVING;
+            }
             stage = OFF_;
             walk->reset();
             Str s;

@@ -17,17 +17,34 @@ one() # NAME LEVEL ARGS...
     local got; got=$(sed -E 's/.*: ([0-9]+) of ([0-9]+).*/\1 \2/' <<< "$r"); set -- $got
     if [ $(( ($2 - $1) * 8 )) -le $(( $2 * miss )) ] 2>/dev/null; then echo "ok   $name: $r"; else echo "FAIL $name: $r"; BAD=1; fi
 }
+# Apocalypse 7: a van with two men in it, up to 20 m/s, is the goal of the mission. bg13 in the game: 28 m behind it for two minutes, then
+# "out of sight" 8 m away. On the streets of the box city, no level needed; the hero stops for a second when he comes down fast.
+clang++ -std=c++17 -O2 -w -I"$HERE" "$HERE/travel_sim.cpp" -o "$S/tw" || exit 1
+while read -r line; do
+    set -- $(sed -E 's/.* ([0-9]+)\/([0-9]+)  .*mean dist.*/\1 \2/' <<< "$line")
+    if [ $(( ($2 - $1) * 8 )) -le $(( $2 * 3 )) ] 2>/dev/null; then echo "ok   Apocalypse 7, ${line:0:60}"; else echo "FAIL Apocalypse 7, ${line:0:60}"; BAD=1; fi
+done < <(ONLY="van with two" "$S/tw" follow "$N")
+set -- "$D" "$N"
 # Connors 2, the hall. bg9c took the single flask over his head; bg11 stood under it for 60 s: the one marker of the mission jumps
 # between the flasks that are left, there and back.
 # Alone: bg11 does it in 13 of 16 as well, in the other 3 the model wedges him between two bottles on the table.
 MISS=2 one "Connors 2, the flask over his head, alone" high hall.txt -2797.8 1.3 -930.17 -2791.96 7.6 -931.16 "$N"
 one "Connors 2, the marker jumps between two flasks" flasks hall.txt "$N" 2
 one "Connors 2, all the flasks" flasks hall.txt "$N"
+# The storehouse, bg12 in the game: up the wall under the gallery he got onto a pipe below the ceiling, and nothing led down from there.
+one "Connors 2, off the pipe under the ceiling" high hall2.txt -2931.01 8.0 -816.09 -2927.91 6.94 -822.73 "$N"
+one "Connors 2, up onto the gallery" high hall2.txt -2925 1.94 -808 -2927.91 6.94 -822.73 "$N"
 # Voluntary 6, the bridge. bg11 in the game: six walls of the towers, off every one of them, five times below 7 m. SLIP says so to the model.
 SLIP6="STRICT=1 SLIP=-2540#-2460#-1260#-1200#5"
 for at in "-2273 6 -948" "-2514 1 -1241" "-2549.8 1 -1241.4"; do
     EXTRA="${SLIP6//#/,}" one "Voluntary 6, onto the bridge from $at" high bay2.txt $at -2522.6 42.2 -1290 "$N" sea
 done
+# bg12 in the game: 130 s under the bridge, for its foot was looked for in the air. bay2w: no floor over the water, as in the game.
+for at in "-2478 1.3 -1015" "-2513 1 -1068"; do
+    MISS=2 one "Voluntary 6, from under the bridge at $at" high bay2.txt $at -2522.6 42.2 -1290 "$N" sea
+done
+MISS=2 one "Voluntary 6, the same, no floor over the water" high bay2w.txt -2478 1.3 -1015 -2522.6 42.2 -1290 "$N" sea
+one "Voluntary 6, the whole way through the city" high vo6.txt -1540 6 -440 -2522.6 42.2 -1290 "$N" sea
 one "Voluntary 6, the same with walls that hold" high bay2.txt -2273 6 -948 -2522.6 42.2 -1290 "$N" sea
 # Crime Spree 9: 250 m round through an opening (the level is raised by 20 m). Bank Robbery 9: the door of the bank is shut and is pushed open.
 one "Crime Spree 9, the long way round" high k9.txt 1664.72 -30.7 -67.56 1676 -30.78 -128 "$N"
@@ -38,4 +55,6 @@ one "Sweet Poison 1, out of the shop by the door he came in by" shop so1.txt "$N
 one "Sweet Poison 1, out of the shop, the way in unknown" shop so1.txt "$N" no
 EXTRA="DOOR=x" one "Sweet Poison 1, the same, only a blow opens the door" shop so1.txt "$N"
 EXTRA="PLAIN=1" one "Sweet Poison 1, the door looks like a wall to the ray" shop so1.txt "$N"
+# Sweet Poison 4: N05.PCPACK and N05I01..N05I04.PCPACK in one file. bg12 loses the skeleton in every run after 92..97 s (AIM=0 shows it).
+one "Sweet Poison 4, those who shoot at the skeleton first" museum museum.txt "$N"
 [ $BAD = 0 ] && echo "ALL OK" || { echo "SOMETHING FAILED"; exit 1; }

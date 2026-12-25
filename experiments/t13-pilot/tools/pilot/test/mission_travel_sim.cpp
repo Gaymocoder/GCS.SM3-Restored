@@ -682,10 +682,158 @@ static int shop(const char *file, int seeds, bool unseen)
     printf("out of the shop: %d of %d, %.0f s on average, %.0f at the worst\n", ok, seeds, ok ? sum / ok : 0, worst);
     return ok != seeds;
 }
+// mission_travel_sim museum LEVEL.txt [seeds]: "Sweet Poison 4" from the log of 25.12.2026, on the collision of the museum (N05,
+// N05I01..N05I04.PCPACK). A skeleton of ten parts, 7000 HP; three heavies on two floors shoot at it, 150 HP every 5.5 s each (7000 in
+// 86 s, as in the first attempt), two more come later; the others go for the hero. A shooter stops while the hero is within 10 m. The
+// mission is lost when the part with the life bar falls. AIM=0: what an enemy aims at stays unknown, that is the pilot before this rule.
+// Fitted: the pace of the blows (240 HP in 13 s, from the log), the walk of the others (4 m/s), when the second group comes (60 s).
+struct Bone
+{
+    float x, y, z;
+    int hp, next[3]; // what falls with it
+};
+static const Bone BONES[] = {{-1002.7f, 24.6f, -369.1f, 2000, {1, 4, 0}}, {-1003.4f, 23.1f, -371.1f, 1000, {2, 0, 0}}, {-1005.9f, 19.5f, -377.1f, 800, {3, 0, 0}}, {-1006.8f, 22.8f, -382.3f, 400, {0, 0, 0}},
+                             {-1001.9f, 25.6f, -366.8f, 1000, {5, 0, 0}}, {-1000.8f, 28.0f, -364.0f, 800, {6, 0, 0}}, {-1000.3f, 30.1f, -362.8f, 400, {7, 8, 9}}, {-1000.1f, 34.7f, -362.0f, 200, {0, 0, 0}},
+                             {-997.5f, 26.7f, -358.9f, 200, {0, 0, 0}}, {-1000.1f, 26.4f, -358.3f, 200, {0, 0, 0}}};
+static const int N_BONE = 10, N_GIRL = 15;
+struct Girl
+{
+    float x, y, z;
+    int hp;
+    bool shoots;
+    int from; // s
+};
+static const Girl GIRLS[N_GIRL] = {{-1029.0f, 16, -365.6f, 240, true, 0}, {-1004.6f, 31, -341.1f, 240, true, 0}, {-993.9f, 31.2f, -391, 240, true, 0},
+                                   {-1024.4f, 31.2f, -358.7f, 240, true, 60}, {-1024.4f, 31.2f, -373.6f, 240, true, 60}, {-1028.2f, 6.1f, -346.7f, 80, false, 0}, {-1027, 6, -340.5f, 80, false, 0},
+                                   {-960.6f, 11, -344.4f, 80, false, 0}, {-960.2f, 11.2f, -342.5f, 80, false, 0}, {-999.3f, 16.1f, -338.4f, 80, false, 0}, {-1002.9f, 16.1f, -338.4f, 80, false, 0},
+                                   {-1001.3f, 16, -340.5f, 80, false, 0}, {-972.4f, 16.1f, -367.4f, 240, false, 0}, {-968.4f, 16.2f, -366, 80, false, 40}, {-953.9f, 16.2f, -360.6f, 80, false, 40}};
+static double LOST_AT, SHOT[N_GIRL], DMG[N_GIRL];
+static bool AIMS;
+static void bone_falls(Sim &q, int i)
+{
+    q.foes[(size_t)i].hp = 0;
+    for (int n : BONES[i].next)
+        if (n && q.foes[(size_t)n].hp > 0)
+            bone_falls(q, n);
+}
+static void museum_each(Sim &q, double now)
+{
+    const double ms = now - CAR.last;
+    CAR.last = now;
+    int sum = 0, left = 0;
+    for (int i = 0; i < N_GIRL; ++i)
+    {
+        Foe &f = q.foes[(size_t)(N_BONE + i)];
+        const Girl &g = GIRLS[i];
+        if (g.from && now >= g.from * 1000.0 && f.pos.y < -500)
+            f.pos = Vec3{g.x, g.y - q.foot, g.z}, f.hidden = false;
+        if (f.hp <= 0)
+            continue;
+        ++left;
+        if (f.pos.y < -500)
+            continue;
+        const float d = dist3(f.pos, q.pos);
+        int part = -1;
+        for (int b = N_BONE - 1; b >= 0 && part < 0; --b)
+            part = q.foes[(size_t)b].hp > 0 ? b : -1;
+        const bool fires = g.shoots && d > 10 && part >= 0;
+        f.aim = !AIMS ? 0 : fires ? 0x30000u + (uint32_t)part : d < 30 ? 0x10001u : 0;
+        if (!fires)
+            SHOT[i] = now;
+        else if (now - SHOT[i] > 5500)
+        {
+            SHOT[i] = now;
+            if ((q.foes[(size_t)part].hp -= 150) <= 0)
+                bone_falls(q, part);
+        }
+        if (!g.shoots && hdist(f.pos, q.pos) < 25 && hdist(f.pos, q.pos) > 1.5f && fabsf(f.pos.y - q.pos.y) < 2)
+        {
+            const Vec3 u = hnorm(q.pos.x - f.pos.x, q.pos.z - f.pos.z);
+            const float k = 4 * (float)ms / 1000;
+            Vec3 hp, hn;
+            if (!q.level->ray(Vec3{f.pos.x, f.pos.y + 1, f.pos.z}, Vec3{f.pos.x + u.x * (k + 0.5f), f.pos.y + 1, f.pos.z + u.z * (k + 0.5f)}, &hp, &hn))
+                f.pos.x += u.x * k, f.pos.z += u.z * k;
+        }
+        // The flight model of the city knows no lunge: the blows of the game keep him at his target, here he is put back when one of
+        // these jumps carries him away or over the edge of the gallery (she stands 1 m from it).
+        static Vec3 stood;
+        if (g_c.tgt == f.handle && fabsf(f.pos.y - q.pos.y) < 0.5f && q.ground && d < 3.5f)
+            stood = q.pos;
+        if (g_c.tgt == f.handle && hdist(f.pos, q.pos) < 6 && hdist(f.pos, stood) < 3.5f && fabsf(f.pos.y - stood.y) < 1 && (hdist(f.pos, q.pos) > 3 || q.pos.y < f.pos.y - 0.6f))
+            q.pos = stood, q.vel = Vec3{0, 0, 0};
+        if (g_c.tgt == f.handle && d < 3.5f && (DMG[i] += ms * 240 / 13000) >= 16)
+        {
+            f.hp -= 16, DMG[i] = 0;
+            if (f.hp <= 0 && getenv("SHOW"))
+                q.out.push_back("    " + std::to_string((int)now / 1000) + " s: enemy " + std::to_string(i) + (g.shoots ? " (shoots)" : "") + " is dead");
+        }
+    }
+    for (int i = 0; i < N_BONE; ++i)
+        sum += q.foes[(size_t)i].hp > 0 ? q.foes[(size_t)i].hp : 0;
+    if (q.foes[0].hp <= 0 && LOST_AT == 0)
+        LOST_AT = now;
+    if (LOST_AT > 0 || !left)
+        q.status = 7;
+    memset((void *)&g_hud, 0, sizeof(g_hud));
+    g_hud.ok = true;
+    if (q.foes[0].hp > 0)
+        g_hud.n_mark = 1, g_hud.mark[0] = Marker{0x30000, true, true, true, Vec3{BONES[0].x, BONES[0].y, BONES[0].z}, 0, 2, (float)sum, 7001};
+}
+static int museum(const char *file, int seeds)
+{
+    static Level l;
+    if (!l.load(file))
+        return printf("no level %s\n", file), 2;
+    AIMS = !getenv("AIM") || atoi(getenv("AIM"));
+    int won = 0;
+    double saved = 0;
+    for (int seed = 1; seed <= seeds; ++seed)
+    {
+        static Sim s;
+        s = Sim();
+        W = &s;
+        s.level = &l;
+        s.foot = 1;
+        for (int i = 0; i < N_BONE; ++i)
+        {
+            Foe f = lolita(0x30000u + (uint32_t)i, BONES[i].x, BONES[i].y - s.foot, BONES[i].z, BONES[i].hp);
+            f.max_hp = BONES[i].hp, f.passive = f.hover = f.invulnerable = true, f.team = 0;
+            s.foes.push_back(f);
+        }
+        for (int i = 0; i < N_GIRL; ++i)
+        {
+            Foe f = lolita(0x20000u + (uint32_t)i, GIRLS[i].x, GIRLS[i].y - s.foot, GIRLS[i].z, GIRLS[i].hp);
+            f.max_hp = GIRLS[i].hp, f.passive = f.hover = f.invulnerable = true;
+            if (GIRLS[i].from)
+                f.pos.y = -999, f.hidden = true;
+            s.foes.push_back(f);
+            SHOT[i] = 0, DMG[i] = 0;
+        }
+        city_start(s, seed);
+        s.pos = LAST = Vec3{-1000.3f, 6, -336.8f};
+        s.ground = true;
+        CAR.last = LOST_AT = 0;
+        memset((void *)&g_play, 0, sizeof(g_play));
+        const std::string r = city_run(s, "play retries=0", nullptr, 600000, museum_each);
+        int sum = 0, left = 0;
+        for (int i = 0; i < N_BONE + N_GIRL; ++i)
+            (i < N_BONE ? sum : left) += i < N_BONE ? std::max(0, s.foes[(size_t)i].hp) : s.foes[(size_t)i].hp > 0;
+        const bool good = LOST_AT == 0 && !left;
+        won += good, saved += sum;
+        printf("seed %d: %s after %.0f s, %d HP of the skeleton and %d enemies left, orders %d | %s\n", seed, good ? "won" : LOST_AT > 0 ? "LOST" : "not done", s.t / 1000, sum, left, orders("A ~f"), r.substr(0, 160).c_str());
+        if (getenv("SHOW") && atoi(getenv("SHOW")) == seed)
+            for (auto &q : s.out)
+                puts(q.c_str());
+    }
+    printf("the skeletons: %d of %d won, %.0f HP of 7000 left on average\n", won, seeds, saved / seeds);
+    return won == seeds ? 0 : 1;
+}
 int main(int c, char **v)
 {
     if (c > 2 && !strcmp(v[1], "shop"))
         return shop(v[2], c > 3 ? atoi(v[3]) : 5, c > 4);
+    if (c > 2 && !strcmp(v[1], "museum"))
+        return museum(v[2], c > 3 ? atoi(v[3]) : 8);
     if (c > 2 && !strcmp(v[1], "flasks"))
         return flasks(v[2], c > 3 ? atoi(v[3]) : 5, c > 4);
     if (c > 8 && !strcmp(v[1], "high"))

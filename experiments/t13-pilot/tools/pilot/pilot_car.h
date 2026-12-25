@@ -77,6 +77,8 @@ struct Fight
     bool test, hands; // hands: this frame is ours
     float best;
     uint32_t chase_h, chase_ms, car_h, top_ms, beside_ms;
+    uint32_t again_ms; // v17: when he began anew after the same car
+    int again;
     struct
     {
         uint32_t h, until;
@@ -242,6 +244,13 @@ static bool chase(const View &v) // after a car with an enemy in it and onto the
             if (!skipped(v, g_cars.car[i].h))
                 c = &g_cars.car[i], a = rider(v, *c);
     const bool gone = g.chase_h && !a && by_handle(v, g.chase_h) == 0 && v.ms - g.seen_ms < 3000; // not seen for a moment
+    // v17: nobody of them is on foot: the car is what there is to do ("Apocalypse 7", 25.12.2026: the van is the goal, and it was left
+    // alone after two minutes, 28 m behind it)
+    const bool only = feet > 1e8f;
+    if (a && g.chase_h && g.car_h == c->h && v.ms - g.seen_ms > 1500) // something else was done meanwhile: what is known of it is old
+        g.chase_h = 0;
+    if (a && g.chase_h && g.car_h == c->h && a->handle != g.chase_h && !by_handle(v, g.chase_h)) // the same car, somebody else in it is seen
+        g.chase_h = g_ch.handle = a->handle;
     if ((!a && !gone) || feet < (g.chase_h ? FEET * 0.5f : FEET) || carried(v))
     {
         if (g.chase_h)
@@ -254,6 +263,7 @@ static bool chase(const View &v) // after a car with an enemy in it and onto the
         g.car_h = c->h;
         g.chase_ms = v.ms;
         g.top_ms = g.beside_ms = 0;
+        g.again = 0;
         g_ch.reset(a->handle, 1, true);
         g_c.nav.reset();
         Str s;
@@ -281,12 +291,30 @@ static bool chase(const View &v) // after a car with an enemy in it and onto the
         why = r == Chase::GIVE_UP ? "no way to it" : "out of sight";
     else
         g.top_ms = 0;
-    if (!why && v.ms - g.chase_ms > 120000)
-        why = "two minutes were not enough";
+    const bool lost = !why ? false : r == Chase::GIVE_UP || r == Chase::LOST || r == Chase::NEVER;
+    if (!why && v.ms - g.chase_ms > (only ? 330000u : 120000u)) // GUESS: five and a half minutes
+        why = only ? "five minutes were not enough" : "two minutes were not enough";
+    if (g.again && v.ms - g.again_ms > 30000)
+        g.again = 0;
+    if (lost && a && only && g.again < 6) // it is still there: the same car, a new way
+    {
+        ++g.again;
+        g.again_ms = v.ms;
+        Str s;
+        host_line(s.s("E ").u(v.ms).s(" after the same car again: ").s(why).s(" d=").f(hdist(c->pos, v.hero.pos), 1).b);
+        g_ch.reset(a->handle, 1, true);
+        g_c.nav.reset();
+        g.chase_h = a->handle;
+        return true;
+    }
     if (why)
     {
         leave(v, g.car_h, 15000, why);
         fresh(v);
+        if (a && hdot(g_ch.vel, g_ch.vel) > 9) // it drives: nobody in it is reached on foot either
+            for (uint32_t q : c->seat)
+                if (q && q != g.chase_h && by_handle(v, q) && !banned(q))
+                    g_c.tgt = q, drop_target(v, "in_a_car", true);
         g_c.tgt = g.chase_h; // the others first, then he gets one more chance, as every enemy of a fight
         g.chase_h = 0;
         drop_target(v, "in_a_car", true);

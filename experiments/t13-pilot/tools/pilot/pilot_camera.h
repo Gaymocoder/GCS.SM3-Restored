@@ -24,6 +24,7 @@ struct Camera
     // measuring
     int sgx, sgy;      // +1: a positive stick turns to the right / up
     int votes_x, votes_y;
+    bool sure_x, sure_y;
     float rate;        // radians a second at full stick
     Vec3 last_f;
     float last_y;
@@ -148,13 +149,17 @@ struct Camera
         return hdot(f, u) > 0.82f; // +-35 degrees
     }
 
+    // Which way the stick turns the camera is a setting: it does not change in the middle of a flight. Once it has been seen to be right it
+    // takes far more to change it ("Voluntary 6", 25.12.2026: eight changes, for up to 23 s at a time he looked and flew away from the goal).
     void vote(int *votes, int *sg, bool agree, const char *key)
     {
         *votes += agree ? 1 : -1;
+        bool &sure = votes == &votes_x ? sure_x : sure_y;
         if (*votes > 12)
-            *votes = 12;
-        if (*votes > -6)
+            *votes = 12, sure = true;
+        if (*votes > (sure ? -60 : -6)) // GUESS
             return;
+        sure = false;
         *sg = -*sg;
         *votes = 0;
         host_save_calib(key, *sg < 0 ? "-1" : "1");
@@ -172,7 +177,8 @@ struct Camera
             {
                 if (fabs_(yaw) > 0.25f)
                 {
-                    vote(&votes_x, &sgx, yaw * rx > 0, "cam_x");
+                    if (v.on_ground) // on the web and on a wall the game turns it by itself
+                        vote(&votes_x, &sgx, yaw * rx > 0, "cam_x");
                     if (yaw * rx > 0)
                         rate += (fabs_(yaw / rx) - rate) * 0.05f;
                     rate = rate < 0.6f ? 0.6f : rate > 8 ? 8 : rate;
