@@ -5,7 +5,7 @@
 # The command sees the server's /usr, claude-tools cache and this project under the same paths, READ-ONLY,
 # through the laptop's existing mount of the server disk. Only OUTDIR (absolute, inside the cache or the
 # project) and /tmp are writable: OUTDIR is copied to the laptop, and what changed there is copied back.
-# Two slots, each 3 GB of memory and 4 cores, low priority. Waits while /tmp/lap.stop exists on the laptop.
+# Three slots, each 3 GB of memory and 4 cores, low priority. Waits while /tmp/lap.stop exists on the laptop.
 # Keep OUTDIR small and use one per job. Exit code: the command's, 124 on the 25 min limit.
 set -u -o pipefail
 [ $# -ge 2 ] || { sed -n '3,10p' "$0"; exit 2; }
@@ -21,7 +21,7 @@ ssh gcstuf "bash -s" <<R
 W=\$HOME/$W; R=/gcsdell/gcsdell
 [ -d \$R/usr/bin ] || { echo "lap: the server disk is not mounted on the laptop" >&2; exit 3; }
 while :; do
-  for i in 1 2; do
+  for i in 1 2 3; do
     exec 9>/tmp/lap.slot\$i
     if [ ! -e /tmp/lap.stop ] && flock -n 9; then
       free=\$(awk '/MemAvailable/{print int(\$2/1024)}' /proc/meminfo)
