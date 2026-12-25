@@ -81,8 +81,22 @@ def beaker(x, tpl):
     assert u32(b, 0x164) == old and u32(b, 0x56C) == om and xw[0x338 // 4] == xw[0x568 // 4] == sh('itm_labbeaker_igc000') and u32(b, 0x51C) == 0x12 == u32(b, 0x528)
     struct.pack_into('<I', b, 0x164, sh('itm_labbeaker_igc')); [struct.pack_into('<I', b, o, sh('itm_labbeaker_igc000')) for o in (0x338, 0x56C)]
     b[0x37C:0x50C] = swap32(x[0x37C:0x50C]); b[0x5A0:0x660] = swap32(x[0x5A0:0x660])                      # bind matrices
+    # the body is convex (class C83999B0, record type 20) in the X360 entity, the tank has a mesh (cg_mesh BBFD7176, record type 19); a cg_mesh without its record 19 is the crash 0x78777C
+    assert (u32(b, 0x328), u32(b, 0x33C)) == (0xBBFD7176, 0x13) and (xw[0x328 // 4], xw[0x33C // 4]) == (0xC83999B0, 0x14); struct.pack_into('<I', b, 0x328, 0xC83999B0); struct.pack_into('<I', b, 0x33C, 0x14)
     b[0x60:0x80] = bytes(32)                                                                            # not initialised in the release: other records of this size hold zeros or rubbish
     struct.pack_into('<I', b, 0x51C, 0x11); rename(b, 0x528, 0x52C, 0x14, 'itm_labbeaker_igc'); w = struct.unpack('<%dI' % (len(b) // 4), b); assert old not in w and om not in w; return bytes(b)
+
+
+def convex(x):
+    """X360 collision record of type 20 (convex body) -> PC.  Header, name, 'GMI', 16 B, counts [faces?, points, ?, edges]; 6 floats; points x 3 floats; edges x (4 floats, 3 x u16, 2 B of rubbish on both sides, 0 here); 32 B.
+    Proved on the pair itm_labbeaker000: both discs have it (parts() asserts it, the rubbish left out)."""
+    n = (x.index(b'\0', 0x44) + 4) & ~3; assert x[:4] == b'APKF' and x[n:n + 8] in (b'\0GMI' + bytes(4), bytes(4) + b'\0GMI'), x[:n + 8]
+    d = len(x) - 16 - struct.unpack_from('>I', x, 0x40)[0]
+    f, p, q, k = struct.unpack_from('>4I', x, d); a = d + 16 + 24 + 12 * p; end = a + 24 * k; assert end + 32 == len(x), (hex(d), f, p, q, k, hex(end), len(x))
+    b = bytearray(swap32(x)); b[:8] = x[:8]; b[8:12] = bytes(4); b[0x44:n] = x[0x44:n]
+    for o in range(a, end, 24):
+        t = struct.unpack_from('>3H', x, o + 16); assert max(t[:2]) < p and t[2] < k, t; struct.pack_into('<4H', b, o + 16, *t, 0)
+    return bytes(b)
 
 
 def pc_entity(pack, uid): d = load(US % pack)[1]; return d[4, uid]
@@ -97,7 +111,9 @@ def parts(X, xr, log=print):
     res += palette_tex(X, 'itm_hardhat')
     t = pc_entity('STORY_LIZARD_1_PACK1', sh('ch_pedlizhead')); tank = next(d for f in glob.glob(B + 'sm3-t11/us/full/packs/*2c5f544e.PCPACK') for d in [load(f)[1][4, sh('ma4i02_large_tank_')]])
     rec = {(4, sh('ch_foreman')): person(xr[4, sh('ch_foreman')], t, sh('ch_foreman'), 'ch_foreman000'), (4, sh('ch_worker')): person(xr[4, sh('ch_worker')], t, sh('ch_worker'), 'ch_worker000'),
-           (4, sh('itm_labbeaker_igc')): beaker(xr[4, sh('itm_labbeaker_igc')], tank), (67, sh('itm_hardhat')): palette_rec('itm_hardhat')}
+           (4, sh('itm_labbeaker_igc')): beaker(xr[4, sh('itm_labbeaker_igc')], tank), (67, sh('itm_hardhat')): palette_rec('itm_hardhat'), (20, sh('itm_labbeaker_igc000')): convex(xr[20, sh('itm_labbeaker_igc000')])}
+    p, q = convex(xr[20, sh('itm_labbeaker000')]), load(B + 'sm3-exp/con2/ru/LOCATION_CONNORS_4.PCPACK')[1][20, sh('itm_labbeaker000')]
+    assert len(p) == len(q) and all(p[o:o + 4] == q[o:o + 4] or 0x470 <= o < 0x1370 and (o - 0x470) % 24 == 20 and p[o:o + 2] == q[o:o + 2] for o in range(0, len(p), 4))
     return res, rec
 
 
