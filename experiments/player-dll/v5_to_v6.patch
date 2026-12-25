@@ -1,0 +1,298 @@
+diff -ruN work/base_v5/experiments/fps-fix/tools/device.h base/experiments/fps-fix/tools/device.h
+--- work/base_v5/experiments/fps-fix/tools/device.h	2026-12-26 01:44:57.090639592 +0300
++++ base/experiments/fps-fix/tools/device.h	2026-12-26 02:09:02.509901947 +0300
+@@ -27,10 +27,13 @@
+ };
+ static Table g_table[4];
+ static int g_tables;
+-static void *g_d3d[4], *g_dev; // of the game: other people make devices as well, theirs are none of our business
++static void *g_dev; // of the game: other people make devices as well (an overlay for a moment, to read the table), theirs are none of our business
++// How the game's own is known: it lets CreateDevice write to a variable of its own (0x10FFA24, call at 0x8C470D), so inside of game.exe. The variable
++// of an overlay lies on its stack or in its DLL. Set by sm3fix.cpp from the header of the exe
++static uintptr_t g_exe_lo, g_exe_hi;
+ static create_t g_create;
+ static bool g_frames; // some part wants frame()
+-static int g_resets, g_d3ds;
++static int g_resets;
+ static uint32_t g_told, g_asked; // Hz at the last look; when it was asked last
+ 
+ static void line(const char *text) { mod::g_now = 0, mod::g_line ? mod::g_line("screen", text, 0) : (void)0; }
+@@ -47,13 +50,15 @@
+             return &g_table[i];
+     return 0;
+ }
+-static void look(void *dev, const uint32_t *pp) // what the picture goes to now. pp: D3DPRESENT_PARAMETERS
++static void look(void *dev, const uint32_t *pp) // what the picture goes to now. pp: D3DPRESENT_PARAMETERS, 0 = not seen
+ {
+     uint32_t m[4] = {0, 0, 0, 0};
+     if (((mode_t)(*(void ***)dev)[M_MODE])(dev, 0, m) < 0)
+         m[2] = 0;
+     interp::monitor(m[2]), g_told = m[2];
+     char t[160];
++    if (!pp)
++        return wsprintfA(t, "the device of the game, made by somebody in between, monitor %u Hz", m[2]), line(t);
+     wsprintfA(t, "%ux%u, %s, monitor %u Hz, vsync %s", pp[0], pp[1], pp[8] ? "window" : "full screen", m[2], pp[13] == 0x80000000u ? "off" : pp[13] <= 1 ? "on" : "on, every second beat or slower");
+     line(t);
+ }
+@@ -109,8 +114,16 @@
+ }
+ static void check() // now and then, from the thread of the game
+ {
+-    if (!g_dev || *(void *volatile *)0x10FFA24 != g_dev) // still the device of the game
++    void *const dev = *(void *volatile *)0x10FFA24;
++    if (!dev) // none now
+         return;
++    if (dev != g_dev) // what the game draws with is not what we have seen: a program in between has given it its own
++    {
++        if (!mod::there((uintptr_t)dev, 4) || !mod::there((uintptr_t)*(void ***)dev, 43 * 4))
++            return;
++        mod::lost();
++        g_dev = dev, hold(dev), look(dev, 0);
++    }
+     hold(g_dev);
+     const uint32_t now = fr::clock_us();
+     if (now - g_asked < 1000000)
+@@ -126,10 +139,7 @@
+ }
+ static HR WINAPI my_CreateDevice(void *d3d, UINT ad, int type, HWND focus, DWORD flags, uint32_t *pp, void **out)
+ {
+-    bool ours = false; // whoever asks for Direct3D through us may be the game: several are remembered
+-    for (int i = 0; i < 4; ++i)
+-        ours = ours || g_d3d[i] == d3d;
+-    if (!ours)
++    if ((uintptr_t)out < g_exe_lo || (uintptr_t)out >= g_exe_hi) // not for the game
+         return g_create(d3d, ad, type, focus, flags, pp, out);
+     if (g_dev)
+         mod::lost(), g_dev = 0; // a new one: what belongs to the old one goes
+@@ -146,23 +156,16 @@
+     hold(g_dev), look(g_dev, pp);
+     return hr;
+ }
+-static void on_d3d9(void *d3d) // what Direct3DCreate9 has given to the game
++static void on_d3d9(void *d3d) // what Direct3DCreate9 has given to the game, or to somebody else: the table is the same
+ {
+     void **vt = d3d ? *(void ***)d3d : 0;
+     if (!vt || !mod::there((uintptr_t)vt, 68))
+         return;
+-    if (vt[M_CREATE] != (void *)&my_CreateDevice)
+-    {
+-        if (g_create && g_create != (create_t)vt[M_CREATE])
+-            return; // another kind, or an overlay has come after us
+-        g_create = (create_t)vt[M_CREATE];
+-        if (!hang(&vt[M_CREATE], (void *)&my_CreateDevice))
+-            return line("CreateDevice could not be hooked: no news of the screen, parts that draw stay without Reset");
+-    }
+-    for (void *p : g_d3d)
+-        if (p == d3d)
+-            return;
+-    g_d3d[g_d3ds++ & 3] = d3d;
++    if (vt[M_CREATE] == (void *)&my_CreateDevice || (g_create && g_create != (create_t)vt[M_CREATE]))
++        return; // done, or another kind, or an overlay has come after us
++    g_create = (create_t)vt[M_CREATE];
++    if (!hang(&vt[M_CREATE], (void *)&my_CreateDevice))
++        line("CreateDevice could not be hooked: no news of the screen before the first step");
+ }
+ 
+ } // namespace device
+diff -ruN work/base_v5/experiments/fps-fix/tools/sm3fix.cpp base/experiments/fps-fix/tools/sm3fix.cpp
+--- work/base_v5/experiments/fps-fix/tools/sm3fix.cpp	2026-12-26 01:44:57.090639592 +0300
++++ base/experiments/fps-fix/tools/sm3fix.cpp	2026-12-26 02:09:02.509901947 +0300
+@@ -97,6 +97,7 @@
+         return logf("exe: no header, nothing in the game is changed"), false;
+     const uint8_t *pe = b + *(const uint32_t *)(b + 0x3C);
+     const uint32_t made = *(const uint32_t *)(pe + 8), size = *(const uint32_t *)(pe + 0x50);
++    device::g_exe_lo = (uintptr_t)b, device::g_exe_hi = (uintptr_t)b + size;
+     const bool ru = b == (const uint8_t *)0x400000 && made == 0x46D2EBDD && size == 0xDF8000;
+     logf(ru ? "exe: the Russian one of 27.08.2007" : made == 0x460E863B ? "exe: the American one of 31.03.2007. The fixes are made for the Russian exe only, they stay off (%08X, %X)" : "exe: not known, the fixes stay off (%08X, %X)", made, size);
+     return ru;
+@@ -223,6 +224,6 @@
+     copy(g_logpath, MAX_PATH, dir), copy(g_logpath + n, 16, L"sm3fix.log");
+     copy(g_inipath, MAX_PATH, dir), copy(g_inipath + n, 16, L"sm3fix.ini");
+     g_log = CreateFileW(g_logpath, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+-    logf("sm3fix 5 loaded");
++    logf("sm3fix 6 loaded");
+     return TRUE;
+ }
+diff -ruN work/base_v5/experiments/fps-fix/tools/test/dll_test.cpp base/experiments/fps-fix/tools/test/dll_test.cpp
+--- work/base_v5/experiments/fps-fix/tools/test/dll_test.cpp	2026-12-26 01:44:57.082639536 +0300
++++ base/experiments/fps-fix/tools/test/dll_test.cpp	2026-12-26 02:09:02.529902403 +0300
+@@ -127,7 +127,7 @@
+     w32(0x400000, sp[0] > 2 ? 0 : 0x5A4D), w32(0x40003C, 0x100), w32(0x400108, 0x46D2EBDD), w32(0x400150, 0xDF8000);
+     g_tdev_vt[8] = g_td3d_vt[8] = (void *)&t_mode, g_tdev_vt[16] = (void *)&t_reset, g_td3d_vt[16] = (void *)&t_create;
+     load(av[1]);
+-    check(g_opened == 1 && has(g_log_text, "sm3fix 5 loaded"), "the log is written in a folder with foreign letters");
++    check(g_opened == 1 && has(g_log_text, "sm3fix 6 loaded"), "the log is written in a folder with foreign letters");
+     if (!exported("Direct3DCreate9Ex") || !exported("Direct3DCreate9"))
+         say("no exports\n"), sys(1, 1);
+     int32_t off = 1;
+@@ -135,7 +135,8 @@
+     check(call2(exported("D3DPERF_BeginEvent"), 1, 2, &off) == 0 && !off, "a function that the real one does not have");
+     check(((void *(W *)(uint32_t))exported("Direct3DCreate9"))(32) == (void *)g_td3d && g_sdk == 32 && g_td3d_vt[16] != (void *)&t_create, "and the game after it");
+     uint32_t pp[14] = {2560, 1440, 21, 1, 0, 0, 1, 0, 0, 1, 75, 0, 0, 1};
+-    void *dev = 0;
++    void *&dev = *(void **)0x400800; // the game has a variable of its own for it
++    dev = 0;
+     typedef long(W * make_t)(void *, uint32_t, int, void *, uint32_t, uint32_t *, void **);
+     check(((make_t)g_td3d_vt[16])(g_td3d, 0, 1, 0, 0, pp, &dev) == 0 && dev == g_tdev && g_tdev_vt[16] != (void *)&t_reset && !g_tdev_vt[17], "the device: Reset goes through us, Present is left alone");
+     check(((long(W *)(void *, uint32_t *))g_tdev_vt[16])(g_tdev, pp) == 0 && g_reset_n == 1 && has(g_log_text, "screen: 2560x1440, full screen, monitor 144 Hz, vsync on"), "and Reset works");
+diff -ruN work/base_v5/experiments/fps-fix/tools/test/fix_test.cpp base/experiments/fps-fix/tools/test/fix_test.cpp
+--- work/base_v5/experiments/fps-fix/tools/test/fix_test.cpp	2026-12-26 01:44:57.082639536 +0300
++++ base/experiments/fps-fix/tools/test/fix_test.cpp	2026-12-26 02:29:13.795128872 +0300
+@@ -269,12 +269,16 @@
+     static const mod::Module *const L[] = {&M};
+     g_vt_dev[8] = g_vt_d3d[8] = (void *)&d_mode, g_vt_dev[16] = (void *)&d_reset, g_vt_dev[17] = (void *)&d_present, g_vt_d3d[16] = (void *)&d_create, g_vt_dev[41] = (void *)&d_begin, g_vt_dev[42] = (void *)&d_end;
+     g_map[g_maps++] = Map{(uintptr_t)g_vt_dev & ~0xFFFu, ((uintptr_t)g_vt_dev + sizeof(g_vt_dev) + 0xFFF) & ~0xFFFu, true}, g_map[g_maps++] = Map{(uintptr_t)g_vt_d3d & ~0xFFFu, ((uintptr_t)g_vt_d3d + sizeof(g_vt_d3d) + 0xFFF) & ~0xFFFu, true};
++    g_map[g_maps++] = Map{(uintptr_t)g_devs & ~0xFFFu, ((uintptr_t)g_devs + sizeof(g_devs) + 0xFFF) & ~0xFFFu, true}; // check() asks before it reads a device
+     mod::start(L, 1, false), device::g_frames = true, g_said[0] = 0;
+     uint32_t pp[14] = {1920, 1080, 21, 1, 0, 0, 1, 0, 0, 1, 75, 0, 0, 1};
+-    void *out;
++    static const uintptr_t GAMES = 0x10FFA24; // the variable of the game
++    const uint32_t was_dev = g32(GAMES);
++    void *foreign = 0;
++    device::g_exe_lo = 0x400000, device::g_exe_hi = 0x400000 + 0xDF8000;
+     device::on_d3d9(g_d3ds[0]), device::on_d3d9(g_d3ds[0]);
+     check(g_vt_d3d[16] == (void *)&device::my_CreateDevice && device::g_create == (device::create_t)&d_create, "CreateDevice goes through us, once");
+-    const auto create = [&](int who, int dev) { g_give = dev; return ((device::create_t)g_vt_d3d[16])(g_d3ds[who], 0, 1, 0, 0, pp, &out); };
++    const auto create = [&](int who, int dev) { g_give = dev; return ((device::create_t)g_vt_d3d[16])(g_d3ds[who], 0, 1, 0, 0, pp, who ? &foreign : (void **)GAMES); }; // who 0: the game
+     const auto present = [&](int dev) { return ((device::present_t)g_vt_dev[17])(g_devs[dev], 0, 0, 0, 0); };
+     const auto reset = [&](int dev) { return ((device::reset_t)g_vt_dev[16])(g_devs[dev], pp); };
+     create(1, 1), check(!device::g_dev && g_calls[0] == 1 && g_vt_dev[16] == (void *)&d_reset, "a device of somebody else is left alone");
+@@ -292,13 +296,25 @@
+         const int seen = g_frames_seen;
+         device::on_d3d9(g_d3ds[1]), create(0, 0), present(0);
+         check(device::g_dev == g_devs[0] && g_frames_seen == seen + 1 && g_lost_seen == 3, "the device of the game is known all the same");
+-        const uint32_t keep = g32(0x10FFA24); // another rate without a Reset
+-        w32(0x10FFA24, (uint32_t)(uintptr_t)g_devs[0]), g_us += 2e6, g_mode_hz = 60, device::check(), w32(0x10FFA24, keep);
++        g_us += 2e6, g_mode_hz = 60, device::check(); // another rate without a Reset
+         check(interp::g_hz == 60 && has(g_said, "60 Hz now"), "the monitor has another rate now");
+         g_mode_hz = 75;
+     }
++    { // review of v5: it does so when the game has its device, and makes one for a moment
++        const int fr0 = g_frames_seen, lo0 = g_lost_seen;
++        device::on_d3d9(g_d3ds[1]), create(1, 1);
++        g_us += 2e6, device::check(), present(0), present(1);
++        check(device::g_dev == g_devs[0] && g_frames_seen == fr0 + 1 && g_lost_seen == lo0, "a device for a moment: the game keeps its own");
++        reset(1), check(g_lost_seen == lo0, "its Reset is not ours");
++        reset(0), check(g_lost_seen == lo0 + 1, "lost() before the Reset of the game");
++        // a program in between makes the device itself and gives its own to the game: known from the first step on
++        g_said[0] = 0, create(1, 1), w32(GAMES, (uint32_t)(uintptr_t)g_devs[1]), device::check(), present(1);
++        check(device::g_dev == g_devs[1] && has(g_said, "made by somebody in between"), "what the game draws with is its device");
++        w32(GAMES, 0), device::check(), check(device::g_dev == g_devs[1], "none at the moment");
++        create(0, 0), g_lost_seen = 3;
++    }
+     create(0, 1), check(g_lost_seen == 4 && device::g_dev == g_devs[1], "a second device: the things of the first go before");
+-    mod::stop(), device::g_dev = 0, interp::g_hz = 0;
++    mod::stop(), device::g_dev = 0, interp::g_hz = 0, w32(GAMES, was_dev);
+ }
+ static void test_parts()
+ {
+diff -ruN work/base_v5/experiments/fps-fix/tools/test/mon_test.cpp base/experiments/fps-fix/tools/test/mon_test.cpp
+--- work/base_v5/experiments/fps-fix/tools/test/mon_test.cpp	2026-12-26 01:44:57.086639564 +0300
++++ base/experiments/fps-fix/tools/test/mon_test.cpp	2026-12-26 02:09:02.541902676 +0300
+@@ -108,6 +108,36 @@
+     for (double hz : RATES) // variable refresh alone
+         check(paced(hz, 0, (uint32_t)(hz + .5), true, 4000, 1500).uneven < 2, "variable refresh");
+ }
++// Review of v5: for some seconds not the monitor sets the pace but the video card, evenly and faster; then the monitor again
++static void back_tests()
++{
++    static const struct { double step, draw; } C[] = {{9500, 4400}, {4000, 1500}};
++    static const double PACE[] = {90, 100, 125, 200, 300, 0}, LEN[] = {1, 2, 3, 10}, JIT[] = {200, 1000, 2000}, HZ[] = {59.94, 75, 143.98};
++    jump_to(0x8C9980, (uintptr_t)&pacer);
++    for (const auto &c : C)
++        for (double hz : HZ)
++            for (double pace : PACE)
++                for (double len : LEN)
++                    for (double jit : JIT)
++                    {
++                        if ((pace && pace < hz * 1.1) || (c.step > 5000 && hz > 100) || (jit > 200 && hz > 100))
++                            continue;
++                        interp::stop(), interp::g_hz = (uint32_t)(hz + .5), interp::start(2, 0), interp::g_host = interp::Host{0, 0, &fix::sent};
++                        memset(&g_p2, 0, sizeof(g_p2)), g_p2.way = 1e6 / hz, g_p2.last = g_us;
++                        screen(hz, 3), w32(0x10FF8EC, 1), g_jit = 200;
++                        g_base_step = c.step, g_base_draw = c.draw, g_wobble = 1000, g_mode = 0, g_quiet_cam = true, g_true[T_HERO][12] = -2314;
++                        run_us(12e6), g_jit = jit, g_p2.way = pace ? 1e6 / pace : 0;
++                        run_us(len * 1e6), g_jit = 200, g_p2.way = 1e6 / hz, run_us(10e6);
++                        g_p2.pics = 0, g_p2.over = 0, g_p2.judge = true;
++                        const double t0 = g_us, w0 = g_world_s;
++                        run_us(20e6);
++                        const double s = (g_us - t0) * 1e-6, bad = g_p2.over * 100 / g_p2.pics, fps = g_p2.pics / s, speed = (g_world_s - w0) / s;
++                        const bool ok = bad < 1 && fps > hz * 0.99 && fps < hz * 1.01 && speed > 0.995 && speed < 1.005 && interp::g.mon.on;
++                        if (!ok)
++                            say("%d Hz, %d+%d us, pace of %d for %d s, late up to %d us; after it: %d fps, speed %d%%, uneven %d%%, by the monitor %d\n", (int)(hz + .5), (int)c.step, (int)c.draw, (int)pace, (int)len, (int)jit, (int)(fps + .5), (int)(speed * 100 + .5), (int)(bad + .5), interp::g.mon.on);
++                        check(ok, "the monitor sets the pace again");
++                    }
++}
+ // the life of a player with fps=0: another window, Reset, loading, pause, a film, long pictures, a slow machine, a scene, a hidden window, the clock
+ static bool g_short;
+ static void life(bool second)
+@@ -166,6 +196,11 @@
+         pace_tests();
+         say("%d checks, %d failed\n", g_checks, g_failed), sys(1, g_failed ? 1 : 0);
+     }
++    if (sp[0] > 3 && av[3][0] == 'r')
++    {
++        back_tests();
++        say("%d checks, %d failed\n", g_checks, g_failed), sys(1, g_failed ? 1 : 0);
++    }
+     static const double HZ[] = {24, 30, 50, 59.94, 60, 75, 100, 120, 143.98, 165, 240};
+     static const struct { double step, draw; } C[] = {{4000, 1500}, {9500, 4400}, {14000, 6000}};
+     for (const auto &c : C)
+diff -ruN work/base_v5/experiments/fps-fix/tools/test/run_fix_tests.sh base/experiments/fps-fix/tools/test/run_fix_tests.sh
+--- work/base_v5/experiments/fps-fix/tools/test/run_fix_tests.sh	2026-12-26 01:44:57.086639564 +0300
++++ base/experiments/fps-fix/tools/test/run_fix_tests.sh	2026-12-26 02:09:02.565903224 +0300
+@@ -1,10 +1,10 @@
+ #!/bin/bash
+ # Generated by Claude (Opus 5.6), 25.12.2026.
+-# Offline checks of sm3fix.h (fps=60 and 30) next to the mapped game.exe. Usage: run_fix_tests.sh <scratch dir> [screen | r1 | r2 | mon [pace] | dll]
++# Offline checks of sm3fix.h (fps=60 and 30) next to the mapped game.exe. Usage: run_fix_tests.sh <scratch dir> [screen | r1 | r2 | mon [pace | return] | dll]
+ # No second argument: everything but these five. They do not depend on each other. dll: the built d3d9.dll itself, DLL=file or built here
+ set -e
+ HERE=$(cd "$(dirname "$0")" && pwd); S=$1; P=$HERE/../../../t13-pilot/tools/pilot
+-[ -n "$S" ] || { echo "usage: $0 <scratch dir> [screen | r1 | r2 | mon [pace] | dll]"; exit 1; }
++[ -n "$S" ] || { echo "usage: $0 <scratch dir> [screen | r1 | r2 | mon [pace | return] | dll]"; exit 1; }
+ EXE=${GAME_EXE:-$HOME/.cache/claude-tools/sm3-vm/installed/game.exe}
+ mkdir -p "$S/fix_world"
+ build() {
+diff -ruN work/base_v5/experiments/t13-pilot/tools/pilot/interp.h base/experiments/t13-pilot/tools/pilot/interp.h
+--- work/base_v5/experiments/t13-pilot/tools/pilot/interp.h	2026-12-26 01:44:57.014639059 +0300
++++ base/experiments/t13-pilot/tools/pilot/interp.h	2026-12-26 02:09:02.525902312 +0300
+@@ -96,6 +96,7 @@
+     bool blind;           // it could not be found out, nobody knows it: go on without
+     uint32_t probe_at, probe_ways, probe_rest, probe_beat; // since when; g.mon.ways then; how long not to ask again; what it was before
+     int idle;             // so many pictures in a row only we have waited, not Present
++    uint32_t own;         // us * 256: a faster beat than the system tells, measured while its beat was not to be seen. 0 = none. Only until that beat is back
+     bool away;            // synchronisation is asked for, but Present does not wait for this monitor (driver, limiter): every picture shows its moment
+     uint32_t missed;      // beats without a new picture, foreseen
+     uint32_t late;        // and those that were not
+@@ -552,7 +553,8 @@
+ }
+ // ---- the monitor as the clock
+ static const uint32_t BEAT_MIN = 2000 * 256, BEAT_MAX = 60000 * 256;
+-static uint32_t hz_beat() { return g_hz >= 20 && g_hz <= 500 ? 256000000u / g_hz : 0; }
++static uint32_t told_beat() { return g_hz >= 20 && g_hz <= 500 ? 256000000u / g_hz : 0; }
++static uint32_t hz_beat() { return g.mon.own ? g.mon.own : told_beat(); }
+ static bool like(uint32_t a, uint32_t b) { return a > b - b / 32 && a < b + b / 32; } // 3 %
+ static bool ways_like_hz(int most_other) // do the pictures that have waited come at the beat the system tells?
+ {
+@@ -630,7 +632,7 @@
+     if (b)
+         m.beat = m.fast = b;
+     if (b && hz_beat() && b < hz_beat() - hz_beat() / 16) // a faster monitor than the system says
+-        g_hz = (256000000u + b / 2) / b;
++        m.own = b;
+     m.away = m.blind = m.known = false, m.learn = true, m.idle = 0;
+     return true;
+ }
+@@ -689,6 +691,11 @@
+     const uint32_t b = other < 12 ? 0 : ways_even();
+     if (!b)
+         return;
++    if (m.own && b > m.own + m.own / 16) // that was not the monitor, only the video card for a while: believe the system again, or what comes now
++    {
++        m.own = b < told_beat() - told_beat() / 16 ? b : 0;
++        m.beat = m.fast = hz_beat(), m.known = false, m.learn = true;
++    }
+     if (b < hz_beat() - hz_beat() / 16) // the video card was waited for, not the monitor
+         return;
+     if (b > m.beat - m.beat / 16 && b < m.beat + m.beat / 16)
