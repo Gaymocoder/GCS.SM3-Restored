@@ -5,15 +5,16 @@ import sys,os,ctypes,subprocess,tempfile
 import numpy as np
 H=os.path.dirname(os.path.abspath(__file__))
 from release import O,T,key
-d=tempfile.mkdtemp(dir=os.environ.get('TMPDIR')); open(d+'/t.cpp','w').write('#include "light_tune.h"\nextern "C" void tune(float*o,float*e,int p,float h,float g,float*q){light::outdoors(o,light::POWER[p],h,g,q);light::fog(e,light::POWER[p],h,g);}')
+d=tempfile.mkdtemp(dir=os.environ.get('TMPDIR')); open(d+'/t.cpp','w').write('#include "light_tune.h"\nextern "C" void tune(float*o,float*e,int p,float h,float g,float*q,float*s){light::outdoors(o,light::POWER[p],h,g,q,s);light::fog(e,light::POWER[p],h,g);}')
 subprocess.check_call(['clang++','-shared','-fPIC','-O1','-I',H,'-o',d+'/t.so',d+'/t.cpp']); L=ctypes.CDLL(d+'/t.so')
+SUIT=np.zeros(6,np.float32) # what the last call has said for the suit: factor - 1 of the sun and of the fill
 def light(p,h,grey=0.):
     o=np.zeros(0x38,np.float32); e=np.zeros(0xB4,np.float32); q=np.zeros(8,np.float32)
     o[0x10:0x13]=key(O['sun_color'][1],h)[:3]*key(O['sun_intensity'][1],h)[0]
     s=key(O['sun_path'][1],h); o[0x14:0x17]=s/np.linalg.norm(s)
     o[0x20:0x23]=key(O['ambient'][1],h)[:3]; o[0x24:0x27]=key(O['sky'][1],h)[:3]; o[0x28:0x2B]=key(O['horizon'][1],h)[:3]; o[0x2C:0x2F]=key(O['night'][1],h)[:3]; o[0x32]=.3
     f=key(T['fog_color'],h)[:3]; e[0x98:0x9B]=f; e[0x9C:0x9F]=f; e[0xAE]=key(T['t_AE'],h)[0]; e[0xAF]=key(T['t_AF<=1'],h)[0]; e[0xA0]=100; e[0xA1]=2000; e[0xA2]=key(T['fog_max<=1'],h)[0]; e[0xA3]=1; e[0x9F]=key(T['fog_9F'],h)[0]  # as the game's own code gives it, emu_check.py
-    P=lambda a:a.ctypes.data_as(ctypes.POINTER(ctypes.c_float)); L.tune(P(o),P(e),p,ctypes.c_float(h),ctypes.c_float(grey),P(q)); return o,e,q
+    P=lambda a:a.ctypes.data_as(ctypes.POINTER(ctypes.c_float)); L.tune(P(o),P(e),p,ctypes.c_float(h),ctypes.c_float(grey),P(q),P(SUIT)); return o,e,q
 def wall(o,e,q,albedo,ns,vis=1.,ao=.8,dist=60.,glass=0.,exp=-2.,lamps=0.):
     # vis: share of the sun disc seen; ns: N.S; ao: sky seen by the wall; a wall is upright, so the sky counts by half
     a=np.array(albedo,float); a=a*(1-glass)+glass*.55*(q[4:7]*.9+q[0:3]*.2)*1.5

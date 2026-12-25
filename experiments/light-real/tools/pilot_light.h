@@ -22,7 +22,7 @@ static void light_start() // with strength 0 every hook passes through and the e
             return (void)(g_light_why = w.what), logf("pilot: MISMATCH at 0x%X (%s): \"light\" is off", (unsigned)w.va, w.what);
     for (int i = 0; i < light::N_SUITS; ++i)
         if (!light::suit_code(i))
-            return (void)(g_light_why = "shader of the suit"), logf("pilot: MISMATCH in the shader 0x%X: \"light\" is off", (unsigned)light::SUITS[i].code);
+            return (void)(g_light_why = "shader of suit or sky"), logf("pilot: MISMATCH in the shader 0x%X: \"light\" is off", (unsigned)light::SUITS[i].code);
     for (int i = 0; i < light::N_SUITS; ++i)
         if (!fr::same(light::make_site(i), light::MAKE_WAS, 6))
             return (void)(g_light_why = "the call that makes a shader"), logf("pilot: MISMATCH at 0x%X: \"light\" is off", (unsigned)light::make_site(i));
@@ -39,7 +39,7 @@ static void light_start() // with strength 0 every hook passes through and the e
     light::g_grey_most = 0;
     g_light_ok = put == 3;
     g_light_why = g_light_ok ? "" : "a call has been changed by somebody else";
-    logf("pilot: light: %d of 3 calls, 3 shaders of the suit, %s", put, g_light_ok ? "ready" : g_light_why);
+    logf("pilot: light: %d of 3 calls, %d shaders of suit and sky, %s", put, light::N_SUITS, g_light_ok ? "ready" : g_light_why);
 }
 static void light_look() // the module for players finds rooms itself: the same code runs here, "place" is to compare
 {
@@ -78,7 +78,7 @@ static void light_command(const Args &a)
     s.s(" room=").i(light::g_room).s(" place=").s(!g_pl.known ? "unknown" : g_pl.room ? "room" : "city").s(" out=").f(light::g_out);
     s.s(" lit=").u(light::g_lit).s(" fogged=").u(light::g_fogged).s(" glows=").u(light::g_glows).s(" greys=").u(light::g_greys).s(" pictures=").u(light::g_pictures);
     s.s(" gpu_us=").i(light::g_cost_n ? (int)(light::g_cost_us / light::g_cost_n) : light::g_last_cost ? (int)light::g_last_cost : -1).s(" show=").f(light::g_show).s(" autoexp=").i(*(volatile uint8_t *)0xDE30E8);
-    s.s(" suits=").i(light::g_suits);
+    s.s(" suits=").i(light::g_suits).s(" sky=").i(light::g_skies).s(" gold=").f(light::g_sky.mix).s(" suit_sun=").f(light::g_suit[0]).s(",").f(light::g_suit[1]).s(",").f(light::g_suit[2]);
     if (light::g_error)
         s.s(" ERROR ").s(light::g_error);
     result(id, "light", "done", s.b);

@@ -41,7 +41,8 @@ def fnv(b):
     for x in b: h=((h^x)*0x01000193)&0xffffffff
     return h
 # The rim of the release is lit by street lamps only (its light is the sum of c12..c15), so in the sun there is none. Ours takes the sun, with its
-# shadow, and the sky. c200 = sky, sun, extra highlight, 0; c201 = colour, power. The game never writes these two; the module does, 0 = as it was.
+# shadow, and the sky. c200 = sky, sun, extra highlight, 0; c201 = how much colour of the cloth, the rest to 1, -, power; c203, c204 = the light of the city on
+# the suit, sun and fill, as factor - 1; c201.z = how much deeper the relief of the cloth is. The game never writes these; the module does, 0 = as it was. r27 = the cloth.
 # r20 = normal, r4.w or r5.w = 1-|N.V|, r13 = colour of the sun where the horizon map lets it through, r7.w = shadow, r9 = highlights,
 # r5 = the lit surface before the fog, r6.y = "how much light" of the special effects.
 def rim(nv,N,sundir,sky,spec):
@@ -54,16 +55,41 @@ mul r23.xyz, r23, r24.x
 mul r23.xyz, r23, c200.y
 mov r25.xyz, %s
 mul r25.xyz, r25, c200.x
+mad r25.xyz, r25, c204, r25
 add r23.xyz, r23, r25
-mul r23.xyz, r23, c201
 mul r23.xyz, r23, r25.w
 mad r23.xyz, %s, c200.z, r23
+max r24.x, r27.x, r27.y
+max r24.x, r24.x, r27.z
+max r24.x, r24.x, c200.w
+rcp r24.x, r24.x
+mul r27.xyz, r27, r24.x
+mad r27.xyz, r27, c201.x, c201.y
+mul r23.xyz, r23, r27
 add r5.xyz, r5, r23'''%(nv,N,sundir,sky,spec)
-SH=[('mul r13.xyz, r0.w, c41','mul r23.xyz, r13, r7.w'),('mad r5.xyz, r1, r5, r9',rim('r4.w','r20','c42','c39','r9'))]
+def light(sun,fill,n): return 'mul r27.xyz, %s, %s\nmad %s.xyz, r27, c204, %s'%(n,fill,sun,sun)
+SH=[('mul r13.xyz, r0.w, c41','mad r13.xyz, r13, c203, r13\nmul r23.xyz, r13, r7.w'),('mul r2.xyz, r0.w, c41','mad r2.xyz, r2, c203, r2'),('mad r5.xyz, c39, r6.w, r5',light('r5','c39','r6.w')),('add sat r5.xyz, r5, c23','mov r27.xyz, r5'),('mad r5.xyz, r1, r5, r9',rim('r4.w','r20','c42','c39','r9'))]
+RELIEF='mad r2.xy, r2, c201.z, r2'
 SUIT=[ # shader, the push that creates it, after which line to insert what. The third has no shadows, its highlights are in r5 before the sum
-  dict(va=0xaa1ce0,push=0x4f9f49,I=SH), dict(va=0xaa33e8,push=0x4f9f7a,I=SH),
-  dict(va=0xaa5808,push=0x4f9f18,I=[('mul r13.xyz, r0.z, c40','mov r23.xyz, r13'),('mul r5.xyz, r3.y, r5','mov r26.xyz, r5'),('mad r5.xyz, r1, r2, r5',rim('r5.w','r17','c41','c38','r26'))]),
+  dict(va=0xaa1ce0,push=0x4f9f49,I=[('mad r2.xy, c48.x, r0.wyzw, c48.y',RELIEF)]+SH), dict(va=0xaa33e8,push=0x4f9f7a,I=[('mad r2.xy, c49.x, r0.wyzw, c49.y',RELIEF)]+SH),
+  dict(va=0xaa5808,push=0x4f9f18,I=[('mad r3.xy, c47.x, r2.wyzw, c47.y','mad r3.xy, r3, c201.z, r3'),('mul r13.xyz, r0.z, c40','mad r13.xyz, r13, c203, r13\nmov r23.xyz, r13'),('mul r6.xyz, r0.w, c40','mad r6.xyz, r6, c203, r6'),('mad r19.xyz, c38, r1.w, r2',light('r19','c38','r1.w')),('add sat r2.xyz, r2, c23','mov r27.xyz, r2'),('mul r5.xyz, r3.y, r5','mov r26.xyz, r5'),('mad r5.xyz, r1, r2, r5',rim('r5.w','r17','c41','c38','r26'))]),
 ]
+# The sky. At sunset the release has a violet dome and violet clouds over a gold city: in the shots of 2006 the whole sky is gold, bright at the horizon, and it
+# is what the light seems to come from. c205.x = how far to ours; c207 + c206 (1-height)^3 = our dome, as light before the exposure; clouds: c208 = weights of
+# their own brightness, c209 = the colour. All 0 = as it was. 1-height is in r0.w for one line, so it is kept in r4.x.
+def dome(r): return [('mad r0.w, v0.y, -r0.w, %s.x'%r[0],'mov_sat r4.x, r0.w'),('lrp r0.xyz, r1.w, c0, %s'%r[1],'''mul r4.y, r4.x, r4.x
+mul r4.x, r4.x, r4.y
+mul r5.xyz, r4.x, c206
+add r5.xyz, r5, c207
+add r5.xyz, r5, -r0
+mad r0.xyz, r5, c205.x, r0''')]
+SKY=[dict(va=0xa9afa8,push=0x501408,I=dome(('c17','r2'))),dict(va=0xa9b720,push=0x50146a,I=dome(('c8','r1'))),
+  dict(va=0xb0e470,push=0x48f1b8,I=[('mad oC0.xyz, r0, v1.w, c0','''mad r1.xyz, r0, v1.w, c0
+dp3 r2.x, r1, c208
+mul r2.xyz, r2.x, c209
+add r2.xyz, r2, -r1
+mad r1.xyz, r2, c205.x, r1
+mov oC0.xyz, r1''',True)])]   # True: ours instead of the line, oC0 is written once
 # Direct3D 9: pixel i of a target is drawn with uv = i / size, which is the corner of a texel, not its middle, and the vertex shader and the rectangle of
 # the game add nothing. So each pass begins with half a pixel of ITS OWN target, c3.xy (c1.xy in GLOW3).
 COPY='''dcl_uv v0.xy
@@ -148,14 +174,16 @@ lrp r0.xyz, r1.y, r2, r0
 mov oC0, r0'''
 def make():
     sh=[]
-    for s in SUIT:
+    for s in SUIT+SKY:
         L,n=lines(s['va']); o=D.v2f(s['va']); assert D.d[D.v2f(s['push']):D.v2f(s['push'])+5]==b'\x68'+struct.pack('<I',s['va']),hex(s['push'])
         I=[]
         text=[t for _,t in L]
-        for find,add in s['I']:
-            assert text.count(find)==1,(hex(s['va']),find,text.count(find)); k=text.index(find); I.append((L[k+1][0],asm(add)))
-        for r in ('r23','r24','r25','r26'): assert not any(re.search(r'\b%s\b'%r,t) for t in text),r
-        I.insert(0,(L[0][0],asm('def c202, 0.5, 0, 0, 0')))
+        for find,add,*instead in s['I']:
+            assert text.count(find)==1,(hex(s['va']),find,text.count(find)); k=text.index(find); I.append((L[k][0],asm(add),L[k+1][0]-L[k][0]) if instead else (L[k+1][0],asm(add),0))
+        for r in ('r23','r24','r25','r26','r27') if s in SUIT else ('r4','r5') if s['va']!=0xb0e470 else ('r2',): assert not any(re.search(r'\b%s\b'%r,t) for t in text),r
+        if s in SUIT: I.insert(0,(L[0][0],asm('def c202, 0.5, 0, 0, 0'),0))
+        assert [i[0] for i in I]==sorted(i[0] for i in I)
+        assert len(I)<=8 and n+sum(len(i[1]) for i in I)<2048,'SUIT_WORDS and Splice of sm3light.h are too small'
         sh.append(dict(va=s['va'],push=s['push'],n=n,sum=fnv(D.d[o:o+4*n]),I=I))
     return sh,{k:asm(v,True) for k,v in (('COPY',COPY),('GLOW1',GLOW1),('GLOW2',GLOW2),('GLOW3',GLOW3),('GREY',GREY))}
 def arr(w): return ', '.join('0x%08X'%x for x in w)
@@ -163,7 +191,7 @@ if __name__=='__main__':
     sh,P=make(); o=['// Generated by Claude (Opus 5.6), 25.12.2026, by ps3.py. Do not edit. Our words only, no byte of the game.']
     for k,w in P.items(): o.append('static const uint32_t PS_%s[] = {%s};'%(k,arr(w)))
     for i,s in enumerate(sh):
-        for j,(at,w) in enumerate(s['I']): o.append('static const uint32_t SUIT%d_%d[] = {%s};'%(i,j,arr(w)))
+        for j,(at,w,_) in enumerate(s['I']): o.append('static const uint32_t SUIT%d_%d[] = {%s};'%(i,j,arr(w)))
     o.append('static const Splice SUITS[] = {')
-    for i,s in enumerate(sh): o.append('    {0x%X, 0x%X, %d, 0x%08X, {%s}},'%(s['push'],s['va'],s['n'],s['sum'],', '.join('{%d, SUIT%d_%d, %d}'%(at,i,j,len(w)) for j,(at,w) in enumerate(s['I']))))
-    o.append('};'); open(sys.argv[1],'w').write('\n'.join(o)+'\n'); print('suit words',[(hex(s['va']),s['n'],sum(len(w) for _,w in s['I'])) for s in sh],{k:len(w) for k,w in P.items()})
+    for i,s in enumerate(sh): o.append('    {0x%X, 0x%X, %d, 0x%08X, {%s}},'%(s['push'],s['va'],s['n'],s['sum'],', '.join('{%d, SUIT%d_%d, %d, %d}'%(at,i,j,len(w),skip) for j,(at,w,skip) in enumerate(s['I']))))
+    o.append('};'); open(sys.argv[1],'w').write('\n'.join(o)+'\n'); print('suit words',[(hex(s['va']),s['n'],sum(len(i[1]) for i in s['I'])) for s in sh],{k:len(w) for k,w in P.items()})

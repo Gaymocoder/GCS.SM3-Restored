@@ -134,20 +134,20 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     check(!mod::g_n && mod::g_patches == 0, "a foreign byte: off"); *(uint8_t *)0x79858B ^= 1;
     check(untouched(text0), "and everything as it was");
     mod::start(L, 1, true);
-    check(mod::g_n == 1 && mod::g_patches == 7, "on: four calls, three shaders");
+    check(mod::g_n == 1 && mod::g_patches == 10, "on: four calls, three shaders of the suit, three of the sky");
     toy_device();
-    for (int i = 0; i < 3; ++i)
+    for (int i = 0; i < light::N_SUITS; ++i)
     {
         const light::Splice &p = light::SUITS[i];
         const uint32_t *c = light::g_suit_code[i];
-        int extra = 0; for (const auto &a : p.add) extra += a.n;
+        int extra = 0; for (const auto &a : p.add) extra += a.n - a.skip;
         check(c[0] == 0xFFFF0300 && c[p.n + extra - 1] == 0xFFFF && g32(p.push + 1) == p.code, "our shader, from its head to its end; the push of the game is its own");
         const auto make = (int32_t(W *)(void *, const uint32_t *, uint32_t *))target_of(p.push + 6);
         const uint32_t *const own = (const uint32_t *)(uintptr_t)p.code;
-        uint32_t out = 5; const int was = light::g_suits;
-        check(make(g_devo, own, &out) == 0 && out && g_code == c && light::g_suits == was + 1, "the call of the game makes ours");
+        uint32_t out = 5; int &made = i < light::OF_SUIT ? light::g_suits : light::g_skies; const int was = made;
+        check(make(g_devo, own, &out) == 0 && out && g_code == c && made == was + 1, "the call of the game makes ours");
         g_refused = c, out = 5;
-        check(make(g_devo, own, &out) == 0 && out && g_code == own && light::g_suits == was + 1 && light::g_error, "refused: the game gets its own, and we know"); g_refused = 0;
+        check(make(g_devo, own, &out) == 0 && out && g_code == own && made == was + 1 && light::g_error, "refused: the game gets its own, and we know"); g_refused = 0;
         g_refuse = 1; check(make(g_devo, own, &out) < 0 && !out, "both refused: the answer of the system"); g_refuse = 0;
         light::g_error = 0;
         static uint32_t other = 0xFFFF0300; check(make(g_devo, &other, &out) == 0 && g_code == &other, "any other code passes");
@@ -157,7 +157,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     if (sp[0] > 2) // the shaders for the disassembler
     {
         long h = sys(5, (long)av[2], 0x241, 0644);
-        for (int i = 0; i < 3; ++i) sys(4, h, (long)light::g_suit_code[i], sizeof(light::g_suit_code[i]));
+        for (int i = 0; i < light::N_SUITS; ++i) sys(4, h, (long)light::g_suit_code[i], sizeof(light::g_suit_code[i]));
         sys(6, h);
     }
     // the world
@@ -169,7 +169,13 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     eval(g_other, g_other, o, e);
     check(o[0x32] == 0.3f && e[0x9F] == 0.7f && *(float *)0xDE8280 == 1.f, "another light: untouched");
     hour(18.5f), eval(g_city, g_out, o, e);
-    check(o[0x10] > 0.3f && o[0x12] < 0.12f && e[0x9C] > e[0x9E] * 1.5f, "18:30: gold");
+    check(o[0x10] > 0.23f && o[0x12] < 0.12f && light::g_sky.mix > 0.79f && light::g_glow < 0.7f && e[0x9C] > e[0x9E] * 1.5f, "18:30: gold");
+    const float *const su = light::g_suit; // what the suit gets instead: the sun of the release (here the toy's), nearly its colour, only a part brighter
+    { const float s[3] = {o[0x10] * (1 + su[0]), o[0x11] * (1 + su[1]), o[0x12] * (1 + su[2])}, k = light::lum(s) / light::lum(g_sun);
+      check(k > 0.9f && k < 1.3f && s[2] / s[0] > g_sun[2] / g_sun[0] && s[2] / s[0] < 1 && su[0] < -0.1f && su[2] > 0.1f, "18:30: the suit does not take the gold"); }
+    hour(23), eval(g_city, g_out, o, e);
+    check(o[0x32] == 0.3f && o[0x10] > g_sun[0] * 1.07f && o[0x20] < 0.175f && su[0] > -0.001f && su[0] < 0.001f, "23:00: the moon is as wide as in the release and as much brighter as the streets; the suit takes it as it is");
+    hour(18.5f), eval(g_city, g_out, o, e);
     light::strength(0), eval(g_city, g_out, o, e);
     check(o[0x32] == 0.3f && o[0x10] == g_sun[0] && e[0x9F] == 0.7f, "strength 0 is the release"); light::strength(2);
     // the passes
@@ -183,7 +189,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     for (int i = 0; i < g_rn; ++i) say("  %d: 0x%x <- 0x%x 0x%x shader 0x%x blend %d %d %d\n", i, g_r[i].target, g_r[i].tex0, g_r[i].tex1, g_r[i].ps, g_r[i].blend, g_r[i].src, g_r[i].dst);
     check(g_rn == 11 && g_r[10].target == 0x1100 && g_r[10].tex0 == 0x400 && g_r[10].tex1 == 0x200 && g_r[10].blend && g_r[10].src == 2 && g_r[10].dst == 4, "four of the game, seven of ours, the last is added");
     for (int i = 4; i < g_rn; ++i) check(g_r[i].target != g_r[i].tex0 + 0x1000, "ours draw nothing into itself (the blur of the game does)");
-    check(!g_rs[27] && g_c[200][0] > 0.2f && g_c[201][3] == 3, "blending off again; the suit has its numbers");
+    check(!g_rs[27] && g_c[200][0] > 0.2f && g_c[201][3] == 4 && g_c[201][0] == 1 && g_c[201][2] == light::POWER[2].relief && g_c[205][0] > 0.47f && g_c[205][0] < 0.49f && g_c[209][2] > g_c[209][0] && g_c[203][0] == light::g_suit[0] && g_c[204][2] == light::g_suit[5], "blending off again; the suit has its numbers");
     // the black suit
     const uintptr_t world = alloc(0x400), hero = alloc(0x100), parts = alloc(0x40), list = alloc(0x40), pi = alloc(0x40);
     w32(0x10D2F20, world), w32(world + 0x214, hero), w32(hero + 0x1C, parts), w32(parts + 0x28, 0x805), w32(parts + 8, list), w32(list + 8, pi), w32(pi, 0xA6C9F4);
@@ -193,8 +199,8 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     post(30, o, e, g_out); check(light::g_grey == 1 && g_rn == 13 && g_r[4].target == 0x1500 && g_r[5].target == 0x1100 && g_r[5].tex0 == 0x500 && g_r[5].c[3] > 0.54f, "grey: a copy and a pass, before the glow");
     if (sp[0] > 3) dump(av[3]); // for post_check.py: every rectangle of ours as the device got it
     check(o[0x10] - o[0x12] < (0.199f - 0.145f), "and the sun has less colour");
-    light::g_room = true; post(12, o, e, g_out); check(g_rn == 4 && g_c[200][0] == 0 && g_c[200][2] == 0, "in a room only the game's own, on the suit too"); light::g_room = false;
-    post(20, o, e, g_out); check(g_rn == 13 && g_c[200][2] == light::POWER[2].shine, "outside again");
+    light::g_room = true; post(12, o, e, g_out); check(g_rn == 4 && g_c[200][0] == 0 && g_c[200][2] == 0 && g_c[203][0] == 0 && g_c[204][0] == 0, "in a room only the game's own, on the suit too"); light::g_room = false;
+    post(20, o, e, g_out); check(g_rn == 13 && g_c[200][2] == 0.6f && g_c[201][0] == 0 && g_c[201][1] == 1 && g_c[201][2] == 0 && g_c[201][3] == 3 && g_c[203][0] == 0 && g_c[204][1] == 0, "outside again: the black suit as in the build before");
     // a loading: no hero, no city
     w32(world + 0x214, 0); post(30, o, e, g_out); check(light::g_black && light::g_grey == 1 && g_rn == 13, "a scene without him: the city stays grey");
     for (int i = 0; i < 12; ++i) { g_rn = 0; g_now += 100; ((void(__cdecl *)())target_of(0x79858A))(); }
@@ -202,7 +208,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     w32(world + 0x214, hero); post(1, o, e, g_out); check(light::g_grey == 1 && light::g_out == 1 && g_rn == 13, "he is back: grey at once, not again from colour");
     w32(pi, 0xA6C9F4), w32(world + 0x214, 0); post(9, o, e, g_out); w32(world + 0x214, hero); post(1, o, e, g_out); check(!light::g_black && light::g_grey == 0, "another save, red: colour at once"); w32(pi, 0xA6D474); post(40, o, e, g_out);
     // the option switched off in the menu
-    *(uint8_t *)0xDE30E8 = 0; mod::step(0.033f); check(g_c[200][0] == 0 && g_c[200][2] == 0 && light::g_grey == 0, "no automatic exposure: suit and light as in the release");
+    *(uint8_t *)0xDE30E8 = 0; mod::step(0.033f); check(g_c[200][0] == 0 && g_c[200][2] == 0 && g_c[203][0] == 0 && g_c[204][2] == 0 && g_c[205][0] == 0 && light::g_grey == 0, "no automatic exposure: suit and light as in the release");
     eval(g_city, g_out, o, e); check(o[0x10] - o[0x12] > 0.05f, "the sun has its colour"); *(uint8_t *)0xDE30E8 = 1; mod::step(0.033f); post(40, o, e, g_out); check(light::g_grey == 1, "on again: grey");
     *(uint8_t *)(flags + 0x8840) = 1; post(12, o, e, g_out); check(g_rn == 0, "spider sense: we keep out"); *(uint8_t *)(flags + 0x8840) = 0;
     light::strength(0); post(12, o, e, g_out); check(g_rn == 6 && o[0x32] == 0.3f, "light=0: grey works alone"); light::strength(2);
