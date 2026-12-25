@@ -14,10 +14,13 @@ LIGHT = [[366.8, 221.01, 530.0], [370.5, 221.01, 525.8], [352.49, 221.01, 506.19
 HEAVY = [[340.2, 221.01, 531.03], [370.5, 221.01, 489.4], [363.8, 221.01, 500.2], [355.2, 221.01, 504.6]]      # same four spots, 2 m from the light ones
 CAM = dict(a=[384.0, 225.5, 539.5], b=[380.27, 223.01, 536.25], look=[369.5, 222.5, 528.84], sec=5.0)          # b, look original
 ROOF = [355.5, 221.0, 510.0]
-PATH = [[371.8, 221.01, 525.5], [372.5, 221.01, 513.0], [345.0, 221.01, 502.5], [340.5, 221.01, 497.8]]        # tuned: walk round the boxes to the stair house
+# tuned: the east edge of the roof is at x = 377.5 and has no parapet; the only way out of the boxes is x 371..377 at z 518..521.  Two points in one go, the first stop is 13 m from the edge
+PATH = [[371.8, 221.01, 524.5], [372.0, 221.01, 516.0], [364.0, 221.01, 511.0], [345.0, 221.01, 502.5], [340.5, 221.01, 497.8]]
+SAFE = dict(x=(336.5, 374.0), y=(219.0, 223.5), z=(488.0, 533.5))                 # ours: out of this box she is put back to the last point of the way; 3.5 m to every edge
+RUN = 2.7                                                                        # m/s, measured in the game (bc3: 28 m in 10..12 s); only for the model
 TALK = dict(a=(1.7, 1.95), b=(1.3, 1.6), up=0.6, look=0.5, sec=4.5)                 # ours: last shot, metres from the Cat (towards the hero, aside)
-# the abduction.  Original: she moves at once when the hero comes to the roof, 40 s in a straight line, no waiting.  Ours: s before the walk, s at the three corners, m/s
-LEAD, REST, PACE = 4.0, [8.0, 20.0, 128.0], 1.3
+# the abduction.  Original: she moves at once when the hero comes to the roof, 40 s in a straight line, no waiting.  Ours: s before the walk, s at the points of the way, m/s
+LEAD, REST, PACE = 4.0, [0.0, 0.0, 25.0, 151.0], 1.3
 WAIT, AWAY, DOWNY = 30.0, 60.0, 205.0                                             # ours: at a stop they wait up to WAIT s more while the hero is AWAY m from the roof (map) or below DOWNY
 STAND = dict(pos=[166.0, 221.0, -65.0], facing=[1.0, 0.0, 0.0], walk=[161.0, 221.0, -65.0])        # start roof, 6 m from the icon
 ZONE = P1C                                                                       # rating: K08 = territory 10 of game.exe; K19 and L07 are not in its table

@@ -56,7 +56,7 @@ for f in os.listdir(allsx):
 nat = {x for t in txt.values() for x in re.findall(r'BSL +(\w+::[^\n]*?\))$', t, re.M)}; check(not nat - rel, 'all %d natives in reach are called by release scripts %s' % (len(nat), sorted(nat - rel)))
 ct = g(CLS + '(num)'); cl = g('bc1_clean()'); zeroed = {int(x) for x in re.findall(r'\+PSH_NUM        0\.0\n    POP            sdr\(%s, (\d+)\)' % CLS, ct[:ct.index('initialize_hood_mission')])}
 used = {int(x) for x in re.findall(r'sdr\(%s, (\d+)\)' % CLS, '\n'.join(txt[k] for k in txt if 'bc1_' in k[1]))}
-need = (used | set(range(528, 708, 4))) - {0, 4, 8, 12, 72}; check(need <= zeroed, 'every slot of ours (the array of 22 mercenaries too) is zeroed in the constructor %s' % sorted(need - zeroed))
+need = (used | set(range(528, 724, 4))) - {0, 4, 8, 12, 72}; check(need <= zeroed, 'every slot of ours (the array of 22 mercenaries too) is zeroed in the constructor %s' % sorted(need - zeroed))
 check(ct.count('sfr(%s, mission_events(num))' % CLS) == 3 and sum(t.count('mission_events(num))') for t in txt.values()) == 3, 'the mission thread: one start per checkpoint branch, one KIL, nowhere else')
 check('set_invulnerable' not in re.sub(r'\+PSH +sdr\(%s, 492\)\n[^\n]*\n[^\n]*set_invulnerable' % CLS, '', own) and 'freeze_hero' not in own, 'only the Cat is invulnerable; freeze_hero is not used')
 ids = sorted({int(float(x)) for k in txt if k in mine and k[0] == CLS for x in re.findall(r'PSH_NUM +(\d+\.0)\n[^\n]*set_3d_mission_text', txt[k]) + [y for m_ in re.findall(r'PSH_NL +\[([\d., ]+)\]\n[^\n]*dialog_box_3d', txt[k]) for y in m_.split(', ')[:2]]})
@@ -77,6 +77,17 @@ if not STAND:
     for p in P.PATH:
         k = int(dist(q, p) / .4) + 1; bad += [[round(c, 1) for c in r] for r in ([a + (b - a) * i / k for a, b in zip(q, p)] for i in range(k + 1)) if 220.0 not in [round(t, 1) for t in fl['K19'].floors(r[0], r[2])] or not fl['K19'].free(r[0], r[2], 220.0, .3)]; q = p
     check(not bad, 'the walk of the Cat crosses no box %s' % bad[:4])
+    roof = lambda x, z: 220.0 in [round(t, 1) for t in fl['K19'].floors(x, z)] or any(t > 220 for t in fl['K19'].floors(x, z))
+    def edge(x, z):                                 # metres to the nearest place without the roof, 24 directions
+        import math
+        return min(next((r / 4 for r in range(1, 80) if not any(roof(x + (r + e) / 4 * math.cos(k * math.pi / 12), z + (r + e) / 4 * math.sin(k * math.pi / 12)) for e in range(3))), 20.0) for k in range(24))      # 0.5 m in a row: there are seams between the boxes
+    way = [P.CAT['pos']] + P.PATH; line = [[a + (b - a) * i / 20 for a, b in zip(p, q)] for p, q in zip(way, way[1:]) for i in range(21)]; far = min((edge(r[0], r[2]), [round(c, 1) for c in r]) for r in line)
+    check(far[0] >= 4, 'the walk keeps at least 4 m from the edge of the roof: %.2f m at %s' % far); stops = [edge(p[0], p[2]) for p, r in zip(P.PATH, P.REST) if r]; check(min(stops) >= 8, 'the stops: %s m from the edge' % stops)
+    B_ = P.SAFE; check(all(B_[k][0] + .5 < r[i] < B_[k][1] - .5 for r in line for i, k in enumerate('xyz')), 'the walk is inside the box of the guard'); m = min(edge(x, z) for x in (B_['x'][0], (B_['x'][0] + B_['x'][1]) / 2, B_['x'][1]) for z in (B_['z'][0], 510.0, B_['z'][1]) ); check(m >= 3, 'the box of the guard ends %.2f m before the edge' % m)
+    cut_ = []                                       # a leg ends 1.6 m before its point: from anywhere on that circle that the way can reach she turns to the next point
+    for p, q, n_ in zip(way, way[1:], way[2:]):
+        d_ = dist(p, q); s_ = [b + (a - b) * 1.6 / d_ for a, b in zip(p, q)]; cut_ += [[round(c, 1) for c in r] for r in ([a + (b - a) * i / 60 for a, b in zip(s_, n_)] for i in range(61)) if not fl['K19'].free(r[0], r[2], 220.0, .3)]
+    check(not cut_, 'nor does the way with the corners cut by 1.6 m %s' % cut_[:4])
     for n_, L in (('first patrol', P.P1), ('second patrol', P.P2), ('roof', [P.CAT['pos'], P.CARRIER] + P.LIGHT + P.HEAVY)): m = min(dist(a, b) for i, a in enumerate(L) for b in L[:i]); check(m >= 1.4, '%s: people at least %.1f m apart' % (n_, m))
 
 # convex hulls (record 20) of the same cells: a person is probed as 9 columns, 0.5 .. 1.8 m above the floor
