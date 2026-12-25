@@ -17,7 +17,7 @@ import sys
 s, b = sys.argv[1:]; t = open(s + '/sm3hook.ini').read()
 def sub(t, a, c): assert t.count(a) == 1, a; return t.replace(a, c)
 t = sub(t, 'instance=GANG_INSTANCE_GOTHIC_LOLITA_03', 'instance=PHOTO_CAR_THIEF_1')
-for v, z, cp in (('normal', 1120, 1), ('quick', 1250, 0)):
-    q = sub(sub(sub(sub(t, '\ncheckpoint=1', '\ncheckpoint=%d' % cp), '\n;x=0', '\nx=1976'), '\n;y=0', '\ny=1'), '\n;z=0', '\nz=%d' % z); open('%s/%s/sm3hook.ini' % (b, v), 'w').write(q)
+for v, x, z, cp in (('normal', 1996, 1200, 1), ('quick', 1976, 1250, 0)):
+    q = sub(sub(sub(sub(t, '\ncheckpoint=1', '\ncheckpoint=%d' % cp), '\n;x=0', '\nx=%d' % x), '\n;y=0', '\ny=1'), '\n;z=0', '\nz=%d' % z); open('%s/%s/sm3hook.ini' % (b, v), 'w').write(q)
 P
 (cd $B && sha1sum normal/*.PCPACK normal/amalga.toc normal/sm3hook.ini quick/*.PCPACK quick/amalga.toc quick/sm3hook.ini | tee $D/sha1.txt); echo "exit code $BAD"; exit $BAD

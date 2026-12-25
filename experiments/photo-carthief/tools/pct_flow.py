@@ -20,6 +20,7 @@ for l in T.split('\n'):
         l = re.sub(r'\s+;.*', '', l).strip().lstrip('+').strip()
         if l[0] == '@': F[cur][1][l[:-1]] = len(F[cur][0])
         else: F[cur][0].append(tuple((l.split(None, 1) + [''])[:2]))
+TELEPORT = any('PA_Puppet_Teleport(' in a for _, a in F[('entity_utility_main', 'set_my_place(entity,vector3d,num)')][0])          # the bandits then stay at -999, run 126b
 SLF = sxasm.Slf(); NETS = pickle.load(open(C + '/sm3-x360/work/pc_nets.pkl', 'rb'))
 def words(sig): return sum(3 if a == 'vector3d' else 1 for a in sig[sig.index('(') + 1:-1].split(',') if a)
 RET = {'get_thug_specific(str,num,num,num)': 1, '#69885ff3': 1, 'spawn_it(entity,vector3d,vector3d,num)': 1, 'spawn_vehicle(entity,num,vector3d,vector3d)': 1, '#511bd46f': 1, 'get_neighborhood(vector3d)': 1, '#ccfddad1': 3, '#38812dd8': 3, 'puppet_start(entity)': 1, '#cd1eaa91': 1}
@@ -125,7 +126,7 @@ class World:
         f = q[1]
         if f.startswith('get_thug'): e = Ent('bandit%d' % len(w.thugs)); w.thugs.append(e); return [e]
         if f == '#69885ff3': w.car = Ent('car'); return [w.car]
-        if f.startswith('spawn_it'): a[1].pos = a[2:5]; assert isinstance(a[1], Ent); w.goal[20] += 1; w.sdr[64].append(a[1]); return [a[1]]
+        if f.startswith('spawn_it'): a[1].pos = [-999.0] * 3 if TELEPORT else a[2:5]; assert isinstance(a[1], Ent); w.goal[20] += 1; w.sdr[64].append(a[1]); return [a[1]]
         if f.startswith('spawn_vehicle'): a[1].pos = a[3:6]; w.sdr[64].append(a[1]); w.say('car stands', a[3:6]); return [1.0]
         if f == '#ccfddad1': assert a[:3] == [1976.0, 1.0, 1285.0]; return [1981.0, 0.0, 1290.0] if w.found else [0.0] * 3
         if f == 'get_neighborhood(vector3d)': return [w.gang]
@@ -271,4 +272,10 @@ else:
     def nudge(w, th):
         if w.sdr[296] == 1 and w.t > 40 and not w.sdr[316]: w.hero.pos = [1995, 1, 1288]; return True
     case('hero comes close to the guard at the car', OK, player('thief', stop=nudge), logs=("'attacks the hero', bandit5",))
+w = World(player('thief')); w.start((M, 'create_thieves()'), [])
+while w.threads:
+    for t in list(w.threads):
+        try: next(t[1])
+        except StopIteration: w.threads.remove(t)
+ok = len(w.thugs) == 6 and all(1900 < e.pos[0] < 2050 for e in w.thugs); print('  %s all six stand in the street at once' % ('ok   ' if ok else 'FAIL ')); ok or fails.append('places')
 print('RESULT: %s' % ('ALL OK' if not fails else '%d FAILED' % len(fails))); sys.exit(bool(fails))

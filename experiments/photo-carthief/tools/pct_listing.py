@@ -176,6 +176,21 @@ CHOICE = '''+PSH gv(608, 0)
 code = '+PSH_NL %s\n+BSR sfr(%s, get_neighborhood(vector3d))\nPOP gv(608, 0)\n+PSH gv(608, 0)\nEQ_K 3.0\nBF @Lknown\n+PSH_NUM 0.0\nPOP gv(608, 0)\n@Lknown:\n+PSH gv(608, 0)\nPSH %s\nPOP popo(68)\n' % (v3(WALK[1]), M, S['TMAN'])          # the bandits of the place, not of the Bugle; common_thug_manager keeps the gang since the start
 for i in range(6): code += CHOICE % dict(i=i, m=M, chase=S['CHASE'], tman=S['TMAN'], t=S['T%d' % i], e=S['E%d' % i], pos=v3(PLACES[i]), face=v3(FACE[i]))
 add('create_thieves()', code + worthy('T0') + 'RET')
+# Run 126b: all six stayed at (-999, -999, -999), where the game keeps new entities.  set_my_place() moves the men of this gang (SD_CHARACTER_VALUE 7..10) not at once but with a teleport puppet in a thread
+# of its own; set_immobile and puppet_start of the mission come first and the puppet never moves them.  Here everybody is put on the place at once, as the release does for the other gangs.
+rewrite('entity_utility_main', 'set_my_place(entity,vector3d,num)', '''+PSH sp(-20)
+    PSH.12 sp(-20)
+    +BSL entity::set_rel_position(vector3d)
+    +PSH sp(-20)
+    PSH_NUM 1.0
+    +BSL entity::physical_ifc_manage_standing(num)
+    +PSH sp(-20)
+    PSH_NUM 1.0
+    +BSL entity::set_visible(num)
+    RETS -24''')
+def settle(i):          # and a check a moment later: whoever is not near his place is put there again
+    t, q = S['T%d' % i], v3(PLACES[i]); return '+PSH %s\n+BSL entity::is_valid()\nBF @Lset%d\n+PSH %s\n+BSL entity::get_abs_position()\nPSH_NL %s\n+BSR sfr(%s, distance2d(vector3d,vector3d))\nGT_K 60.0\nBF @Lset%d\n+PSH %s\nPSH_NL %s\n+BSL entity::set_rel_position(vector3d)\n+PSH %s\nPSH_NUM 1.0\n+BSL entity::physical_ifc_manage_standing(num)\n@Lset%d:\n' % (t, i, t, q, M, i, t, q, t, i)
+add('settle_thieves()', ''.join(settle(i) for i in range(6)) + 'RET')
 
 # X360 create_car(): the place is a parameter too: a parking lane found by the game near the end of the thief's walk, as SH05 does
 find = lambda lo, hi: '+PSH_NL %s\nPSH_NL [%r, %r]\n+BSR sfr(%s, #ccfddad1)\nPOP.12 %s\n' % (v3(WALK[1]), float(lo), float(hi), M, S['POS'])
@@ -249,7 +264,7 @@ job = '+PSH %s\n+BSR sfr(goal_tracker, increment_goal_max())\n+PSH_NL [%d.0, %d.
 job += '+PSH_STR "nullo"\n+BSL global::create_entity(str)\nPOP %s\n+PSH %s\nPSH_NL %s\n+BSL entity::set_rel_position(vector3d)\n+PSH %s\nPSH_NUM 0.0\n+BSL entity::set_visible(num)\n' % (S['NULLO'], S['NULLO'], v3(WALK[0]), S['NULLO']) + tracker('NULLO')
 job += delay(2) + tell('start') + wait_for(d2p(WALK[0]) + 'LT_K 500.0\n', 1) + order(('0x685ded84', 'early_return()')) + '+PSH %s\n+BSR sfr(bugle_mission, #9fd687da)\n' % S['BUGLE']          # as PHOTO_GANG_EXO: 500 m from the place the 120 s limit goes, an early return to Robbie fails from here on
 job += '+PSH_STR "H08"\n+BSL global::to_string_hash(str)\n+BSL global::force_region(uint)\n' + wait_for('+PSH_STR "H08"\n+BSL global::to_string_hash(str)\n+BSL global::is_district_loaded(uint)\n', 2) + wait_for(d2p(WALK[0]) + 'LT_K 280.0\n', 3)
-job += call('create_thieves()') + call('create_car()') + tracker('T0') + '+PSH %s\n+BSL global::destroy_entity(entity)\n' % S['NULLO']
+job += call('create_thieves()') + call('create_car()') + delay(0.5) + call('settle_thieves()') + tracker('T0') + '+PSH %s\n+BSL global::destroy_entity(entity)\n' % S['NULLO']
 if QUICK: job += delay(3) + call('car_back()') + put(2, 'STAGE') + call('watch_theft()') + '+PSH %s\nPSH %s\nPSH_NL [0.0, 0.0]\n+BSL entity::force_ai_enter_car(entity,num,num)\nSPA -4\n' % (S['T0'], S['CAR']) + delay(2) + call('drive_off()') + 'RET'
 else:
     job += wait_for(there + d3(S['T0']) + 'LT_K 110.0\n', 4) + say('CM3_G03A_001A_SPID') + tell('look') + wait_for(there + d3(S['T0']) + 'LT_K 45.0\n', 5) + call('car_back()') + put(1, 'STAGE') + run('guard()')          # X360: 45 m start the walk
