@@ -1,0 +1,18 @@
+--- a/experiments/t13-pilot/scenarios/so2.txt
++++ b/experiments/t13-pilot/scenarios/so2.txt
+@@ -10,11 +10,11 @@
+ hint carry M10I01_TOSRubbleA_Victim
+ hint carry M10I01_TOSRubbleB_Victim
+ # the door, the pile A with its lever, the stretcher (within 3 m the script takes over); then the door again and the pile B
+-hint go -324.5 1.74 1452.65 r=2 goal=405 put=0
+-hint go -345.57 0.5 1461.06 r=2.5 goal=405 put=0
++hint go -324.5 1.74 1452.65 r=2 goal=405 put=0 first=1
++hint go -345.57 0.5 1461.06 r=2.5 goal=405 put=0 first=1
+ hint drop -322.10 0.06 1443.11 r=2 goal=405 put=0
+-hint go -324.5 1.74 1452.65 r=2 goal=405 put=1
+-hint go -345.42 0.5 1478.20 r=2.5 goal=405 put=1
++hint go -324.5 1.74 1452.65 r=2 goal=405 put=1 first=1
++hint go -345.42 0.5 1478.20 r=2.5 goal=405 put=1 first=1
+ 
+ when goal(405).done = 1 stage людей вынес
+ when complete = 1 note экран завершения
