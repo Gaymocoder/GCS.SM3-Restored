@@ -253,7 +253,8 @@ def recorder():
 def rec_start(name, st):
     if not re.fullmatch(r'[A-Za-z0-9_-]{1,60}', name): raise Refuse('rec start ИМЯ: латиница, цифры, _ и -')
     if recorder(): raise Refuse('запись уже идёт')
-    game = node_of(graph()[0], 'Stream/Output/Audio', name=NAME)
+    ours = {str(p) for p in own(st['token'])}                          # several copies may run: only the stream of this one
+    game = next((i for i, q in graph()[0].items() if q.get('media.class') == 'Stream/Output/Audio' and q.get('application.name') == NAME and str(q.get('application.process.id')) in ours), None)
     if game is None: raise Refuse('у игры нет звукового потока, записывать нечего')
     os.makedirs(REC, exist_ok=True)
     wav = os.path.join(REC, name + '.wav')
