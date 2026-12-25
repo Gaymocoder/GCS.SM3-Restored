@@ -5,11 +5,12 @@ usage: text_timing.py apply SET_DIR OUT_DIR [--base DIR] [--only br9,pt8,...]
 SET_DIR   the set to change; --base: where to take a file that SET_DIR does not have.  OUT_DIR gets only the changed files and amalga.toc
 Code is found by its meaning (window numbers, calls), never by address; variables are added after the last one, so the edits of others may come before or after.
 An anchor that is not there exactly once, or an edit that is there already: it stops and writes nothing.
-  br9  BANK_ROBBERY_9_FINAL       the window FIND THE HATCH waits until the fighters who came during the boss fight are down (180 s at most)
+  br9  BANK_ROBBERY_9_FINAL       the window FIND THE HATCH waits until the fighters who came during the boss fight are down (60 s without a kill at most);
+                                  a marker stands on one of them meanwhile
   pt8  PRETTY_THEFT_8_MIRROR      the window DEAL WITH THE ARSENIC CANDY opens first, then the enemies wake, the phrases go on during the fight
   vo8  VOLUNTARY_8_SELF_DEFENSE   DEFEAT THE DRAGON TAILS appears when the door is broken, not 4 s later
-  br2  BANK_ROBBERY_2_GOLD_RUSH   the second gang comes after the phrase of the policeman, so the two windows do not open in the middle of a fight
-  cs5  CRIME_SPREE_5_ABDUCTION    the window BRING THE WOMAN TO THE POLICE does not lie on the phrase before it (8 s at most)"""
+  br2  BANK_ROBBERY_2_GOLD_RUSH   the second gang comes after the phrase of the policeman and the two windows, so they do not open in the middle of a fight
+  cs5  CRIME_SPREE_5_ABDUCTION    the window BRING THE WOMAN TO THE POLICE does not lie on the phrase before it (8 s at most) and does not open when the mission is over"""
 import argparse, os, re, struct, sys
 H = os.path.dirname(os.path.abspath(__file__)); Q = os.path.join(H, '../..'); sys.dont_write_bytecode = True
 sys.path[:0] = [os.path.join(Q, 'all_v25/tools'), os.path.join(Q, 'all_v20/tools'), os.path.join(Q, 'all_v23/tools'), os.path.join(Q, 'all_v21/tools')]
@@ -41,16 +42,25 @@ def busy(s):
 
 
 def br9(s):
-    s.fresh('tt_clear()'); n, left, i = s.grow(3); v = lambda k: 'sdr(%s, %d)' % (s.m, k); CNT, BOSS, STATE = v(352), v(400), v(752)
-    a, b = s.span(s.N('br_scan()')); x = s.t[a:b]; assert all(re.search(re.escape(q) + r'$', x, re.M) for q in (CNT, STATE)), 'br9: another table of enemies'
+    s.fresh('tt_clear()'); n, left, i, last, first = s.grow(5); v = lambda k: 'sdr(%s, %d)' % (s.m, k); CNT, ALL, BOSS, STATE, ENT, MARK, TRK, ON = v(352), v(356), v(400), v(752), v(656), v(368), v(544), v(556)
+    a, b = s.span(s.N('br_scan()')); x = s.t[a:b]; assert all(re.search(re.escape(q) + r'$', x, re.M) for q in (CNT, ALL, STATE)), 'br9: another table of enemies'
     a, b, m = s.one(ME, r'^(@L\w+):\n(?=   \+PSH_NUM +3\.0\n   \+BSL +global::delay\(num\)\n   \+PSH +gv\(44, 0\)\n    EQ_K +1\.0\n    BF +@L\w+\n   \+BSL +global::hero\(\)\n    PSH_STR +"CE9_G05A_001A_SPID"\n)', 'br9 boss gone')
     assert re.search(r'^   \+PSH_NL +\[1286\.0|^   \+PSH_NUM +1286\.0$', s.t[a:a + m.start()], re.M) and re.search(r'POP +%s$' % re.escape(BOSS), s.t[a:a + m.start()], re.M), 'br9: number of the boss'
     s.t = s.t[:a + m.end()] + SP.fmt('+BSR %s\n' % s.F('tt_clear()')) + s.t[a + m.end():]
-    # only those who came after the boss: the two at the door of the hideout may still stand outside
-    s.new('tt_clear()', SET(n, 0) + '@Lloop:\n' + GUARD % '@Lend' + '+PSH %s\nLT_K 1800.0\nBF @Lend\n' % n + s.BSR('br_scan()') + SET(left, 0) + '+PSH %s\nPOP %s\n' % (BOSS, i)
-          + '@Lnext:\n+PSH %s\nINC\nPOP %s\n+PSH %s\nPSH %s\nGT\nBF @Lsum\n+PSH %s\nPAE 4\nPSH %s\nEQ_K 1.0\nBF @Lnext\n+PSH %s\nINC\nPOP %s\n+BRA @Lnext\n' % (i, i, CNT, i, i, STATE, left, left)
-          + '@Lsum:\n+PSH %s\nGT_K 0.0\nBF @Lend\n' % left + WAITS('0.1') + s.BSR('br_text_tick()') + '+PSH %s\nINC\nPOP %s\n+BRA @Lloop\n@Lend:\nRET' % (n, n))
-
+    # MARK, TRK, ON: the marker, its tracker and its flag of the hatch, not in use yet; br_clean() takes the tracker away when ON is set
+    x = s.t[slice(*s.span(ME))]; assert re.search(r'POP +%s\n   \+PSH_NUM +1\.0\n    POP +%s$' % (re.escape(TRK), re.escape(ON)), x, re.M), 'br9: marker of the hatch'
+    drop = '+PSH %s\n+BSL global::destroy_entity_tracker(entity_tracker)\n' % TRK; x = s.t[slice(*s.span(s.N('br_clean()')))]; assert SP.fmt(SET(ON, 0) + drop) in x, 'br9: br_clean'
+    show = ''.join('+PSH %s\nPSH_NUM 1.0\n+BSL entity_tracker::%s(num)\n' % (TRK, f) for f in ('set_poi_icon', 'set_poi_show_distance_info', 'set_poi_active', 'set_mini_map_active'))
+    # Only those who came after the boss: the two at the door of the hideout may still stand outside.  n: 0.1 s since the last enemy fell, one of those two included.
+    # The marker follows the first one left; it is an entity of its own, as at the hatch, so a fighter who is gone never holds a tracker.
+    s.new('tt_clear()', SET(n, 0) + SET(last, 0) + '@Lloop:\n' + GUARD % '@Lend' + '+PSH %s\nLT_K 600.0\nBF @Lend\n' % n + s.BSR('br_scan()') + SET(left, 0) + '+PSH %s\nPOP %s\n' % (BOSS, i)
+          + '@Lnext:\n+PSH %s\nINC\nPOP %s\n+PSH %s\nPSH %s\nGT\nBF @Lsum\n+PSH %s\nPAE 4\nPSH %s\nEQ_K 1.0\nBF @Lnext\n' % (i, i, CNT, i, i, STATE)
+          + '+PSH %s\nEQ_K 0.0\nBF @Lmore\n+PSH %s\nPOP %s\n@Lmore:\n+PSH %s\nINC\nPOP %s\n+BRA @Lnext\n' % (left, i, first, left, left)
+          + '@Lsum:\n+PSH %s\nGT_K 0.0\nBF @Lend\n+PSH %s\nPSH %s\nEQ\nLNT\nBF @Lsame\n+PSH %s\nPOP %s\n' % (left, ALL, last, ALL, last) + SET(n, 0)
+          + '@Lsame:\n+PSH %s\nLNT\nBF @Lmove\n+PSH_STR "items\\\\entities\\\\marker"\n+BSL global::create_entity(str)\nPOP %s\n' % (ON, MARK) + s.BSR('br_own()')
+          + '+PSH %s\n+BSL entity::is_valid()\nBF @Lwait\n+PSH %s\n+BSL global::create_entity_tracker(entity)\nPOP %s\n' % (MARK, MARK, TRK) + SET(ON, 1) + show
+          + '@Lmove:\n+PSH %s\nPSH %s\nPAE 4\nPSH %s\nPSH popo(0)\n+BSL entity::get_abs_position()\n+BSL entity::set_rel_position(vector3d)\n' % (MARK, first, ENT)
+          + '@Lwait:\n' + WAITS('0.1') + s.BSR('br_text_tick()') + '+PSH %s\nINC\nPOP %s\n+BRA @Lloop\n@Lend:\n+PSH %s\nBF @Lout\n' % (n, n, ON) + SET(ON, 0) + drop + '@Lout:\nRET')
 
 def pt8(s):
     f = '#74defbca'; intro, store, wake = s.BSR('say_intro()'), s.BST('say_storage()'), s.BSR('pt8_wake()')
@@ -71,14 +81,15 @@ def br2(s):
     sp, go, bag = (re.escape(s.F(s.N(n))) for n in ('br_spawn(vector3d,num,num)', 'br_goto(num,num)', 'br2_bag()')); num = r'[-\d.]+'
     pat = r'^(?:   \+PSH_NL +\[%s(?:, %s){4}\]\n   \+BSR +%s\n){9}(?:   \+PSH_NUM +%s\n    POP +sdr\(\S+, \d+\)\n   \+PSH_NL +\[%s, 5\.0\]\n   \+BSR +%s\n){6}' % (num, num, sp, num, num, go)
     a, b, m = s.one(ME, pat, 'br2 second gang'); assert re.match(r'   \+PSH_NL +\[2014\.0, 1\.01, 1142\.0, 11\.0', m[0]); s.t = s.t[:a + m.start()] + s.t[a + m.end():]
-    a, b, w = s.one(ME, r'^(   \+BSR +%s\n   \+PSH +gv\(44, 0\)\n    EQ_K +1\.0\n    BF +(@L\w+)\n)(?=   \+PSH_NL +\[1253\.0, 1256\.0, 1\.0, 0\.0\]\n)' % re.escape(s.F(s.N('say_guard()'))), 'br2 windows (done already?)')
-    assert w.start() > m.start(); s.t = s.t[:a + w.end()] + m[0] + SP.fmt(GUARD % w[2]) + s.t[a + w.end():]
+    # after both windows: they stop the time, so wherever he ran during the phrase, no enemy is there while he reads
+    a, b, w = s.one(ME, r'^   \+PSH_NL +\[1253\.0, 1256\.0, 1\.0, 0\.0\]\n   \+BSR +\S.*\n   \+PSH_NL +\[1253\.0, 1257\.0, 1\.0, 0\.0\]\n   \+BSR +\S.*\n   \+PSH +gv\(44, 0\)\n    EQ_K +1\.0\n    BF +(@L\w+)\n(?!   \+PSH_NL +\[2014\.0)', 'br2 windows')
+    assert w.start() > m.start(), 'br2: the gang is after the windows already'; s.t = s.t[:a + w.end()] + m[0] + SP.fmt(GUARD % w[1]) + s.t[a + w.end():]
 
 
 def cs5(s):
     f = 'vo_manager(num,num)'; assert '@Lttwait' not in s.t; B = busy(s); n, = s.grow(1)
     a, b, m = s.one(f, r'^   \+PSH +sp\(-8\)\n    EQ_K +1201\.0\n    BF +(@L\w+)\n(?=   \+PSH_NUM +1354\.0\n    PSH_NUM +1311\.0\n)', 'cs5 window (done already?)')
-    s.t = s.t[:a + m.end()] + SP.fmt(SET(n, 0) + '@Lttwait:\n' + GUARD % '@Lttgo' + '+PSH %s\nBF @Lttgo\n+PSH %s\nLT_K 80.0\nBF @Lttgo\n' % (B, n) + WAITS('0.1') + '+PSH %s\nINC\nPOP %s\n+BRA @Lttwait\n@Lttgo:\n' % (n, n)) + s.t[a + m.end():]
+    s.t = s.t[:a + m.end()] + SP.fmt(SET(n, 0) + '@Lttwait:\n' + GUARD % m[1] + '+PSH %s\nBF @Lttgo\n+PSH %s\nLT_K 80.0\nBF @Lttgo\n' % (B, n) + WAITS('0.1') + '+PSH %s\nINC\nPOP %s\n+BRA @Lttwait\n@Lttgo:\n' % (n, n)) + s.t[a + m.end():]
 
 
 W = {'br9': ('BANK_ROBBERY_9_FINAL', br9), 'pt8': ('PRETTY_THEFT_8_MIRROR', pt8), 'vo8': ('VOLUNTARY_8_SELF_DEFENSE', vo8), 'br2': ('BANK_ROBBERY_2_GOLD_RUSH', br2), 'cs5': ('CRIME_SPREE_5_ABDUCTION', cs5)}

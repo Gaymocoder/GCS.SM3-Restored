@@ -54,7 +54,7 @@ class P(G['Player']):
     lazy = False; dies = None
     def __call__(self, w):
         n = w.stage[-1] if w.stage else -1
-        if n == 5 and not w.black and not w.trk:
+        if n == 5 and not w.black and not (w.trk and w.did('window 1283/1287')):          # the marker of a fighter is not the one of the hatch
             if self.dies is not None and w.killed_at is None and w.t > w.at('stage 5') + self.dies: w.die(); return
             return None if self.lazy else self.fight(w)
         return super().__call__(w)
