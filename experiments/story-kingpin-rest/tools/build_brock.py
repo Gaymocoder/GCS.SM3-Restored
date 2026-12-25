@@ -200,10 +200,11 @@ def edit(fast):
     c.insert('camera_disabled(num)', ['    PSH_NUM        2.0', '   +PARE_L         sp(-8)', '    POP            sdr(_brock_beatdown, 440)'], before='RETS -4')
     c.insert(G, c.snip('set_3d_scoring_text(1779, 0, 0)\ndelay(2.0)\ncz1_over()', 'won'), before='PSH_STR "me07b_foiled"')
     for f in (T, L): c.insert(f, c.snip('cz1_over()', 'lost' + f[1:5]), before='PSH_NUM 0.0')
-    if fast:      # without the first scene
-        M = '_brock_beatdown(num)'
+    if fast:      # without the first scene and without its rooms in the Bugle: they load only round a hero who is there
+        M = '_brock_beatdown(num)'; at = 'V(2185.383, 1.01, 697.332)'      # start of the release, floor -0.3 of G17
+        for r in ('DBGI01', 'DBGI02'): c.sub(M, ['PSH_STR "%s"' % r, 'BSR sfr(_brock_beatdown, wait_for_district(str))'], [])
         c.sub(M, ['PSH_STR "me07_eddiesetup"', 'BSL global::create_cut_scene(str)'], ['   +PSH_NUM        0.0'])
-        c.sub(M, ['PSH sp(-4)', 'BSL global::wait_play(cut_scene)', 'SPA -4'], c.snip('malor(V(2185.383, 1.01, 697.332), 0)\ndelay(1.0)\nblackscreen_off(0.5)', 'fast'))
+        c.sub(M, ['PSH sp(-4)', 'BSL global::wait_play(cut_scene)', 'SPA -4'], c.snip(kit.fast_hold(at, '') + 'wait_for_district("G17")\nwait_for_streamer_to_reach_equilibrium()\n' + kit.fast_land(at) + 'delay(1.0)\nblackscreen_off(0.5)', 'fast'))
     return c
 
 

@@ -7,6 +7,13 @@ SXASM = EXP + '/t1/tools/sxasm.py'; SET27 = EXP + '/all_v27'; CLEAN = EXP + '/re
 sys.path[:0] = [EXP + '/vm', os.path.expanduser('~/.cache/claude-tools/sm3-vm/level/tools')]
 import chuck, pack_dir, toc_patch                                          # noqa: E402
 CAP = 3000000 * 1024
+# Test builds only.  A mission started by command leaves the hero where he stood in the city, and the release start of a later checkpoint waits for
+# rooms round a hero who is already there: the wait never ends.  And suspend() seems not to hold him (run 139): with no floor yet he fell through the room.
+# So as clean_room_checkpoint() of STORY_SCORPION_2 does it: time of the hero stopped, malor, the room, and once more to the place when it is there.
+# The airlock group is opened after malor, which shuts the groups that are not at the new place (experiments/PROVEN.md, 34).
+def fast_hold(at, group): return 'hero().set_time_dilation(0.0001)\nmalor(%s, 0)\n' % at + ('unlock_airlock_group(to_string_hash("%s"))\n' % group if group else '')
+def fast_land(at): return 'malor(%s, 0)\nWF()\nWF()\nWF()\nhero().set_time_dilation(1)\n' % at
+def indent(s): return ''.join('    %s\n' % l for l in s.splitlines())
 
 
 def tool(*a):

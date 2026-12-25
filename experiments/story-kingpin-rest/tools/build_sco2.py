@@ -75,17 +75,14 @@ def mc2_hall_clear():
         if D[GG + i].is_valid(): destroy_entity(D[GG + i])
         i += 1
 '''.replace('BB', str(B)).replace('GG', str(GUARD)).replace('ALARM', str(ALARM)).replace('NULL', str(ALARM + 4))
+AT = 'V(4968.0, -50.9, 744.0)'      # floor -51.96 of MC2I08, between the shaft and the beams
 FAST = r'''
 def mc2_fast():              # test only: straight to the corridor
     delay(4.0)
+HOLD    wait_for_district("MC2I08")
     wait_for_district("MC2I09")
-    hero().suspend()
-    malor(V(4968.0, -51.4, 744.0), 0)
-    wait_for_district("MC2I08")
-    delay(2.0)
-    hero().set_xz_facing(V(-0.1, 0, -1))
-    hero().unsuspend()
-'''
+LAND    hero().set_xz_facing(V(-0.1, 0, -1))
+'''.replace('HOLD', kit.indent(kit.fast_hold(AT, 'scorpion2'))).replace('LAND', kit.indent(kit.fast_land(AT)))
 
 
 def edit(fast):

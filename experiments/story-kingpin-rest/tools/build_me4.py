@@ -204,6 +204,7 @@ def edit(fast):
     c.insert(P, c.snip('D[%d] = 0\nD[%d] = 0\nspawn(me4_falls())\nspawn(me4_hint())' % (o + 16, o + 20), 'falls'), after='BSR sfr(vo_handler, play_event(entity,num))', nth=1, of=2)
     c.insert(P, c.snip('spawn(me4_taxi())', 'taxi'), after='BSR sfr(vo_handler, play_event(entity,num))', nth=2, of=2)
     c.insert(H, c.snip('spawn(me4_stunned())', 'stun'), after='BSL entity::set_ai_param_int(str,num)')
+    if fast: c.insert(P, c.snip('malor(V(2835.12, 105.91, -99.33), 0)', 'near'))      # cp_stage_1() waits for the hero within 75 m, then puts him there itself when the rooms are in
     R = [f for f in c.fn if f.startswith('#bfb5e2dd')][0]; S = lambda v, t: c.snip('D[%d] = %d' % (o + 24, v), t)      # @7: a scene of the release is on
     c.insert(R, S(0, 'r0')); c.insert(R, S(1, 'r1'), before='PSH_NUM 1.7'); c.insert(R, S(0, 'r2'), after='BSL entity::set_time_dilation(num)', nth=4, of=4)
     c.insert(P, S(1, 'h1'), before='PSH_STR "gce_me4_VenThrowIntro"'); c.insert(P, S(0, 'h2'), before='PSH_STR "No_Hood_Synced_Anim"')

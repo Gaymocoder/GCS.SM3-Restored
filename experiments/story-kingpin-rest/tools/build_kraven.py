@@ -111,6 +111,7 @@ def mb3_arena_off():
         destroy_trigger(D[@box + i])
         i += 1
 '''
+AT = 'V(-786.068, -118.0, 191.773)'      # checkpoint 2, floor -119.01 of MB3I02
 FAST = r'''
 def mb3_fast():                                    # test only: onto the first spikes, then onto a trap
     delay(5.0)
@@ -128,7 +129,11 @@ def edit(fast):
     c.add(s); K = 'setup_kraven1()'; E = 'end_of_initial_kraven_fight()'
     c.insert(K, c.snip('mb3_arena()', 'arena'), before='RET')
     c.insert(E, c.snip('mb3_arena_off()', 'off'), before='BST sfr(_story_lizard_3, set_up_lizard_minion_fight())')
-    if fast: c.add(FAST); c.insert(K, c.snip('spawn(mb3_fast())', 'fast'), before='RET')
+    if fast:
+        c.add(FAST); c.insert(K, c.snip('spawn(mb3_fast())', 'fast'), before='RET'); S = 'handle_start_up()'
+        w = ['PSH_STR "MB3I03"', 'BSR sfr(_story_lizard_3, wait_for_district(str))']; two = ['   +PSH_STR        "MB3I03"', '   +BSR            sfr(_story_lizard_3, wait_for_district(str))']
+        c.sub(S, w, two + c.snip('wait_for_district("MB3I02")\n' + kit.fast_land(AT), 'land'))
+        c.insert(S, c.snip(kit.fast_hold(AT, 'sewer'), 'hold'), before='PSH_STR "MB3I03"', nth=1, of=2)
     return c
 
 

@@ -152,6 +152,7 @@ def md2_army():
     delay(1.0)
     unregister_mission_objective(5)
 '''.replace('ALIVE', str(ALIVE)).replace('PER', str(PER))
+AT = 'V(-49.589, 205.2, 658.17)'   # room 4, floor 204.21 of MD2I02
 DOOR, FIVE = 'stage4_allow_break_door()', 'run_stage5()'
 
 
@@ -163,6 +164,9 @@ def edit(fast):
     c.insert(DOOR, c.snip('md2_army()', 'army'))
     c.sub(FIVE, ['PSH_STR "story_kingpin_2_stg4"', 'BSL global::pop_pack(str)'], c.snip('if is_pack_pushed("story_kingpin_2_stg4", 3): pop_pack("story_kingpin_2_stg4")', 'stg4'))
     if fast:      # the bosses drop dead by themselves
+        S = 'start_mission()'
+        c.insert(S, c.snip(kit.fast_hold(AT, 'kingpin2'), 'hold'), before='PSH_STR "MD2I01"', nth=1, of=2)
+        c.insert(S, c.snip(kit.fast_land(AT), 'land'), after='BSL global::unlock_airlock_group(uint)', nth=2, of=2)
         c.add('''
 def md2_fast():
     delay(3.0)

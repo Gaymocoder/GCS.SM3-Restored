@@ -167,6 +167,7 @@ def md1_courtroom():
     load_voice_pack("voice_MD01_01", 1)
 '''.replace('FIRST', str(FIRST)).replace('TOTAL', str(TOTAL))
 END, BACK, CHAOS = 'lobby_fight_watcher()', 'bugle_return()', 'handle_start_up()'
+AT = 'V(2310.0, 14.6, 706.0)'      # gallery of the lobby, floor 13.57 of MD1I01
 RET = {'create_entity_at_point_facing(str,vector3d,vector3d)': 4, 'puppet_play_anim(entity,str,num,num,num)': 4}
 
 
@@ -177,13 +178,11 @@ def edit(fast):
     c.sub(BACK, ['PSH_NUM 4.0', 'BSL global::set_mission_objective_complete(num)', 'SPA -4'], c.snip('if mission_objective_is_registered(4): set_mission_objective_complete(4)', 'four'))
     if fast:      # checkpoint 1 starts in the lobby, the fight there is over
         c.add('''
-def md1_fast():
+def md1_fast():                             # the rooms are there: handle_start_up() waited for them
     push_pack("story_kingpin_1_light_thugs")
     while not is_pack_ready("story_kingpin_1_light_thugs", 1): WF()
     if get_player_type() != 2: swap_hero_costume("ch_blacksuit", 1)
-    malor(V(2310.0, 13.8, 706.0), 0)
-    WF(); WF(); WF()
-    lock_courthouse_districts()
+LAND    lock_courthouse_districts()
     lock_all_doors()
     enable_health_meter(1)
     set_spidey_skillz(1)
@@ -198,7 +197,8 @@ def md1_fast():
     enable_traffic(1)
     delay(1.0)
     spawn(bugle_return())
-''')
+'''.replace('LAND', kit.indent(kit.fast_land(AT))))
+        c.insert(CHAOS, c.snip(kit.fast_hold(AT, 'kingpin1'), 'hold'), before='PSH_STR "MD1I01"', nth=1, of=2)
         c.sub(CHAOS, ['BST sfr(_story_kingpin_1, cutscene_courthouse_chaos())', 'SPA -4'], c.snip('spawn(md1_fast())', 'fast'))
     for l in c.check([END, BACK, CHAOS]): print('  stack', l)
     return c.text

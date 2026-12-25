@@ -83,6 +83,12 @@ def edit(fast):
         M = '_story_scorpion_5(num)'
         c.sub(M, ['EQ 2.0'], ['    EQ             22.0'])
         c.sub(M, ['EQ 10.0'], ['    EQ             2.0'])
+        # the start of the developers hangs 60 m over the bottom of MC5I05: two places with a floor (-61.7, MC5I04) instead, the second in the trigger that starts the walk of Scorpion
+        c.add("def mc5_fast():\n    delay(4.0)\n    malor(V(4778.5, -60.7, 702.0), 0)\n")
+        run = ['BSL global::hero()', 'BSL entity::suspend()', 'PSH_NL [4762.273, -55.322, 696.906]', 'PSH_NUM 0.0', 'BSL global::malor(vector3d,num)', 'PSH_STR "mc5i05"', 'BSR sfr(_story_scorpion_5, wait_for_district(str))',
+               'PSH_STR "mc5i04"', 'BSR sfr(_story_scorpion_5, wait_for_district(str))', 'PSH_NUM 0.0', 'BSL global::blackscreen_off(num)', 'BSL global::hero()', 'BSL entity::unsuspend()', 'BSR sfr(_story_scorpion_5, #f914c743)']
+        at = 'V(4800.0, -60.7, 752.0)'
+        c.sub(M, run, c.snip(kit.fast_hold(at, 'scorpion5') + 'wait_for_district("MC5I05")\nwait_for_district("MC5I04")\n' + kit.fast_land(at) + 'blackscreen_off(0)', 'land') + ['   +BSR            sfr(_story_scorpion_5, #f914c743)'] + c.snip('spawn(mc5_fast())', 'fast'))
         ed.append(M)
     for l in c.check(ed[:1]): print('  stack', l)
     return c.text

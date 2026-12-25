@@ -48,6 +48,8 @@ FAST = r'''
 def mc3_fast():              # test only: the guard at the console falls by himself
     delay(4.0)
     hook_to_entity(D[292]).set_ifc_num("HIT_POINTS", 0)
+    delay(1.0)
+    minigame_active()           # the release calls it at his death
 '''
 
 
