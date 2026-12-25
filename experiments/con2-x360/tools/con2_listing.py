@@ -324,6 +324,9 @@ code += '@Lhome:\n' + stage(6) + show(0, 0) + SHUT + OFF + MOVE(par['before05'][
 if '--from-beakers' in A:         # test build: the same script, but it starts at the plant with the search for the beakers (no scenes and no fight of the yard)
     i0 = code.index(SCENE('sm3mpa_mh03')); i1 = code.index(person_(FORE, 'ch_foreman', dict(pos=par['walk'][0], facing=[1.0, 0.0, 0.0])))
     code = code[:i0] + SHUT + MOVE(par['after04']['pos'], par['after04']['facing']) + RUN + SETV(ROOMS, 1) + CALL('con_rooms()') + MUS_ON + VOICE('voice_MH02_02') + code[i1:].replace('@Lactor:\n', '', 1)
+    taken = {'6': (0, 2, 3, 4, 5, 7), '8': range(8)}.get(next((x[8:] for x in A if x.startswith('--taken=')), ''), ())      # tests of the end: those of the hall and of the warehouse, or all, are taken already
+    if taken:
+        b = CALL('con_beakers()'); assert code.count(b) == 1; code = code.replace(b, b + ''.join(SETV(arr('BS', j), 1) + SETV(J, j) + DROP(BK, 'nob%d' % j) + DROP(BG, 'nog%d' % j) for j in taken) + SETV(GOT, len(taken)))
 # the foreman walks away (X360: six points, speed 2), at most 25 s each, then he is destroyed; the points are literals of the X360 script
 fw = ''
 for i, p in enumerate(par['walk']):

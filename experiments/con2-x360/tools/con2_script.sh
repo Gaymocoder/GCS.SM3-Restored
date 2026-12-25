@@ -3,10 +3,12 @@
 # T2 output of Crime Spree 4 -> con2_listing.py -> SX -> mission pack.   slot.sh bash con2_script.sh
 set -e
 H="$(cd "$(dirname "$0")" && pwd)"; K=~/.cache/claude-tools/sm3-exp; R=$K/con2/script; X=$K/t1/tools/sxasm.py; mkdir -p "$R"
-mkdir -p "$K/con2/mission_test"
+mkdir -p "$K/con2/mission_test" "$K/con2/mission_lab" "$K/con2/mission_final"
 one() {  # NAME OUTDIR [option of con2_listing.py]
 python3 -I "$H/con2_listing.py" $K/cs4/conv.t1.sxa "$R/$1.sxa" --pt5 $K/cs4/pt5.sxa --text $K/br2-br6/br2_t1.sxa --params "$H/../data/con2_params.json" $3
 python3 -I "$X" asm "$R/$1.sxa" -o "$R/$1.sx"; python3 -I "$X" dis "$R/$1.sx" -o "$R/$1_back.sxa" > /dev/null
 python3 -I "$H/con2_pack.py" --sx "$R/$1.sx" --out "$K/con2/$2/LOCATION_CONNORS_2.PCPACK" $4 $5
 }
 one con2 mission; one con2_test mission_test --from-beakers --like "$K/con2/mission/LOCATION_CONNORS_2.PCPACK"
+L="--like $K/con2/mission/LOCATION_CONNORS_2.PCPACK"
+one con2_lab mission_lab "--from-beakers --taken=6" $L; one con2_final mission_final "--from-beakers --taken=8" $L      # six beakers taken: laboratory and end; all taken: end
