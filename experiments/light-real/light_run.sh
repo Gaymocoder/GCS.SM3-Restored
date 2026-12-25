@@ -7,7 +7,7 @@ gone() { ps -eo args | grep -q "^Game.exe" && return 1; echo "GAME GONE"; head -
 late() { [ $(( $(date +%s) - T0 )) -gt ${LIMIT:-420} ] && echo "no time left"; }
 shots() { # NAME VARIANTS : three hours, every variant
   for h in 12:00 18:30 23:00; do r hour $h rate=0 | cut -c1-60; sleep 2; for v in $2; do
-    if [ $part = red ]; then r light $v grey=0 >/dev/null; elif [ $v = off ]; then r light 0 grey=0 >/dev/null; else r light 2 grey=$v >/dev/null; fi; sleep 0.7; snap light_${part}_$1_${h/:/}_$v; done
+    if [ $part = red ]; then r light $v grey=0 >/dev/null; elif [ $v = off ]; then r light 0 grey=0 >/dev/null; else r light 2 grey=$v >/dev/null; fi; sleep 0.7; snap light_${part}_$1_${h/:/}_${v/./}; done
     sleep 0.5; r light | cut -c1-230; done; }
 up=; for i in 1 2; do $R stop | tail -1; cp $E/stage/v27_light/sm3hook.ini "$G/sm3hook.ini"; $R restore-prev | tail -1 | cut -c1-60; $R install $E/stage/v27_light | tail -1 | cut -c1-60
   timeout 85 $R start --render 1280x720 --fps 30 | tail -1 | cut -c1-60; r god 1 | grep -q "god done" && { up=1; break; }; done; echo "== up=$up"; [ -z "$up" ] && { fin v27_light | tail -1; exit 1; }; sleep 6
