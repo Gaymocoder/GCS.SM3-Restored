@@ -350,6 +350,89 @@ static void playing()
     w32(g_mm + 0x150, 4), w32(g_mm + 0x160, MISSION_OBJ);
 }
 
+// A car with a man of the enemy in it, the hero on its roof, and the detector of "square, circle, square ..." judged by the game.
+static void roof()
+{
+    using namespace pilot;
+    const uintptr_t p = alloc(0x400), m = alloc(0x40), c = alloc(0x40), arr = alloc(0x10), w = alloc(0x60);
+    const uint32_t id = 0x5C000 | 0x2222;
+    w32(p, 0xA87684), w32(p + 4, id), w32(p + 0x10, m), w32(p + 0x1C, c), w32(c + 8, arr), w32(c + 0x28, 1u << 2 | 1u << 0x12), w32(arr, w), w32(arr + 4, w);
+    wfl(m + 0x30, -2300), wfl(m + 0x34, 6), wfl(m + 0x38, -600);
+    w32(g_tbl + 0x2222 * 8, p), w32(g_tbl + 0x2222 * 8 + 4, id);
+    w32(w + 0x20, g_foe[2].handle), w32(w + 0x38, 1);
+    check(((uint32_t(TC *)(void *, int))0x413FE0)((void *)c, 0x12) == w, "interface 0x12 of a car = game");
+    check(((uint32_t(TC *)(void *, int))0x640EE0)((void *)w, 0) & 1 && !(((uint32_t(TC *)(void *, int))0x640EE0)((void *)w, 1) & 1), "the driver sits on seat 0 = game");
+    for (int i = 0; i < 8; ++i)
+        look();
+    check(g_cars.ok && g_cars.n == 1 && g_cars.car[0].h == id && g_cars.car[0].inside == 1 && g_cars.car[0].seat[0] == g_foe[2].handle && g_cars.car[0].pos.x == -2300, "a car with an enemy in it is found");
+    check(!g_cars.on && !g_cars.test, "and the hero is not on it");
+    const uintptr_t vt = g32(g_hero.pi);
+    ((void(TC *)(void *, uint32_t))(uintptr_t)g32(vt + 0x4F8))((void *)g_hero.pi, id); // as at 0x688ACB
+    look();
+    check(!g_cars.on, "a handle of the hero alone is not enough");
+    w32(w + 0x3C, g_hero.handle);
+    look();
+    check(g_cars.on == id && g_cars.inside == 1, "on its roof, set by the game");
+    w32(p + 0x34C, 1);
+    look();
+    check(!g_cars.on && !g_cars.n, "a wreck is no car");
+    w32(p + 0x34C, 0), w32(w + 0x20, g_hero.handle);
+    look();
+    check(!g_cars.n, "nor one without an enemy");
+    w32(w + 0x20, g_foe[2].handle);
+    // the test
+    const uintptr_t det = 0xE87240;
+    wfl(det + 4, 0.05f), wfl(det + 8, 0.5f), wfl(det + 0xC, 0.01f), wfl(det + 0x14, 0.3f), wfl(det + 0x18, 1);
+    *(uint8_t *)0xDE30E9 = 1, w32(0xDE30F0, 0);
+    look();
+    check(g_cars.test && g_cars.type == 0 && g_cars.amount > 0.29f && g_cars.amount < 0.31f && g_cars.full == 1, "a strength test runs");
+    for (int step = 12; step <= 40; step += 7) // ms a frame
+    {
+        car::Alt alt;
+        memset(&alt, 0, sizeof(alt));
+        View v = g_view;
+        Pad was = {};
+        uint32_t last = 0;
+        int wrong = 0, count = 0, ms = 0;
+        wfl(det + 0x14, 0.3f);
+        for (; ms < 6000 && *(float *)(det + 0x14) < 1; ms += step)
+        {
+            v.ms += (uint32_t)step, ++v.frame;
+            Pad q = {};
+            alt.step(v, &q, &count);
+            const uint16_t now = (uint16_t)(q.buttons & ~was.buttons);
+            was = q;
+            *(uint16_t *)(det + 0x9E) = now & B_X ? 2 : 0, *(uint16_t *)(det + 0xEA) = now & B_B ? 2 : 0; // "just pressed"
+            const uint32_t k = ((uint32_t(TC *)(void *))0x645530)((void *)det);
+            if (k == 3 || (k && k == last))
+                ++wrong, ((void(TC *)(void *, float))0x644070)((void *)det, (float)step / 1000);
+            else if (k)
+                last = k, ((void(TC *)(void *))0x644040)((void *)det);
+        }
+        check(!wrong && *(float *)(det + 0x14) == 1, "square and circle in turn: every press counts for the game");
+        check(ms < 2500, "and the test is won in two and a half seconds");
+    }
+    *(uint16_t *)(det + 0x9E) = *(uint16_t *)(det + 0xEA) = 2;
+    check(((uint32_t(TC *)(void *))0x645530)((void *)det) == 3, "both at once are a case of their own = game");
+    *(uint8_t *)0xDE30E9 = 0;
+    static const uint32_t BAD[] = {0, 1, 0x30401000, 0xFFFFFFF0u, HEAP + 0x400000 - 4, HEAP + 0x1000};
+    const uintptr_t at[] = {p, p + 0x10, p + 0x1C, c + 8, c + 0x28, arr, arr + 4, w + 0x20, w + 0x38, w + 0x3C, g_hero.pi + 0x3EC, g_hero.pi, g_tbl + 0x2222 * 8};
+    int n = 0;
+    for (uintptr_t a : at)
+        for (uint32_t b : BAD)
+        {
+            const uint32_t old = g32(a);
+            w32(a, b);
+            look();
+            n += g_cars.n <= MAX_CARS;
+            w32(a, old);
+        }
+    check(n == (int)(sizeof(at) / sizeof(at[0]) * sizeof(BAD) / sizeof(BAD[0])), "no wrong pointer of a car breaks the reader");
+    w32(g_hero.pi + 0x3EC, 0), w32(w + 0x3C, 0), w32(w + 0x38, 0);
+    look();
+    check(!g_cars.on && !g_cars.n, "an empty car is left alone");
+}
+
 static void full_log() // 40 MB: events stop, answers go on, both are said aloud
 {
     using namespace pilot;
@@ -430,6 +513,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
         for (int f = 0; f < F_COUNT; ++f)
             check(pilot::g_feat[f], PF_NAME[f]);
         reader();
+        roof();
         playing();
         nonsense();
         full_log();

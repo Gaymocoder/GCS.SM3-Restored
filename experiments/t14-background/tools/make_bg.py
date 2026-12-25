@@ -14,7 +14,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 EXP = os.path.normpath(os.path.join(HERE, '..', '..'))
 T7, T13 = os.path.join(EXP, 't7-launch/tools/sm3hook'), os.path.join(EXP, 't13-pilot/tools/pilot')
 PARTS = [p for p in 'bcda' if p in os.environ.get('PARTS', 'abcd').lower()]
-VARIANT = 'd3d9-pilot-v6%s-bg9' % ''.join(sorted(PARTS))   # bg_run.py looks for it
+VARIANT = 'd3d9-pilot-v6%s-bg10' % ''.join(sorted(PARTS))   # bg_run.py looks for it
 FLAGS = ('-std=c++17 -O2 -Wall -Wextra -Wno-unused-function -Wno-unused-variable -fno-exceptions -fno-rtti -fno-builtin '
          '-fno-stack-protector -fno-threadsafe-statics -fno-strict-aliasing -ffreestanding -msse2 -mstackrealign -DSM3_PILOT -shared').split()
 LINK = '-nostdlib -lkernel32 -luser32 -Wl,--entry,DllMain@12 -Wl,--no-insert-timestamp -Wl,--kill-at -s'.split()
@@ -66,6 +66,8 @@ def pilot_sources(tmp):
     for p in PARTS + (['b2_core'] if 'b' in PARTS else []) + ['e']:   # the second round of B changes one place after all the others
         subprocess.run(['patch', '-p1', '-s', '--fuzz=0', '--no-backup-if-mismatch', '-i', os.path.join(T13, '../../patches/v6_%s.patch' % p)], cwd=tmp, check=True)
     subprocess.run(['patch', '-p1', '-s', '--fuzz=0', '--no-backup-if-mismatch', '-i', os.path.join(T13, '../../patches/v7_class.patch')], cwd=tmp, check=True)   # [mission] class=
+    if len(PARTS) == 4:   # the fight on a car: needs the pursuit of A, the fight of B and the screen of C
+        subprocess.run(['patch', '-p1', '-s', '--fuzz=0', '--no-backup-if-mismatch', '-i', os.path.join(T13, '../../patches/v8_car.patch')], cwd=tmp, check=True)
     return dirs
 
 def sources(out, dirs):

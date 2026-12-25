@@ -2003,6 +2003,7 @@ static int serve_mission(const std::string &dir, const std::string &what)
     }
     return 0;
 }
+#ifndef NO_MISSION_MAIN // car_sim.cpp has its own
 int main(int c, char **v)
 {
     if (c > 3 && !strcmp(v[1], "serve"))
@@ -2019,3 +2020,4 @@ int main(int c, char **v)
     }
     return missions(c > 1 ? atoi(v[1]) : 20);
 }
+#endif

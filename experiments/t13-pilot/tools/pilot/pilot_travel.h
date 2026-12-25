@@ -2668,6 +2668,10 @@ struct Chase
     bool flying;
     uint32_t top_ms, near_ms, last_ms, jump_ms;
     uint32_t fly_ms; // walking failed: at least this long by air
+    uint32_t leap_ms; // took off with a long jump from behind it
+    uint32_t hold_ms; // how long the button is held for it
+    bool dropping;    // falls onto it, no web any more
+    static constexpr float ROOF = 1.4f; // above whoever drives: measured in the game, 25.12.2026 (the hero stood 1.4 m above him)
     int lost;
     enum
     {
@@ -2704,6 +2708,50 @@ struct Chase
         NEVER,
         GIVE_UP
     };
+    // Onto the roof of a car that drives. In the air: where would he come down, and where will the car be then? If the stick can
+    // make up the difference, he lets go of the web and falls. On the ground, behind it: a long jump, faster than any run.
+    bool onto(const View &v, float ts, Pad *p)
+    {
+        const Vec3 &h = v.hero.pos;
+        const float roof = pos.y + ROOF;
+        if (!v.on_ground)
+        {
+            const float tf = g_mo.fall_time(h.y - roof);
+            if (h.y < roof - 0.5f && g_mo.vel.y <= 0)
+                return dropping = false;
+            const Vec3 at = {pos.x + vel.x * tf, roof, pos.z + vel.z * tf}, e = {at.x - h.x - g_mo.vel.x * tf, 0, at.z - h.z - g_mo.vel.z * tf};
+            const float off = fsqrt(hdot(e, e)), can = 2.5f * tf * tf; // GUESS: 5 m/s2 of the 9 the stick has in the air
+            RayHit r;
+            const bool leap = leap_ms && v.ms - leap_ms < 2500;
+            dropping = tf < 2.6f && off < (dropping || leap ? 5 + 2 * can : 1 + can) && (dropping || leap || !g_rays.cast(Vec3{h.x, h.y, h.z}, Vec3{at.x, at.y + 1, at.z}, &r));
+            if (!dropping)
+                return false;
+            if (off > 0.3f)
+                g_steer.go(v, hnorm(e.x, e.z), clampf(off / (0.4f + can), 0.25f, 1), p, 20);
+            if (leap && v.ms - leap_ms < hold_ms)
+                p->buttons |= g_s.jump;
+            return true;
+        }
+        dropping = false;
+        const Vec3 to = {pos.x - h.x, 0, pos.z - h.z}, run = {vel.x / ts, 0, vel.z / ts};
+        const float d = fsqrt(hdot(to, to)), behind = hdot(to, run), side = fabs_(to.x * run.z - to.z * run.x);
+        if (leap_ms && v.ms - leap_ms < hold_ms) // the jump has not begun yet
+        {
+            g_steer.go(v, hnorm(to.x, to.z), 1, p, 20);
+            p->lt = 255;
+            p->buttons |= g_s.jump;
+            return true;
+        }
+        // GUESS: held to the end the sprint jump goes 15 m up and 57 m far in 2.4 s, tapped 3 m and 9 m (the pack); between them by time
+        const float close = 23 - ts, need = close > 2 ? d / close : 9;
+        RayHit r;
+        if (ts < 6 || d < 6 || d > 34 || behind < d * 0.8f || side > 2.5f || g_mo.hs < 7 || need > 2.4f || (leap_ms && v.ms - leap_ms < 3500) ||
+            hdot(hnorm(g_mo.vel.x, g_mo.vel.z), run) < 0.92f || g_rays.cast(Vec3{h.x, h.y + 6, h.z}, Vec3{pos.x + vel.x * need, h.y + 6, pos.z + vel.z * need}, &r))
+            return false;
+        leap_ms = stamp(v.ms);
+        hold_ms = (uint32_t)clampf(200 + 300 * (need - 0.9f) / 1.5f, 240, 520);
+        return onto(v, ts, p);
+    }
     Res step(const View &v, Router *walk, Pad *p)
     {
         const Actor *a = by_handle(v, handle);
@@ -2745,8 +2793,11 @@ struct Chase
             aim = Vec3{r.p.x - vel.x / ts * 1.5f, pos.y, r.p.z - vel.z / ts * 1.5f};
         g_cam.at(v, pos);
 
-        if (top && d < 1.9f && h.y > pos.y + 0.7f && v.on_ground)
+        if (top && v.on_ground && ((d < 1.9f && h.y > pos.y + 0.7f) || (d < 3.4f && fabs_(h.y - pos.y - ROOF) < 0.6f)))
         {
+            if (d > 1.2f) // on the hood or the boot: to the middle, no more jumps
+                world_to_stick(v, hnorm(pos.x - h.x, pos.z - h.z), 0.35f, p);
+            dropping = false;
             if (!top_ms)
                 top_ms = stamp(v.ms);
             if (v.ms - top_ms > 500)
@@ -2754,6 +2805,8 @@ struct Chase
             return RUN;
         }
         top_ms = 0;
+        if (top && v.ground_ok && ts > 3 && !*host_ray_error() && !g_rays.broken && onto(v, ts, p))
+            return RUN;
         const float dy = pos.y - h.y;
         const float mid = least + clampf((keep - least) * 0.35f, 4, 30); // where he likes to be behind it
         int n_crumb = n_trail;

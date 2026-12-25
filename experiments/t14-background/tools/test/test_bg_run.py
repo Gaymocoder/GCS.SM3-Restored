@@ -235,7 +235,7 @@ def group_files(w):
     open(w.g + '/pilot_out.log', 'w').write('x'); w.ok('8 stop', w.run('stop') == 0); w.ok('8 his build is back, the save too', w.run('restore-prev') == 0 and his() and 'как до установки' in w.out and open(w.save).read() == 'his')
     w.run('install', d); open(w.g + '/packs/MEGA.PCPACK', 'w').write('newer'); w.ok('8 a file changed after us is not touched', w.run('restore-prev') == 2 and rd('packs/MEGA.PCPACK') == 'newer')
     open(w.g + '/packs/MEGA.PCPACK', 'w').write('ours'); w.run('restore-prev'); w.ok('bad arguments', w.run('start', '--fps') == 2 and w.run('start', '--render', '1x1') == 2 and w.run('stop', '--force', 'x') == 2)
-    open(w.g + '/d3d9.dll', 'w').write('xx d3d9-pilot-v6abcd-bg4 xx'); open(w.g + '/sm3hook.ini', 'w', newline='').write(INI)
+    open(w.g + '/d3d9.dll', 'w').write('xx d3d9-pilot-v6abcd-bg10 xx'); open(w.g + '/sm3hook.ini', 'w', newline='').write(INI)
     w.put('nohero', ''); a = w.bg('start', T_HERO='60'); w.until(lambda: '"phase": "window"' in w.text('bg/run.json')); os.kill(json.loads(w.text('bg/run.json'))['guard'], signal.SIGKILL)
     w.ok('1 guard killed during start: nothing of ours is left', w.until(lambda: a.poll() is not None and not w.ours(), 15) and a.returncode == 3); w.rm('nohero')
     w.ok('1 start again', w.run('start') == 0); os.kill(json.loads(w.text('bg/run.json'))['guard'], signal.SIGKILL); w.ok('1 guard killed in the game: closed without anybody asking', w.ended(12) and 'запасной' in w.text('bg/run.log'))

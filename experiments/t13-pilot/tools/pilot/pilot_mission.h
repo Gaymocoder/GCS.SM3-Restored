@@ -185,6 +185,21 @@ static void hud_dump(const View &v, const char *tag)
         put_marker(s, v, h.mark[i]);
         host_line(s.b);
     }
+    if (g_cars.ok && (g_cars.on || g_cars.test || g_cars.n))
+    {
+        Str s;
+        s.s(tag).s(" car on=").x(g_cars.on).s(" inside=").i(g_cars.inside).s(" test=").i(g_cars.test).s(" type=").i(g_cars.type);
+        host_line(s.s(" amount=").f(g_cars.amount).c('/').f(g_cars.full).b);
+    }
+    for (int i = 0; i < g_cars.n; ++i)
+    {
+        const CarSeen &c = g_cars.car[i];
+        Str s;
+        s.s(tag).s(" car h=").x(c.h).s(" pos=").v(c.pos).s(" d=").f(hdist(v.hero.pos, c.pos), 1).s(" inside=").i(c.inside).s(" seats=");
+        for (int k = 0; k < SEATS; ++k)
+            s.s(k ? "," : "").x(c.seat[k]);
+        host_line(s.b);
+    }
     for (int i = 0; i < h.n_sw; ++i)
     {
         Str s;
@@ -1160,6 +1175,12 @@ static bool play_buttons(const View &v) // true = the prompts on the screen own 
     const bool arms = carried(v) != 0;
     int n = 0;
     uint32_t key = 0;
+    if (h.n_qte && car::testing() && !arms) // square and circle in turn: pressed together, as below, they count against him
+    {
+        car::g_alt.step(v, &g_c.pad, &p.presses);
+        g_c.pad_on = true;
+        return true;
+    }
     for (int i = 0; i < h.n_qte; ++i)
         key += h.qte[i].id * 31u + 7u;
     if (h.n_qte && key != p.qte_id) // the prompts together: two of them side by side must not start each other's time anew
@@ -3825,6 +3846,19 @@ static bool play_decide(const View &v, Pad *pad)
         return true;
     }
     p.window = 0;
+    if (running(v) && car::busy(v)) // on the roof of a car with an enemy in it: only the buttons of that fight, no runs, no series
+    {
+        const uint32_t good = car::g.good_ms;
+        play_drop_child(v);
+        play_act(v, ACT_FIGHT, "on the roof of a car");
+        car::step(v);
+        if (car::g.good_ms != good)
+            play_progress(v);
+        *pad = g_c.pad;
+        return true;
+    }
+    if (car::g.on)
+        car::over(v);
     if (play_buttons(v))
     {
         play_drop_child(v);
@@ -3909,7 +3943,7 @@ static bool play_decide(const View &v, Pad *pad)
         }
         return false;
     }
-    if (quiet_act)
+    if (quiet_act || (p.child == 2 && !p.ended && car::g.chase_h && car::g.n_skip < 3)) // a car is not caught up with in a moment
         play_progress(v);
 
     // ---- the hero is ours

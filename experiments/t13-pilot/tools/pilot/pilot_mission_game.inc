@@ -15,7 +15,7 @@ static bool g_hproof_bad[sizeof(g_hproofs) / sizeof(g_hproofs[0])];
 static const uintptr_t VA_FRONT_END = 0xE8A9DC, VA_MENUS = 0xE8A9E0;
 static const uint32_t VT_FRONT_END = 0xA7CDF0, VT_SCREEN3D = 0xA766C8, VT_DIALOG = 0xA77464, VT_HINT = 0xA77CEC, VT_TEXT3D = 0xA7BDC4, VT_LOADING = 0xA7A414,
                       VT_TIMER = 0xA70F40, VT_BUTTON = 0xA770B4, VT_BAR = 0xA771C4, VT_TRACKER = 0xA73520, VT_DISTANCE = 0xA76FFC, VT_LIFEBAR = 0xA78074,
-                      VT_EGGTIMER = 0xA7814C, VT_FAILED = 0xA73AFC, VT_COMPLETE = 0xA73104, VT_PAUSE_MENUS = 0xA7CE54, VT_SWITCH = 0xA85B24, VT_SPHERE = 0xA911F4;
+                      VT_EGGTIMER = 0xA7814C, VT_FAILED = 0xA73AFC, VT_COMPLETE = 0xA73104, VT_PAUSE_MENUS = 0xA7CE54, VT_SWITCH = 0xA85B24, VT_SPHERE = 0xA911F4, VT_VEHICLE = 0xA87684;
 static const int TEXT_ROWS = 3200, FIRST_TEXT = 1015; // row of the table = number in a script + 1015: +0xFDC is 1015 * 4
 
 static bool widget_shown(uint32_t w) { return w && (ptr_at(w + 0x14) & 1); }
@@ -340,6 +340,81 @@ static void read_zones(const View &v, Hud *h)
     for (int i = 0; i < n; ++i)
         h->zone[h->n_zone++] = z[i];
 }
+// Cars with enemies in them, and the fight on the roof of one (pilot_car.h).
+static bool read_car(uint32_t h, CarSeen *c, uint32_t *top)
+{
+    const uint32_t tbl = ptr_at(VA_HANDLES), i = h & 0x3FFF, e = h && tbl && i < ENTITY_SLOTS && ptr_at(tbl + i * 8 + 4) == h ? ptr_at(tbl + i * 8) : 0;
+    const uint32_t w = e && ptr_at(e) == VT_VEHICLE ? iface(e, 0x12) : 0;
+    uint32_t n, wreck;
+    if (!w || !r32(w + 0x38, &n) || n > 16 || !r32(e + 0x34C, &wreck) || !entity_pos(h, &c->pos))
+        return false;
+    c->h = h;
+    c->inside = wreck == 1 ? 0 : (int)n;
+    for (uint32_t k = 0; k < (uint32_t)SEATS; ++k)
+        c->seat[k] = ptr_at(w + 0x20 + k * 4);
+    *top = ptr_at(w + 0x3C);
+    return true;
+}
+static void read_cars(const View &v, const Hud &h)
+{
+    static uint32_t known[16], part;
+    static Cars c;
+    memset(&c, 0, sizeof(c));
+    c.shown = h.n_qte ? h.qte[0].type : -1;
+    const uint32_t tbl = ptr_at(VA_HANDLES), n = ENTITY_SLOTS / 8;
+    uint8_t b;
+    if (g_hfeat[H_CAR] && g_feat[F_ACTORS] && v.hero_ok && tbl && !(tbl & 3) && mem_ok(tbl, ENTITY_SLOTS * 8))
+    {
+        c.ok = true;
+        const uint32_t e = ptr_at(tbl + (v.hero.handle & 0x3FFF) * 8), pi = e ? iface(e, 0xB) : 0, vt = pi ? ptr_at(pi) : 0;
+        CarSeen s;
+        uint32_t top;
+        if (vt && ptr_at(vt + 0x4F4) == 0x566350 && read_car(ptr_at(pi + 0x3EC), &s, &top) && s.inside > 0 && top == v.hero.handle)
+            c.on = s.h, c.inside = s.inside;
+        c.test = r8(0xDE30E9, &b) && b;
+        c.type = (int)ptr_at(0xDE30F0);
+        if (c.test && c.type == 0 && !(rf(0xE87240 + 0x14, &c.amount) && rf(0xE87240 + 0x18, &c.full)))
+            c.amount = c.full = 0;
+        part = (part + 1) % 8;
+        for (uint32_t i = part * n; i < (part + 1) * n; ++i)
+        {
+            const uint32_t p = ptr_at(tbl + i * 8), id = p ? ptr_at(tbl + i * 8 + 4) : 0;
+            if (!id || (id & 0x3FFF) != i || ptr_at(p) != VT_VEHICLE || !read_car(id, &s, &top) || s.inside <= 0)
+                continue;
+            bool foe = false, have = false;
+            for (uint32_t q : s.seat)
+                if (const Actor *a = q ? by_handle(v, q) : 0)
+                    foe = foe || (alive(*a) && is_enemy(v, *a));
+            int free_ = -1;
+            for (int k = 0; k < 16; ++k)
+                have = have || known[k] == id, free_ = !known[k] ? k : free_;
+            if (foe && !have && free_ >= 0)
+                known[free_] = id;
+        }
+        float d[MAX_CARS];
+        for (uint32_t &id : known)
+        {
+            bool foe = false;
+            if (id && read_car(id, &s, &top) && s.inside > 0)
+                for (uint32_t q : s.seat)
+                    if (const Actor *a = q ? by_handle(v, q) : 0)
+                        foe = foe || (alive(*a) && is_enemy(v, *a));
+            if (!foe)
+            {
+                id = 0;
+                continue;
+            }
+            const float q = dist3(s.pos, v.hero.pos);
+            int at = c.n < MAX_CARS ? c.n++ : MAX_CARS;
+            for (; at > 0 && d[at - 1] > q; --at)
+                if (at < MAX_CARS)
+                    c.car[at] = c.car[at - 1], d[at] = d[at - 1];
+            if (at < MAX_CARS)
+                c.car[at] = s, d[at] = q;
+        }
+    }
+    g_cars = c;
+}
 static void read_dialog(Hud *h, uint32_t d)
 {
     if (!g_hfeat[H_WINDOW] || !d || ptr_at(d) != VT_DIALOG || !widget_shown(d))
@@ -456,6 +531,7 @@ static void read_hud(View *v)
             take_text(row_chars(rows, row), v->goals[i].text, &h.goal[i]);
     }
     g_hud = h;
+    read_cars(*v, h);
 }
 
 static void mission_setup() // after the proofs of pilot_game.inc

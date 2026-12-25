@@ -975,7 +975,8 @@ static int follow(int c, char **v)
                           {"car 12 m/s, 75 m ahead", "d=8", 12, true, 4, 75}, {"car 16 m/s, 75 m ahead", "d=8", 16, true, 4, 75}, {"car 20 m/s, 75 m ahead", "d=8", 20, true, 4, 75},
                           {"PT6 ambulance 13 m/s", "d=8", 13, true, 4, 75, 0},
                           {"CS5 car 22 m/s", "d=140 min=20", 22, true, 4, 60, 20}, {"min, car 12 m/s", "d=140 min=20", 12, true, 4, 60, 20},
-                          {"onto a car 8 m/s", "top=1", 8, true, 1, 35},    {"onto a car 14 m/s", "top=1", 14, true, 1, 35}};
+                          {"onto a car 8 m/s", "top=1", 8, true, 1, 35},    {"onto a car 14 m/s", "top=1", 14, true, 1, 35},
+                          {"onto a car 11 m/s, road", "top=1", 11, true, 4, 75}, {"onto a car 16 m/s, road", "top=1", 16, true, 4, 75}};
     for (auto &k : K)
     {
         if (getenv("ONLY") && !strstr(k.name, getenv("ONLY")))
