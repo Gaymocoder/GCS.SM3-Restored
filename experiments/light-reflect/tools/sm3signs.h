@@ -23,6 +23,7 @@ static const int N_SIGNS = sizeof(SIGNS) / sizeof(SIGNS[0]);
 static int g_bright;     // percent of our own amount: 0 = the release, 100, up to 300
 static int g_halo;       // the same for the halo
 static int g_windows;    // the halo of the lit windows, percent
+static int g_wide = 35;  // its wide part and how far away windows have one, percent of what it was up to beta 1. In flight a street of windows was one bright mush. The light close to a window stays
 static bool g_limit = true; // the halo has a ceiling: a big white screen may not burn the picture around it (SOFT of ps3.py)
 static bool g_keep;     // the light of the city's signs does not burn their pictures away (KEEP of ps_signs.py)
 static bool g_tight;    // the halo close to the edge and in the colour of the sign, signs and windows in one chain
@@ -34,7 +35,7 @@ static const char *g_error, *g_why = "not started";
 static float g_out;      // 0 in a room, 1 in the city
 static float g_now[4] = {1, 1, 0, 0};
 static uint32_t g_last;
-enum { BRIGHT, BLUR, LAST, ADD, WINDOWS, TMASK, TMIX, VIEW, N_PS };
+enum { BRIGHT, BLUR, LAST, ADD, WINDOWS, TMASK, TMIX, TAIL, VIEW, N_PS };
 static void *g_ps[N_PS];
 static void *g_cover;   // a quarter of ours: what TMASK has written. It has to live until the glow of light-real, and the game's quarters do not
 static reflect::Texture g_cover_tex;
@@ -145,7 +146,7 @@ static bool shaders(void *dev)
 {
     if (g_no_ps)
         return false;
-    static const uint32_t *const CODE[N_PS] = {PS_BRIGHT, PS_BLUR, PS_LAST, PS_ADD, PS_WINDOWS, PS_TMASK, PS_TMIX, PS_VIEW};
+    static const uint32_t *const CODE[N_PS] = {PS_BRIGHT, PS_BLUR, PS_LAST, PS_ADD, PS_WINDOWS, PS_TMASK, PS_TMIX, PS_TAIL, PS_VIEW};
     for (int i = 0; i < N_PS; ++i)
         if ((i < WINDOWS || (i == WINDOWS ? g_windows > 0 : i == VIEW ? g_view : g_tight)) && !g_ps[i])
         {
@@ -188,14 +189,22 @@ static void rounds(void *dev, const Targets &t, int n, float k, float g, float b
     }
     onto(dev, t.small, t.scene, top, alpha);
 }
+// w: 1 = full to 122 m, none from 336 m on, as it was; 0 = 60 and 170 m. High or fast three fifths of the wide part go. The alpha of the picture is the distance, 1 = 1530 m
+static float wide_now() { return (float)g_wide * 0.01f * (1 - 0.6f * light::g_fly); }
+static void reach(float w, float *c)
+{
+    const float full = (60 + 62 * w) / 1530, none = (170 + 166 * w) / 1530;
+    c[1] = 1 / (none - full), c[0] = none * c[1];
+}
 static void window_halo(void *dev)
 {
     Targets t;
     if (!targets(dev, &t))
         return;
     const float px = reflect::rf(0xE92B28), py = reflect::rf(0xE92BA4), w = 0.5f / 160, h = 0.5f / 120;
-    // full to 120 m, none from 330 m on: the far facades would be one bright mush
-    const float first[12] = {0.25f / px, 0.25f / py, px, py, 1.571f, 7.14f, 0, 0, px * 2, py * 2, 0, 0}, second[12] = {w, h, w, -h, 0, 1, 0, 0, w, h, 0, 0};
+    float first[12] = {0.25f / px, 0.25f / py, px, py, 0, 0, 0, 0, px * 2, py * 2, 0, 0};
+    reach(wide_now(), first + 4);
+    const float second[12] = {w, h, w, -h, 0, 1, 0, 0, w, h, 0, 0};
     g_window_clock.begin(dev);
     ((void(__cdecl *)())0x471070)();
     pass(dev, t.scene, t.quarter, g_ps[WINDOWS], first, 1);
@@ -223,15 +232,17 @@ static void tight_halo(void *dev)
         return;
     const uint32_t ours = (uint32_t)(uintptr_t)&g_cover_tex;
     const float px = reflect::rf(0xE92B28), py = reflect::rf(0xE92BA4), w = 0.5f / 160, h = 0.5f / 120, s = 1.375f * g_halo_now, k = s > g_window_now ? s : g_window_now;
-    const float mask[12] = {0.25f / px, 0.25f / py, px, py, 1.571f, 7.14f, g_window_now / k, s / k, px * 2, py * 2, 0, 0};
+    const float wide = wide_now();
+    float mask[12] = {0.25f / px, 0.25f / py, px, py, 0, 0, g_window_now / k, s / k, px * 2, py * 2, 0, 0};
+    reach(wide, mask + 4);
     const float across[12] = {px * 6, 0, 0, 0, 0, 0, 0, 0, px * 2, py * 2, 0, 0}, down[12] = {0, py * 6, 0, 0, 0, 0, 0, 0, px * 2, py * 2, 0, 0};
-    const float small[12] = {w, h, w, -h, 0, 1, 0, 0, w, h, 0, 0}, mix[12] = {px * 2, py * 2, 1.f / 160, 1.33f / 120, k, 0.36f / 8, 0, 0, 0, 0, 0, 0};
+    const float small[12] = {w, h, w, -h, 1, wide, 0, 0, w, h, 0, 0}, mix[12] = {px * 2, py * 2, 1.f / 160, 1.33f / 120, k, 0.36f / 8, 0, 0, 0, 0, 0, 0};
     g_clock.begin(dev);
     ((void(__cdecl *)())0x471070)();
     pass(dev, t.scene, ours, g_ps[TMASK], mask, 1);
     pass(dev, ours, t.quarter2, g_ps[BLUR], across);
     pass(dev, t.quarter2, t.quarter, g_ps[BLUR], down);
-    pass(dev, t.quarter, t.small, g_ps[BRIGHT], small);
+    pass(dev, ours, t.small, g_ps[TAIL], small);
     pass(dev, t.quarter, t.quarter2, g_ps[TMIX], mix, 2, 3, t.small, ours);
     onto(dev, t.quarter2, t.scene, 1, 2);
     g_clock.end();

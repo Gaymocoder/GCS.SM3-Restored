@@ -30,14 +30,16 @@ static float ramp(float x, float a, float b)
     x = x < 0 ? 0 : x > 1 ? 1 : x;
     return x * x * (3 - 2 * x);
 }
-struct Hours { float day, gold, night, dusk, dawn; }; // dawn: the part of gold that is a morning. dusk: the part of the night that is still an evening, 1 at 19:30, half at 21:00, 0 from 22:12 on
-static Hours hours(float h) // sums up to 1. The release has its sunset colours at 17..18 and is half way to the night at 18:30; ours stay until 18:45
+struct Hours { float day, gold, night, dusk, dawn; }; // dawn: the part of gold that is a morning. dusk: the part of the night that is still an evening, 1 at 19:30, half at 20:18, 0 from 21:12 on
+// sums up to 1. An hour of the game is six minutes. The bright orange is two hours long, 17:12 to 19:12 from half to half (it was 16:33 to 19:10, and from 15:48 on the first of it), then a blue
+// evening until 21:12. A morning: 5:48 to 7:45. Day and night change places where all is gold (18:42, 6:36), so nothing jumps
+static Hours hours(float h)
 {
     Hours r;
-    r.gold = ramp(h, 5.4f, 6.2f) * (1 - ramp(h, 7.0f, 8.5f)) + ramp(h, 15.8f, 17.3f) * (1 - ramp(h, 18.75f, 19.6f));
-    r.day = (1 - r.gold) * (h > 6 && h < 18.7f);
+    r.gold = ramp(h, 5.4f, 6.2f) * (1 - ramp(h, 7.0f, 8.5f)) + ramp(h, 16.9f, 17.5f) * (1 - ramp(h, 18.8f, 19.6f));
+    r.day = (1 - r.gold) * (h > 6.6f && h < 18.7f);
     r.night = 1 - r.gold - r.day;
-    r.dusk = h > 12 ? r.night * (1 - ramp(h, 19.4f, 22.2f)) : 0;
+    r.dusk = h > 12 ? r.night * (1 - ramp(h, 19.4f, 21.2f)) : 0;
     r.dawn = h < 12 ? r.gold : 0;
     return r;
 }
@@ -71,6 +73,8 @@ static void outdoors(float *o, const Power &p, float h, float grey, float *glass
     if (p.mix > 0)
     {
         times(sun, (1 + (p.sun - 1) * t.day) * night); // the moon with the other lights, or its shadows drown in them
+        // the sun of the release gets more orange from noon on, hours before its sky, and ours made that stronger: walls were orange from 13:12 to 19:07, a quarter of the day. Now it keeps the colour of noon
+        toward(sun, 0.210f, 0.185f, 0.142f, (p.mix < 0.8f ? 1.2f * p.mix : 0.96f) * t.day * ramp(h, 12, 14));
         const float warm = p.mix * t.day; // by day the lit walls of 2006 are of warm cream and the shade is cool, a little blue
         sun[0] *= 1 + 0.10f * warm, sun[1] *= 1 - 0.01f * warm, sun[2] *= 1 - 0.24f * warm;
         fill[0] *= 1 - 0.12f * warm, fill[1] *= 1 + 0.02f * warm, fill[2] *= 1 + 0.20f * warm;
@@ -84,6 +88,7 @@ static void outdoors(float *o, const Power &p, float h, float grey, float *glass
         toward(horizon, 1.30f, 0.78f, 0.42f, gold);
         // a morning is not a sunset: a rose sun, the shade blue
         toward(sun, 0.300f, 0.190f, 0.135f, t.dawn * p.mix), toward(fill, 0.060f, 0.078f, 0.120f, t.dawn * p.mix), toward(horizon, 1.20f, 0.84f, 0.72f, t.dawn * p.mix);
+        toward(sky, 0.121f, 0.188f, 0.312f, p.mix * t.dusk); // the release has a red sky at 19:00 to 20:30, and all glass showed it
         times(street, night);
         // at night the disc keeps its size: in the streets only the upper part of a wide moon looks over the houses, a narrow one is hidden and nobody has a shadow
         const float width = p.width + (o[0x32] - p.width) * t.night;
@@ -112,7 +117,7 @@ static void heaven(const Power &p, float h, float grey, const float *sun, Sky *s
     static const float DAY[5][4] = {{1.05f, 1.05f, 0.65f, 0}, {0.50f, 0.86f, 2.05f, 0}, {0.24f, 0.47f, 0.09f, 0.22f}, {1.04f, 1.06f, 1.10f, -0.90f}, {0.25f, 0.20f, 0.08f, 0}};  // blue above, white only low, a few light clouds instead of the grey lid
     static const float GOLD[5][4] = {{1.45f, 0.95f, 0.38f, 0}, {1.25f, 0.70f, 0.52f, 0}, {0.15f, 0.295f, 0.055f, 0.68f}, {1.06f, 0.88f, 0.69f, -0.35f}, {1.00f, 1.00f, 0.55f, 0}}; // gold low, warmer, darker and more rose above
     static const float NIGHT[5][4] = {{0.045f, 0.062f, 0.110f, 0}, {0.048f, 0.064f, 0.118f, 0}, {0.30f, 0.59f, 0.11f, 0}, {0.98f, 0.97f, 0.95f, -1.20f}, {0, 0, 0, 0}};       // even and dark blue, a little lighter low; no clouds, the stars are behind them
-    static const float EVENING[2][4] = {{0.130f, 0.075f, 0.105f, 0}, {0.030f, 0.055f, 0.150f, 0}}; // added: violet low, deep blue above, the last of the day
+    static const float EVENING[2][4] = {{0.115f, 0.085f, 0.110f, 0}, {0.035f, 0.080f, 0.210f, 0}}; // added: a last violet low, blue above
     const float day = t.day, night = t.night, all = t.gold + day + night;
     s->mix = p.mix * all, s->half = 0.5f, s->spare[0] = s->spare[1] = 0;
     float *const to[5] = {s->rise, s->top, s->weight, s->tint, s->warm};
@@ -134,8 +139,26 @@ static void heaven(const Power &p, float h, float grey, const float *sun, Sky *s
     if (grey > 0)
         pale(s->rise, 0.6f * grey), pale(s->top, 0.6f * grey), pale(s->tint, 0.6f * grey), pale(s->warm, 0.6f * grey);
 }
+// How bright the dome is, the mean of a look up and one low over the roofs, the side of the sun left out: 0.07 at night, 0.25 at 19:36, more than 0.9 when all is gold. The stars ask
+static float sky_light(float h)
+{
+    static const float UP[3] = {0, 1, 0};
+    Sky s;
+    float glow, cut;
+    heaven(POWER[2], h, 0, UP, &s, &glow, &cut);
+    return lum(s.top) + 0.3f * lum(s.rise);
+}
+// 0 while the sky is brighter than a blue evening, 1 when nothing of the day is left
+static float sky_dark(float h)
+{
+    static float night = 0;
+    if (night <= 0)
+        night = sky_light(0);
+    return 1 - ramp(sky_light(h), night * 1.02f, night * 2.6f);
+}
 // e: 0x2D0 bytes made by 0x82E4C0
-static float g_haze[2] = {1, 1}; // at sunset, at night: how much of the far houses it may take, factor. 1 = as light has it; the order of near and far stays at any value
+static float g_haze_high = 0.5f, g_fly; // what is left of the haze when he is high or fast, factor; how much he is that now, 0..1 (flight() of sm3light.h)
+static float g_haze[2] = {0.8f, 0.6f}; // at sunset, at night: how much of the far houses it may take, factor. 1 = as light has it; the order of near and far stays at any value
 static void fog(float *e, const Power &p, float h, float grey)
 {
     float *const low = e + 0x98, *const haze = low + 4; // colours: fog near the ground, haze by distance; the sky takes the second at the horizon
@@ -153,6 +176,7 @@ static void fog(float *e, const Power &p, float h, float grey)
         // haze[3]: how much of a far house the haze may hide, .6 to .7 in the release. e[0xA3] is not a strength: it chooses between the two fogs
         haze[3] *= 1 + (p.thin * 0.85f - 1) * t.day + (p.gold - 1) * t.gold;
         haze[3] *= 1 + (g_haze[0] - 1) * t.gold + (g_haze[1] - 1) * t.night;
+        haze[3] *= 1 + (g_haze_high - 1) * g_fly;
         e[0xA1] *= 1 - 0.62f * p.mix * t.gold - 0.50f * p.mix * t.day - 0.35f * p.mix * t.night; // it still begins 100 m away: the street and the roof he stands on stay clear
         e[0xA2] *= 1 - 0.50f * p.mix * t.gold - 0.50f * p.mix * t.day - 0.60f * p.mix * t.night; // far houses go into the colour of the sky, that is what tells near from far then
     }

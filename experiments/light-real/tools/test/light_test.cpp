@@ -203,11 +203,21 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     check(o[0x32] == 0.3f && e[0x9F] == 0.7f && *(float *)0xDE8280 == 1.f, "another light: untouched");
     { // the lights of the windows by the hour
         const auto at = [&](float h) { hour(h); mod::step(0.033f); return g_c[220][3]; };
-        const float noon = at(12), dusk = at(18.5f), eve = at(20.5f), night = at(23), dawn = at(5);
+        const float noon = at(12), dusk = at(19.5f), eve = at(20.5f), night = at(23), dawn = at(5);
         const auto lit = [](float h) { float a, b; windows::share(h, &a, &b); return a < 0 ? 0 : a * (1 - b); };
-        check(lit(12) == 0 && lit(17) == 0 && lit(18) < 0.07f && lit(18.5f) > 0.1f && lit(18.5f) < 0.2f && lit(19.5f) > 0.33f && lit(20.5f) > 0.53f && lit(22) == lit(23.5f) && lit(22) > 0.61f && lit(22) < 0.63f && lit(1.5f) < 0.5f && lit(1.5f) > 0.4f && lit(3.5f) < 0.16f && lit(5) > 0 && lit(5) < 0.05f && lit(7.1f) == 0, "windows: one by one from the sunset, most of them until midnight, a few in the morning");
+        check(lit(12) == 0 && lit(18.75f) == 0 && lit(19) < 0.03f && lit(19.5f) > 0.1f && lit(19.5f) < 0.2f && lit(20) > 0.3f && lit(20) < 0.4f && lit(20.5f) > 0.5f && lit(21) > 0.61f && lit(22) == lit(23.5f) && lit(22) > 0.61f && lit(22) < 0.63f && lit(1.5f) < 0.5f && lit(1.5f) > 0.4f && lit(3.5f) < 0.16f && lit(5) > 0 && lit(5) < 0.05f && lit(7.1f) == 0, "windows: one by one from the end of the sunset, most of them until midnight, a few in the morning");
         for (float h = 0; h < 24; h += 0.01f) if (__builtin_fabsf(lit(h) - lit(h + 0.01f < 24 ? h + 0.01f : 0)) > 0.01f) check(false, "windows: no jump");
         check(noon == 1.5f && dusk == noon && eve == noon && night == noon && dawn == noon && g_c[221][3] == 0.45f && g_c[219][0] == g_c[219][0], "windows: a lamp is as bright at any hour"); hour(12), eval(g_city, g_out, o, e);
+        const float slot = windows::g_slot; const float a = at(3), sent = g_c[221][2]; (void)a; check(sent == windows::g_slot && windows::g_slot - slot < 0.01f, "windows: the shaders are told the slot; a clock that is set does not move it");
+    }
+    { // the bright orange is two hours long, then blue; nothing jumps, the stars wait for the dark
+        float from = 0, to = 0; for (float h = 12; h < 24; h += 0.005f) { const float g = light::hours(h).gold; if (g >= 0.5f) { if (from == 0) from = h; to = h; } }
+        check(from > 17.1f && from < 17.3f && to - from > 1.9f && to - from < 2.1f, "sunset: two hours from half to half");
+        for (float h = 0; h < 24; h += 0.005f) { const light::Hours p = light::hours(h), q = light::hours(h + 0.005f < 24 ? h + 0.005f : 0); if (__builtin_fabsf(p.gold - q.gold) + __builtin_fabsf(p.day - q.day) + __builtin_fabsf(p.night - q.night) + __builtin_fabsf(p.dusk - q.dusk) > 0.06f) check(false, "day, gold, night, dusk: no jump"); }
+        float a, b; windows::share(18.8f, &a, &b); check(a < 0 && light::hours(16.5f).gold == 0 && light::hours(19.6f).gold == 0, "no window before the sunset goes");
+        check(light::sky_dark(12) == 0 && light::sky_dark(18) == 0 && light::sky_dark(19) == 0 && light::sky_dark(19.4f) == 0 && light::sky_dark(20) < 0.6f && light::sky_dark(20) > 0.05f && light::sky_dark(21.25f) > 0.99f && light::sky_dark(3) == 1 && light::sky_dark(6.5f) == 0, "stars: none in an orange sky, all after the dusk");
+        for (float h = 18.5f; h < 21.5f; h += 0.02f) if (light::sky_dark(h + 0.02f) < light::sky_dark(h) - 1e-6f) check(false, "stars: more and more");
+        check(light::flight_of(2, 5) == 0 && light::flight_of(130, 0) == 1 && light::flight_of(10, 35) == 1, "high or fast"); hour(23), light::g_fly = 0, eval(g_city, g_out, o, e); const float low = e[0x9F]; light::g_fly = 1, eval(g_city, g_out, o, e); check(e[0x9F] > 0.4f * low && e[0x9F] < 0.6f * low, "and half of the haze is left"); light::g_fly = 0, hour(12), eval(g_city, g_out, o, e);
     }
     { // the evening is lighter and bluer than the night, and the night is as it was
         const auto fill = [&](float h, int k) { hour(h), eval(g_city, g_out, o, e); return o[0x20 + k]; };

@@ -59,7 +59,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     check(made_by_game(0) == g_of[0] && stars::g_error, "refused: the sky without stars stays"), g_no_stars = 0;
     const uintptr_t clock = alloc(0x100); w32(0xDEAD88, clock);
     const auto hour = [&](float h) { stars::every_frame(g_devo, h); return g_c[223][0]; };
-    check(hour(12) == 0 && hour(23) > 0.8f && hour(-1) == 0 && hour(19.2f) > 0 && hour(19.2f) < 0.8f, "none by day, slowly after sunset");
+    check(hour(12) == 0 && hour(23) > 0.8f && hour(-1) == 0 && hour(19.2f) == 0 && hour(19.9f) > 0 && hour(21.3f) == hour(23) && hour(18) == 0, "none by day and in an orange sky, slowly in the blue evening");
     mod::stop();
 #if __has_include("../mod_windows.h") // the whole light of the players' DLL, in the order of modules.h: every shader of a sign still gets its patch
     static const mod::Module *const ALL[] = {&light::MODULE, &reflect::MODULE, &windows::MODULE, &signs::MODULE, &lamps::MODULE, &stars::MODULE};

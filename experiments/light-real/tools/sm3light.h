@@ -65,6 +65,38 @@ static float hour_now() // the clock of the game, as 0x542400 reads it. Below 0:
 }
 static uint32_t city() { return rd(0xF3999C); }
 
+// Is he high above the streets (40 to 120 m) or fast (12 to 30 m a second)? Then the picture is full of far houses and they must stay readable. Up in a second and a half, down in three: a swing goes
+// up and down all the time. The place of the hero and not of the camera: the faces of the live reflections have cameras of their own
+static float flight_of(float y, float speed)
+{
+    const float high = ramp(y, 40, 120), fast = ramp(speed, 12, 30);
+    return high > fast ? high : fast;
+}
+static void flight()
+{
+    static uint32_t last;
+    static float at[3], speed;
+    const uint32_t now = GetTickCount(), ms = now - last;
+    if (ms < 15)
+        return;
+    last = now;
+    const uint32_t world = rd(0x10D2F20), hero = world ? rd(world + 0x214) : 0, m = hero && fr::there(hero + 0x10, 4) ? rd(hero + 0x10) : 0;
+    if (!m || !fr::there(m + 0x30, 12))
+        return;
+    const float *const p = (const float *)(uintptr_t)(m + 0x30), dt = (float)(ms > 100 ? 100 : ms) * 0.001f, d[3] = {p[0] - at[0], p[1] - at[1], p[2] - at[2]};
+    const float way = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+    for (int i = 0; i < 3; ++i)
+        at[i] = p[i];
+    if (!(way < 400)) // put somewhere else, or no number: his speed says nothing
+        return;
+    float v2 = way / (dt * dt), v = v2 > 1 ? v2 * 0.5f : 1;
+    for (int i = 0; i < 12; ++i) // Newton's square root
+        v = 0.5f * (v + v2 / v);
+    speed += (v - speed) * (dt / 0.3f < 1 ? dt / 0.3f : 1);
+    const float want = flight_of(p[1], speed);
+    g_fly = want > g_fly ? (g_fly + dt / 1.5f < want ? g_fly + dt / 1.5f : want) : (g_fly - dt / 3 > want ? g_fly - dt / 3 : want);
+}
+
 // ---- the light. Both functions are __thiscall with one argument, the caller expects us to clean it up
 typedef void(__attribute__((thiscall)) *Eval)(uint32_t rec, float *out);
 static void __attribute__((fastcall)) our_outdoors(uint32_t rec, int, float *o)
@@ -97,6 +129,7 @@ static void __attribute__((fastcall)) our_env(uint32_t rec, int, float *e)
     const float h = hour_now();
     if ((!g_on && g_grey <= 0) || rec != city() || h < 0)
         return;
+    flight();
     fog(e, g_p, h, greyed());
     ++g_fogged;
 }

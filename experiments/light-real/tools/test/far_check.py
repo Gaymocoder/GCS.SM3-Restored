@@ -15,7 +15,7 @@ new=made(W,5); old=None
 if len(sys.argv)>1:
     sys.path.insert(0,sys.argv[1]); del sys.modules['ps_windows']; Wo=importlib.import_module('ps_windows'); assert Wo.__file__!=W.__file__; old=made(Wo,5)
 def show(sh,d,on,glass,lost,room,base=.12,off=0.,haze=0.): # colour and alpha; glass = the mask where it is known, lost = the size asked for does not exist
-    C={'c%d'%i:np.zeros(4) for i in range(256)}; C.update({'c220':np.array([1.9,.14,1.2,1.5]),'c221':np.array([.5,.6,.3,.45]),'c11':np.full(4,-2.),'c8':np.append(np.full(3,base),1),'c9':np.array([0,1.,1,1]),'c7':np.zeros(4)})
+    C={'c%d'%i:np.zeros(4) for i in range(256)}; C.update({'c220':np.array([1.9,.14,1.2,1.5]),'c221':np.array([.5,.6,0,.45]),'c11':np.full(4,-2.),'c8':np.append(np.full(3,base),1),'c9':np.array([0,1.,1,1]),'c7':np.zeros(4)})
     if haze: C.update({'c8':np.array([.41,.43,.46,1]),'c9':np.array([1/3000,0.,1,1])}) # a haze of the day, whole at 3 km
     p=np.array([100+5*room,60.,200,d]); g=lambda a:np.array([.3,0. if lost and a[3]=='r0' else glass,.1,0]); T={'s3':np.zeros(4),'s4':g,'s5':np.full(4,.1)}
     V={'v0':p,'v1':np.array([0,0,on,off]),'v2':np.array([0,0,1.,0]),'v3':np.zeros(4),'v4':np.zeros(4),'v5':np.zeros(4),'v6':np.zeros(4)}
@@ -26,16 +26,16 @@ f=lambda v:' '.join('%3d'%x for x in v); bright=[]
 for d,lost in ((500,0),(1000,0),(1500,0),(2000,0),(2500,1),(3000,1),(4000,1)):
     m,a,b,al,ad=wall(new,d,.62,.86,lost); bright.append(m[0]); print('22:00 %4d m: wall %s, lit room %s, dark room %s, alpha %.2f %.2f'%(d,f(m),f(a),f(b),al,ad)+('' if not old else '   before %s'%f(wall(old,d,.62,.86,lost)[0])))
 X.check(max(bright[4:])<=min(bright[:3])+1 and max(bright)<150,'far districts are not brighter than the near ones'); X.check(a[0]>b[0]+20 and a[0]>a[2]+8,'warm points at 4 km'); X.check(al<.4<ad and al>.3,'which the soft copy leaves; not so near to 0 as a mark of a window')
-for on in (.21,.25,.36,.5): # 18:55 to 20:15
+for on in (.21,.25,.36,.5): # 19:40 to 20:25
     n,q=[wall(new,d,on,.86,l)[0][0] for d,l in ((1000,0),(3000,1))]; X.check(q<=n+1,'%2d%% of the rooms lit: near %.0f, far %.0f'%(on*100,n,q))
 if old:
     w=max(np.abs(show(new,d,.1257,g,l,k)[0]-show(old,d,.1257,g,l,k)[0]).max() for d in (500,1500,2500,4000) for g in (.2,.86,1) for l in (0,1) for k in range(40)); X.check(w<1e-9,'18:30 as before: %.0e'%w)
     w=max(np.abs(show(new,d,.62,g,0,k)[0]-show(old,d,.62,g,0,k)[0]).max() for d in (300,900,1450) for g in (.2,.5,.86,1) for k in range(40)); X.check(w<1e-9,'22:00 up to 1.45 km as before: %.0e'%w)
 # By day: the same as the shader of the game with the same haze and light, to the last bit
 def share(h): # as in sm3windows.h
-    q=lambda x,a,b:(lambda t:t*t*(3-2*t))(min(max((x-a)/(b-a),0),1)); l=h+24 if h<12 else h; on=.62*q(l,17.4,21.2)*(1-q(l,29.5,31)); return (on if on>=.001 else -1.),.96*q(l,23.6,28.8)
+    q=lambda x,a,b:(lambda t:t*t*(3-2*t))(min(max((x-a)/(b-a),0),1)); l=h+24 if h<12 else h; on=.62*q(l,18.8,21)*(1-q(l,29.5,31)); return (on if on>=.001 else -1.),.96*q(l,23.6,28.8)
 game=X.D.dis(D.v2f(W.HOUSES[5]['va']))[1]; km=[(d,l) for d in (1000,2000,3000,4000,5000) for l in (0,1)]
-for h in (7,12,16.5):
+for h in (7,12,16.5,18.5):
     on,off=share(h); at=lambda sh,k:[show(sh,d,on,g,l,k,.12,off,1)[0]*255 for d,l in km for g in (.2,.5,.86,1)]
     if old: print('%4.1f h at 3 km, all glass: before %s'%(h,f(show(old,3000,on,0,1,0,.12,off,1)[0][:3]*255)))
     w=0; R=X.run

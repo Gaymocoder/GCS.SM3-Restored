@@ -231,7 +231,7 @@ static float ramp(float x, float a, float b)
     return x * x * (3 - 2 * x);
 }
 static float day_at(float h) { return ramp(h, 5.2f, 6.2f) * (1 - ramp(h, 18.4f, 19.6f)); }
-static float low_sun(float h) { return ramp(h, 5.6f, 6.4f) * (1 - ramp(h, 7.5f, 9.5f)) + ramp(h, 15.0f, 17.0f) * (1 - ramp(h, 18.9f, 19.8f)); }
+static float low_sun(float h) { return ramp(h, 5.6f, 6.4f) * (1 - ramp(h, 7.5f, 9.5f)) + ramp(h, 16.5f, 17.5f) * (1 - ramp(h, 18.9f, 19.8f)); }
 static int g_sky;                                    // percent: the sky in the panes where there is no live city, the cheap way: a gradient, no cube
 static void glass(float h, float out, float *c) // seven constants, c210..c216
 {

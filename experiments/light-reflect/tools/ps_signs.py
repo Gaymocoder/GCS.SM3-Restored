@@ -226,11 +226,11 @@ mov oC0, r1'''
 # The tight halo, one chain for signs and windows. TMASK: scene -> quarter. A square with two marks is a window (WINDOWS above): its colour squared over its brightest channel, times c1.z.
 # All else shines from 0.55 on, whole at 0.8: only its hue counts, squared, white a third weaker, times c1.w. c0, c1.xy, c2 as in WINDOWS
 # A marked sign (COVER, BOARD) shines by the same rule. Alpha = how much of glow and halo is kept off: nine tenths where the whole square is a sign.
-# A sign without any of it would stand as a dark hole in its own light
+# A window leaves 1 to 6 of 255 there, nothing to see, but TAIL knows it by that. A sign without any of it would stand as a dark hole in its own light
 TMASK=WINDOWS.replace('mov r4, c13.y\n','mov r4, c13.y\nmov r5, c13.y\n').replace('mad r4.xyz, r2, r3.y, r4\n','mad r4.xyz, r2, r3.y, r4\nadd r5.xyz, r5, r2\nadd r5.w, r5.w, r6.x\n')
 TMASK=TMASK.replace('mul r3.x, r3.x, r3.x\n','add r6.x, r3.x, c15.x\nmul r6.x, r6.x, r6.x\nadd r6.x, -r6.x, c8.w\ncmp r6.x, r6.x, c13.x, c13.y\nmul r3.x, r3.x, r3.x\n')
 TMASK=TMASK[:TMASK.index('mul r4.xyz, r4, c13.w')]+'''def c14, 4, -2.2, -0.35, 0.01
-def c15, -0.125, 0, 0, 0.9
+def c15, -0.125, -0.35, 1, 0.9
 mul r4.xyz, r4, c13.w
 mul r5, r5, c13.w
 add r6.x, r5.w, -c13.w
@@ -251,14 +251,16 @@ mul r5.xyz, r5, r5
 mad_sat r6.y, r6.y, c14.x, c14.y
 min r6.z, r5.x, r5.y
 min r6.z, r6.z, r5.z
-mul r6.z, r6.z, c14.z
-add r6.z, r6.z, c13.x
+mad r6.z, r6.z, c15.y, c15.z
 mul r6.y, r6.y, r6.z
 mul r6.y, r6.y, c1.w
 mul r5.xyz, r5, r6.y
 cmp r0.xyz, r4.w, r4, r5
-mul r0.w, r5.w, c15.w
+mul r7.w, r4.w, c14.w
+mad r0.w, r5.w, c15.w, r7.w
 mov oC0, r0'''
+# TAIL: what TMASK has written -> small, for the wide part of the halo. What has a little alpha is a window: c1.y of it, all else c1.x. The rest as in BRIGHT
+TAIL=BRIGHT.replace('.xyz, r2, r3\n',', r2, r3\n').replace('mul r2.xyz, r2, c8.x\nmax r3.x, r2.x, r2.y\nmax r3.x, r3.x, r2.z\nmad_sat r3.x, r3.x, c1.x, c1.y\n','add r3.x, -r2.w, c8.x\nmul r3.x, r3.x, r2.w\nmul r2.xyz, r2, c8.x\ncmp r3.x, -r3.x, c1.x, c1.y\n'); assert TAIL.count('add r2, r2, r3')==3 and 'cmp' in TAIL
 # TMIX: quarter (s0, blurred: the edge) + small (s1, eight taps: the tail) -> quarter. Inside a big sign the sum is near 1 and would lie over its own picture: from a half on the halo goes back,
 # so it is strongest at the edge and none inside. c0.xy = half a pixel, c0.zw = step of the tail; c1.x = strength, c1.y = share of the tail / 8. s2 = what TMASK has written: no halo where a sign is
 TMIX='''dcl_uv v0.xy
@@ -300,4 +302,4 @@ mov oC0, r0'''
 if __name__=='__main__':
     T=table(); assert len(T)==60; R.write(sys.argv[1],'SIGNS',T,'ps_signs.py'); f=open(sys.argv[1],'a')
     front=lambda s:'\n'.join(sorted(s.split('\n'),key=lambda l:0 if l.startswith('dcl') else 1 if l.startswith('def') else 2)) # definitions first
-    for n,s in (('BRIGHT',BRIGHT),('BLUR',BLUR),('ADD',ADD),('WINDOWS',WINDOWS),('LAST',LAST),('TMASK',TMASK),('TMIX',TMIX),('VIEW',VIEW)): f.write('static const uint32_t PS_%s[] = {%s};\n'%(n,P.arr(P.asm(front(s),True))))
+    for n,s in (('BRIGHT',BRIGHT),('BLUR',BLUR),('ADD',ADD),('WINDOWS',WINDOWS),('LAST',LAST),('TMASK',TMASK),('TMIX',TMIX),('TAIL',TAIL),('VIEW',VIEW)): f.write('static const uint32_t PS_%s[] = {%s};\n'%(n,P.arr(P.asm(front(s),True))))

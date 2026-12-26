@@ -87,14 +87,14 @@ static void light_command(const Args &a)
 static void haze_command(const Args &a)
 {
     const char *id = a.w[0], *w = a.pos_ >= 3 ? a.w[2] : "";
-    float n = -1, gold = light::g_haze[0] * 100, night = light::g_haze[1] * 100;
+    float n = -1, gold = light::g_haze[0] * 100, night = light::g_haze[1] * 100, high = light::g_haze_high * 100;
     if (*w && parse_num(w, &n))
         gold = night = n;
-    if (a.pos_ > 3 || (*w && !(n >= 0 && n <= 150)) || !known_opts(a, "sunset night") || !opt_num(a, "sunset", 0, 150, &gold) || !opt_num(a, "night", 0, 150, &night))
-        return result(id, "haze", "refused", "haze [0..150] [sunset=0..150] [night=0..150]   percent: how much of the far houses the haze may take, 100 = as the light has it. Works with light 1..3");
-    light::g_haze[0] = gold * 0.01f, light::g_haze[1] = night * 0.01f;
+    if (a.pos_ > 3 || (*w && !(n >= 0 && n <= 150)) || !known_opts(a, "sunset night flight") || !opt_num(a, "flight", 0, 100, &high) || !opt_num(a, "sunset", 0, 150, &gold) || !opt_num(a, "night", 0, 150, &night))
+        return result(id, "haze", "refused", "haze [0..150] [sunset=0..150] [night=0..150] [flight=0..100]   percent: how much of the far houses the haze may take, 100 = as up to beta 1, in the mod 80 60 50; flight: what is left of it high above the streets or fast. Works with light 1..3");
+    light::g_haze[0] = gold * 0.01f, light::g_haze[1] = night * 0.01f, light::g_haze_high = high * 0.01f;
     Str s;
-    s.s("sunset=").i((int)(gold + 0.5f)).s(" night=").i((int)(night + 0.5f)).s(light::g_on ? "" : " light is off: no change").s(" fogged=").u(light::g_fogged);
+    s.s("sunset=").i((int)(gold + 0.5f)).s(" night=").i((int)(night + 0.5f)).s(" flight=").i((int)(high + 0.5f)).s(" fly=").f(light::g_fly).s(light::g_on ? "" : " light is off: no change").s(" fogged=").u(light::g_fogged);
     result(id, "haze", "done", s.b);
 }
 // ---- "fx" and "draws": what flies before the camera, and who draws it. For the search only, the players' DLL has none of it

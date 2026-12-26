@@ -10,19 +10,21 @@ import d3dbc as D, ps3 as P
 # sm_buildinglod, which knows nothing of rooms but has the glass in its texture. So that a window does not change when the district comes, both ask the same question: where
 # is the middle of the room in the world. Rounded to 2.5 m that gives three whole numbers, and all that is made of them before "p" is exact in a float, near and far.
 # Of them come two random numbers: at which share of the evening the room is lit, at which share of the night its people go to bed. c250 (vertex; the far houses hand it on
-# to the pixel) = share that is lit by now, share that has gone to bed, 0, 1 = ours, 0 = the rule of the game. Streets have more and fewer lights, a quarter up or down.
-# C: the middle (used up). Afterwards K.x = random number of the room, K.y = 1 when it is lit. K, L: free registers. n: number of the first of four constants
-def when(C,K,L,n,now): return f'''mad {C}.xyz, {C}, c{n}.x, c{n}.y
+# to the pixel) = share that is lit by now, share that has gone to bed, the slot, 1 = ours, 0 = the rule of the game. Streets have more and fewer lights, a quarter up or down.
+# The order of the rooms moves on, so that single windows go on and off while their share stays: K.x, the first random number, is also the moment of the room in a slot of 150 s (now[2] = how many slots).
+# The numbers of c{n+1} are chosen for that: rooms up to 7.5 m from each other are at least 30/2048 of a slot = 2 s apart. All of C is whole and below 2048, so its products are exact without a frc.
+# With each slot the room moves by a step in the order that belongs to the street, 0.05 to 0.35: lively streets have more light, too.
+# C: the middle (used up). Afterwards K.x = random number of the room (its colour, never moves), K.y: 1 when it is lit for ps=1, 1 when it is DARK for ps=0. K, L: free registers. n: number of the first of four constants
+def when(C,K,L,n,now,ps=0): return f'''mad {C}.xyz, {C}, c{n}.x, c{n}.y
 frc {L}.xyz, {C}
 add {C}.xyz, {C}, -{L}
-mul {L}.xyz, {C}, c{n+1}
-frc {L}.xyz, {L}
-dp3 {K}.x, {L}, c{n}.w
+dp3 {K}.x, {C}, c{n+1}
 frc {K}.x, {K}.x
-mul {L}.xyz, {C}, c{n+2}
-frc {L}.xyz, {L}
-dp3 {K}.z, {L}, c{n}.w
+dp3 {K}.z, {C}, c{n+2}
 frc {K}.z, {K}.z
+add {L}.x, {K}.x, {now[2]}
+frc {L}.y, {L}.x
+add {L}.x, {L}.x, -{L}.y
 mul {K}.w, {K}.x, {K}.z
 mad {C}.w, {K}.w, c{n+1}.w, {K}.x
 frc {C}.w, {C}.w
@@ -33,17 +35,23 @@ frc {K}.z, {K}.z
 add {K}.z, {K}.z, -c{n}.y
 max {K}.z, {K}.z, -{K}.z
 add {K}.z, {K}.z, c{n}.z
-mul {K}.z, {K}.z, {now[0]}
-sge {K}.y, {K}.z, {K}.x
-sge {K}.w, {C}.w, {now[1]}
-mul {K}.y, {K}.y, {K}.w'''
-def wdef(n): return f'''def c{n}, 0.4, 0.5, 0.75, 1
-def c{n+1}, {1117/2048}, {733/2048}, {1291/2048}, 977.3
+mad {L}.y, {K}.z, c{n}.w, -c{n}.x
+mad {L}.x, {L}.x, {L}.y, {K}.x
+frc {L}.x, {L}.x
+'''+(f'''mad {K}.y, {K}.z, {now[0]}, -{L}.x
+add {K}.w, {C}.w, -{now[1]}
+min {K}.y, {K}.y, {K}.w
+cmp {K}.y, {K}.y, c211.y, c211.z''' if ps else f'''mul {K}.z, {K}.z, {now[0]}
+slt {K}.y, {K}.z, {L}.x
+slt {K}.w, {C}.w, {now[1]}
+max {K}.y, {K}.y, {K}.w''')
+P.OPS.setdefault('slt',(12,3))
+def wdef(n): return f'''def c{n}, 0.4, 0.5, 0.75, 0.6
+def c{n+1}, {307/2048}, {795/2048}, {825/2048}, 977.3
 def c{n+2}, {857/2048}, {1499/2048}, {631/2048}, 1265.6
 def c{n+3}, 0.0147, 0, 0.0083, 0'''
-NEAR='\n'+when('r9','r8','r10',200,('c250.x','c250.y'))+'''
-add r8.w, c200.w, -r8.y
-add r8.w, r8.w, -r1.w
+NEAR='\n'+when('r9','r8','r10',200,('c250.x','c250.y','c250.z'))+'''
+add r8.w, r8.y, -r1.w
 mad r1.w, r8.w, c250.w, r1.w'''
 TILE='''add r8.xy, v0, c200.y
 mul r8.xy, r8, c204
@@ -64,14 +72,14 @@ mov r9.z, r8.x
 mov r8.w, r1.x
 lrp r10.xy, r8.w, r9.yzzw, r9'''
 # --- its light. r0.w = how much of the lit room is seen past wall and glass, the share of the game itself. c220 = strength of the picture, light everywhere in the
-# room, more for far houses, all together; c221 = darkest room, brightest - darkest, how much of its colour the picture keeps. c220.w = 0: the release.
+# room, more for far houses, all together; c221 = darkest room, brightest - darkest, the slot (for the far houses, as c250.z), what the fog may take; c204.w = how much of its colour the picture keeps. c220.w = 0: the release.
 # The white light the game gives the picture goes (r0.xyz), or it would wash the colour out. Two of five rooms are amber, half soft yellow, one of twelve blue;
 # one of twelve is much brighter than the rest
 PDEF='''def c200, 1, 0.70, 0.34, 0.002
 def c201, 1, 0.84, 0.54, -0.3
 def c202, 0.42, 0.72, 1, -0.92
 def c203, 11, 37, 8, -3.36
-def c204, 0.3, 0.59, 0.11, 0'''
+def c204, 0.3, 0.59, 0.11, 0.3'''
 # The mark for the halo (WINDOWS of light-reflect's ps_signs.py). The alpha of the picture is the distance, 1/255 for 6 m; the game mixes far things with a soft copy by it. In a lit
 # window its last four bits become a number of the place on the screen: 4 * column + (row + 2 * column) of a square of 4 x 4. 0.06 of the way to the soft copy at most, not to be seen.
 # r25.w = share of the lit room, c217.z = 1 when there is a halo, 0: the alpha of the game.
@@ -115,7 +123,7 @@ add r26.y, r26.y, r27.w
 mul r25.xyz, r25, r26.y
 dp3 r26.x, %s, c204
 add r27.xyz, %s, -r26.x
-mad r27.xyz, r27, c221.z, r26.x
+mad r27.xyz, r27, c204.w, r26.x
 mul r27.xyz, r27, c220.x
 add r27.xyz, r27, c220.y
 mul r25.xyz, r25, r27
@@ -144,7 +152,7 @@ def c214, -0.7, 1, 0.35, -0.5
 def c215, 0, 0, 0, 0'''
 # Far off the mask of the glass came back as 0 = all glass: its picture has five sizes, the last 16 x 64, and a wall beyond some 2.5 km asks for a smaller one. Whole districts became white
 # (229 218 194 in a frame of 22:00, 227 212 173 by these numbers with a mask of 0; 98 89 70 with the true one). So the mask is read once more, never smaller than the last size (c213), and
-# from 1.5 to 2.2 km the glass is at most 0.3 of a wall. r29.x = the evening: 0 up to 18:30 (nothing changes there), 1 from a fifth of the rooms on (18:55). By night the rooms stay single at any
+# from 1.5 to 2.2 km the glass is at most 0.3 of a wall. r29.x = the evening: 0 up to an eighth of the rooms (19:30; nothing changes there), 1 from a fifth on (19:38). By night the rooms stay single at any
 # distance, and a lit one is mixed less with the soft copy of the game (LODMARK), or no points would be left.
 # From 1.8 to 3.3 km a room fades to half.
 # By day the share is -1 (share() of sm3windows.h), so that no room is lit; the mean of the rooms is cut at 0, or far houses had a lamp of less than nothing: haze minus amber = dark blue
@@ -158,8 +166,7 @@ mul r31.x, r31.x, r29.w
 mul r31.x, r31.x, r24.y
 lrp r30.y, r31.x, c214.z, r1.w
 min r1.w, r1.w, r30.y'''
-# sge is for vertex shaders only, Windows refuses a pixel shader with it. c211.yz = 1, 0
-def pixel(s): return re.sub(r'sge (\S+), (\S+), (\S+)',r'add \1, \2, -\3\ncmp \1, \1, c211.y, c211.z',s)
+# sge and slt are for vertex shaders only, Windows refuses a pixel shader with them, so when() has another end for the pixel. c211.yz = 1, 0
 def lod(): return '''mov r21.x, v4.w
 mov r21.y, v6.w
 frc r21.zw, r21.xxxy
@@ -169,7 +176,7 @@ mov r22.xyz, v0
 mad r22.x, v2.z, r21.z, r22.x
 mad r22.z, -v2.x, r21.z, r22.z
 add r22.y, r22.y, r21.w
-'''+pixel(when('r22','r23','r24',206,('v1.z','v1.w')))+'''
+'''+when('r22','r23','r24',206,('v1.z','v1.w','c221.z'),1)+'''
 add r24.x, c200.x, -v1.w
 mul_sat r24.x, r24.x, v1.z
 mad_sat r24.y, v0.w, c205.z, c205.w

@@ -16,6 +16,8 @@ static bool init()
     g_bright = percent("signs", 150), g_halo = percent("signs_halo", 100);
     const int32_t windows = (int32_t)mod::number("windows_halo", 100);
     g_windows = windows < 0 ? 0 : windows > 300 ? 300 : windows;
+    const uint32_t wide = mod::number("windows_halo_wide", 35);
+    g_wide = wide > 100 ? 100 : (int)wide;
     g_keep = mod::number("signs_keep", 1) != 0, g_tight = mod::number("signs_tight", 1) != 0;
     const uint32_t dark = mod::number("night_dark", 100);
     g_dark = dark > 100 ? 0 : (int)dark;

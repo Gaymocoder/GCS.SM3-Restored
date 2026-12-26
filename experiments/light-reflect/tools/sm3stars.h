@@ -132,7 +132,9 @@ static void look_up() // slowly, as eyes do: from one end to the other in four s
 static void every_frame(void *dev, float h) // from signs::our_world
 {
     look_up();
-    const float c[4] = {h < 0 ? 0 : 1.1f * (float)g_strength * 0.01f * signs::hours(h).night * (1 - 0.5f * light::hours(h).dusk), g_real && g_limit > 0 ? 1 / g_limit : 0, 5, 1}; // at the horizon six times the threshold
+    // the sky itself decides, not the clock: none while it is orange or bright blue, first the few bright ones (the threshold is twelve times higher), all when nothing of the day is left
+    const float dark = h < 0 ? 0 : light::sky_dark(h), seen = dark * 5 < 1 ? dark * 5 : 1, more = 1 + 11 * (1 - dark) * (1 - dark);
+    const float c[4] = {1.1f * (float)g_strength * 0.01f * seen, g_real && g_limit > 0 ? 1 / (g_limit * more) : 0, 5, 1}; // at the horizon six times the threshold
     reflect::constants(dev, 223, c, 1);
 }
 } // namespace stars

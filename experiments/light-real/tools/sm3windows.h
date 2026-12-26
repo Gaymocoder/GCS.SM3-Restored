@@ -144,14 +144,14 @@ static bool look(int i, uint8_t *was, uint8_t *ours)
     return false;
 }
 // Every room has an hour of its own to be lit and one to go dark; the shaders make both of its place, so nothing flickers. on = the share that has been lit since
-// the afternoon (4% at 18:00, 13% at 18:30, 36% at 19:30, 56% at 20:30, 62% from 21:15; a street has a quarter more or less: 47 to 77%), off = the share of these whose people sleep (8% at 0:30, 31% at 1:30, 84% at 3:30,
-// 96% at 5:00). A lamp that is on is as bright at 18:30 as at 23:00: what makes the evening is the dark around it and how many there are.
+// the end of the sunset (1% at 19:00, 15% at 19:30, 35% at 20:00, 54% at 20:30, 62% from 21:00; a street has a quarter more or less: 47 to 77%), off = the share of these whose people sleep (8% at 0:30, 31% at 1:30, 84% at 3:30,
+// 96% at 5:00). A lamp that is on is as bright at 19:30 as at 23:00: what makes the evening is the dark around it and how many there are.
 static float slope(float x, float a, float b) { x = (x - a) / (b - a), x = x < 0 ? 0 : x > 1 ? 1 : x; return x * x * (3 - 2 * x); }
 // part: below 100 the windows are darker in their own colours; only under 40 they go over to the light of the release
 static void share(float h, float *on, float *off)
 {
     const float late = h < 12 ? h + 24 : h;
-    *on = 0.62f * slope(late, 17.4f, 21.2f) * (1 - slope(late, 29.5f, 31));
+    *on = 0.62f * slope(late, 18.8f, 21) * (1 - slope(late, 29.5f, 31));
     *off = 0.96f * slope(late, 23.6f, 28.8f);
     if (*on < 0.001f) // by day not even the room whose number is 0
         *on = -1;
@@ -159,9 +159,23 @@ static void share(float h, float *on, float *off)
 static void numbers(int part, float *c)
 {
     const float dim = part < 40 ? 0.4f : part < 100 ? (float)part * 0.01f : 1, whole = part < 40 ? (float)part * 0.025f : part < 100 ? 1 : (float)part * 0.01f;
-    const float v[8] = {1.9f * dim, 0.14f * dim, 1.2f, whole, 0.5f, 0.6f, 0.30f, 0.45f}; // see PDEF of ps_windows.py; the last: how much of it the fog may take
+    const float v[8] = {1.9f * dim, 0.14f * dim, 1.2f, whole, 0.5f, 0.6f, 0, 0.45f}; // see PDEF of ps_windows.py; the last: how much of it the fog may take; before it the slot, step()
     for (int i = 0; i < 8; ++i)
         c[i] = part > 0 ? v[i] : 0;
+}
+// The city lives: the order in which the rooms are lit moves on, for each room at a moment of its own once in 150 seconds, by 0.05 to 0.35 of the whole order (when() of ps_windows.py). So about
+// as many go dark as are lit and the share of the hour stays; a room changes every three minutes in lively streets, every twenty in quiet ones, six in the mean; no two neighbours within two
+// seconds. The time is the one that is played, not the hour: a mission that sets the clock moves nothing but the share. 0 = a city of stone
+static float g_life = 1;  // factor of the speed
+static float g_slot;      // how many times 150 seconds
+static void live()
+{
+    static uint32_t last;
+    const uint32_t now = GetTickCount(), ms = now - last;
+    last = now;
+    g_slot += (float)(ms > 100 ? 100 : ms) * g_life / 150000;
+    if (g_slot >= 1024) // after 42 hours; more would be too coarse for the shaders
+        g_slot = 0;
 }
 static void step() // every step or picture: a Reset forgets the numbers
 {
@@ -173,9 +187,11 @@ static void step() // every step or picture: a Reset forgets the numbers
     h -= 24 * (float)(int)(h / 24);
     if (!(h >= 0 && h < 24)) // no clock yet, or nonsense in it
         return;
+    live();
     numbers(g_taken ? g_part : 0, g_c);
+    g_c[6] = g_slot;
     ((int32_t(__attribute__((stdcall)) *)(void *, uint32_t, const float *, uint32_t))(*(void ***)dev)[0x1B4 / 4])(dev, 220, g_c, 2);
-    float when[4] = {0, 0, 0, g_c[3] > 0 ? 1.0f : 0};
+    float when[4] = {0, 0, g_slot, g_c[3] > 0 ? 1.0f : 0};
     share(h, when, when + 1);
     ((int32_t(__attribute__((stdcall)) *)(void *, uint32_t, const float *, uint32_t))(*(void ***)dev)[0x178 / 4])(dev, 250, when, 1);
 }
