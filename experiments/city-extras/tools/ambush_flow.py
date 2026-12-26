@@ -118,6 +118,9 @@ case('the station never comes, the hero sits on the stairs', at((5, lambda w: w.
 def fall(w): w.foes[0].pos = [1872, -112, 7]
 low = lambda w: w.__dict__.update(ys=sorted(round(e.pos[1]) for e in w.foes[:5] if not e.counted))
 case('one fell under the city, four left above, the hero goes down at 12 s (run 145k): all five come down', at((8, fall), (12, to(HALL)), (30, low), (31, to(DOOR)), (60, lambda w: w.kill(where=lambda e: e.pos[1] > -60)), (65, lambda w: w.kill(where=lambda e: e.pos[1] > -60))), lambda w: E(59, 70, True, 20)(w) and len(w.ys) == 5 and max(w.ys) < -20 and min(w.ys) > -60)
+def spots(w):
+    for e, p in zip(w.foes[:5], [(1880.7, -111.6, 8.9), (1871, -3.5, 3), (1873, -2, 4), (1875, -1, 5), (1877, 1, 6)]): e.pos = list(p)
+case('the places of run 145k on build_fix6, one under the city, four on the stairs: all below within 12 s', at((10, to(HALL)), (11, spots), (23, low), (30, to(FAR))), lambda w: w.end is not None and len(w.ys) == 5 and max(w.ys) < -12 and min(w.ys) > -60)
 case('one fell while the hero is in the street: back at the entrance', at((8, fall), (12, low), (13, to(FAR))), lambda w: min(w.ys) > -5)
 case('one cannot be helped, the rest is beaten: over by the score', at((8, lambda w: w.__dict__.update(cursed=1)), (12, to(HALL)), (20, to(DOOR)), (50, lambda w: w.kill(where=lambda e: e is not w.foes[0]))), lambda w: E(75, 95, True, 20)(w))
 print('RESULT: %s' % ('ALL OK' if not bad else '%d FAILED' % bad)); sys.exit(bad > 0)

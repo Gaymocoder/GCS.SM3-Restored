@@ -22,6 +22,7 @@ if start amb 511 1881.8 1.5 11; then
    l=$(echo "$l" | awk '$3>-60'); [ -z "$l" ] && { sleep 2; continue; }
    q=$(echo "$l" | head -1 | awk '{printf "%.2f %.2f %.2f",$2+1,$3+0.6,$4}'); r teleport $q | cut -c1-100; p play t=7 patience=20 yes=1 start=0 >/dev/null 2>&1; p stop >/dev/null
    n=$((n+1)); [ $((n%4)) = 1 ] && snap cp_amb_$2_$(printf %02d $n); done; return 1; }
+ for i in $(seq 1 20); do [ "$(alive | grep -c .)" -ge 5 ] && break; sleep 1; done; echo "  the street is there after $i s: $(alive | grep -c .)"          # run 145k: nobody yet at second 0
  hunt 12 street
  # down at once with bandits left above. want: within about 12 s nobody stays above -12 m or below -60 m
  if [ "$(stat)" = 4 ]; then for q in "1873.8 -0.6 4.5" "1894.2 -8.3 -70.2" "1925.9 -8.3 -72.1" "1949.8 -25.6 -54.3"; do r teleport $q | cut -c1-90; sleep 2; done
