@@ -150,6 +150,26 @@ extern "C"
 }
 static HMODULE g_real_d3d9;
 
+// DXVK (D3D9 over Vulkan) draws in a thread of its own, the game has only one for that. Its file has our name, so it is taken as d3d9_dxvk.dll
+static HMODULE dxvk()
+{
+    WCHAR path[MAX_PATH + 16];
+    DWORD n = GetModuleFileNameW(NULL, path, MAX_PATH);
+    if (!n || n >= MAX_PATH)
+        return NULL;
+    while (n && path[n - 1] != L'\\')
+        --n;
+    copy(path + n, 16, L"d3d9_dxvk.dll");
+    if (GetFileAttributesW(path) == INVALID_FILE_ATTRIBUTES)
+        return NULL;
+    HMODULE m = LoadLibraryW(path);
+    if (m && GetProcAddress(m, "Direct3DCreate9"))
+        logf("d3d9_dxvk.dll is used instead of the d3d9.dll of the system");
+    else
+        logf("d3d9_dxvk.dll could not be loaded (%lu), the d3d9.dll of the system is used", GetLastError()), m = NULL;
+    return m;
+}
+
 static void ensure_real_d3d9()
 {
     if (g_real_d3d9)
@@ -157,7 +177,9 @@ static void ensure_real_d3d9()
     WCHAR path[MAX_PATH + 16];
     const UINT n = GetSystemDirectoryW(path, MAX_PATH);
     copy(path + n, 16, L"\\d3d9.dll");
-    HMODULE m = LoadLibraryW(path);
+    HMODULE m = dxvk();
+    if (!m)
+        m = LoadLibraryW(path);
     if (!m)
     {
         logf("LoadLibrary of the real d3d9 FAILED (%lu)", GetLastError());

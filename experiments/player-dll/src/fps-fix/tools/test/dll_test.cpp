@@ -38,6 +38,7 @@ static uint32_t W f_GetPrivateProfileIntA(const char *, const char *, int d, con
 static int W f_WriteFile(void *, const char *t, uint32_t n, uint32_t *w, void *) { int l = (int)cstrlen(g_log_text); for (uint32_t i = 0; i < n && l < 11900; ++i) g_log_text[l++] = t[i]; g_log_text[l] = 0; return *w = n, 1; }
 static uint32_t W f_GetSystemDirectoryW(WCHAR *o, uint32_t) { o[0] = 'S', o[1] = 0; return 1; }
 static uint32_t W f_GetSystemDirectoryA(char *o, uint32_t) { o[0] = 'S', o[1] = 0; return 1; }
+static uint32_t W f_GetFileAttributesW(const WCHAR *) { return 0xFFFFFFFF; } // no d3d9_dxvk.dll there
 static void *W f_LoadLibraryW(const WCHAR *) { return ++g_loads, (void *)0x5000; }
 static void *W f_LoadLibraryA(const char *) { return ++g_loads, (void *)0x5000; }
 static uint32_t g_ex_a, g_ex_b;
@@ -69,7 +70,7 @@ static void *find(const char *n)
 {
     static const struct { const char *n; void *f; } F[] = {{"CreateFileW", (void *)&f_CreateFileW}, {"CreateFileA", (void *)&f_CreateFileA}, {"GetModuleFileNameW", (void *)&f_GetModuleFileNameW}, {"GetModuleFileNameA", (void *)&f_GetModuleFileNameA},
         {"GetPrivateProfileStringW", (void *)&f_GetPrivateProfileStringW}, {"GetPrivateProfileIntW", (void *)&f_GetPrivateProfileIntW}, {"GetPrivateProfileIntA", (void *)&f_GetPrivateProfileIntA}, {"WriteFile", (void *)&f_WriteFile}, {"GetSystemDirectoryW", (void *)&f_GetSystemDirectoryW},
-        {"GetSystemDirectoryA", (void *)&f_GetSystemDirectoryA}, {"LoadLibraryW", (void *)&f_LoadLibraryW}, {"LoadLibraryA", (void *)&f_LoadLibraryA}, {"GetProcAddress", (void *)&f_GetProcAddress}, {"GetModuleHandleA", (void *)&f_GetModuleHandle},
+        {"GetSystemDirectoryA", (void *)&f_GetSystemDirectoryA}, {"LoadLibraryW", (void *)&f_LoadLibraryW}, {"GetFileAttributesW", (void *)&f_GetFileAttributesW}, {"LoadLibraryA", (void *)&f_LoadLibraryA}, {"GetProcAddress", (void *)&f_GetProcAddress}, {"GetModuleHandleA", (void *)&f_GetModuleHandle},
         {"DisableThreadLibraryCalls", (void *)&f_one}, {"GetTickCount", (void *)&f_zero}, {"GetLastError", (void *)&f_zero}, {"GetCurrentProcess", (void *)&f_zero}, {"QueryPerformanceCounter", (void *)&f_counter},
         {"QueryPerformanceFrequency", (void *)&f_counter}, {"Sleep", (void *)&f_Sleep}, {"VirtualQuery", (void *)&f_query}, {"VirtualProtect", (void *)&f_protect}, {"FlushInstructionCache", (void *)&f_flush}, {"wsprintfA", (void *)&wsprintfA}, {"wvsprintfA", 0}};
     for (const auto &f : F)
