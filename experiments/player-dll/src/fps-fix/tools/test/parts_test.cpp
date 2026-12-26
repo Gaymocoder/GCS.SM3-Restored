@@ -95,7 +95,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     mod::stop(), mod::g_number = &ini, g_all_off = false; // light_all=0 has put its own function there
 
     static const char *const ONE[][2] = {{"light", "light"}, {"light_black", "light"}, {"windows", "windows"}, {"reflect_houses", "reflect"}, {"reflect_sun", "reflect"}, {"reflect_sky", "reflect"}, {"signs", "signs"},
-        {"signs_halo", "signs"}, {"headlights", "lamps"}, {"stars", "stars"}, {"wall_camera", "wall_camera"}, {"wall_combat", "wall_combat"}, {"combo_special", "combo special"}, {"example", "example"}};
+        {"signs_halo", "signs"}, {"headlights", "lamps"}, {"stars", "stars"}, {"reset_retry", "reset_retry"}, {"wall_camera", "wall_camera"}, {"wall_combat", "wall_combat"}, {"combo_special", "combo special"}, {"example", "example"}};
     g_quiet = true;
     for (const auto &o : ONE)
     {
@@ -123,7 +123,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     int n = 0;
     for (const char *w : USUAL)
         n += is_on(w);
-    check(n == 8 && mod::g_n == 11 && is_on("light_news") && is_on("alt_tab") && is_on("steady"), "eight parts are on, the news about the light, the sound at Alt+Tab and the steady houses"), check(g_early == windows::N_HOUSES, "the windows have the calls of the houses before the first step"), check(!g_unknown, "every key that is asked for is in the new ini");
+    check(n == 8 && mod::g_n == 12 && is_on("light_news") && is_on("alt_tab") && is_on("reset_retry") && is_on("steady"), "eight parts are on, the news about the light, the sound at Alt+Tab and the steady houses"), check(g_early == windows::N_HOUSES, "the windows have the calls of the houses before the first step"), check(!g_unknown, "every key that is asked for is in the new ini");
     keep(g_as_new);
     // the lines about the light: the clock of the game says noon, 23:00 at once, a minute later still 23:00, then 5:00
     const uint32_t clock = (uint32_t)alloc(0x100), had_world = g32(0x10D2F20), had_clock = g32(0xDEAD88);
@@ -170,12 +170,18 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     const fix::Config c = fix::config(&ini, &line);
     check(!g_unknown && c.fps == 0 && c.qte_keys && c.web_slam, "the ini of v6: its own keys are read"), parts_on();
     say("the ini of v6: %d parts on, %d keys are not in it\n", mod::g_n, g_unknown);
-    check(mod::g_n == 11 && !differ(g_as_new), "and the parts it does not know are as with the new ini, byte by byte"), mod::stop();
+    check(mod::g_n == 12 && !differ(g_as_new), "and the parts it does not know are as with the new ini, byte by byte"), mod::stop();
 
     g_ini = 0, g_everything = true, parts_on();
     say("everything on: %d parts of %d, %d patches of %d\n", mod::g_n, mod::MAX, mod::g_patches, mod::PATCHES);
-    for (const auto &o : ONE)
-        check(is_on(o[1]), o[1]);
+    for (const mod::Module *const m : mod::LIST) // all that is in the list: a table that is full leaves out the last ones, the menu first of all
+        if (m != &light_all::MODULE)             // on only when light_all=0
+        {
+            if (!is_on(m->name))
+                say("NOT ON: %s\n", m->name);
+            check(is_on(m->name), "with everything on, every part of the list is on");
+        }
+    check(mod::g_n == mod::LISTED - 1 && mod::g_n < mod::MAX && mod::g_patches < mod::PATCHES, "and both tables have room left");
     for (int i = 0; i < mod::g_patches; ++i)
     {
         const mod::Patch &p = mod::g_patch[i];

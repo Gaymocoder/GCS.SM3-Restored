@@ -4,6 +4,7 @@
 #define __GCS_MODULES_H__
 #include "mod_example.h"
 #include "mod_alttab.h"
+#include "mod_retry.h"
 #include "mod_steady.h"
 #include "mod_light_all.h"
 #include "mod_light.h"
@@ -24,6 +25,7 @@ static const Module *const LIST[] = {
     &light_all::MODULE, // the first: light_all=0 has to be known before the parts of the light ask for their keys
     &example::MODULE,
     &alttab::MODULE,
+    &retry::MODULE, // after alt_tab: calls what stands at its two calls
     &steady::MODULE,
     &light::MODULE,
     &reflect::MODULE,

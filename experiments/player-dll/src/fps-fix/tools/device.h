@@ -36,6 +36,7 @@ static create_t g_create;
 static void (*g_card)(void *d3d, UINT ad); // told which card it is, before the device is made
 static bool g_frames; // some part wants frame()
 static int g_resets;
+static bool g_circle; // said once, see my_Reset
 static uint32_t g_told, g_asked; // Hz at the last look; when it was asked last
 static const uint32_t ASK_US = 2000; // a system that takes longer to say the rate of the monitor is asked again only when the device is made or reset
 static int g_dear;                   // so often in a row it took longer
@@ -92,9 +93,20 @@ static HR WINAPI my_Reset(void *dev, uint32_t *pp)
     const Table *t = under(dev);
     if (dev != g_dev)
         return t->reset(dev, pp);
+    static bool inside; // Reset of the game's device, only its thread comes here
+    if (inside) // who stood in the table before us has put himself in again after us: he calls us and we call him, until the stack is full
+    {
+        if (!g_circle)
+            g_circle = true, line("Reset goes round in a circle: another program (an overlay, a recorder) has hooked it twice");
+        return (HR)0x8876086C; // D3DERR_INVALIDCALL
+    }
     mod::lost();
     const uint32_t t0 = fr::clock_us();
+    inside = true;
     const HR hr = t->reset(dev, pp);
+    inside = false;
+    if (hr < 0 && mod::g_again)
+        return ++g_resets, hr; // the first one is in the log
     diary::was_reset(pp, hr, fr::clock_us() - t0);
     ++g_resets;
     if (hr < 0)

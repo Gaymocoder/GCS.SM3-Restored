@@ -97,10 +97,15 @@ static bool known_exe()
 static HMODULE g_real_d3d9;
 static void start()
 {
-    static bool done;
-    if (done)
+    static volatile long state; // 0 nobody was here, 1 somebody is at it, 2 done
+    static volatile DWORD whose;
+    if (const long was = __sync_val_compare_and_swap(&state, 0, 1)) // an overlay may call from a thread of its own: whoever is second waits until all is in its place
+    {
+        for (int i = 0; was == 1 && state == 1 && whose != GetCurrentThreadId() && i < 2000; ++i) // not for ever: the first may wait for a lock of the loader that the second holds
+            Sleep(1);
         return;
-    done = true;
+    }
+    whose = GetCurrentThreadId();
     const bool known = known_exe();
     mod::g_number = &number, mod::g_line = &say, mod::g_behind = &fix::behind;
     if (known)
@@ -119,6 +124,7 @@ static void start()
     device::g_card = [](void *d3d, UINT ad) { diary::card(d3d, ad, g_real_d3d9); };
     const uint32_t level = number("log", 1), mark = number("log_mark", 8);
     diary::begin(known, level > 2 ? 1 : (int)level, (int)mark);
+    __sync_lock_test_and_set(&state, 2);
 }
 
 extern "C"
