@@ -12,38 +12,57 @@ static bool wall_same(uintptr_t a, const uint8_t *b, int n)
             return false;
     return true;
 }
+// Every place lies within eight aligned bytes and is written in one go: ENTRY is in code that every animation of every frame runs through.
 static bool wall_poke(uintptr_t a, const uint8_t *b, int n)
 {
+    const uintptr_t q = a & ~(uintptr_t)7;
     DWORD old, tmp;
-    if (!VirtualProtect((void *)a, (SIZE_T)n, PAGE_EXECUTE_READWRITE, &old))
+    if (a + (uintptr_t)n > q + 8 || !VirtualProtect((void *)q, 8, PAGE_EXECUTE_READWRITE, &old))
         return false;
-    for (int i = 0; i < n; ++i)
-        ((volatile uint8_t *)a)[i] = b[i];
-    VirtualProtect((void *)a, (SIZE_T)n, old, &tmp);
-    FlushInstructionCache(GetCurrentProcess(), (void *)a, (SIZE_T)n);
+    volatile LONG64 *const p = (volatile LONG64 *)q;
+    LONG64 was = *p, now;
+    do
+    {
+        now = was;
+        for (int i = 0; i < n; ++i)
+            ((uint8_t *)&now)[a - q + (uintptr_t)i] = b[i];
+        const LONG64 seen = InterlockedCompareExchange64(p, now, was);
+        if (seen == was)
+            break;
+        was = seen;
+    } while (true);
+    VirtualProtect((void *)q, 8, old, &tmp);
+    FlushInstructionCache(GetCurrentProcess(), (void *)q, 8);
     return true;
 }
 static bool wall_set(bool on) // all of the places or none
 {
-    for (const wall::Edit &e : wall::EDITS)
-        if (!wall_same(e.va, on ? e.was : e.ours, e.len))
+    wall::Edit e[wall::N + 1];
+    for (int i = 0; i < wall::N; ++i)
+        e[i] = wall::EDITS[i];
+    e[wall::N] = wall::Edit{wall::ENTRY, 5, {}, {}, "the entry to the wall blows"};
+    wall::entry_bytes(e[wall::N].was, wall::ENTRY_WAS), wall::entry_bytes(e[wall::N].ours, (uintptr_t)&wall::entry);
+    const int n = wall::N + 1;
+    for (int i = 0; i < n; ++i)
+        if (!wall_same(e[i].va, on ? e[i].was : e[i].ours, e[i].len))
         {
-            logf("wall_combat: other bytes at %08X (%s), nothing is changed", (unsigned)e.va, e.what);
+            logf("wall_combat: other bytes at %08X (%s), nothing is changed", (unsigned)e[i].va, e[i].what);
             return false;
         }
-    for (int i = 0; i < wall::N; ++i)
-        if (!wall_poke(wall::EDITS[i].va, on ? wall::EDITS[i].ours : wall::EDITS[i].was, wall::EDITS[i].len))
+    for (int i = 0; i < n; ++i)
+        if (!wall_poke(e[i].va, on ? e[i].ours : e[i].was, e[i].len))
         {
             while (i--)
-                wall_poke(wall::EDITS[i].va, on ? wall::EDITS[i].was : wall::EDITS[i].ours, wall::EDITS[i].len);
+                wall_poke(e[i].va, on ? e[i].was : e[i].ours, e[i].len);
             logf("wall_combat: the memory could not be written, nothing is changed");
             return false;
         }
-    logf("wall_combat: %s, %d places", on ? "ON" : "off", wall::N);
+    logf("wall_combat: %s, %d places", on ? "ON" : "off", n);
     return true;
 }
 // The question of the trial run: how long does a strike begun on a wall last, and what ends it? Modes: 1 ground, 2 crawl, 4 fall, 7 run along a wall,
-// 9 combat. A line for each of the first 8 frames, then for every change and every tenth frame, until 5 frames after the end. Only reads.
+// 9 combat. A strike begun on the ground is written down too, to compare. "anim" is the state of the animation machine: 1BCD6F13 = Combat_Crawl_F, the first wall
+// blow, 224A7D08 = the empty one it replaces. A line for each of the first 8 frames, then for every change and every tenth frame, until 5 frames after the end. Only reads.
 // logf is wvsprintf: no %f, so "up" is in hundredths.
 static uint32_t wall_state(uint32_t hero) // the plr_combat_state of the hero, 0 = not found: the machine that runs (the pilot reads "ai=" there), its children, then its parents
 {
@@ -71,9 +90,21 @@ static int wall_cent(uint32_t a)
     float v = 0;
     return rf(a, &v) && v > -1000 && v < 1000 ? (int)(v * 100) : -99999;
 }
+static uint32_t wall_anim(uint32_t hero) // as "anim=" of the pilot (pilot_game.inc), which looks only when it is asked
+{
+    using namespace pilot;
+    uint32_t s = ptr_at(hero + 0x94);
+    s = s ? ptr_at(s + 0x20) : 0;
+    s = s ? ptr_at(s + 8) : 0;
+    uint8_t run = 0;
+    if (!s || ptr_at(s) != VT_ALS || !r8(s + 0x210 + 0x18, &run) || !run)
+        return 0;
+    s = ptr_at(s + 0x210 + 0x2C);
+    return s ? ptr_at(s + 0xC) : 0;
+}
 static void wall_watch()
 {
-    static uint32_t before, seen[4];
+    static uint32_t before, seen[5];
     static int from, frame = -1, after, length;
     using namespace pilot;
     const uint32_t world = ptr_at(0x10D2F20), h = world ? ptr_at(world + WORLD_HERO) : 0, pi = h ? iface(h, 0xB) : 0, ph = h ? iface(h, 2) : 0;
@@ -83,7 +114,7 @@ static void wall_watch()
         before = 0, frame = -1;
         return;
     }
-    if (mode == 9 && (before == 2 || before == 7))
+    if (mode == 9 && (before == 1 || before == 2 || before == 7))
         from = (int)before, frame = 0, after = 0, length = 0;
     before = mode;
     if (frame < 0)
@@ -94,13 +125,13 @@ static void wall_watch()
         ++after;
     if (mode == 9 && (st = wall_state(h)) != 0)
         r32(st + 0x198, &n), r32(st + 0x178, &to), r32(st + 0x1F4, &stood);
-    const uint32_t now[4] = {mode, bits & 0x4B, n, stood & 1};
+    const uint32_t anim = wall_anim(h), now[5] = {mode, bits & 0x4B, n, stood & 1, anim};
     bool differs = false;
-    for (int i = 0; i < 4; ++i)
+    for (int i = 0; i < 5; ++i)
         differs |= now[i] != seen[i], seen[i] = now[i];
     const uint32_t m = ptr_at(h + 0x10);
     if (m && (frame < 8 || differs || frame % 10 == 0))
-        logf("wall_combat: strike from mode %d, frame %d: mode %d, stands %d, wall bits %d %d, state %d, blow %d, stood at start %d, then %02X, up %d %d %d", from, frame, (int)mode, (int)(bits >> 1 & 1),
+        logf("wall_combat: strike from mode %d, frame %d: anim %08X, mode %d, stands %d, wall bits %d %d, state %d, blow %d, stood at start %d, then %02X, up %d %d %d", from, frame, (unsigned)anim, (int)mode, (int)(bits >> 1 & 1),
              (int)(bits >> 3 & 1), (int)(bits >> 6 & 1), (int)(st != 0), (int)n, (int)(stood & 1), (unsigned)to, wall_cent(m + 0x10), wall_cent(m + 0x14), wall_cent(m + 0x18));
     if (after >= 5 || ++frame > 300)
         logf("wall_combat: strike over, it lasted %d frames, now mode %d", length, (int)mode), frame = -1;

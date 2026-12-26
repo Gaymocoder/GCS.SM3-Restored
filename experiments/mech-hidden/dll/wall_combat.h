@@ -2,7 +2,8 @@
 // Wall combat (ME-CB-2): Spider-Man may strike while he crawls on a wall, and may yank with the web while he runs along it. The Milestone build of the game had a debug switch for it, one byte read
 // in six places; the PC release was compiled without the switch, with the answer "no" built in. The first four edits give the answer "yes" at the
 // places where the PC code still has the question. The other two: the PC has no such code, and it is not needed (README.md).
-// The last two are ours, after run 196c: the strike began and was over within five frames, the hero crawled on.
+// The last two of the table keep the hold of the wall during a strike. The seventh place, ENTRY below, is what makes the strike visible: runs 196c and
+// 198 ended after four frames because the entry to the wall blows had been cut out of the hero's animation machine.
 // Only the table and its comparison: mod_wall.h puts it into the players' DLL, pilot_wall.h into the pilot. Addresses: game.exe ab91953b... only.
 #ifndef __GCS_WALL_COMBAT_H__
 #define __GCS_WALL_COMBAT_H__
@@ -31,14 +32,34 @@ static const Edit EDITS[] = {
     // (0x605E94 end of the old one, 0x605EC2 start of the new one) then starts plr_combat_state, and its start (0x6732CF..0x673309) sets the bit
     // again when the mode before was 2, the crawl. After a wall run (mode 7) it does not: up stays the sky there.
     {0x5F4AED, 2, {0x75, 0x29}, {0x90, 0x90}, "up is away from the wall"},
-    // The step of a strike ends it at once when "he stands" is not what it was at the start (0x5F48DA..0x5F49FF). The crawl holds two bits, 8 and
-    // 0x40; with both of them the game takes him for standing without any probe (0x783E1C -> 0x7828B0). The start of plr_combat_state gives back
-    // only 8: the probe of a man who stands (0x781AA0) then finds no floor at the height of a crawling body. or 8 -> or 0x48
+    // The step of a strike ends it when "he stands" is not what it was at the start (0x5F48DA..0x5F49FF). The crawl holds two bits, 8 and 0x40; with both
+    // of them the game takes him for standing without any probe (0x783E1C -> 0x7828B0). The start of plr_combat_state gives back only 8: the probe of a
+    // man who stands (0x781AA0) then looks for a floor at the height of a crawling body. or 8 -> or 0x48. Run 198: "stands" is 1 in every frame.
+    // This was not the reason why the strike was so short (see ENTRY); whether a full strike would survive without these two was not tried
     {0x673309, 3, {0x83, 0x08, 0x08}, {0x83, 0x08, 0x48}, "the strike keeps hold of the wall"},
     // and its end lets go of both: and ~8 -> and ~0x48
     {0x6733B2, 3, {0x83, 0x20, 0xF7}, {0x83, 0x20, 0xB7}, "the end of the strike lets go"},
 };
 static const int N = sizeof(EDITS) / sizeof(EDITS[0]);
+
+// The entry to the blows. The hero's animation machine (his ALS, the same in all 12 packs that have it) holds a whole set of wall blows: Combat_Crawl_F, FF, L, R, B
+// (animations sm3wallatck*, 10 damage) and six more (sm3atckw*, up to 18), and each of them leads to the next. But no rule leads to the first one: the group of
+// rules "from the crawl into combat" ends with a rule without conditions, and it goes to CUT, a crouch without damage which leaves for the
+// crawl after 0.034 s. That is the strike of four frames. The rule is read in 0x844BE0; its "call 0x9CF3A0" at 0x844BFB writes the name of the state to go to.
+// The call goes to entry(), which writes FIRST where the rule says CUT. Nothing else in the packs refers to CUT, so no other rule changes.
+static const uintptr_t ENTRY = 0x844BFB, ENTRY_WAS = 0x9CF3A0;
+static const uint32_t CUT = 0x224A7D08, FIRST = 0x1BCD6F13; // FIRST = Combat_Crawl_F_State, CUT has no known name
+static void __attribute__((fastcall)) entry(uint32_t *out, int, int, const char *, uint32_t name) // for string_hash::string_hash(0, 0, name), thiscall
+{
+    *out = name == CUT ? FIRST : name;
+}
+static void entry_bytes(uint8_t *b, uintptr_t to)
+{
+    const uint32_t rel = (uint32_t)(to - (ENTRY + 5));
+    b[0] = 0xE8;
+    for (int i = 0; i < 4; ++i)
+        b[1 + i] = (uint8_t)(rel >> 8 * i);
+}
 
 } // namespace wall
 #endif

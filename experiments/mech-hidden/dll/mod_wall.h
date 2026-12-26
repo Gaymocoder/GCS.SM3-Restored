@@ -21,7 +21,7 @@ static bool init()
     for (const wall::Edit &e : wall::EDITS)
         if (!mod::patch(e.va, e.was, e.ours, e.len))
             return false; // what has been done is taken back by the frame of the parts
-    return true;
+    return mod::call(wall::ENTRY, wall::ENTRY_WAS, (const void *)&wall::entry);
 }
 
 static const mod::Module MODULE = {"wall_combat", false, &init, 0, 0, 0, 0};
