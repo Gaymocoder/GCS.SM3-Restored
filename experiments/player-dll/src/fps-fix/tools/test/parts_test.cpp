@@ -65,7 +65,17 @@ static void read(int i, const char *path)
     const long h = sys(5, (long)path, 0, 0), n = h < 0 ? -1 : sys(3, h, (long)g_text[i], sizeof(g_text[i]) - 1);
     check(n > 0, path);
 }
-static void parts_on() { mod::start(mod::LIST, mod::LISTED, true), mod::step(1.0f / 30); } // the windows take their calls in the first step
+static int g_early; // calls of the houses that led to the windows before the first step: the game makes the shaders with the device, long before it
+static void parts_on()
+{
+    mod::start(mod::LIST, mod::LISTED, true), g_early = 0;
+    for (int i = 0; i < windows::N_HOUSES; ++i)
+    {
+        const uint32_t at = windows::site(i);
+        g_early += *(uint8_t *)at == 0xE8 && at + 5 + g32(at + 1) == (uint32_t)(windows::HOUSES[i].pixel ? (uintptr_t)&windows::make_pixel : (uintptr_t)&windows::make_vertex);
+    }
+    mod::step(1.0f / 30);
+}
 static bool is_on(const char *name) { for (int i = 0; i < mod::g_n; ++i) if (same_text(mod::g_on[i]->name, name)) return true; return false; }
 extern "C" __attribute__((used)) void real_main(long *sp)
 {
@@ -110,25 +120,47 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     int n = 0;
     for (const char *w : USUAL)
         n += is_on(w);
-    check(n == 7 && mod::g_n == 8 && is_on("light_news"), "seven parts are on, and the news about the light"), check(!g_unknown, "every key that is asked for is in the new ini");
+    check(n == 7 && mod::g_n == 8 && is_on("light_news"), "seven parts are on, and the news about the light"), check(g_early == windows::N_HOUSES, "the windows have the calls of the houses before the first step"), check(!g_unknown, "every key that is asked for is in the new ini");
     keep(g_as_new);
-    // the two lines about the light: the clock of the game says noon, then 23:00
+    // the lines about the light: the clock of the game says noon, 23:00 at once, a minute later still 23:00, then 5:00
     const uint32_t clock = (uint32_t)alloc(0x100), had_world = g32(0x10D2F20), had_clock = g32(0xDEAD88);
     w32(0x10D2F20, (uint32_t)alloc(0x400)), w32(0xDEAD88, clock);
-    static char said[2][400];
-    for (int night = 0; night < 2; ++night)
+    static char said[4][400];
+    static const int HOUR[4] = {12, 23, 23, 5}, STEPS[4] = {700, 1600, 5000, 1};
+    int lines[4];
+    for (int k = 0; k < 4; ++k)
     {
-        g_news = said[night], w32(clock + 0xDC, night ? 23 * 3600 : 12 * 3600);
+        g_news = said[k], w32(clock + 0xDC, HOUR[k] * 3600);
         mod::g_now = &light_news::MODULE;
-        for (int i = 0; i < 700; ++i)
+        for (int i = 0; i < STEPS[k]; ++i)
             light_news::step(1.0f / 30);
-        say("%s\n", said[night]);
+        say("%s\n", said[k]), lines[k] = g_news_n;
     }
     mod::g_now = 0, g_news = 0;
-    check(said[0][0] == 'd' && said[1][0] == 'n' && g_news_n == 2, "one line by day, one at night"), w32(0x10D2F20, had_world), w32(0xDEAD88, had_clock);
+    check(said[0][0] == 'd' && !said[1][0] && said[2][0] == 'n' && said[3][0] == 'm' && lines[0] == 1 && lines[1] == 1 && lines[2] == 2 && lines[3] == 3, "a line after 20 seconds, then one when the time of the day is another and a minute has passed"), w32(0x10D2F20, had_world), w32(0xDEAD88, had_clock);
     mod::stop();
     check(!differ(g_core) && differ(g_released), "off again: only the fixes of the DLL itself are left");
 
+    { // a player has deleted every comment and every empty line: Windows does not know a section on the first line, behind the mark of UTF-8
+        static char bare[20000];
+        int n = 0;
+        uint32_t v, w;
+        bool same = true;
+        for (const char *p = g_text[0]; *p;)
+        {
+            const char *l = p;
+            while (*p && *p++ != '\n') {}
+            const char *t = begins(l, "\xEF\xBB\xBF", 3) ? l + 3 : l;
+            if (t != l)
+                for (int i = 0; i < 3; ++i) bare[n++] = l[i];
+            if (*t != ';' && *t != '\r' && *t != '\n')
+                while (t < p) bare[n++] = *t++;
+        }
+        static const char *const KEYS[] = {"fps", "qte_keys", "web_slam", "light", "windows", "reflect_houses", "stars", "wall_combat"};
+        for (const char *const k : KEYS)
+            same = same && find(g_text[0], k, &v) && find(bare, k, &w) && v == w;
+        check(same, "the ini without its comments: the keys are still found");
+    }
     g_ini = 1, g_unknown = 0, g_quiet = true;
     const fix::Config c = fix::config(&ini, &line);
     check(!g_unknown && c.fps == 0 && c.qte_keys && c.web_slam, "the ini of v6: its own keys are read"), parts_on();

@@ -127,7 +127,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     w32(0x400000, sp[0] > 2 ? 0 : 0x5A4D), w32(0x40003C, 0x100), w32(0x400108, 0x46D2EBDD), w32(0x400150, 0xDF8000);
     g_tdev_vt[8] = g_td3d_vt[8] = (void *)&t_mode, g_tdev_vt[16] = (void *)&t_reset, g_td3d_vt[16] = (void *)&t_create;
     load(av[1]);
-    check(g_opened == 1 && has(g_log_text, "sm3fix 7 loaded"), "the log is written in a folder with foreign letters");
+    check(g_opened == 1 && has(g_log_text, "sm3fix 7.1 loaded"), "the log is written in a folder with foreign letters");
     if (!exported("Direct3DCreate9Ex") || !exported("Direct3DCreate9"))
         say("no exports\n"), sys(1, 1);
     int32_t off = 1;

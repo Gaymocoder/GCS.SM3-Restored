@@ -139,17 +139,14 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     *(uint8_t *)0x79858B ^= 1, mod::start(L, 1, true);
     check(!mod::g_n && mod::g_patches == 0, "a foreign byte: off"); *(uint8_t *)0x79858B ^= 1;
     check(untouched(text0), "and everything as it was");
-    static const mod::Module *const ALL[] = {&light::MODULE, &windows::MODULE,
+    static const mod::Module *const ALL[] = {&light::MODULE,
 #ifdef __GCS_MOD_REFLECT_H__
-        &reflect::MODULE, // the order connect_player.py of light-reflect makes
+        &reflect::MODULE, // before the windows, as in modules.h
 #endif
-    };
+        &windows::MODULE};
     mod::start(ALL, 2 + GLASS_TOO, true);
-    check(mod::g_n == 2 + GLASS_TOO && mod::g_patches == 13 + 3 * GLASS_TOO, "on: five calls, three shaders of the suit, three of the sky, two of the smoke");
+    check(mod::g_n == 2 + GLASS_TOO && mod::g_patches == 17 + 3 * GLASS_TOO, "on: five calls, three shaders of the suit, three of the sky, two of the smoke, four of the houses, before any step");
     toy_device();
-    // the windows: the calls are taken in the first step
-    mod::step(0.033f);
-    check(mod::g_patches == 17 + 3 * GLASS_TOO, "windows: four calls that make the shaders of the houses");
     for (int i = 0; i < windows::N_HOUSES; ++i)
     {
         const windows::House &p = windows::HOUSES[i];
@@ -255,6 +252,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     w32(pi, 0xA6C9F4), w32(world + 0x214, 0); post(9, o, e, g_out); w32(world + 0x214, hero); post(1, o, e, g_out); check(!light::g_black && light::g_grey == 0, "another save, red: colour at once"); w32(pi, 0xA6D474); post(40, o, e, g_out);
     // the option switched off in the menu
     *(uint8_t *)0xDE30E8 = 1, mod::step(0.033f), *(uint8_t *)0xDE30E8 = 0; mod::step(0.033f); check(g_c[200][0] == 0 && g_c[200][2] == 0 && g_c[203][0] == 0 && g_c[204][2] == 0 && g_c[205][0] == 0 && light::g_grey == 0, "no automatic exposure: suit and light as in the release");
+    mod::lost(); for (int i = 200; i < 206; ++i) for (float &v : g_c[i]) v = 7; *(uint8_t *)0xDE30E8 = 0; mod::step(0.033f); check(g_c[200][0] == 0 && g_c[203][0] == 0 && g_c[205][0] == 0, "and told once more after a Reset"); post(12, o, e, g_out);
     eval(g_city, g_out, o, e); check(o[0x10] - o[0x12] > 0.05f, "the sun has its colour"); *(uint8_t *)0xDE30E8 = 1; mod::step(0.033f); post(40, o, e, g_out); check(light::g_grey == 1, "on again: grey");
     *(uint8_t *)(flags + 0x8840) = 1; post(12, o, e, g_out); check(g_rn == 0, "spider sense: we keep out"); *(uint8_t *)(flags + 0x8840) = 0;
     light::strength(0); post(12, o, e, g_out); check(g_rn == 6 && o[0x32] == 0.3f, "light=0: grey works alone"); light::strength(2);

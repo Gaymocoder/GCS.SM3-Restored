@@ -154,8 +154,9 @@ static void step() // every step or picture: a Reset forgets the numbers
     if (!dev || !c)
         return;
     float h = ((float)rd(c + 0xDC) + *(volatile float *)(uintptr_t)(c + 0xE4)) / 3600;
-    while (h >= 24)
-        h -= 24;
+    h -= 24 * (float)(int)(h / 24);
+    if (!(h >= 0 && h < 24)) // no clock yet, or nonsense in it
+        return;
     numbers(h, g_taken ? g_part : 0, g_c);
     ((int32_t(__attribute__((stdcall)) *)(void *, uint32_t, const float *, uint32_t))(*(void ***)dev)[0x1B4 / 4])(dev, 220, g_c, 2);
 }

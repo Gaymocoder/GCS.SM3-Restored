@@ -378,8 +378,10 @@ static void clock_end()
     if (g_open)
         issue(g_q[1], 1), issue(g_q[2], 1), g_asked = true, g_open = false;
 }
+static bool g_sent_off; // step() has told the device that the suit and the city are as released
 static void lost() // before a Reset and before another device: everything that was made with this one
 {
+    g_sent_off = false; // a Reset forgets all constants
     const uint32_t bound = rd(0x1100AE4); // the pixel shader the game believes to be set
     for (void *&p : g_ps)
     {
@@ -394,16 +396,15 @@ static void lost() // before a Reset and before another device: everything that 
 static void step() // before every step of the world. With the automatic exposure off nobody calls our_post: nothing of the black suit may stay behind
 {
     void *dev = (void *)(uintptr_t)rd(0x10FFA24);
-    static bool gone;
     const bool off = !*(volatile uint8_t *)0xDE30E8;
-    if (off && !gone && dev)
+    if (off && !g_sent_off && dev)
     {
         const float c[20] = {0, 0, 0, 0.0001f, 0, 1, 0, 3}, sky[4] = {0, 0, 0, 0};
         constants(dev, 200, c, 5);
         constants(dev, 205, sky, 1);
         g_grey = 0;
     }
-    gone = off && dev;
+    g_sent_off = off && dev;
 }
 static float glide(float x, float to, float step) { return x < to ? (x + step < to ? x + step : to) : (x - step > to ? x - step : to); }
 static void __cdecl our_post()

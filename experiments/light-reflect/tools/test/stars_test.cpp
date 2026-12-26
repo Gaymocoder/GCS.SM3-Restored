@@ -62,12 +62,17 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     check(hour(12) == 0 && hour(23) > 0.8f && hour(-1) == 0 && hour(19.2f) > 0 && hour(19.2f) < 0.8f, "none by day, slowly after sunset");
     mod::stop();
 #if __has_include("../mod_windows.h") // the whole light of the players' DLL, in the order of modules.h: every shader of a sign still gets its patch
-    static const mod::Module *const ALL[] = {&light::MODULE, &windows::MODULE, &reflect::MODULE, &signs::MODULE, &lamps::MODULE, &stars::MODULE};
+    static const mod::Module *const ALL[] = {&light::MODULE, &reflect::MODULE, &windows::MODULE, &signs::MODULE, &lamps::MODULE, &stars::MODULE};
     mod::g_number = &ini6, mod::start(ALL, 6, true);
     int signs_on = 0;
     for (int i = 0; i < signs::N_SIGNS; ++i) signs_on += *(uint8_t *)signs::make_site(i) == 0xE8;
     say("all six parts: %d on, %d patches of %d, %d signs\n", mod::g_n, mod::g_patches, mod::PATCHES, signs_on);
-    check(mod::g_n == 6 && signs_on == signs::N_SIGNS && mod::g_patches <= mod::PATCHES, "all six parts of the light at once"), mod::stop();
+    check(mod::g_n == 6 && signs_on == signs::N_SIGNS && mod::g_patches <= mod::PATCHES, "all six parts of the light at once");
+    w32(0x10FFA24, (uint32_t)(uintptr_t)g_devo);
+    const auto lit = [&](uint32_t s, uint32_t f) { w32(clock + 0xDC, s), w32(clock + 0xE4, f), g_c[220][3] = -7, windows::step(); return g_c[220][3]; };
+    windows::g_taken = 1, windows::g_part = 100;
+    check(lit(23 * 3600, 0) > 0 && lit(47 * 3600, 0) == lit(23 * 3600, 0), "windows: an hour, and the same one of the next day");
+    check(lit(0, 0x7F800000) == -7 && lit(0, 0x7FC00000) == -7 && lit(0, 0x7149F2CA) == -7 && lit(0, 0xFF800000) == -7, "windows: nonsense in the clock is left alone, and no endless loop"), windows::g_taken = 0, mod::stop();
     check(*(uint8_t *)stars::site(0) == 0xFF && g32(lamps::NODE_AT) == 0x7873D0 && *(uint8_t *)signs::make_site(0) == 0xFF, "and all of it is taken back");
     // the list of the DLL as it is, with the one key for everything
     static uint8_t before[0x642000];

@@ -224,6 +224,6 @@ extern "C" BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID)
     copy(g_logpath, MAX_PATH, dir), copy(g_logpath + n, 16, L"sm3fix.log");
     copy(g_inipath, MAX_PATH, dir), copy(g_inipath + n, 16, L"sm3fix.ini");
     g_log = CreateFileW(g_logpath, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-    logf("sm3fix 7 loaded");
+    logf("sm3fix 7.1 loaded");
     return TRUE;
 }

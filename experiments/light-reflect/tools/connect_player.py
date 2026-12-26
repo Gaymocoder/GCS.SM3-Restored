@@ -7,6 +7,7 @@ for p in PARTS:
     for a,b in (('\nnamespace mod\n','#include "mod_%s.h"\n\nnamespace mod\n'%p),('\n};\nstatic const int LISTED','\n    &%s::MODULE,\n};\nstatic const int LISTED'%p)):
         if m.count(a)!=1: sys.exit('refused: modules.h has changed')
         m=m.replace(a,b)
+    if p=='reflect' and '    &windows::MODULE,\n' in m: m=m.replace('    &reflect::MODULE,\n','').replace('    &windows::MODULE,\n','    &reflect::MODULE,\n    &windows::MODULE,\n') # the windows take their calls on top of ours
     add+=open(H+'/%s.ini.add'%p).read()
 # the one key for everything: its part has to be started before all parts of the light, also light-real's, and its lines stand above theirs
 if 'mod_light_all.h' not in m:

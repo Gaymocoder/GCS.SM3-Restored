@@ -83,7 +83,7 @@ check(worst<1e-3 and seen>=600,'every direction lands where a cube is read, wors
 # ---- a world: three cells, houses, meshes, things all around
 CAM=(450.,30.,-150.); world=alloc(0x400); opt=alloc(0x80); flags=alloc(0x9000); terrain=alloc(64); clock=alloc(0x100); pic=[alloc(0x80),alloc(0x80)]
 def region(fl): r=alloc(0x100); t=alloc(0x40); e.wd(r+0x94,fl); e.wd(r+0x20,t); e.wd(t+0x18,4); return r
-here,room,gone=region(8),region(0x88),region(0); PL=alloc(0x40); HO=alloc(0x6000); HD=alloc(0x40)
+here,room,gone,half=region(8),region(0x88),region(0),region(8); e.wd(e.rd(half+0x20)+0x18,3); PL=alloc(0x40); HO=alloc(0x6000); HD=alloc(0x40)
 for r in (here,room,gone): e.wd(r+0xC8,HD); e.wd(HD+0x10,HO)
 houses=[]; L=alloc(8*200)
 for i in range(150):
@@ -93,7 +93,7 @@ ML=alloc(16*80); MAT=alloc(64); MS=alloc(64); MV=alloc(64); hooks=[]
 def hook(node,mat,ms): hooks.append((node,mat)); return 0
 e.wd(MV+0xC,toy('material',3,hook)); MO=alloc(16); e.wd(MO,MV); e.wd(MS+8,MO); e.wd(MAT+0x20,MS)
 def mesh(x,y,z,r): m=alloc(0x80); e.wd(m+4,0x1234); e.wd(m+0xC,1); e.wd(m+8,1); e.wf(m+0x20,x,y,z,r); return m
-for i in range(80): a=2*math.pi*i/40; R=(50,280)[i//40]; e.wd(ML+16*i,i+1,mesh(CAM[0]+R*math.cos(a),5,CAM[2]+R*math.sin(a),12.),MAT,here if i%4 else gone)
+for i in range(80): a=2*math.pi*i/40; R=(50,280)[i//40]; e.wd(ML+16*i,i+1,mesh(CAM[0]+R*math.cos(a),5,CAM[2]+R*math.sin(a),12.) if i%4 else 0x70000000,MAT,here if i%4 else (gone,half)[i//4%2]) # of a cell that is not there: no such memory, a touch stops the test
 e.wd(W0+0xB4,80,ML); TL=alloc(32*40)
 for i in range(40): a=2*math.pi*i/40; e.wd(TL+32*i,i+1,mesh(0,3,0,6. if i%2 else 2.),MAT,0); e.wf(TL+32*i+16,CAM[0]+90*math.cos(a),40,CAM[2]+90*math.sin(a),1)
 e.wd(0x10D2F20,world); e.wd(W0+0xA4,40,TL); e.wf(world+0x110,*CAM); e.wd(world+0x210,terrain); e.wd(terrain+4,1); e.wd(0xE8A9DC,opt); e.wd(opt+0x60,flags); e.wd(0xDEAD88,clock)
@@ -167,7 +167,10 @@ for q in range(12): step()
 # ---- places without
 cell[0]=room; r,s=step(); check(cstr(info(6))=='room' and e.rd(r+0x2d8)==s,'in a room no side is drawn'); cell[0]=here
 u.mem_write(flags+0x8840,b'\1'); r,s=step(); check(cstr(info(6))=='spider sense' and e.rd(r+0x2d8)==s,'spider sense: none'); u.mem_write(flags+0x8840,b'\0')
-root=cam(0); e.wd(0x11098c4,LIST+0x680000); e.call(T('t_before'),0); e.call(T('t_after'),0); step(); check(cstr(info(6))=='list memory' and info(14)==1,'little memory for lists: the next side is left out'); cam(0); e.call(T('t_before'),0); e.call(T('t_after'),0)
+root=cam(0); e.wd(0x11098c4,LIST+0x680000); e.call(T('t_before'),0); e.call(T('t_after'),0); step(); check(cstr(info(6))=='list memory' and info(14)==1,'little memory for lists: the next side is left out')
+cell[0]=here; e.wf(world+0x110,CAM[0]+3); [step(100) for _ in range(8)]; n=info(14); check(cstr(info(6))=='list memory' and n==9,'and for a second after it'); r,s=step(300); check(cstr(info(6))=='' and info(14)==n and e.rd(r+0x2d8)!=s,'then one is drawn again and looks how much there is')
+e.wd(0x11098c4,LIST+0x680000); e.call(T('t_before'),0); e.call(T('t_after'),0); step(); check(cstr(info(6))=='list memory' and info(14)==n+1,'still little: out for another second'); T('t_lost'); step(1100); check(cstr(info(6))=='','a Reset in between: it comes back too'); e.wf(world+0x110,CAM[0]); cam(0); e.call(T('t_before'),0); e.call(T('t_after'),0)
+for _ in range(12): step(100)
 # ---- Reset, off, no cube
 e.wd(0x1100A60+12,info(7)); log.clear(); T('t_lost'); T('t_lost'); check(e.rd(0xDE7D14)==pic[0] and e.rd(0xDE7D18)==pic[1] and log.count(('release','cube'))==1 and log.count(('release','depth'))==1 and ('release','TWICE') not in log and not any(k in('cube','depth') or k[0]=='q' for k in alive.values()) and e.rd(0x1100A60+12)==0,'lost: everything given back once, the pictures of the game are back')
 for _ in range(80): e.wf(world+0x110,CAM[0]+_*.5,CAM[1],CAM[2]); step()

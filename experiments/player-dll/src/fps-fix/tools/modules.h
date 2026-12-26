@@ -22,7 +22,7 @@ static const Module *const LIST[] = {
     &example::MODULE,
     &light::MODULE,
     &reflect::MODULE,
-    &windows::MODULE, // after reflect: takes its calls in the first step, on top of those of reflect, and has to let go of them before it (the last part goes first)
+    &windows::MODULE, // after reflect: takes its calls on top of those of reflect, and has to let go of them before it (the last part goes first)
     &signs::MODULE, // after light and reflect
     &lamps::MODULE,
     &stars::MODULE, // after light and signs

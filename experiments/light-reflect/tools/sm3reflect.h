@@ -323,7 +323,8 @@ static void meshes(uint32_t world, int face, const Vec &eye)
     for (uint32_t p = list(world, 0xB8, &n), e = p + 16 * n; p < e && k < ROOM_FOR; p += 16) // key, mesh, material, cell. In world coordinates
     {
         const uint32_t mesh = rd(p + 4), region = rd(p + 12);
-        if (!mesh || !region || !in_sight(face, eye, (const float *)(uintptr_t)(mesh + 0x20), rf(mesh + 0x2C), FAR_MESH * (float)g_far * 0.01f) || (rd(region + 0x94) & 0x80))
+        // the cell first, as 0x8A0BE6 does it: while one is on its way in or out, its entries are in the list already or still, and their meshes are not there
+        if (!region || !usable(region) || !mesh || !in_sight(face, eye, (const float *)(uintptr_t)(mesh + 0x20), rf(mesh + 0x2C), FAR_MESH * (float)g_far * 0.01f))
             continue;
         for (int i = 0; i < 4; ++i)
             g_picked[4 * k + i] = rd(p + 4 * i);
@@ -359,7 +360,7 @@ static uint8_t g_detail_was;
 static float g_now[28]; // the constants of this picture
 static uint32_t g_drawn;
 static uint32_t g_cpu_us, g_cpu_n; // sum, for the owner to read and to clear
-static uint32_t g_list_used, g_list_size;
+static uint32_t g_list_used, g_list_size, g_list_at; // at: when that was seen
 // Below the horizon the cube is mostly empty: the streets are not among the things we draw. The glass would show the light rim of the sky there, a bright band under
 // the houses. So first of all the lower half gets the colour of a street in the shade; what is drawn afterwards covers it. The upper half stays as it was cleared
 static void street(void *dev, int face, float h, float high) // high: of the eye above the street
@@ -389,7 +390,7 @@ static void __cdecl before_side(void *)
     void *dev = (void *)(uintptr_t)rd(0x10FFA24);
     if (!dev)
         return;
-    g_list_used = rd(0x11098C4) - rd(0x11098BC), g_list_size = rd(0x11098C0); // from the start to the free place, and how much there is (0x8DD430). All scenes of the picture are in the list now
+    g_list_at = GetTickCount(), g_list_used = rd(0x11098C4) - rd(0x11098BC), g_list_size = rd(0x11098C0); // from the start to the free place, and how much there is (0x8DD430). All scenes of the picture are in the list now
     g_clock.begin(dev);
     pictures(false), unbind();
     g_detail_was = *(volatile uint8_t *)0xCF5048;
@@ -495,7 +496,7 @@ static void picture()
         g_why = "no city yet";
     else if (!flags || *(volatile uint16_t *)(uintptr_t)(flags + 0x8840))
         g_why = "spider sense";
-    else if (g_list_size && g_list_used > g_list_size - g_list_size / 6)
+    else if (g_list_size && g_list_used > g_list_size - g_list_size / 6 && now - g_list_at < 1000) // only a side that is drawn sees how much there is now: one more try every second
         g_why = "list memory", ++g_skipped;
     else if (in_a_room(world, eye))
         g_why = "room";
