@@ -37,10 +37,11 @@ namespace interp
 
 static const uintptr_t VA_RENDER_CALL = 0x546216, VA_RENDER = 0x80B6A0, VA_FLIP_CALL = 0x5462E2, VA_FLIP = 0x8D03C0, VA_SET_CAMERA = 0x8A53D0;
 static const uintptr_t VA_JOB_WAIT = 0x901D40, VA_JOB = 0xD759AC, VA_DEVICE = 0x10FFA24, VA_ENTITIES = 0xE8CB08, VA_INPUT = 0x10E7200;
-static const uintptr_t VA_SHADOW_LIST = 0xE92D10, VA_SHADOW_N = 0xE92D0C, VT_CONGLOMERATE = 0xA86AEC;
+static const uintptr_t VA_FAR_LIST = 0xE92D10, VA_FAR_N = 0xE92D0C, VT_CONGLOMERATE = 0xA86AEC;
 static const uintptr_t VA_YES = 0x62B740, VT_FROM = 0xA43000, VT_TO = 0xCEE000 - 0x2C; // method +0x28, "are you an entity": mov al, 1; ret. Where the tables of methods are
 static const uintptr_t VA_PRESENT_CALL = 0x8C4B67, VA_PRESENT = 0x8C9980, VA_INTERVAL = 0x10FF8EC, VA_LIST_BASE = 0x11098BC, VA_LIST_SIZE = 0x11098C0, VA_LIST_CUR = 0x11098C4; // memory for drawing commands
-static const uint32_t SLOTS = 0x3400, BONES = 16384, BONES_ONE = 512, SHADOWS = 1024, STEP_US = 33333;
+static const uint32_t SLOTS = 0x3400, BONES = 16384, BONES_ONE = 512, STEP_US = 33333;
+static const uint32_t FAR_PEOPLE = 7500; // the most the game can have: 2800, 6000 or 7500 by the city detail (0x412860); the script of the city asks for 4096 by day
 static const float JUMP = 4.0f;       // metres in one step, 120 m/s: a teleport or a cut
 static const uintptr_t VA_JOBS_A = 0x88CB40, VA_JOBS_B = 0x5873F0; // the waits at the start of on_update; nothing to wait for: they return at once
 static const uintptr_t VA_PLAYER = 0x886CC0, VA_PLAYING = 0x883890;                  // a scene runs: on_update allows a step of 0.2 s then, not 0.05
@@ -123,8 +124,8 @@ struct State
     bool scene;          // a cutscene ran in the last step
     int movers, saved;   // saved: matrices of ours are in the game now
     uint32_t cam_saved;
-    int shadows;
-    uint32_t shadow_list;
+    int far_people;
+    uint32_t far_list;
     uint32_t pool_n[2];
     // counters since "tick"
     uint32_t steps, drawn, extra, snaps, flips, cuts, late, native, pool_full, moved_max, bones_max, t0;
@@ -190,7 +191,7 @@ static float g_pool[2][BONES][16];
 static Mover g_mover[SLOTS];
 static float g_save[SLOTS][16], g_save_bones[BONES][16], g_save_cam[16]; // what the game had
 static float g_ours[SLOTS][16], g_ours_bones[BONES][16], g_ours_cam[16]; // what we have written over it
-static uint8_t g_shadow[SHADOWS][4];
+static uint8_t g_far[FAR_PEOPLE][4];
 static uint32_t g_none[SLOTS]; // what was refused there: every refusal goes through Windows and costs some microseconds, so not in every step
 
 static uint32_t r(uintptr_t a) { return *(volatile uint32_t *)a; }
@@ -514,19 +515,22 @@ static void put_in(uint32_t cam, float t)
     (void)CHECK_HEADS(S_IN);
     g.work_us += fr::clock_us() - t0;
 }
-static void shadows(bool first) // the drawing takes them off its list; the next picture of the same step needs them again
+// The people far away, flat pictures of 0x60 bytes each ("fake peds"). +0x54: which of its planes are to be drawn, +0x57: it is in view. The step sets both and the
+// drawing (0x7B2D60) takes them off; the next picture of the same step needs them again, else the whole crowd is missing in it
+static void far_people(bool first)
 {
-    const uint32_t list = r(VA_SHADOW_LIST), n = r(VA_SHADOW_N);
+    const uint32_t list = r(VA_FAR_LIST), n = r(VA_FAR_N);
     if (first)
     {
-        g.shadows = list && n <= SHADOWS && fr::there(list, n * 0x60) ? (int)n : 0;
-        g.shadow_list = list;
-        for (int i = 0; i < g.shadows; ++i)
-            memcpy(g_shadow[i], (void *)(uintptr_t)(list + (uint32_t)i * 0x60 + 0x54), 4);
+        const uint32_t k = n < FAR_PEOPLE ? n : FAR_PEOPLE;
+        g.far_people = list && fr::there(list, k * 0x60) ? (int)k : 0;
+        g.far_list = list;
+        for (int i = 0; i < g.far_people; ++i)
+            memcpy(g_far[i], (void *)(uintptr_t)(list + (uint32_t)i * 0x60 + 0x54), 4);
     }
-    else if (list && list == g.shadow_list && (int)n == g.shadows && (!n || CHECK_IN(check::SHADOW, list, n * 0x60, 0)))
-        for (int i = 0; i < g.shadows; ++i)
-            memcpy((void *)(uintptr_t)(list + (uint32_t)i * 0x60 + 0x54), g_shadow[i], 4);
+    else if (list && list == g.far_list && (int)n >= g.far_people && (!g.far_people || CHECK_IN(check::SHADOW, list, g.far_people * 0x60, 0)))
+        for (int i = 0; i < g.far_people; ++i)
+            memcpy((void *)(uintptr_t)(list + (uint32_t)i * 0x60 + 0x54), g_far[i], 4);
 }
 static uint32_t mean(uint32_t old, uint32_t now);
 static void picture(uintptr_t ctx, float t, bool first)
@@ -535,7 +539,7 @@ static void picture(uintptr_t ctx, float t, bool first)
     ((wait_t)VA_JOB_WAIT)(r(VA_JOB), 1); // the jobs of the step read the places we are about to change
     ((jobs_t)VA_JOBS_A)(0);
     ((jobs_t)VA_JOBS_B)(0);
-    shadows(first);
+    far_people(first);
     put_in(cam, t < 0 ? 0 : t > 1 ? 1 : t);
     if (g_host.drawn)
         g_host.drawn(cam, t);

@@ -22,12 +22,11 @@ if [ "$2" = long ]; then
 ( run mon bash "$F" $S/mon mon; run pace bash "$F" $S/pace mon pace; run rate bash "$P/test/run_rate_tests.sh" $S/rate ) &
 ( run life bash "$F" $S/life mon life; run r1 bash "$F" $S/r1 r1; run heap_new bash "$P/test/run_heap_tests.sh" $S/heap_new new; run fix bash "$F" $S/fix ) &
 ( run life2 bash "$F" $S/life2 mon life2; run r2 bash "$F" $S/r2 r2; run speed bash "$P/test/run_speed_tests.sh" $S/speed ) &
-( run screen bash "$F" $S/screen screen; run interp bash "$P/test/run_interp_tests.sh" $S/interp; run interp_check env CHECK=1 bash "$P/test/run_interp_tests.sh" $S/interp_check
-  run heap_check bash "$P/test/run_heap_tests.sh" $S/heap_check check; run return bash "$F" $S/return mon return ) &
+( run screen bash "$F" $S/screen screen; run heap_check bash "$P/test/run_heap_tests.sh" $S/heap_check check; run return bash "$F" $S/return mon return ) &
 wait
 else
 ( run dll bash "$F" $S/dll dll; run diary bash "$F" $S/diary diary; run wall_combat wall; run alttab bash "$F" $S/alttab mon alttab; run question bash "$F" $S/question mon question; run even bash "$F" $S/even even ) & # four at a time; addresses reads the log of parts, glass_and_windows the output of light
-( run menu env BASE="$B" bash "$X/menu-smoke/tools/test/run_menu_test.sh" $S/menu "$T/sm3fix.ini"; run choice bash "$F" $S/choice choice ) &
+( run menu env BASE="$B" bash "$X/menu-smoke/tools/test/run_menu_test.sh" $S/menu "$T/sm3fix.ini"; run choice bash "$F" $S/choice choice; run interp bash "$P/test/run_interp_tests.sh" $S/interp; run interp_check env CHECK=1 bash "$P/test/run_interp_tests.sh" $S/interp_check ) &
 ( run parts parts; run addresses addresses; run wall_camera wallcam; run reset_retry retry; run steady_houses steady; run map_places places; run combo env BASE="$B" bash "$X/combat-extras/tools/test/run_combo_test.sh" $S/combo
   run shaders env LIGHT="$X/light-real" bash "$X/light-reflect/tools/test/run_shader_test.sh" "$B" $S/shaders
   run light_modules env LIGHT="$X/light-real" bash "$X/light-reflect/tools/test/run_module_test.sh" "$B" $S/light_modules ) &
