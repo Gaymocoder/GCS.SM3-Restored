@@ -166,13 +166,13 @@ static uint32_t g_ini;
 static uint32_t toy_ini(const char *key, uint32_t otherwise) { return key[0] == 'f' ? g_ini : otherwise; }
 static void test_config()
 {
-    static const struct { int asked, got; } T[] = {{30, 30}, {60, 60}, {0, 0}, {1, 30}, {-5, 30}, {44, 30}, {45, 60}, {59, 60}, {75, 60}, {76, 0}, {144, 0}, {1000000, 0}};
+    static const struct { int asked, got; } T[] = {{30, 30}, {60, 60}, {0, 0}, {1, 15}, {-5, 0}, {20, 20}, {44, 44}, {59, 59}, {75, 75}, {144, 144}, {500, 500}, {501, 0}, {1000000, 0}};
     for (const auto &t : T)
     {
         g_ini = (uint32_t)t.asked, g_said[0] = 0;
         const fix::Config c = fix::config(&toy_ini, &say_fix);
-        check(c.fps == t.got && c.qte_keys && c.web_slam, "fps goes to the nearer of 30 and 60, more than that is no limit");
-        check(has(g_said, "only 30, 60 or 0") == (t.asked != t.got), "and the log says so");
+        check(c.fps == t.got && c.qte_keys && c.web_slam, "fps: any number from 15 to 500");
+        check(has(g_said, "from 15 to 500, or 0") == (t.asked != t.got), "and the log says so");
     }
 }
 enum { KEYS = 1, SLAM = 2, PICTURES = 4 };

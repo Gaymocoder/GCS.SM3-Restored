@@ -36,7 +36,7 @@ static int W f_MoveFileExW(const WCHAR *a, const WCHAR *b, uint32_t how) { retur
 static void *W f_CreateFileA(const char *, uint32_t, uint32_t, void *, uint32_t, uint32_t, void *) { return (void *)-1; } // the name has question marks in it
 static uint32_t W f_GetModuleFileNameW(void *, WCHAR *o, uint32_t) { int n = 0; for (; FOLDER[n]; ++n) o[n] = FOLDER[n]; for (const char *t = "d3d9.dll"; *t;) o[n++] = (WCHAR)*t++; return o[n] = 0, (uint32_t)n; }
 static uint32_t W f_GetModuleFileNameA(void *, char *o, uint32_t) { cstrcpy(o, 30, "C:\\???\\d3d9.dll"); return 15; }
-static uint32_t W f_GetPrivateProfileIntW(const WCHAR *, const WCHAR *k, int d, const WCHAR *f) { return starts(f, "sm3fix.ini") ? ++g_ini_read, k[0] == 'f' ? 50 : k[0] == 'e' : (uint32_t)d; }
+static uint32_t W f_GetPrivateProfileIntW(const WCHAR *, const WCHAR *k, int d, const WCHAR *f) { return starts(f, "sm3fix.ini") ? ++g_ini_read, k[0] == 'f' ? 5 : k[0] == 'e' : (uint32_t)d; }
 static uint32_t W f_GetPrivateProfileStringW(const WCHAR *, const WCHAR *k, const WCHAR *, WCHAR *o, uint32_t, const WCHAR *f) { return o[0] = !starts(f, "sm3fix.ini") ? 0 : k[0] == 'f' ? '9' : k[0] == 'q' ? '0' : k[0] == 'e' ? '1' : 'x', o[1] = 0, 1; }
 static uint32_t W f_GetPrivateProfileIntA(const char *, const char *, int d, const char *) { return (uint32_t)d; }
 static int W f_WriteFile(void *, const char *t, uint32_t n, uint32_t *w, void *) { int l = (int)cstrlen(g_log_text); for (uint32_t i = 0; i < n && l < 39900; ++i) g_log_text[l++] = t[i]; g_log_text[l] = 0; return *w = n, 1; }
@@ -198,11 +198,11 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     check(((filter_t)g_first)(both) == 0 && !has(g_log_text, "CRASH"), "the first look at an exception handles nothing and writes nothing");
     check(((filter_t)g_filter)(both) == 77 && g_filtered == 1 && ((filter_t)g_filter)(both) == 77 && g_filtered == 2, "the filter that was there before is asked, its answer goes on");
     check(times(g_log_text, "=== CRASH") == 1 && has(g_log_text, "code C0000005 at no module (00401234) reads 00000018") && has(g_log_text, "END OF THE CRASH"), "one block about the crash");
-    check(has(g_log_text, "12 threads, memory 16384 MB, free 4096 MB, address space of the game 2048 MB") && has(g_log_text, "RTX 3050, driver nvd3dum.dll 32.0.15.1234") && !has(g_log_text, "Somebody") && has(g_log_text, "fps=50 (usual 0)"), "the head: computer, card, keys, no folders");
+    check(has(g_log_text, "12 threads, memory 16384 MB, free 4096 MB, address space of the game 2048 MB") && has(g_log_text, "RTX 3050, driver nvd3dum.dll 32.0.15.1234") && !has(g_log_text, "Somebody") && has(g_log_text, "fps=5 (usual 0)"), "the head: computer, card, keys, no folders");
     ((int(W *)(void *, uint32_t, void *))(g_dll + *(uint32_t *)(g_dll + *(uint32_t *)(g_dll + 0x3C) + 0x28)))(g_dll, 0, 0);
     check(has(g_log_text, "end: the game is closed"), "the last line");
     check(reset && has(g_log_text, "screen: 2560x1440, full screen, monitor 144 Hz, vsync on"), "and Reset works");
-    check(g_ini_read >= 3 && has(g_log_text, "only 30, 60 or 0, taken: 60") && has(g_log_text, "exe: the Russian one") && has(g_log_text, "fps: off, the exe differs") && has(g_log_text, "example: off, the exe differs"), "sm3fix.ini is read from there too");
+    check(g_ini_read >= 3 && has(g_log_text, "from 15 to 500, or 0; taken: 15") && has(g_log_text, "exe: the Russian one") && has(g_log_text, "fps: off, the exe differs") && has(g_log_text, "example: off, the exe differs"), "sm3fix.ini is read from there too");
     for (const char *t = g_log_text; *t;) // line by line: the log of all the parts is longer than the room of say()
     {
         char l[300];

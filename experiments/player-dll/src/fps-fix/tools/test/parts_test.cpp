@@ -86,6 +86,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     load_exe(), add_map(HEAP, 0x400000);
     read(0, av[2]), read(1, av[3]);
     mod::g_number = &ini, mod::g_line = &line;
+    menu::fps_line::g_now = &fix::fps_now, menu::fps_line::g_set = &fix::set_fps; // as sm3fix.cpp does: the page "video" has its tenth line
     keep(g_released);
 
     g_all_off = true;

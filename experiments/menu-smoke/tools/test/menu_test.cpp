@@ -150,6 +150,33 @@ static void press(uintptr_t f) { call3(f, at(0x2DC), at(0x2E0)); } // the common
 static const uintptr_t K_A = 0x6F8C30, K_RIGHT = 0x6F8C90, K_LEFT = 0x700540;
 static const char *const V_ON = "RESURRECTION   ", *const V_OFF = "\xC1\xC5\xC7" " " "\xC4\xDB\xCC\xC0" "   ", *const V_OLD = "\xCE\xD0\xC8\xC3\xC8\xCD\xC0\xCB" "   ", *const N_NOW = "\xC3\xD0\xC0\xD4\xC8\xCA\xC0", *const N_LATER = "\xC3\xD0\xC0\xD4\xC8\xCA\xC0" " (" "\xCF\xC5\xD0\xC5\xC7\xC0\xCF\xD3\xD1\xCA" ")";
 
+// ---- the tenth line (menu_fps.h): lists with children, whoever draws, the mouse
+static Widget t_tenth[2];
+static int t_children[2], t_set = -1, t_sets, t_saw_row, t_saw_lines, t_lit2[2], t_sounds;
+static u32 FAST toy_add_child(Widget *list, int, Str12) { ++t_children[list == &t_values]; return p(&t_tenth[list == &t_values]); }
+static u32 FAST toy_child(Widget *list, int, int n) { const int k = list == &t_values; return n < t_children[k] ? n == 9 ? p(&t_tenth[k]) : p(k ? &t_value[n] : &t_name[n]) : 0; }
+static void FAST toy_light2(Widget *list, int, int n) { t_lit2[list == &t_values] = n; }
+static void FAST toy_sound(u32, int, u32) { ++t_sounds; }
+static int t_fps_now = 144;
+static void toy_set(int fps) { t_fps_now = t_set = fps, ++t_sets; }
+static u32 FAST toy_draw(u32 panel, int, u32, u32, u32, u32, u32) { t_saw_row = *(int *)(panel + 0x2E0); return 0; }
+static u32 FAST toy_frame(u32 panel, int, u32, u32, u32, u32, u32, u32) { t_saw_row = *(int *)(panel + 0x2E0), t_saw_lines = ((int(*)())target(0x6E200D))(); return 0; }
+static void draw(u32 what) { t_saw_row = -1, ((void(__attribute__((thiscall)) *)(u32, u32, u32, u32, u32, u32))(uintptr_t)g32(0xA78DE8))(p(t_panel), what, 0, 0, 0, 0); }
+static void frame() { t_saw_row = -1, ((void(__attribute__((thiscall)) *)(u32, u32, u32, u32, u32, u32, u32))(uintptr_t)g32(0xA78DDC))(p(t_panel), 0, 0, 0, 0, 0, 0); }
+static u32 t_page[0x100], t_pointer[4];
+static u32 toy_pointer() { return p(t_pointer); }
+extern "C" { u32 m_esp, m_regs[8], m_id, m_flags; }
+__asm__(".globl mouse_back\nmouse_back:\n\tmovl m_esp, %esp\n\tpopl %ebp\n\tpopl %edi\n\tpopl %esi\n\tpopl %ebx\n\tret\n"
+        ".globl mouse_go\nmouse_go:\n\tpushl %ebx\n\tpushl %esi\n\tpushl %edi\n\tpushl %ebp\n\tmovl %esp, m_esp\n\tsubl $0x40, %esp\n\tmovl m_id, %eax\n\tmovl %eax, 0x14(%esp)\n\tmovl m_flags, %eax\n\tmovl %eax, 0x10(%esp)\n"
+        "\tmovl m_regs, %esi\n\tmovl m_regs+4, %edx\n\txorl %ebx, %ebx\n\tpushl $0x70E777\n\tret\n");
+extern "C" void mouse_go();
+extern "C" void mouse_back();
+static void mouse(int child, u32 how) // the search of the game for the line below the mouse, 0x70E777 to 0x70E818. how: 1 moved, 2 left, 4 right button
+{
+    m_id = 0x700 + child, m_flags = (how & 1 ? 0x100 : 0) | (how & 2 ? 0x10000 : 0) | (how & 4 ? 0x1000000 : 0);
+    m_regs[0] = p(t_page), m_regs[1] = p(t_panel), mouse_go();
+}
+
 // ---- the file
 static uint8_t f_a[70000], f_b[70000];
 static int slurp(const char *name, uint8_t *b)
@@ -408,7 +435,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     CASE("[fixes]\nsmoke=1 \n;smoke=1\n", 0, "[fixes]\nsmoke=0 \n;smoke=1\n", "line ends of Linux, a comment with the key");
     CASE("[a]\r\nsmoke=1\r\n[fixes]\r\nx=1\r\n", 0, "[a]\r\nsmoke=1\r\n[fixes]\r\nsmoke=0\r\nx=1\r\n", "no key: below the section, not in another one");
     CASE("[Fixes]\r\n Smoke = 1 ; \xE4\xFB\xEC\r\n", 0, "[Fixes]\r\n Smoke = 0 ; \xE4\xFB\xEC\r\n", "capitals, blanks, a remark behind");
-    CASE("[fixes]\r\nsmoke=100\r\nz=5\r\n", 0, "[fixes]\r\nsmoke=000\r\nz=5\r\n", "a longer number: its length stays");
+    CASE("[fixes]\r\nsmoke=100\r\nz=5\r\n", 0, "[fixes]\r\nsmoke=0  \r\nz=5\r\n", "a longer number: its length stays");
     CASE("[fixes]\r\nsmoke=\r\nz=5\r\n", 0, "[fixes]\r\nsmoke=0\r\nz=5\r\n", "nothing behind the =");
     CASE("[fixes]\r\nsmoke=yes\r\nz=5\r\n", 0, "[fixes]\r\nsmoke=0  \r\nz=5\r\n", "a word");
     CASE("[fixes]\r\nsmoke2=1\r\nmenu_smoke=1\r\n", 0, "[fixes]\r\nsmoke=0\r\nsmoke2=1\r\nmenu_smoke=1\r\n", "keys with a name like it");
@@ -433,12 +460,109 @@ extern "C" __attribute__((used)) void real_main(long *sp)
         say("  %d bytes, the letter at %d\n", len, where);
     }
 
+    CASE("[fixes]\r\nsmoke=0\r\nz=5\r\n", 60, "[fixes]\r\nsmoke=60\r\nz=5\r\n", "more digits: the rest moves on");
+    CASE("[fixes]\r\nsmoke=0\t; \xE4\r\nz=5", 144, "[fixes]\r\nsmoke=144\t; \xE4\r\nz=5", "more digits before a remark");
+    CASE("[fixes]\r\nsmoke=144\r\nz=5\r\n", 20, "[fixes]\r\nsmoke=20 \r\nz=5\r\n", "fewer digits: a blank");
+    CASE("[fixes]\r\nsmoke=0  \r\nz=5\r\n", 144, "[fixes]\r\nsmoke=144\r\nz=5\r\n", "and more again: the blanks are used first");
+    CASE("[fixes]\r\nsmoke=\r\nz=5\r\n", 30, "[fixes]\r\nsmoke=30\r\nz=5\r\n", "two digits behind an empty =");
+    CASE("[fixes]\r\nz=5\r\n", 60, "[fixes]\r\nsmoke=60\r\nz=5\r\n", "a new key of two digits");
+    CASE("[fixes]\r\nsmoke=ab\r\n", 144, "[fixes]\r\nsmoke=144\r\n", "a word that is too short");
+    CASE("\xFF\xFE[\0f\0i\0x\0e\0s\0]\0\n\0s\0m\0o\0k\0e\0=\0" "0\0\n\0\x14\x04", 60, "\xFF\xFE[\0f\0i\0x\0e\0s\0]\0\n\0s\0m\0o\0k\0e\0=\0" "6\0" "0\0\n\0\x14\x04", "UTF-16, more digits");
+    if (av[3]) // the frame rate in the real file: there and back
+    {
+        const long fd = sys(5, (long)av[3], 0, 0);
+        const int len = (int)sys(3, fd, (long)f_b, 69999);
+        sys(6, fd), spill("case.ini", f_b, len);
+        const char *w1 = ini_edit::write(casefile, "fixes", "fps", 60);
+        const int n1 = slurp("case.ini", f_a);
+        int k = 0;
+        while (k < len && f_a[k] == f_b[k])
+            ++k;
+        bool rest = n1 == len + 1 && f_a[k] == '6' && f_a[k + 1] == '0' && f_b[k] == '0' && f_a[k - 1] == '=' && f_a[k - 5] == '\n';
+        for (int i = k + 1; i < len; ++i)
+            rest = rest && f_a[i + 1] == f_b[i];
+        check(!*w1 && rest, "the real ini: fps=0 -> fps=60, all the other bytes are the same");
+        ini_edit::write(casefile, "fixes", "fps", 0), ini_edit::write(casefile, "fixes", "fps", 20);
+        const int n2 = slurp("case.ini", f_a);
+        check(n2 == n1 && f_a[k] == '2' && f_a[k + 1] == '0' && f_a[k + 2] == f_b[k + 1], "then 0 and 20: the file does not grow any more");
+    }
+
+    // ---- the tenth line
+    mod::stop(), g_key_light = g_key_smoke = 1, menu::g_smoke = -1;
+    at(0x2DC) = 3, menu::fps_line::g_now = []() -> int { return t_fps_now; }, menu::fps_line::g_set = &toy_set, g_log_text[0] = 0;
+    static const uintptr_t STRANGE10[] = {0x713BAE, 0x713BBC, 0xA78E00, 0xA78E05, 0xA78E08, 0xA78DE9, 0xA78DDC, 0x6E200E, 0x70E77A, 0x70E780, 0x70E79E, 0x70E7A4};
+    for (uintptr_t a : STRANGE10)
+    {
+        *(uint8_t *)a ^= 1, mod::start(list, 1, true);
+        check(!mod::g_n && !mod::g_patches, "a strange byte in a place of the tenth line: the part is off as a whole");
+        *(uint8_t *)a ^= 1;
+    }
+    mod::start(list, 1, true), check(mod::g_n == 1 && mod::g_patches == 29, "with the tenth line: 29 patches"), say("   %d patches\n", mod::g_patches);
+    jump_to(0x6BDD50, (uintptr_t)&toy_draw), jump_to(0x6E1EF0, (uintptr_t)&toy_frame), jump_to(0x415360, (uintptr_t)&toy_pointer), jump_to(0x70E818, (uintptr_t)&mouse_back);
+    t_list_vt[0x190 / 4] = p((void *)&toy_add_child), t_list_vt[0x1A4 / 4] = p((void *)&toy_child), t_list_vt[0x16C / 4] = p((void *)&toy_light2);
+    t_tenth[0].vt = t_tenth[1].vt = p(t_vt), t_children[0] = t_children[1] = 9;
+    for (u32 o = 0xBC; o <= 0xC4; o += 4) panel_vt[o / 4] = g32(0xA78D44 + o);
+    panel_vt[0x88 / 4] = p((void *)&toy_sound);
+    static const char *const FREE10 = "\xC1\xC5\xC7 " "\xCE\xC3\xD0\xC0\xCD\xC8\xD7\xC5\xCD\xC8\xDF" "   ", *const NAME10 = "\xD7\xC0\xD1\xD2\xCE\xD2\xC0 " "\xCA\xC0\xC4\xD0\xCE\xC2";
+    open_page(), picture(), check(t_default.y == 71.5f, "no tenth children yet: nine lines, as before");
+    call1(target(0x713BAD)), check(t_children[0] == 10 && t_children[1] == 10, "the building of the page adds one to each list");
+    open_page(), picture();
+    check(eq(t_tenth[0].text, NAME10) && eq(t_tenth[1].text, "144   ") && t_default.y == 78 && t_apply.y == 78 && !t_panel[0x658], "FRAME RATE, the player's own 144, the buttons at 78");
+    check(eq(t_name[8].text, N_NOW), "the ninth line is there too");
+    { // keys, with and without "apply"
+        int seen[2][5];
+        for (int ap = 0; ap < 2; ++ap)
+        {
+            t_panel[0x658] = (uint8_t)ap, row(7);
+            for (int k = 0; k < 2; ++k) call1(g32(0xA78E04)), seen[0][k] = row();
+            check(t_lit2[0] == 9 && t_lit2[1] == 9, "the lists light their tenth");
+            call1(g32(0xA78E04)), seen[0][2] = row(), call1(g32(0xA78E08)), seen[0][3] = row(), call1(g32(0xA78E08)), seen[0][4] = row();
+            say("   apply %d, down from 7: %d %d %d, up: %d %d\n", ap, seen[0][0], seen[0][1], seen[0][2], seen[0][3], seen[0][4]);
+            check(t_sounds >= 4 && seen[0][0] == 8 && seen[0][1] == 11 && seen[0][2] == (ap ? 10 : 9) && seen[0][3] == 11 && seen[0][4] == 8, "down 8, ours, the button; up ours, 8");
+        }
+        const uint8_t was = t_panel[0x659];
+        t_panel[0x658] = t_panel[0x659] = 0, row(11), t_sounds = 0, call1(g32(0xA78E04)), check(row() == 11, "no button there: it stays"), t_panel[0x659] = was;
+    }
+    row(9), draw(p(&t_list)), check(t_saw_row != 9 && row() == 9, "\"default\" is chosen: our line is not lit in the list");
+    draw(p(&t_default)), check(t_saw_row == 9, "but the button is");
+    row(11), draw(p(&t_values)), check(t_saw_row == 9 && row() == 11, "ours is chosen: child 9 is lit"), draw(p(&t_default)), check(t_saw_row == 11, "and not \"default\"");
+    row(4), draw(p(&t_list)), check(t_saw_row == 4, "another line: as in the game");
+    row(11), frame(), check(t_saw_row == 9 && t_saw_lines == 10 && row() == 11, "the frame goes round the tenth line"), row(9), frame(), check(t_saw_row == 9 && t_saw_lines == 9, "and round \"default\"");
+    // the mouse
+    t_page[0x2F4 / 4] = t_page[0x2F0 / 4] = p(t_panel);
+    for (int i = 0; i < 10; ++i) at(0x104 + 4 * i) = 0x700 + i;
+    row(0), mouse(9, 1), check(row() == 11 && t_pointer[1] == 2, "the mouse over the tenth line"), mouse(3, 1), check(row() == 3, "over the fourth"), mouse(8, 1), check(row() == 8, "over the ninth"), mouse(77, 1), check(row() == 8, "over none");
+    open_page(), mouse(9, 2), picture(), check(eq(t_tenth[1].text, FREE10) && row() == 11, "a click: the next value"), mouse(9, 4), picture(), check(eq(t_tenth[1].text, "144   "), "the right button: back");
+    at(0x2DC) = 1, row(2), mouse(9, 1), check(row() == 2, "another page has no tenth line for the mouse"), at(0x2DC) = 3;
+    // values
+    static const char *const ROUND[] = {FREE10, "20   ", "30   ", "60   ", "144   "};
+    open_page(), row(11);
+    bool round = true;
+    for (int i = 0; i < 5; ++i) press(i & 1 ? K_A : K_RIGHT), picture(), round = round && eq(t_tenth[1].text, ROUND[i]) && t_panel[0x658] == (i != 4);
+    for (int i = 3; i >= 0; --i) press(K_LEFT), picture(), round = round && eq(t_tenth[1].text, ROUND[i]);
+    check(round && !t_sets, "right and A: no limit, 20, 30, 60, 144; left: back again; \"apply\" is there while it differs, nothing is changed yet");
+    spill("sm3fix.ini", "; \xD0\x9A\r\n[fixes]\r\nfps=144\r\nsmoke=1\r\n", 34), g_file_writes = 0;
+    open_page(), picture(), check(eq(t_tenth[1].text, "144   ") && !t_sets && !g_file_writes && !t_panel[0x658], "left without \"apply\": as before");
+    row(11), press(K_RIGHT), press(K_RIGHT), row(10), press(K_A), picture(), n = slurp("sm3fix.ini", f_a);
+    check(t_sets == 1 && t_set == 20 && bytes_are(f_a, n, "; \xD0\x9A\r\n[fixes]\r\nfps=20 \r\nsmoke=1\r\n", 34) && g_file_writes == 1 && !t_panel[0x658], "\"apply\": 20 at once, fps=20 in the file, nothing else");
+    open_page(), picture(), check(eq(t_tenth[1].text, "20   ") && !t_panel[0x658], "opened again: 20");
+    row(9), press(K_A), picture(), check(eq(t_tenth[1].text, FREE10) && t_sets == 1 && t_panel[0x658], "\"default\": no limit, not applied yet");
+    call1(target(0x6CF24B)), picture(), check(eq(t_tenth[1].text, "20   ") && t_sets == 1, "undone");
+    row(11), press(K_LEFT), row(8), press(K_A), row(10), press(K_A), n = slurp("sm3fix.ini", f_a);
+    check(t_set == 0 && t_sets == 2 && !menu::smoke() && bytes_are(f_a, n, "; \xD0\x9A\r\n[fixes]\r\nfps=0  \r\nsmoke=0\r\n", 34), "together with the graphics: both are written");
+    // with a new screen: the question of the game first
+    open_page(), row(11), press(K_RIGHT), row(3), press(K_A), row(10), press(K_A), check(t_sets == 2, "\"apply\" with a new screen: ours waits for the answer");
+    call1(target(0x6CF26D)), check(t_sets == 3 && t_set == 20, "yes: applied");
+    texts_silent(true), at(0x2DC) = 4, picture(), check(!t_tenth[0].text[0] && !t_tenth[1].text[0] && t_default.y == 65, "another page: no tenth line, the buttons are back"), texts_silent(false), at(0x2DC) = 3;
+    for (uintptr_t a : STRANGE10) if (a > 0xA00000) check(g32(a & ~3u) >= 0x20000000, "a method of the page is ours");
     say("%s", g_log_text);
     // ---- off again (the toys lie over the exe: look at the places of the part only)
     mod::stop();
     bool back = !mod::g_patches;
     for (uintptr_t a : STRANGE)
         back = back && *(uint8_t *)a == before[a - 0x401000];
+    for (uintptr_t a : STRANGE10)
+        back = back && (a > 0xA43000 ? g32(a & ~3u) < 0x20000000 : *(uint8_t *)a == before[a - 0x401000]);
     check(back, "off: every byte is back");
     say("%d checks, %d failed\n", g_checks, g_failed);
     sys(1, g_failed ? 1 : 0);

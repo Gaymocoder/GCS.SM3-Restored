@@ -7,4 +7,4 @@ cp "$X"/light-real/tools/{refused.h,sm3light.h,light_tune.h,light_ps.inc,light_p
 cp "$X"/light-reflect/tools/{mod_light_all.h,sm3reflect.h,reflect_ps.inc,reflect_proofs.inc,mod_reflect.h,sm3signs.h,signs_ps.inc,signs_proofs.inc,mod_signs.h} "$T/"
 cp "$X"/light-reflect/tools/{sm3lamps.h,lamps_ps.inc,lamps_proofs.inc,lamps_cars.inc,mod_lamps.h,sm3stars.h,stars_ps.inc,stars_map.inc,mod_stars.h} "$T/"
 cp "$X"/mech-hidden/dll/{wall_combat.h,mod_wall.h} "$X"/photo-hero/dll/mod_wallcam.h "$X"/combat-extras/tools/mod_combo.h "$T/"
-cp "$X"/menu-smoke/tools/{mod_menu.h,menu_flag.h,ini_edit.h} "$T/"
+cp "$X"/menu-smoke/tools/{mod_menu.h,menu_flag.h,menu_fps.h,ini_edit.h} "$T/"

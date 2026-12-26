@@ -8,12 +8,14 @@
 // all of them; "video" says 8 in three places and clears the ninth. So nothing is drawn by us: we say 9 and give the texts. The line behaves like the
 // others: a change is pending until "apply" is pressed, "default" sets it to on, leaving the page or an undone change of the screen drops it.
 // left, right, A, the mouse: all of them end in two functions of the game (0x6EFFD0 forward, 0x6F8CF0 back), which do nothing for line 8.
+// The tenth line, "frame rate", is in menu_fps.h.
 // README.md has the addresses and what each of them was checked with.
 #ifndef __GCS_MOD_MENU_H__
 #define __GCS_MOD_MENU_H__
 #include "module.h"
 #include "menu_flag.h"
 #include "ini_edit.h"
+#include "menu_fps.h"
 
 namespace menu
 {
@@ -73,22 +75,22 @@ static void flip(int line, bool forward)
 static void __attribute__((fastcall)) on_forward(uint32_t panel, int, int line) // right, A, click; also 9 = "default", 10 = "apply"
 {
     if (u32(panel + 0x2DC) == VIDEO)
-        flip(line, true);
+        flip(line, true), fps_line::flip(line, true);
     ((line_t)FORWARD)(panel, line);
 }
 static void __attribute__((fastcall)) on_back(uint32_t panel, int, int line) // left
 {
     if (u32(panel + 0x2DC) == VIDEO)
-        flip(line, false);
+        flip(line, false), fps_line::flip(line, false);
     ((line_t)BACK)(panel, line);
 }
 static void __attribute__((naked)) on_changed() // al = "is there anything to apply?". The callers go on with their ecx: it has to stay
 {
-    __asm__ volatile("call *%0\n\ttestb %%al, %%al\n\tjnz 1f\n\tmovb %1, %%al\n\tcmpb %2, %%al\n\tsetne %%al\n1:\tret" : : "m"(gcs_menu_changed), "m"(gcs_menu_pending), "m"(gcs_menu_saved));
+    __asm__ volatile("call *%0\n\ttestb %%al, %%al\n\tjnz 1f\n\tmovb %1, %%al\n\tcmpb %2, %%al\n\tsetne %%al\n\torb %3, %%al\n1:\tret" : : "m"(gcs_menu_changed), "m"(gcs_menu_pending), "m"(gcs_menu_saved), "m"(fps_line::gcs_menu_fps_differs));
 }
 static void __attribute__((fastcall)) on_defaults(uint32_t panel, int)
 {
-    set_pending(NEW);
+    set_pending(NEW), fps_line::pending(fps_line::g_on ? 0 : fps_line::g_saved);
     ((plain_t)DEFAULTS)(panel);
 }
 static void __attribute__((fastcall)) on_commit(uint32_t panel, int) // applied: at once, or after "keep this picture?" when the screen has changed too
@@ -107,19 +109,27 @@ static void __attribute__((fastcall)) on_commit(uint32_t panel, int) // applied:
         if (*g_write)
             mod::say(g_write), mod::say("the choice holds until the game ends");
     }
+    if (fps_line::g_pending != fps_line::g_saved)
+    {
+        fps_line::g_saved = fps_line::g_pending, fps_line::gcs_menu_fps_differs = 0;
+        fps_line::g_set(fps_line::g_saved); // says it in the log
+        g_write = ini_edit::write(g_file, g_section, "fps", fps_line::g_saved);
+        if (*g_write)
+            mod::say(g_write), mod::say("the frame rate holds until the game ends");
+    }
     ((plain_t)COMMIT)(panel);
 }
 static void __attribute__((fastcall)) on_revert(uint32_t panel, int)
 {
-    set_pending(gcs_menu_saved);
+    set_pending(gcs_menu_saved), fps_line::pending(fps_line::g_saved);
     ((plain_t)REVERT)(panel);
 }
 static void __attribute__((fastcall)) on_enter(uint32_t panel, int)
 {
-    set_pending(gcs_menu_saved = now());
+    set_pending(gcs_menu_saved = now()), fps_line::enter();
     ((plain_t)ENTER)(panel);
 }
-static void place(uint32_t panel) // the ninth line stands at y=64, the buttons at 65: they go one line down here, and back on the other pages
+static void place(uint32_t panel) // the ninth line stands at y=64, the tenth at 70.5, the buttons at 65: they go one or two lines down here, and back on the other pages
 {
     const uint32_t list = u32(panel + 0x2F4), b[2] = {u32(panel + 0x2FC), u32(panel + 0x300)};
     if (!list || !b[0] || !b[1] || !*(volatile uint8_t *)(uintptr_t)(panel + 0x50))
@@ -127,7 +137,7 @@ static void place(uint32_t panel) // the ninth line stands at y=64, the buttons 
     if (u32(panel + 0x2DC) == VIDEO)
     {
         const float gap = ((get_t)u32(u32(list) + 0xB0))(list);
-        g_moved_y = BUTTON_Y + (gap >= 4 && gap <= 12 ? gap : 6.5f), g_moved = true;
+        g_moved_y = BUTTON_Y + (gap >= 4 && gap <= 12 ? gap : 6.5f) * (fps_line::here(panel) ? 2 : 1), g_moved = true;
         for (uint32_t w : b)
             ((set_t)u32(u32(w) + 0xC0))(w, g_moved_y);
     }
@@ -143,6 +153,7 @@ static void __attribute__((fastcall)) on_texts(uint32_t panel, int) // in every 
 {
     g_panel = panel;
     ((plain_t)TEXTS)(panel);
+    fps_line::texts(panel);
     place(panel);
 }
 
@@ -210,7 +221,7 @@ static bool init()
     for (const Call &c : CALLS)
         if (!mod::call(c.site, c.from, c.to))
             return false;
-    return true;
+    return fps_line::start();
 }
 
 const mod::Module MODULE = {"menu", false, &init, 0, 0, 0, 0};

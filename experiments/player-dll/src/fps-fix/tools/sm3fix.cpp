@@ -105,9 +105,10 @@ static void start()
     mod::g_number = &number, mod::g_line = &say, mod::g_behind = &fix::behind;
     if (known)
     {
+        fix::g_fine = &fine_sleep; // when pictures between the steps are wanted, now or later
         fix::install(fix::config(&number, &say), &say);
-        if (interp::g.on)
-            fine_sleep();
+        if (fix::g_fit)
+            menu::fps_line::g_now = &fix::fps_now, menu::fps_line::g_set = &fix::set_fps;
     }
     mod::start(mod::LIST, mod::LISTED, known); // after the fixes: when both want the same place, the fixes have it
     for (int i = 0; i < mod::g_n; ++i)

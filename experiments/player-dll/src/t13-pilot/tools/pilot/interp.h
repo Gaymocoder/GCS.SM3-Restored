@@ -1054,7 +1054,7 @@ static void judge(uint32_t now)
 static void account(uint32_t now) // the time from turn to turn goes to the reason why the last step had nothing in between
 {
     const uint32_t way = now - g.turn_at;
-    if (g.per_step != 1 && g.why < WHY_COUNT && way < 1000000)
+    if (g.per_step != 1 && g.period_us <= STEP_US / 2 + 20 && g.why < WHY_COUNT && way < 1000000) // below 60 a step without a second picture is as it should be
         g.single_us[g.why] += way;
 }
 // Before every on_update. true: this step has our time, the caller sets the length to 1/30 s.

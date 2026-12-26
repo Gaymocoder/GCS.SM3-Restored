@@ -6,7 +6,7 @@
 // fps=0, no limit, and fps=60: interp.h, the same file that the pilot uses ("tick 60 interp=2 fall=1"). The world makes 30 steps of exactly
 // 1/30 s a second, as it always did, and pictures are drawn between two steps: one, or as many as the monitor shows (vertical
 // synchronisation) or the machine can draw (without). A machine too slow for that gets the game's own way of running for as long as it is, and
-// the log says so. fps=30: nothing of that is hooked in.
+// the log says so. fps=30: nothing of that is hooked in. Other numbers, 20 above all, and a change while the game runs: pace.h.
 // The window, the device, the vertical synchronisation and the sound stay the game's own business: only the calls of on_update, of the
 // step, of the drawing and of the flip go through here.
 #ifndef __GCS_SM3FIX_H__
@@ -23,7 +23,7 @@ namespace fix
 struct Config
 {
     bool qte_keys, web_slam;
-    int fps; // 0 = no limit; 60; 30: as the game itself does it
+    int fps; // 0 = no limit; 30: as the game itself does it; any other: so many at most
 };
 typedef void (*say_t)(const char *what, const char *text, uint32_t at); // one line for the log; at = address or 0
 typedef uint32_t (*ini_t)(const char *key, uint32_t otherwise);         // a number from sm3fix.ini
@@ -34,6 +34,11 @@ static const uint8_t HERO[15] = {0x8B, 0x80, 0x14, 0x02, 0x00, 0x00, 0x85, 0xC0,
 static const uint8_t UPDATE[16] = {0x83, 0xEC, 0x18, 0x56, 0x8B, 0xF1, 0xE8, 0x95, 0x30, 0x29, 0x00, 0x8D, 0x4C, 0x24, 0x0C, 0xE8}; // 0x5460A0: thiscall, no arguments
 static bool g_step_on, g_frame_on;
 static bool g_ours; // the step that runs now has our time
+static int allowed(int asked); // these five: pace.h
+static uint32_t dip_us();
+static void pace_step();
+static void pace_skip(void *app);
+static void pace_sent();
 
 static Config config(ini_t ini, say_t say)
 {
@@ -41,9 +46,9 @@ static Config config(ini_t ini, say_t say)
     c.qte_keys = ini("qte_keys", 1) == 1;
     c.web_slam = ini("web_slam", 1) == 1;
     const int asked = (int)ini("fps", 0);
-    c.fps = asked == 0 || asked > 75 ? 0 : asked >= 45 ? 60 : 30;
+    c.fps = allowed(asked);
     if (asked != c.fps)
-        say("fps", !c.fps ? "only 30, 60 or 0, taken: 0, no limit" : c.fps == 60 ? "only 30, 60 or 0, taken: 60" : "only 30, 60 or 0, taken: 30", 0);
+        say("fps", c.fps ? "from 15 to 500, or 0; taken: 15" : "from 15 to 500, or 0; taken: 0, no limit", 0);
     return c;
 }
 
@@ -108,14 +113,14 @@ static void picture() // one more is on its way to the screen
     else
     {
         m.play_us += gap, ++m.pics;
-        m.dips += gap >= DIP_US;
+        m.dips += gap >= dip_us();
         m.worst = gap > m.worst ? gap : m.worst;
     }
     m.last = now;
     if (now - m.line >= LINE_US)
         meter_line();
 }
-static void sent(bool) { picture(), diary::shown(g_meter.last); } // from interp.h, after every flip
+static void sent(bool) { picture(), diary::shown(g_meter.last), pace_sent(); } // from interp.h, after every flip
 
 // ---- the two calls
 static uint32_t word(uintptr_t a) { return a > 0x10000 && fr::there(a, 4) ? *(volatile uint32_t *)a : 0; }
@@ -126,6 +131,7 @@ static uint32_t hero() // 0 = none, or not whole: note_hero reads [hero+0x94], [
 }
 static void __attribute__((fastcall)) step(void *game, int, float dt)
 {
+    pace_step();
     fr::note_hero(hero());
     dt = g_ours ? 1.0f / 30 : dt;
     ++g_meter.steps, g_meter.world_us += (uint32_t)(int)(dt * 1e6f);
@@ -143,6 +149,8 @@ static void __attribute__((fastcall)) step(void *game, int, float dt)
 static void __attribute__((fastcall)) update(void *app)
 {
     g_ours = interp::before(app);
+    if (g_ours)
+        pace_skip(app);
     ((void(__attribute__((thiscall)) *)(void *))VA_UPDATE)(app);
     g_ours = false;
 }
@@ -216,6 +224,7 @@ static void off(say_t say, const char *key, const char *why, uint32_t at)
     wsprintfA(t, "off, the exe differs: %s", why);
     say(key, t, at);
 }
+#include "pace.h"
 static bool install(const Config &c, say_t say) // from the thread of the game before its first step. true: something is on
 {
     fr::setup(), interp::setup();
@@ -234,31 +243,25 @@ static bool install(const Config &c, say_t say) // from the thread of the game b
         e = kf::keys(true), say("qte_keys", *e ? e : "on", 0);
     // pictures between the steps
     const bool more = c.fps != 30;
-    bool pictures = false, slam = false;
-    if (more && !pictures_ok(&what, &at))
+    bool on = false, slam = false;
+    g_fps = g_wish = 30, g_slam = c.web_slam, g_fit = pictures_ok(&what, &at);
+    memset(&g_watch, 0, sizeof(g_watch));
+    if (more && !g_fit)
         off(say, "fps", what, at), say("fps", "30, the limit of the game", 0);
     else if (more)
     {
-        e = step_hook(true) ? fr::combat(true, c.web_slam) : "the step of the world could not be written";
-        if (!*e)
+        e = pictures(c.fps);
+        on = !*e, slam = on && c.web_slam;
+        char t[16];
+        if (!on)
         {
-            slam = c.web_slam;
-            fr::g_no_fall = true; // the multi launcher does not break off when an enemy moves away under the hero
-            interp::g_host = interp::Host{0, 0, &sent};
-            e = interp::start(2, (float)c.fps);
-            if (!*e && !frame_hook(true))
-                e = "the main loop could not be written";
-        }
-        pictures = !*e;
-        if (!pictures)
-        {
-            slam = false;
+            g_fit = false;
             say("fps", e, 0);
             frame_hook(false), interp::stop(), fr::g_no_fall = false, fr::combat(false, 0), step_hook(false);
             say("fps", "30, the limit of the game", 0);
         }
         else
-            say("fps", c.fps ? "60" : "no limit", 0);
+            g_fps = g_wish = c.fps, say("fps", pace_name(c.fps, t), 0);
     }
     else
         say("fps", "30, the limit of the game", 0);
@@ -277,7 +280,8 @@ static bool install(const Config &c, say_t say) // from the thread of the game b
             fr::combat(false, 0), step_hook(false);
         say("web_slam", slam ? "on" : e, 0);
     }
-    return pictures || slam || kf::g_on;
+    g_slam = slam;
+    return on || slam || kf::g_on;
 }
 static bool behind() // a step with a picture, and half a picture more: that would be 45 a second
 {
