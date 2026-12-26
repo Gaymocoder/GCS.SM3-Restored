@@ -3,21 +3,24 @@
 """Puts ONLY the doors of the rooms and the keeper of the narrator's voice into any MEGACITY.PCPACK + amalga.toc (script "MEGACITY", object _megacity).
 Refuses when they are there already.
 
-  python3 -I mega_doors.py IN_DIR OUT_DIR [--rooms M16I01,H16I01,...] [--beat]        IN_DIR: MEGACITY.PCPACK and amalga.toc
+  python3 -I mega_doors.py IN_DIR OUT_DIR [--rooms M16I01,H16I01,...] [--beat] [--replace]        IN_DIR: MEGACITY.PCPACK and amalga.toc
+  --replace: the doors are in IN_DIR already (a finished set).  Only the functions that differ get new code; everything else of the pack stays
 
 Doors, one thread started by the constructor.  The hero stands still for a moment on the ground right at a door and faces it: the button hint of the release
 (add_tip "~attack") comes up, the button takes him through.  Running past, crawling on the wall or fighting there does nothing.
   in    no mission, no street event (get_running_script_index() = 0), no fight, alive, nobody in his arms, not New Goblin; asked again behind the black screen
   out   works by the place alone (after a loaded save too).  If we let him in, also while an event or a mission runs
   both  the teleport waits for the streamer and for the cell or room, 12 s at most.  Not there in time: he is put back where he came from
-The picture and the controls come back on every path.
+The picture and the controls come back on every path.  blackscreen_off() of the game does nothing, and says nothing, while the mission manager is starting something
+(0x44C27C -> 0x542090: bits 0 and 1 of +0x1D4, status 2 and 3, about 0.2 s for a street event); a black screen of a script is never opened by the game itself.  Run k2_places
+met it at the antiques: the event began in the very moment.  So light() asks again until is_blackscreen() says no.
 On the map: the names the developers wrote for these shops, at the doors.  Run it after subway_travel.py, that one refuses a map with points.
 Voice: when the Daily Bugle (DBGI02) is unloaded with a bank of its talks in the mission slot, the narrator of the city is loaded back.  This may wait, so it
 can not be done in the destructor of the district (0x910023 runs those in one frame until they end).
 Suit: the release dresses him as Peter in the Daily Bugle and gives the suit back only at its door.  Away from there by any other way (teleport of a mission,
 a script) he would stay Peter for good; loading a save repairs it (0x551C20), nothing else does.  gcs_suit() does what warp_to_bugle_roof() does, without the teleport.
 Refuses a room whose region is not in the pack (records 30)."""
-import os, sys
+import os, re, sys
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.join(HERE, '../../f2-city/tools'), os.path.join(HERE, '../../sp5-organ/tools'), os.path.join(HERE, '../../q04i01/tools'), os.path.join(HERE, '../../subway-buses/tools')]
@@ -55,8 +58,9 @@ ICON, BEAT = 17, P + 'beat()'                    # a number of the map no releas
 SQUARE, WAIT, TICK, STILL = 2, 120, 0.2, 3       # button of ~attack; tenths of a second; s; ticks to stand still
 TALKS, NARRATOR, BUGLE = ('voice_CM01_01', 'voice_CM01_02'), 'voice_narr_opencity', 'dbgi02'
 VARS = ('d', 8), ('n', 8), ('w', 4), ('g', 4), ('yo', 4), ('yi', 4), ('a', 4), ('b', 4), ('u', 4), ('z', 4), ('e', 8), ('m', 8), ('s', 4), ('title', 4), ('poi', 4), ('tick', 4), ('seen', 4), ('sign', 4), ('room', 4), ('cell', 4), ('h', 12), ('f', 12), ('last', 12), ('t', 4), ('y', 4), ('i', 4), \
-       ('in', 4), ('ok', 4), ('free', 4), ('near', 4), ('was', 4), ('calm', 4), ('shown', 4), ('tip', 4), ('ready', 4), ('turn', 4), ('c', 4), ('vo', 4), ('su', 4), ('pl', 4), ('door', 4)
-PARMS = {P + k: v for k, v in {'room(num)': 4, 'free()': 0, 'at(num,num)': 8, 'look()': 0, 'hide()': 0, 'streamer(num)': 4, 'wait()': 0, 'move(num)': 4, 'go()': 0, 'lost()': 0, 'map()': 0, 'thread()': 0}.items()}
+       ('in', 4), ('ok', 4), ('free', 4), ('near', 4), ('was', 4), ('calm', 4), ('shown', 4), ('tip', 4), ('ready', 4), ('turn', 4), ('c', 4), ('vo', 4), ('su', 4), ('pl', 4), ('door', 4), ('dk', 4), ('mi', 4)          # new ones go to the end: --replace
+NEW = 'dk', 'mi'
+PARMS = {P + k: v for k, v in {'room(num)': 4, 'free()': 0, 'at(num,num)': 8, 'look()': 0, 'hide()': 0, 'streamer(num)': 4, 'wait()': 0, 'move(num)': 4, 'go()': 0, 'lost()': 0, 'map()': 0, 'thread()': 0, 'light()': 0}.items()}
 PARMS.update({'gcs_voice_back()': 0, 'gcs_voice()': 0, 'gcs_plain()': 0, 'gcs_suit()': 0})
 BUGLE_AT = 1290.0, 117.5, 180.0, 90.0, 6.5        # rooms of the Daily Bugle: x, y, z, radius, half height
 WARPING, BLACK_BEFORE = 768, 'gv(56, 0)'        # _megacity: a warp of the Bugle is under way; he came in the black suit
@@ -120,14 +124,17 @@ def code(base, rooms, dress, beat=False):
     end = lambda s, where: [me('wait()'), g('hero()')] + where + ['BSL entity::set_rel_position(vector3d)', g('hero()')] + face(s) + ['BSL entity::set_xz_facing(vector3d)', 'WF', num(1), g('spiderman_camera_autocorrect(num)'), 'RETS -4']
     B[P + 'move(num)'] = (['PSH sp(-4)', pop('t'), psh('t'), 'GT_K 0.0', 'BF @out'] + inside + [num(0), g('malor(vector3d,num)'), 'WF', psh('room'), g('unlock_district(uint)')] + end(1, inside)
         + ['@out:'] + street + [num(0), g('malor(vector3d,num)'), 'WF'] + end(-1, street))
+    # light(): opens the black screen for sure.  A mission that has started in the dark (mi = 0: none ran before) opens it itself, it gets 3 s; after 10 s the controls are back in any case
+    B[P + 'light()'] = put('dk', 0) + ['@again:', psh('mi'), 'LNT', 'BF @now', g('is_mission_running()'), 'BF @now', psh('dk'), 'LT_K 30.0', 'LNT', 'BF @look', '@now:', num(.3), g('blackscreen_off(num)'), '@look:', g('is_blackscreen()'), 'BF @open',
+        num(.1), g('delay(num)')] + inc('dk') + [psh('dk'), 'EQ_K 100.0', 'BF @again', num(1), own('enable_controller(num)'), 'BRA @again', '@open:', 'RET']
     # go(): through the door `was`.  Everything is asked again behind the black screen; only the exact facing is not, he has just struck with that button
-    B[P + 'go()'] = (put('door', 1) + [num(0), own('enable_controller(num)'), g('retrieve_camera_from_wall()'), num(.2), g('blackscreen_on(num)'), num(.3), g('delay(num)'),
+    B[P + 'go()'] = (put('door', 1) + [g('is_mission_running()'), pop('mi'), num(0), own('enable_controller(num)'), g('retrieve_camera_from_wall()'), num(.2), g('blackscreen_on(num)'), num(.3), g('delay(num)'),
         g('hero()'), 'BSL entity::is_valid()', 'BF @end', g('hero()'), 'BSL entity::is_alive()', 'BF @end', g('hero()'), 'BSL entity::ai_is_carrying()', 'LNT', 'BF @end'] + pos + apart + ['LT_K 2.5', 'BF @end', me('free()'),
         psh('was'), 'GT_K 0.0', 'BF @leave', psh('free'), 'BF @end', psh('was'), num(1), 'SUB', me('room(num)'), psh('room'), g('unlock_district(uint)'), psh('room'), g('force_region(uint)'),
         num(1), me('move(num)'), psh('ready'), 'BF @back', psh('was'), pop('in'), 'BRA @end', '@back:', num(-1), me('move(num)'), psh('room'), g('unforce_region(uint)')] + put('in', 0) + ['BRA @end',
         '@leave:', num(-1), psh('was'), 'SUB', pop('i'), psh('free'), 'BF @ours', 'BRA @may', '@ours:', psh('in'), psh('i'), 'SUB', 'EQ_K 1.0', 'BF @end', '@may:', psh('i'), me('room(num)'),
         num(-1), me('move(num)'), psh('ready'), 'BF @stay', psh('room'), g('unforce_region(uint)')] + put('in', 0) + ['BRA @end',
-        '@stay:', num(1), me('move(num)'), '@end:', num(.3), g('blackscreen_off(num)'), num(1), own('enable_controller(num)')] + put('door', 0) + [num(.5), g('delay(num)'), 'RET'])
+        '@stay:', num(1), me('move(num)'), '@end:', me('light()'), num(1), own('enable_controller(num)')] + put('door', 0) + [num(.5), g('delay(num)'), 'RET'])
     # he is 150 m from the room he was let into (another save, a mission moved him): the room is not held any more
     B[P + 'lost()'] = [psh('in'), 'BF @no', psh('in'), num(1), 'SUB', me('room(num)')] + pos + off_('d')[0] + ['DUP', 'MUL'] + off_('d')[1] + ['DUP', 'MUL', 'ADD', 'GT_K 22500.0', 'BF @no', psh('room'), g('unforce_region(uint)')] + put('in', 0) + ['@no:', 'RET']
     # the names on the big map of the city, once
@@ -156,9 +163,9 @@ def code(base, rooms, dress, beat=False):
     # plain(): ok = 1 when he is Peter in the free city, outside the Bugle
     B['gcs_plain()'] = (put('pl', 0) + [g('hero()'), 'BSL entity::is_valid()', 'BF @end', g('hero()'), 'BSL entity::is_alive()', 'BF @end', g('get_player_type()'), 'EQ_K 1.0', 'BF @end', g('is_blackscreen()'), 'LNT', 'BF @end', psh('door'), 'LNT', 'BF @end', busy_warp, 'LNT', 'BF @end']
         + busy('@end') + pos + [psh('h', 1), num(y), 'SUB', 'DUP', 'MUL', 'LT_K %r' % (hh * hh), 'BF @out', psh('h', 0), num(x), 'SUB', 'DUP', 'MUL', psh('h', 2), num(z), 'SUB', 'DUP', 'MUL', 'ADD', 'LT_K %r' % (rad * rad), 'BF @out', 'BRA @end', '@out:'] + put('pl', 1) + ['@end:', 'RET'])
-    B['gcs_suit()'] = (put('su', 0) + ['@loop:', num(1), g('delay(num)'), me2('gcs_plain()'), psh('pl'), 'BF @no'] + inc('su') + [psh('su'), 'LT_K 5.0', 'LNT', 'BF @loop', num(1), 'POP sdr(%s, %d)' % (OBJ, WARPING), num(0), own('enable_controller(num)'), num(.3), g('blackscreen_on(num)'), num(.4), g('delay(num)')]
+    B['gcs_suit()'] = (put('su', 0) + put('mi', 0) + ['@loop:', num(1), g('delay(num)'), me2('gcs_plain()'), psh('pl'), 'BF @no'] + inc('su') + [psh('su'), 'LT_K 5.0', 'LNT', 'BF @loop', num(1), 'POP sdr(%s, %d)' % (OBJ, WARPING), num(0), own('enable_controller(num)'), num(.3), g('blackscreen_on(num)'), num(.4), g('delay(num)')]
         + busy('@stop') + [BLACK, 'BF @red', 'PSH_STR "ch_blacksuit"', num(1), g('swap_hero_costume(str,num)'), 'BRA @on', '@red:', 'PSH_STR "ch_spiderman"', num(1), g('swap_hero_costume(str,num)'), '@on:', 'WF'] + dress
-        + [num(0), 'POP sdr(%s, %d)' % (OBJ, WARPING), '@no:'] + put('su', 0) + ['BRA @loop', '@stop:', num(.3), g('blackscreen_off(num)'), num(1), own('enable_controller(num)'), num(0), 'POP sdr(%s, %d)' % (OBJ, WARPING)] + put('su', 0) + ['BRA @loop'])
+        + [num(0), 'POP sdr(%s, %d)' % (OBJ, WARPING), '@no:'] + put('su', 0) + ['BRA @loop', '@stop:', me('light()'), num(1), own('enable_controller(num)'), num(0), 'POP sdr(%s, %d)' % (OBJ, WARPING)] + put('su', 0) + ['BRA @loop'])
     assert set(B) - {BEAT} == set(PARMS), set(B) ^ set(PARMS)
     return B, off, V
 
@@ -166,27 +173,56 @@ def code(base, rooms, dress, beat=False):
 def dress(L):
     s, e = L.func_span('warp_to_bugle_roof()'); b = [' '.join(x.split(';')[0].replace('+', ' ', 1).split()) for x in L.L[s + 1:e]]; b = [x for x in b if x]
     k = [i for i, x in enumerate(b) if 'enable_mini_map' in x]; assert len(k) == 1 and b[k[0] - 1] == 'PSH_NUM 1.0' and b[-3:] == ['PSH_NUM 0.0', 'POP sdr(%s, %d)' % (OBJ, WARPING), 'RET'] and 'PSH ' + BLACK_BEFORE in b, b[-3:]
-    b = b[k[0] - 1:-3]; assert not any(x.startswith('@') or 'malor' in x or 'swap' in x for x in b) and any('blackscreen_off' in x for x in b) and any('enable_controller' in x for x in b); return b
+    b = b[k[0] - 1:-3]; k = b.index('BSL global::blackscreen_off(num)'); assert b[k + 1:k + 3] == ['PSH_NUM 1.0', 'BSL global::delay(num)']; b[k + 3:k + 3] = ['BSR sfr(%s, %slight())' % (OBJ, P)]
+    assert not any(x.startswith('@') or 'malor' in x or 'swap' in x for x in b) and any('blackscreen_off' in x for x in b) and any('enable_controller' in x for x in b); return b
 
 
 def main():
     src, out = sys.argv[1:3]; assert os.path.realpath(src) != os.path.realpath(out), 'OUT_DIR is IN_DIR'
-    rooms = sys.argv[sys.argv.index('--rooms') + 1].split(',') if '--rooms' in sys.argv else list(ROOMS); beat = '--beat' in sys.argv
+    rooms = sys.argv[sys.argv.index('--rooms') + 1].split(',') if '--rooms' in sys.argv else list(ROOMS); beat = '--beat' in sys.argv; again = '--replace' in sys.argv
     d, t = (open(os.path.join(src, n), 'rb').read() for n in ('MEGACITY.PCPACK', 'amalga.toc'))
     graph = next(d[o:o + s] for h, ty, o, s in packx._m.read_dir(d)[2] if ty == 30); miss = [r for r in rooms if r.encode() not in graph and r.lower().encode() not in graph]; assert not miss, 'no region in this pack: %s' % miss
-    L = F.Listing(d, 'MEGACITY'); before = L.txt; assert not any('func' in l and '%08x' % sh(P + 'thread()') in l or P in l for l in L.L), 'the doors are there already'
+    L = F.Listing(d, 'MEGACITY'); before = L.txt; there = any('func' in l and '%08x' % sh(P + 'thread()') in l or P in l for l in L.L); assert there == again, 'the doors are there already' if there else 'no doors to replace'
     k = [i for i, l in enumerate(L.L) if 'BST' in l and ANCHOR in l]; assert len(k) == 1 and L.L[k[0] + 1].split() == ['SPA', '-4'], 'the constructor is not the one of the release'
     ob = [i for i, l in enumerate(L.L) if l.startswith('.object %s ' % OBJ)]; assert len(ob) == 1
-    data = int(L.L[ob[0]].split('data=')[1].split()[0]); assert data % 4 == 0; B, end, V = code(data, rooms, dress(L), beat); PARMS.update({BEAT: 0} if beat else {})
+    data = int(L.L[ob[0]].split('data=')[1].split()[0]); assert data % 4 == 0
+    if again: old = dict(VARS); [old.pop(n) for n in NEW]; data -= sum(old.values())       # the old variables were the last of the object; replace() compares every function, a wrong place shows there
+    B, end, V = code(data, rooms, dress(L), beat); PARMS.update({BEAT: 0} if beat else {})
     s, e = L.func_span('distance2d(vector3d,vector3d)'); assert 'parms=24' in L.L[s] and [x.split()[-1] for x in L.L[e - 2:e]] == ['sp(-52)', '-48'], L.L[e - 2:e]
     ret = {n: (p, 0) for n, p in PARMS.items()}; ret['enable_controller(num)'] = (4, 0); ret['distance2d(vector3d,vector3d)'] = (24, 4)
     for n, b in B.items(): print('   stack balanced: %-26s %d states' % (n, sx_stack.walk([l for l in N.for_walker(b) if not l.startswith('KIL')], PARMS[n], ret, bounded=1 if n.endswith(('look()', 'map()')) else 0)))
     L.L[ob[0]] = L.L[ob[0]].replace('data=%d ' % data, 'data=%d ' % end)
+    if again: return finish(d, t, L, before, out, replace(L, B, beat), 'data of _megacity -> %d' % end)
     L.L[k[0] + 2:k[0] + 2] = [x for f in [P + 'thread()', 'gcs_voice()', 'gcs_suit()'] + [BEAT] * beat for x in ('    BST            sfr(%s, %s)' % (OBJ, f), '    SPA            -4')]
     for n, b in B.items(): L.add_func_to_object(OBJ, '.func new %s parms=%d flags=0x9' % (n, PARMS[n]), [x if x.startswith('@') else '    ' + x for x in b])
-    new = L.assemble(); log, p0, p1, changed, added = F.verify_script(L.old, new); assert len(added) == len(B) and len(changed) == 1, (added, changed)
+    finish(d, t, L, before, out, (len(B), 1), 'rooms %s; data of _megacity %d -> %d' % (rooms, data, end))
+
+
+def replace(L, B, beat):
+    """new code for the functions of the doors that are not as code() writes them; answers how many are new and how many changed"""
+    tag = {'#%08x' % sh(n): n for n in B}; low = lambda b: [re.sub(r'#[0-9a-f]{8}', lambda m: tag.get(m[0], m[0]), re.sub(r'\s;.*', '', x)).replace('+', ' ', 1).split() for x in b]
+    def shape(b):       # labels by their place: the listing numbers them itself; numbers by value
+        b = [x for x in b if x]; at = {}; k = 0
+        for x in b:
+            if x[0].startswith('@'): at[x[0][1:-1]] = k
+            else: k += 1
+        val = lambda y: float(y) if re.fullmatch(r'-?\d+(\.\d+)?(e-?\d+)?', y) else y
+        return [[x[0]] + [at[y[1:]] if y.startswith('@') else val(y) for y in x[1:]] for x in b if not x[0].startswith('@')]
+    new = changed = 0; names = {}
+    for n, b in B.items():
+        w = [x if x.startswith('@') else '    ' + x for x in b]; h = [i for i, l in enumerate(L.L) if l.startswith('.func ') and '#%08x' % sh(n) in l.split()[:3]]; assert len(h) <= 1
+        if not h: assert n == P + 'light()', n; L.add_func_to_object(OBJ, '.func new %s parms=%d flags=0x9' % (n, PARMS[n]), w); new += 1; names[n] = 'new'; continue
+        e = h[0] + 1
+        while not L.L[e].startswith('.'): e += 1
+        if shape(low(L.L[h[0] + 1:e])) == shape(low(w)): continue
+        L.L[h[0] + 1:e] = w; changed += 1; names[n] = 'changed'
+    print('replaced:', names); assert set(names) == {P + 'light()', P + 'go()', 'gcs_suit()'}, names; return new, changed
+
+
+def finish(d, t, L, before, out, want, line):
+    new = L.assemble(); log, p0, p1, changed, added = F.verify_script(L.old, new); assert (len(added), len(changed)) == want, (added, changed)
     nd, nt, l2 = F.build_pack(d, t, 'MEGACITY', new, 'MEGACITY', slot=F.SLOT_MEGACITY); os.makedirs(out, exist_ok=True)
-    log.append('rooms %s; data of _megacity %d -> %d; script %+d bytes, pack %+d bytes' % (rooms, data, end, len(new) - len(L.old), len(nd) - len(d)))
+    log.append('%s; script %+d bytes, pack %+d bytes' % (line, len(new) - len(L.old), len(nd) - len(d)))
     for n, b in (('MEGACITY.PCPACK', nd), ('amalga.toc', nt)):
         p = os.path.join(out, n)
         if os.path.exists(p): os.remove(p)       # never write through a hard link

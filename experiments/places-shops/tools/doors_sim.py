@@ -4,6 +4,8 @@
 #   status of what runs: mission = is_mission_running() 1 and an index, street event = index only (0x434540, 0x434470)
 # First of all it walks the constructor of _megacity with all INI flags 0: a thread that does not start there never runs (runs 171 and 171b; the builds
 # up to v3 must fail here).
+# launch = (from, to, what): the mission manager is starting something (status 2 and 3); blackscreen_off() then does nothing (0x44C27C -> 0x542090), the index is still 0.
+# A black screen of a script is not opened by the game.  Run k2_places, antiques: the set 28 must fail in these scenes.
 # usage: python3 -I doors_sim.py BUILD_DIR [-v]          exit code 1 when a case fails (the build of 26.12 00:46 must fail)
 import math, os, re, sys; HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import mega_doors as M
@@ -51,7 +53,7 @@ class World:
     def __init__(s, B):
         s.B = B; s.pos, s.face = [0., 0., 0.], [0., 0., 1.]; s.mission = s.event = s.fight = s.photo = s.carry = s.black = 0; s.alive = s.ground = s.ctrl = s.valid = 1; s.type = 0; s.press = 0
         s.rooms = s.street = True; s.stream = 0.6; s.unlocked, s.forced, s.mem, s.log, s.time = set(), set(), {}, [], 0.; s.threads = []; s.tips = 0; s.cut = {}; s.unsafe = 0; s.arrive = None; s.poi, s.shown = [], []; s.swaps, s.ifc = [], {}
-        s.bank, s.bugle, s.loading, s.dead_wait = M.NARRATOR, 0, None, 0
+        s.bank, s.bugle, s.loading, s.dead_wait = M.NARRATOR, 0, None, 0; s.launch = None; s.opens = None; s.lost = 0
         for f in ('gcs_door_thread()', 'gcs_voice()', 'gcs_suit()', M.BEAT):
             if f in B: s.start(f, [])
 
@@ -64,6 +66,11 @@ class World:
 
     def call(s, f, a):
         n = f.split('::')[1].split('(')[0]
+        if s.launch and s.time >= s.launch[1]:
+            if s.launch[2] == 'mission': s.mission, s.opens = 1, s.time + 1.4
+            else: s.event = 1
+            s.launch = None
+        if s.opens and s.time >= s.opens: s.black = 0; s.opens = None          # a mission opens the screen itself, 1.2 to 1.4 s after its start
         if n in ('hero', 'get_player_type'): return [7. if n == 'hero' else float(s.type)]
         q = {'is_valid': s.valid, 'is_alive': s.alive, 'ai_is_carrying': s.carry, 'is_blackscreen': s.black, 'is_mission_running': s.mission, 'is_in_battle_mode': s.fight, 'is_in_photo_mode': s.photo,
              'get_running_script_index': 163 if s.mission else 34 if s.event else 0, 'spiderman_is_truly_on_the_ground': s.ground}
@@ -76,6 +83,7 @@ class World:
             for k, v in s.cut.items(): setattr(s, k, v)
             return []
         if n == 'blackscreen_off':
+            if s.launch and s.launch[0] <= s.time: s.lost += 1; return []
             s.black = 0
             if s.log and s.arrive is not None and s.time - s.arrive < s.stream: s.unsafe += 1       # the picture is back before the ground is there
             return []
@@ -216,12 +224,30 @@ def main():
         w = W(); w.stream = 6.; enter(w); w.go(12); ok = inside(w); leave(w); w.go(12); case('%s slow loading, 6 s: the picture waits for the ground, both ways' % r, ok and street(w) and fine(w) and not w.unsafe)
         w = enter(W()); w.street = False; leave(w); w.go(40); ok = inside(w) and fine(w); w.street = True; leave(w); case('%s the street does not load: he is back in the room, later the door works' % r, ok and street(w) and fine(w))
         w = enter(W()); w.put(dx + 400, 1, dz, 0, 1); w.go(3); case('%s moved away from inside: the room is let go' % r, not w.forced)
+        # something starts in the dark: every moment from the button on, 0.2 s as in the run, and 12 s (a slow disc)
+        def dark(name, first, long, there, what='event', prep=None):
+            sad = []; hit = 0
+            for k in range(0, 16):
+                w = W(); first(w); prep and prep(w); w.launch = (w.time + k * .1, w.time + k * .1 + long, what); w.press = 1; w.go(long + 8 + (30 if prep else 0)); hit += w.lost > 0
+                if not (fine(w) and there(w)): sad.append(round(k * .1, 2))
+            case('%s %s: the screen opens (the start met the opening in %d of 16)%s' % (r, name, hit, ', BLACK FOR EVER from the button on + %s s' % sad if sad else ''), not sad and hit)
+        at_door = lambda w: (w.put(*X), w.go(3)); in_room = lambda w: (enter(w), w.put(*Y), w.go(3)); any_ = lambda w: inside(w) or street(w) or not w.log
+        dark('an event starts in the dark, way in', at_door, .2, any_); dark('an event starts in the dark, way out', in_room, .2, any_); dark('an event takes 12 s to start, way in', at_door, 12., any_)
+        dark('a mission starts in the dark, way in', at_door, .2, any_, 'mission')
+        def stuck(name, prep, first, there):
+            w = W(); first(w); prep(w); t = w.time; w.launch = (t + .5, t + 26, 'event'); w.press = 1; w.go(24); early = w.ctrl; w.go(16); case('%s %s and an event starts all the time: the screen opens, the controls do not wait for it' % (r, name), fine(w) and there(w) and early)
+        stuck('the room does not load', lambda w: setattr(w, 'rooms', False), at_door, street); stuck('the street does not load', lambda w: setattr(w, 'street', False), in_room, inside)
         if g > 10: w = enter(W()); w.put(*spot(r, -1, -1.5, wd - .3)); w.go(4); case('%s steps through the inner doorway into nothing: taken to the street' % r, street(w) and fine(w))
     def peter(name, want, pos=(100., 1., 100.), warp=0., black=0., **kw):
         w = World(B); w.type = 1; w.pos = list(pos); w.mem[M.WARPING] = warp; w.mem['gv(56, 0)'] = black; [setattr(w, a_, b_) for a_, b_ in kw.items()]; w.go(12); ok = w.type == want and all(b_ for c_, b_ in w.swaps) and len(w.swaps) == (want != 1) and w.ctrl
         case('suit: Peter %s' % name, ok and (want == 1 or not w.black and w.ifc.get('ENABLE_PLR_CMD_SWING') == 1 and not w.mem.get(M.WARPING)))
     peter('on the street: the suit is back, he can swing', 0); peter('on the street, came in the black suit: the black one', 2, black=1.); peter('on the roof of the Bugle', 0, (1365., 131., 181.))
     for n_, q in (('hallway', (1323., 115.5, 180.)), ('newsroom', (1313.5, 115.5, 196.7)), ('window', (1276., 119.7, 212.6)), ('office of Jameson', (1245.8, 115.5, 173.1))): peter('in the Bugle, %s: stays Peter' % n_, 1, q)
+    sad = []
+    for k in range(60):
+        w = World(B); w.type = 1; w.pos = [100., 1., 100.]; w.launch = (5 + k * .05, 5.2 + k * .05, 'event'); w.go(20)
+        if w.black or not w.ctrl or w.mem.get(M.WARPING): sad.append(round(5 + k * .05, 2))
+    case('suit: an event starts in the dark, 60 moments: the screen opens%s' % (', BLACK at %s' % sad if sad else ''), not sad)
     peter('in a mission: stays', 1, mission=1); peter('in an event: stays', 1, event=1); peter('while the Bugle warps him: stays', 1, warp=1.); peter('dead: stays', 1, alive=0); w = World(B); w.go(12); case('suit: Spider-Man is left alone', not w.swaps and w.type == 0)
     ours = M.TALKS[0]
     for name, bank, kw, want in (('newsroom unloaded in the middle of a talk: the narrator is back', ours, {}, M.NARRATOR), ('newsroom unloaded while the slot is being changed: the narrator is back', None, {}, M.NARRATOR),

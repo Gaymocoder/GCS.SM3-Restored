@@ -10,7 +10,7 @@ Doors into ready rooms, the living Daily Bugle, sketches of the upgrade store an
 | `tools/floor_dip.py` | pavement under the floor of M08I01 |
 | `tools/bugle_talk.py`, `tools/bugle_jonah.py` | talks in DBGI02; Jameson only with the 4th argument, not in the build |
 | `tools/room_people.py` | owners in H16I01 and K07I02 |
-| `tools/mega_doors.py` | door thread (button), names on the map, narrator and suit threads, overlays any MEGACITY; `--beat`: sign of life for a run of the pilot. After `subway_travel.py` |
+| `tools/mega_doors.py` | door thread (button), names on the map, narrator and suit threads, overlays any MEGACITY; `--replace`: new code for the doors of a finished set; `--beat`: sign of life for a run of the pilot. After `subway_travel.py` |
 | `tools/facade.py` | flat textured picture of a street front from the packs: where the visible door is |
 | `tools/build_all.sh BASE OUT [INDEX]` | everything over any base |
 | `tools/doors_sim.py`, `bugle_check.py`, `doors_check.py`, `check_room.py`, `check_light.py`, `verify_build.py` | checks |
