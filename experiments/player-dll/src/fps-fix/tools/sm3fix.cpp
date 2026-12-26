@@ -28,6 +28,7 @@ extern "C" void *memcpy(void *d, const void *s, size_t n)
 #include "device.h"
 #include "modules.h"
 #include "diary_win.h"
+#include "stall_watch.h"
 
 static size_t cstrlen(const char *s)
 {
@@ -132,6 +133,14 @@ static void start()
     device::g_card = [](void *d3d, UINT ad) { diary::card(d3d, ad, g_real_d3d9); };
     const uint32_t level = number("log", 1), mark = number("log_mark", 8);
     diary::begin(known, level > 2 ? 1 : (int)level, (int)mark);
+    if (known && level && number("stalls", 0))
+    {
+        stall::g_say = [](const char *t) { diary::write(diary::T().s("stalls: ").s(t), false); };
+        stall::g_wanted = (int)number("stalls", 0);
+        fix::g_seen = [] { stall::picture(diary::g.screen == diary::LOADING || diary::g.screen == diary::NO_CITY); };
+        if (!fix::g_step_on) // fps=30 and nothing else that needs it
+            fix::steps_for_parts(&say);
+    }
     __sync_lock_test_and_set(&state, 2);
 }
 
@@ -291,11 +300,11 @@ SM3_STUB(Direct3D9EnableMaximizedWindowedModeShim, 16, 4, 0)
 extern "C" BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID)
 {
     if (reason == DLL_PROCESS_DETACH)
-        diary::g_lock = diary::g_busy = 0, fix::meter_line(), diary::end(); // the last part of a minute. The other threads are dead, whatever they held
+        diary::g_lock = diary::g_busy = 0, fix::meter_line(), stall::end(), diary::end(); // the last part of a minute. The other threads are dead, whatever they held
     if (reason != DLL_PROCESS_ATTACH)
         return TRUE;
     DisableThreadLibraryCalls(inst);
-    g_attached = true;
+    g_attached = true, stall::g_dll = inst;
     diary::g_t0 = GetTickCount();
     WCHAR dir[MAX_PATH];
     size_t n = GetModuleFileNameW(inst, dir, MAX_PATH);

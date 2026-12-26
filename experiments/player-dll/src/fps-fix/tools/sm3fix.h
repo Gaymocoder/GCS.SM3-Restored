@@ -128,7 +128,9 @@ static void picture() // one more is on its way to the screen
     if (now - m.line >= LINE_US)
         meter_line();
 }
-static void sent(bool) { picture(), diary::shown(g_meter.last), pace_sent(); } // from interp.h, after every flip
+static void (*g_seen)(); // stall_watch.h, 0 = off
+static void seen() { picture(), diary::shown(g_meter.last), g_seen ? g_seen() : (void)0; }
+static void sent(bool) { seen(), pace_sent(); } // from interp.h, after every flip
 static interp::Host g_host = {0, 0, &sent, 0, 0, 0, 0}; // sm3fix.cpp adds the four of device.h when even=1
 
 // ---- the two calls
@@ -145,7 +147,7 @@ static void __attribute__((fastcall)) step(void *game, int, float dt)
     dt = g_ours ? 1.0f / 30 : dt;
     ++g_meter.steps, g_meter.world_us += (uint32_t)(int)(dt * 1e6f);
     if (!interp::g.on)
-        picture(), diary::shown(g_meter.last); // one picture for every step
+        seen(); // one picture for every step
     if (g_each)
         g_each();
     diary::tick();
