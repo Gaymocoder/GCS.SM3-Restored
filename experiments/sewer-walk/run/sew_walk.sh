@@ -15,8 +15,8 @@ while IFS=$'\t' read -r n joint a b before after floor start lo hi; do
   if [ "$far" = 2 ]; then r teleport $before > /dev/null; sleep 6; elif [ "$far" = 1 ]; then q=$(r goto $before r=1.5 t=20 | cut -c1-90 | head -1); case "$q" in *done*) ;; *) note="$note (came to the joint by teleport: ${q})"; r teleport $before > /dev/null; sleep 4;; esac; fi
   h1=$(hp); snap sw_$(printf %03d $n)a; m0=$(wc -l < "$T"); q=$(r goto $after r=1.5 t=20 climb=1 | cut -c1-110 | head -1); h2=$(hp); snap sw_$(printf %03d $n)b
   low=$(tail -n +$((m0+1)) "$T" | grep -oE "hero=[-0-9.,]+" | cut -d, -f2 | sort -n | head -1); set -- $h2 $after
-  v=$(awk -v x=$1 -v y=$2 -v z=$3 -v a=$4 -v b=$5 -v c=$6 -v f=$floor -v low="${low:-0}" -v lo="$lo" -v hi="$hi" 'BEGIN{split(lo,l," ");split(hi,h," ");s="";if(x==""){print "NO HERO";exit}
-    if(low<f-2.5||y<f-2.5)s=s" FELL";if(x<l[1]||x>h[1]||z<l[3]||z>h[3]||y>h[2])s=s" OUT-OF-BOX";d=sqrt((x-a)^2+(z-c)^2);if(d>3.5)s=s sprintf(" NOT-THERE(%.0f m)",d);print s==""?"ok":s}')
+  v=$(awk -v x=$1 -v y=$2 -v z=$3 -v a=$4 -v b=$5 -v c=$6 -v f=$floor -v low="${low:-0}" -v sy="$(echo $h1 | cut -d" " -f2)" -v lo="$lo" -v hi="$hi" 'BEGIN{split(lo,l," ");split(hi,h," ");s="";if(x==""){print "NO HERO";exit}
+    m=(sy!=""&&sy<f)?sy:f;if(low<m-2.5||y<m-2.5)s=s" FELL";if(x<l[1]||x>h[1]||z<l[3]||z>h[3]||y>h[2])s=s" OUT-OF-BOX";d=sqrt((x-a)^2+(z-c)^2);if(d>3.5)s=s sprintf(" NOT-THERE(%.0f m)",d);print s==""?"ok":s}')
   case "$joint" in *PLUG) [ "${v/NOT-THERE/}" != "$v" ] && [ "${v/FELL/}" = "$v" ] && v="ok, the plug holds";; esac
   echo "$n | $joint | $after | $h1 | $h2 | ${low:--} | $v$note"; case "$v" in ok*) ;; *) echo "      $q";; esac
   alive || { echo "GAME GONE at row $n"; break; }
