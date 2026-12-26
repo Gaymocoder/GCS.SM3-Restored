@@ -12,22 +12,22 @@ OURS:
     AI parameter "pistol" of Kraven: 0 has not fired yet, 1 the last choice was a shot, 2 it was not. STORY_LIZARD_3 reads it for two lines of the hero.
  2. The shot itself. In runs 207-212 the engine played the attack, but no shot from afar took any health and no flash was seen. So the script of the
     attack gives the engine 0.12 s for its own shot, and if the hero is not hurt, fires the same weapon at him with entity::fire_weapon, as the
-    release does with the other weapon of Kraven. The damage is the one of the weapon, ITM_KRAVENGUN: 200, the same as ITM_PISTOL of the thugs. If that
-    bullet does not hurt him either within 0.2 s, and Kraven has a clear line of fire, the same 200 points are taken without a bullet. Not in
-    spider reflexes: there the engine lets him dodge bullets.
+    release does with the other weapon of Kraven. Run 213: 11 shots, 11 hits. Not in spider reflexes: there the engine lets him dodge bullets.
+    The damage is the one of the developers: 5 in the gun of Kraven in December 2006, in the X360 milestone and in the release. The pistol of the
+    thugs has 55. --damage N writes another number into the gun.
  3. The two attack scripts take the rage of the black suit (20 points, then all of it) only if the shot has hurt the hero and the one who has hurt
     him last is Kraven. The developers' scripts take it with every shot, hit or miss.
 
-Usage: kraven_gun.py IN_DIR OUT_DIR AMALGA.TOC [--probe]      IN_DIR has STORY_LIZARD_3_GENERAL_PACK.PCPACK and STORY_LIZARD_3_KRAVEN_PACK.PCPACK
+Usage: kraven_gun.py IN_DIR OUT_DIR AMALGA.TOC [--damage N]      IN_DIR has STORY_LIZARD_3_GENERAL_PACK.PCPACK and STORY_LIZARD_3_KRAVEN_PACK.PCPACK
 An overlay: other changes of these packs (the traps of story-kingpin-rest) stay. Writes both packs and amalga.toc into OUT_DIR. Refuses if the place
-in the script is not the one of the release or is taken. --probe, for test builds only: the damage without a bullet is 190, so that a run tells the two
-apart by the number.
+in the script is not the one of the release or is taken.
 """
 import hashlib
 import os
 import re
 import resource
 import shutil
+import struct
 import subprocess
 import sys
 
@@ -121,38 +121,12 @@ def pistol_shot(who: entity):                                     # Gun_Pistol_M
     if hero().is_in_reflexes(): return
     was = hero().get_ifc_num("HIT_POINTS")                        # before the shot: a bullet hits at once
     who.fire_weapon("kravengun", 0, hero(), hero().get_abs_position())
-    if pistol_hurt(who, was, 0.2):
-        blacksuit_dec_rage_points(20)
-        return
-    if not who.is_valid(): return
-    if hero().is_in_reflexes(): return
-    if who.ai_has_clear_line_of_fire(hero()):
-        was = hero().get_ifc_num("HIT_POINTS")
-        hero().apply_melee_damage(%d, who)
-        if pistol_hurt(who, was, 0.2): blacksuit_dec_rage_points(20)
+    if pistol_hurt(who, was, 0.2): blacksuit_dec_rage_points(20)
 
 def pistol_holster(who: entity):                                  # Gun_Pistol_End_Fire, 0.6 s
     if pistol_hurt(who, hero().get_ifc_num("HIT_POINTS"), 0.6): blacksuit_set_rage_points(0)
 '''
 
-
-class Script(Chuck):
-    """ai_has_clear_line_of_fire(entity) takes a number more: how many arguments there are (Ch_Cop of the release: 1.0)"""
-    LINE = 'entity::ai_has_clear_line_of_fire(entity)'
-
-    def native(self, sig, recv, args):
-        n = super().native(sig, recv, args)
-        if sig == self.LINE:
-            self.code.insert(-1, '    PSH_NUM        1.0')
-        return n
-
-    def check(self, funcs=()):          # the stack walk does not know about that number
-        full = self.text
-        self.text = re.sub(r' *PSH_NUM +1\.0\n( *BSL +%s)' % re.escape(self.LINE), r'\1', full)
-        try:
-            return super().check(funcs)
-        finally:
-            self.text = full
 
 def tool(*args):
     r = subprocess.run([sys.executable, SXASM, *args], capture_output=True, text=True, env=dict(os.environ, PYTHONDONTWRITEBYTECODE='1'),
@@ -162,7 +136,7 @@ def tool(*args):
     return r.stdout
 
 
-def edit(text, plain):
+def edit(text):
     if re.search(r'PSH_NUM\s+91\.0', text):
         raise SystemExit('refused: attack 91 is already asked for')
     if text.count(PLACE) != 1:
@@ -180,16 +154,30 @@ def edit(text, plain):
         text = text[:a] + text[a:b].replace(RAGE_IS % what[:2], RAGE_NEW % what[2]) + text[b:]
     if re.search(r'^\.func \S+ pistol_', text, re.M):
         raise SystemExit('refused: a function pistol_... is taken')
-    c = Script(text, '_ch_kraven')
-    c.add(WATCH % plain)
+    c = Chuck(text, '_ch_kraven')
+    c.add(WATCH)
     for x in c.check():
         print('  stack:', x)
     return c.text
 
 
+def set_damage(pack, value):
+    """the gun of Kraven in the pack: key of the gun interface, then at +20 the damage, +28 and +2c the 100 rounds, +3c the range of 200 m"""
+    d = bytearray(open(pack, 'rb').read())
+    guns = [m.start() for m in re.finditer(re.escape(struct.pack('<I', 0x309ef1a3)), d)
+            if struct.unpack_from('<i', d, m.start() + 0x20) == (5,) and struct.unpack_from('<iif', d, m.start() + 0x28)[:2] == (100, 100)
+            and struct.unpack_from('<f', d, m.start() + 0x3c) == (200.0,)]
+    if len(guns) != 1:
+        raise SystemExit('refused: the gun of Kraven with the damage of the release is found %d times' % len(guns))
+    struct.pack_into('<i', d, guns[0] + 0x20, value)
+    open(pack, 'wb').write(d)
+
+
 def main():
-    probe = '--probe' in sys.argv
-    args = [a for a in sys.argv[1:] if a != '--probe']
+    args, damage = sys.argv[1:], None
+    if len(args) == 5 and args[3] == '--damage':
+        damage = int(args[4])
+        args = args[:3]
     if len(args) != 3:
         raise SystemExit(__doc__)
     src, dst, toc = args
@@ -199,13 +187,15 @@ def main():
     for pack in PACKS:
         a, b = '%s/%s.PCPACK' % (src, pack), '%s/%s.PCPACK' % (dst, pack)
         tool('get', a, 'Ch_Kraven', tmp + '/old.sx')
-        open(tmp + '/new.sxa', 'w').write(edit(tool('dis', tmp + '/old.sx'), 190 if probe else 200))
+        open(tmp + '/new.sxa', 'w').write(edit(tool('dis', tmp + '/old.sx')))
         tool('asm', tmp + '/new.sxa', '-o', tmp + '/new.sx')
         tool('put', a, 'Ch_Kraven', tmp + '/new.sx', b, '--toc', tmp + '/amalga.toc', tmp + '/amalga2.toc')
         os.replace(tmp + '/amalga2.toc', tmp + '/amalga.toc')
         tool('get', b, 'Ch_Kraven', tmp + '/back.sx')
         if open(tmp + '/back.sx', 'rb').read() != open(tmp + '/new.sx', 'rb').read():
             raise SystemExit('the pack does not read back')
+        if damage is not None:
+            set_damage(b, damage)
         print('%s: script %+d bytes, pack %+d, sha1 %s' % (pack, os.path.getsize(tmp + '/new.sx') - os.path.getsize(tmp + '/old.sx'),
                                                             os.path.getsize(b) - os.path.getsize(a), hashlib.sha1(open(b, 'rb').read()).hexdigest()))
     os.replace(tmp + '/amalga.toc', dst + '/amalga.toc')
