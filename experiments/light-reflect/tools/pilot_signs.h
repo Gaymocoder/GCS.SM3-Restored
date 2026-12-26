@@ -6,6 +6,7 @@ namespace pilot
 {
 static bool g_signs_ok;
 static const char *g_signs_why = "not started";
+static bool g_window_halo_ok; // the call for the halo of the windows, see pilot_windows.h
 static void signs_start() // with bright=0 halo=0 everything looks as in the release
 {
     uint8_t was[5], b[6];
@@ -21,6 +22,9 @@ static void signs_start() // with bright=0 halo=0 everything looks as in the rel
     fr::jump(b, 0xE8, c.at, (uintptr_t)c.to, 5);
     if (!fr::poke(c.at, b, 5) || !fr::poke(signs::GLOW_AT, (const uint8_t *)&ours, 4))
         return (void)(g_signs_why = "memory could not be written");
+    const reflect::Site &w = signs::BEFORE_CALL;
+    fr::jump(was, 0xE8, w.at, w.from, 5), fr::jump(b, 0xE8, w.at, (uintptr_t)w.to, 5);
+    g_window_halo_ok = fr::same(w.at, was, 5) && fr::poke(w.at, b, 5);
     int n = 0;
     for (int i = 0; i < signs::N_SIGNS; ++i)
         if (fr::same(signs::make_site(i), reflect::MAKE_WAS, 6) && reflect::splice(signs::SIGNS[i], room))
@@ -31,22 +35,24 @@ static void signs_start() // with bright=0 halo=0 everything looks as in the rel
 static void signs_lost() { signs::lost(); } // before a Reset
 static void signs_command(const Args &a)
 {
-    static const char *const HOW = "signs [on | off] [bright=0..300] [halo=0..300]   percent: light of signs, windows and lamps by the hour; halo around bright things after sunset. on = 100 100, off = the release";
+    static const char *const HOW = "signs [on | off] [bright=0..300] [halo=0..300] [keep=0|1] [tight=0|1] [dark=0..100] [limit=0|1]   percent: light of signs, windows and lamps by the hour; halo around bright things after sunset. on = as in the mod, 150 100 keep tight dark=100, off = the release. keep: the pictures on the signs stay; tight: the halo close to the edge, in the colour of the sign, windows in the same passes; dark: walls darker at night. limit=0: big white screens burn the picture as before r9";
     const char *id = a.w[0], *w = a.pos_ >= 3 ? a.w[2] : "";
     if (!g_signs_ok)
         return result(id, "signs", "error", g_signs_why);
-    float bright = (float)signs::g_bright, halo = (float)signs::g_halo;
+    float bright = (float)signs::g_bright, halo = (float)signs::g_halo, limit = signs::g_limit, keep = signs::g_keep, tight = signs::g_tight, dark = (float)signs::g_dark, things = signs::g_things, own = signs::g_own, view = signs::g_view, whole = signs::g_whole;
     const bool on = ieq(w, "on"), off = ieq(w, "off");
     if (on || off)
-        bright = halo = on ? 100 : 0;
-    if (a.pos_ > 3 || (*w && !on && !off) || !known_opts(a, "bright halo") || !opt_num(a, "bright", 0, 300, &bright) || !opt_num(a, "halo", 0, 300, &halo))
+        bright = on ? 150 : 0, halo = dark = on ? 100 : 0, keep = tight = on;
+    if (a.pos_ > 3 || (*w && !on && !off) || !known_opts(a, "bright halo limit keep tight dark things own view whole") || !opt_num(a, "whole", 0, 1, &whole) || !opt_num(a, "things", 0, 1, &things) || !opt_num(a, "own", 0, 1, &own) || !opt_num(a, "view", 0, 1, &view) || !opt_num(a, "keep", 0, 1, &keep) || !opt_num(a, "tight", 0, 1, &tight) || !opt_num(a, "dark", 0, 100, &dark) || !opt_num(a, "limit", 0, 1, &limit) || !opt_num(a, "bright", 0, 300, &bright) || !opt_num(a, "halo", 0, 300, &halo))
         return result(id, "signs", "refused", HOW);
+    if (tight > 0.5f && !g_window_halo_ok)
+        return result(id, "signs", "error", "the call at 0x798585 is not ours");
     signs::g_clock.none = !device_ours(); // nobody tells us about a Reset
     if (*w || a.n > a.pos_)
         signs::g_clock.us = signs::g_clock.n = 0;
-    signs::g_bright = (int)bright, signs::g_halo = (int)halo;
+    signs::g_bright = (int)bright, signs::g_halo = (int)halo, signs::g_limit = light::g_limit = limit > 0.5f, signs::g_keep = keep > 0.5f, signs::g_tight = tight > 0.5f, signs::g_dark = (int)dark, signs::g_things = things > 0.5f, signs::g_own = light::g_own = own > 0.5f, signs::g_view = view > 0.5f, signs::g_whole = whole > 0.5f;
     Str s;
-    s.s("bright=").i(signs::g_bright).s(" halo=").i(signs::g_halo).s(" shaders=").i(signs::g_taken).s(" now: signs x").f(signs::g_now[0]).s(" things x").f(signs::g_now[1]).s(" halo ").f(signs::g_halo_now);
+    s.s("bright=").i(signs::g_bright).s(" halo=").i(signs::g_halo).s(" limit=").i(signs::g_limit).s(" keep=").i(signs::g_keep).s(" tight=").i(signs::g_tight).s(" dark=").i(signs::g_dark).s(" shaders=").i(signs::g_taken).s(" now: signs x").f(signs::g_now[0]).s(" things x").f(signs::g_now[1]).s(" halo ").f(signs::g_halo_now);
     s.s(" drawn=").i(signs::g_halos).s(" gpu_us=").i(signs::g_clock.mean()).s(" autoexp=").i(*(volatile uint8_t *)0xDE30E8);
     if (*signs::g_why)
         s.s(" waits: ").s(signs::g_why);

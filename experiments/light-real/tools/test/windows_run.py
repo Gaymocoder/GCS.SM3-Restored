@@ -13,7 +13,8 @@ def run(L,C,V,T,stop=None,R=None): # a pixel: textures give one colour, slopes a
         v=(C if n[0]=='c' else V if n[0]=='v' else R)[n][[I4.index(c) for c in sw]]; v=np.abs(v) if ab else v; return -v if neg else v
     full=lambda x:np.full(4,float(x))
     for l in L:
-        if l.startswith('dcl'): continue
+        l=re.sub(r'(c\d+(?:\.\w+)?), t0\.\w',r'\1',l) # tables by an address: always their first row
+        if l.startswith('dcl') or l.startswith('mova'): continue
         m=re.match(r'def (c\d+) = (.*)',l)
         if m: C[m[1]]=np.array([float(x) for x in m[2].split()]); continue
         op,rest=l.split(' ',1); sat=rest.startswith('sat '); rest=rest[4:] if sat else rest; a=rest.split(', '); d=a[0]
@@ -24,14 +25,15 @@ def run(L,C,V,T,stop=None,R=None): # a pixel: textures give one colour, slopes a
               'lrp':lambda:s[0]*(s[1]-s[2])+s[2],'cmp':lambda:np.where(s[0]>=0,s[1],s[2]),'dp3':lambda:full(s[0][:3]@s[1][:3]),'dp4':lambda:full(s[0]@s[1]),'dp2add':lambda:full(s[0][:2]@s[1][:2]+s[2][0]),
               'rcp':lambda:full(1/s[0][0] if s[0][0] else 1e30),'rsq':lambda:full(abs(s[0][0])**-.5 if s[0][0] else 1e30),'nrm':lambda:s[0]/max(np.linalg.norm(s[0][:3]),1e-30),'pow':lambda:full(abs(s[0][0])**s[1][0]),
               'log':lambda:full(np.log2(max(abs(s[0][0]),1e-30))),'exp':lambda:full(2.**min(s[0][0],99)),'frc':lambda:s[0]-np.floor(s[0]),'sge':lambda:(s[0]>=s[1])*1.,'slt':lambda:(s[0]<s[1])*1.,
-              'abs':lambda:np.abs(s[0]),'crs':lambda:np.append(np.cross(s[0][:3],s[1][:3]),0)}; v=f[op]()
+              'abs':lambda:np.abs(s[0]),'sincos':lambda:np.array([np.cos(s[0][0]),np.sin(s[0][0]),0,0]),'crs':lambda:np.append(np.cross(s[0][:3],s[1][:3]),0)}; v=f[op]()
         if sat: v=np.clip(v,0,1)
         n,_,w=d.partition('.'); o=R.setdefault(n,np.zeros(4)); q=o.copy()
         for c in (w or I4): q[I4.index(c)]=v[I4.index(c)]
         R[n]=q
     return R
+GLASS={'c210':(0,1,1.25,1),'c211':(1,1,1,.25),'c212':(.6,1/60,.8,.4),'c213':(1,.004,1.6,.3),'c214':(1,1,1,.5),'c215':(0,1,11.3,.6),'c216':(0,160,0,9)} # the glass of light-reflect, if it is inside, switched off
 def scene(rng):
-    C={'c%d'%i:rng.uniform(0,1,4) for i in range(200)}; C.update({'c%d'%i:np.zeros(4) for i in range(200,224)}); C['c29']=np.full(4,-2.); V={'v%d'%i:rng.uniform(-1,1,4) for i in range(10)}; T={'s%d'%i:rng.uniform(0,1,4) for i in range(16)}; return C,V,T
+    C={'c%d'%i:rng.uniform(0,1,4) for i in range(200)}; C.update({'c%d'%i:np.zeros(4) for i in range(200,224)}); C.update({k:np.array(v,float) for k,v in GLASS.items()}); C['c29']=np.full(4,-2.); V={'v%d'%i:rng.uniform(-1,1,4) for i in range(10)}; V['vP0']=np.append(rng.integers(0,1920,2),[0,0]).astype(float); T={'s%d'%i:rng.uniform(0,1,4) for i in range(16)}; return C,V,T
 bad=0
 def check(ok,what):
     global bad; bad+=not ok; print('ok  ' if ok else 'FAIL',what)
@@ -41,7 +43,7 @@ if __name__=='__main__':
         own=D.dis(D.v2f(s['va']))[1]; new=text(b[i*SIZE:(i+1)*SIZE]); name=hex(s['va']); ours=[]; k=0
         gone=[f for f,_,how in s['E'] if how==W.INSTEAD]
         for l in new:
-            if k<len(own) and own[k] in gone and (l.startswith('dcl 1000a') or l=='mov o9.w, r8.x'): k+=1; ours.append(l)
+            if k<len(own) and own[k] in gone and (l.startswith('dcl 1000a') or l=='mov o9.w, r8.x' or l.startswith(('mov o2.zw, c250','mov o5.w, -r10','mov o7.w, -r10','dcl 10005 v1','dcl 40005 v4')) or l.startswith('mad r26')): k+=1; ours.append(l)
             elif k<len(own) and l==own[k]: k+=1
             else: ours.append(l)
         n=sum({'nrm':3,'lrp':2,'pow':3,'dp2add':2,'texldl':2,'dsx':2,'dsy':2}.get(l.split()[0],1) for l in new if not l.startswith(('def','dcl'))); check(k==len(own) and n<=512,'%s: the shader of the game in its order with %d lines of ours, %d slots of 512'%(name,len(ours),n))
@@ -51,10 +53,20 @@ if __name__=='__main__':
             print('     with light-reflect: %d slots, %d of our %d lines found in their order'%(m,j,len(new))); check(m<=512 and j==len(new),name+': both fit into one shader')
         if not s['ps']: continue
         worst=dark=0; keep=[]
+        if s['va']==0xb0a1a0: continue # rooms_check.py
         for t in range(300):
             C,V,T=scene(rng); a=run(own,C,V,T)['oC0']; x=run(new,C,V,T)['oC0']; worst=max(worst,np.abs(a-x).max()); C['c220']=np.array([1.9,.14,1.2,1]); C['c221']=np.array([.5,.6,.30,.45])
             V['v4']=np.zeros(4); dark=max(dark,np.abs(run(own,C,V,T)['oC0']-run(new,C,V,T)['oC0']).max())
         check(worst<1e-9 and dark<1e-9,'%s: numbers 0 differ from the game by %.0e, a dark window by %.0e'%(name,worst,dark))
+        hit=lit=0; off=0
+        for t in range(600): # the mark for the halo: only in a lit window, only the alpha, and it says where on the screen
+            C,V,T=scene(rng); C['c220']=np.array([1.9,.14,1.2,.6]); C['c221']=np.array([.5,.6,.30,.45]); C['c41']=np.zeros(4); C['c24']=np.zeros(4); Q={}; a=run(new,C,V,T,R=Q)['oC0'].copy(); C['c217']=np.array([1.,1,1,0]); q=run(new,C,V,T)['oC0']; w=Q['r25'][3]>.25; off=max(off,np.abs(a-q)[:3].max(),0 if w else abs(a[3]-q[3]))
+            x,y=V['vP0'][:2]%4; n=round(q[3]*255); lit+=w; hit+=w and n%16==4*x+(y+2*x)%4 and abs(q[3]*255-n)<.02 and abs(n/255-min(1,max(0,a[3])))<.0628
+        lo=9.; same=0 # the dark walls: a wall by three tenths at most, less far away, never the hue, a lit room not at all
+        for t in range(300):
+            C,V,T=scene(rng); C['c220']=np.array([1.9,.14,1.2,.6]); C['c221']=np.array([.5,.6,.30,.45]); Q={}; a=run(new,C,V,T,R=Q)['oC0'].copy(); C['c217']=np.array([1.,1,0,.3]); q=run(new,C,V,T)['oC0']; f=1-.3*min(1,max(0,1-3.3*Q['r26'][3]))*min(1,max(0,1-Q['r25'][3])); same=max(same,np.abs(a[:3]*f-q[:3]).max(),abs(a[3]-q[3])); lo=min(lo,f)
+        check(same<1e-9 and lo<.95,name+': dark walls, down to %.2f, off by %.0e'%(lo,same))
+        print('     marked %d of %d lit points'%(hit,lit)); check(lit>15 and hit==lit and off<1e-9,name+': lit windows are marked in the alpha, nothing else changes')
         R='r2' if s['va']==0xad87d0 else 'r3'; L=[l for l in text(b[i*SIZE:(i+1)*SIZE])]; at=L.index('mad r0, r1.x, r0, '+R); part=[l for l in L if l.startswith('def c2')]+L[at+1:at+1+len(W.room(R).splitlines())]
         tint=[]
         for q in np.linspace(0,1,2001)[:-1]:
@@ -63,12 +75,9 @@ if __name__=='__main__':
         check((w<.4).mean()>.33 and (w<.6).mean()>.88 and .05<(w>=1).mean()<.1,name+': two of five amber, few blue')
         f=lambda d:run(part,{'c220':np.array([1.9,.14,1.2,1]),'c221':np.array([.5,.6,.30,.45])},{'v8':np.array([0,0,0,.3]),'v3':np.array([d,0,0,0.])},{},R={R:np.array([.5,.5,.5,1]),'r0':np.array([0,0,0,1.])})['r25'][0]
         check(f(20)==f(140) and abs(f(900)/f(20)-2.2)<1e-6,name+': far windows give 2.2 times the light')
-    for i,(s,reg) in enumerate(zip(W.HOUSES[:2],('r1.x','r2.x'))):
-        part=W.house(reg).splitlines(); defs=['def %s = %s'%(l.split(',')[0].split()[1],' '.join(x.strip() for x in l.split(',')[1:])) for l in W.VDEF.splitlines()]; rng=np.random.default_rng(1)
-        for lamp in (0.,.08,.42,.5):
-            sh=[]
-            for h in range(400):
-                c={'c59':np.array([0,0,0,rng.uniform(-9,9)]),'c60':np.array([0,0,0,rng.uniform(-9,9)])}; R=run(defs+part,c,{},{},R={'r1':np.array([.123,0,0,.4]),'r2':np.array([.123,0,0,0])}); sh.append(min(1.,lamp/(R[reg[:2]][0]/.123)))
-            sh=np.array(sh); print('     game lights %.0f %%: ours %.0f %%, the darkest house %.0f %%, the lightest %.0f %%'%(100*lamp,100*sh.mean(),100*sh.min(),100*sh.max()))
-        check(abs(sh.mean()-.5)<.07 and .1<(sh>.85).mean()<.2 and (R['r8'][0]==.4),hex(s['va'])+': half of the rooms at night, one house of seven nearly whole')
+    K=np.stack([g.ravel() for g in np.meshgrid(np.arange(-600,600,37),np.arange(0,60,2),np.arange(-600,600,41))],1); R0=[] # rooms all over the city: how many are lit at which hour
+    part=W.when('r9','r8','r10',200,('c250.x','c250.y')).splitlines(); defs=['def %s = %s'%(l.split(',')[0].split()[1],' '.join(x.strip() for x in l.split(',')[1:])) for l in W.wdef(200).splitlines()]
+    for k in K[rng.permutation(len(K))[:1500]]: q=run(defs+part,{'c250':np.array([.74,0,0,1])},{},{},R={'r9':np.append(k*2.5,0)}); R0.append((q['r8'][0],q['r9'][3],q['r8'][2]/.74))
+    h1,h2,sh=np.array(R0).T; on=lambda a,b:((sh*a>=h1)&(h2>=b)).mean(); print('     share asked 0.15, 0.43, 0.74; 0.74 with 0.31 asleep, 0.96 asleep: '+' '.join('%.2f'%v for v in (on(.15,0),on(.43,0),on(.74,0),on(.74,.31),on(.74,.96)))+'; streets from %.2f to %.2f'%(sh.min(),sh.max()))
+    check(abs(on(.74,0)-.74)<.04 and abs(on(.74,.31)-.51)<.05 and on(.74,.96)<.06 and on(-1,0)==0 and abs(np.corrcoef(h1,h2)[0,1])<.08,'rooms: lit one by one, dark by day')
     sys.exit(bad>0)

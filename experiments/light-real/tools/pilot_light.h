@@ -49,16 +49,16 @@ static void light_look() // the module for players finds rooms itself: the same 
 static void light_lost() { light::lost(); } // before a Reset
 static void light_command(const Args &a)
 {
-    static const char *const HOW = "light [0..3 | off] [grey=0..1] [black=0|1] [cheap=0|1|2]   strength; grey: how much colour the black suit takes away; black=1: as if he wore it; cheap: 1 no passes, 2 decides by their cost";
+    static const char *const HOW = "light [0..3 | off] [grey=0..1] [black=0|1] [cheap=0|1|2] [glow=0|1]   strength; glow=0: without our glow, to compare; grey: how much colour the black suit takes away; black=1: as if he wore it; cheap: 1 no passes, 2 decides by their cost";
     const char *id = a.w[0], *w = a.pos_ >= 3 ? a.w[2] : "";
     if (!g_light_ok)
         return result(id, "light", "error", g_light_why);
-    float n = (float)g_light_n, most = light::g_grey_most, black = light::g_force_black, cheap = (float)light::g_mode;
+    float n = (float)g_light_n, most = light::g_grey_most, black = light::g_force_black, cheap = (float)light::g_mode, glow = light::g_glows_on;
     if (ieq(w, "off"))
         n = 0;
     else if (*w && !parse_num(w, &n))
         n = -1;
-    if (a.pos_ > 3 || !known_opts(a, "grey black cheap") || !opt_num(a, "grey", 0, 1, &most) || !opt_num(a, "black", 0, 1, &black) || !opt_num(a, "cheap", 0, 2, &cheap) || !(n >= 0 && n <= 3) || n != (float)(int)n)
+    if (a.pos_ > 3 || !known_opts(a, "grey black cheap glow") || !opt_num(a, "glow", 0, 1, &glow) || !opt_num(a, "grey", 0, 1, &most) || !opt_num(a, "black", 0, 1, &black) || !opt_num(a, "cheap", 0, 2, &cheap) || !(n >= 0 && n <= 3) || n != (float)(int)n)
         return result(id, "light", "refused", HOW);
     if (!g_light_used)
         light::g_no_clock = !g_grade_reset; // outside of the background mode nobody tells us about a Reset
@@ -69,6 +69,7 @@ static void light_command(const Args &a)
     light::strength(g_light_n);
     light::g_grey_most = most;
     light::g_force_black = black > 0.5f;
+    light::g_glows_on = glow > 0.5f;
     if (a.opt("cheap"))
         light::g_mode = (int)cheap, light::g_cheap = false, light::g_dear = 0;
     if (*w || a.n > a.pos_) // a command acts at once; without grey the light keeps its colour too
@@ -78,10 +79,23 @@ static void light_command(const Args &a)
     s.s(" room=").i(light::g_room).s(" place=").s(!g_pl.known ? "unknown" : g_pl.room ? "room" : "city").s(" out=").f(light::g_out);
     s.s(" lit=").u(light::g_lit).s(" fogged=").u(light::g_fogged).s(" glows=").u(light::g_glows).s(" greys=").u(light::g_greys).s(" pictures=").u(light::g_pictures);
     s.s(" gpu_us=").i(light::g_cost_n ? (int)(light::g_cost_us / light::g_cost_n) : light::g_last_cost ? (int)light::g_last_cost : -1).s(" show=").f(light::g_show).s(" autoexp=").i(*(volatile uint8_t *)0xDE30E8);
-    s.s(" smokes=").u(light::g_smokes).s(" suits=").i(light::g_suits).s(" sky=").i(light::g_skies).s(" skymix=").f(light::g_sky.mix).s(" suit_sun=").f(light::g_suit[0]).s(",").f(light::g_suit[1]).s(",").f(light::g_suit[2]);
+    s.s(" smokes=").u(light::g_smokes).s(" blends=").u(light::g_blends[1]).s("/").u(light::g_blends[2]).s("/").u(light::g_blends[3]).s("/").u(light::g_blends[4]).s(" suits=").i(light::g_suits).s(" sky=").i(light::g_skies).s(" skymix=").f(light::g_sky.mix).s(" suit_sun=").f(light::g_suit[0]).s(",").f(light::g_suit[1]).s(",").f(light::g_suit[2]);
     if (light::g_error)
         s.s(" ERROR ").s(light::g_error);
     result(id, "light", "done", s.b);
+}
+static void haze_command(const Args &a)
+{
+    const char *id = a.w[0], *w = a.pos_ >= 3 ? a.w[2] : "";
+    float n = -1, gold = light::g_haze[0] * 100, night = light::g_haze[1] * 100;
+    if (*w && parse_num(w, &n))
+        gold = night = n;
+    if (a.pos_ > 3 || (*w && !(n >= 0 && n <= 150)) || !known_opts(a, "sunset night") || !opt_num(a, "sunset", 0, 150, &gold) || !opt_num(a, "night", 0, 150, &night))
+        return result(id, "haze", "refused", "haze [0..150] [sunset=0..150] [night=0..150]   percent: how much of the far houses the haze may take, 100 = as the light has it. Works with light 1..3");
+    light::g_haze[0] = gold * 0.01f, light::g_haze[1] = night * 0.01f;
+    Str s;
+    s.s("sunset=").i((int)(gold + 0.5f)).s(" night=").i((int)(night + 0.5f)).s(light::g_on ? "" : " light is off: no change").s(" fogged=").u(light::g_fogged);
+    result(id, "haze", "done", s.b);
 }
 } // namespace pilot
 #endif

@@ -3,11 +3,20 @@
 #include "light_part.cpp"
 #undef real_main
 static uint32_t g_nb = 100, g_nh = 100;
-static uint32_t ini2(const char *k, uint32_t o) { return same_text(k, "signs") ? g_nb : same_text(k, "signs_halo") ? g_nh : same_text(k, "reflect") ? 0 : same_text(k, "reflect_sun") ? 100 : ini(k, o); }
+static uint32_t ini2(const char *k, uint32_t o) { return same_text(k, "signs") ? g_nb : same_text(k, "signs_halo") ? g_nh : same_text(k, "signs_keep") || same_text(k, "signs_tight") || same_text(k, "night_dark") || same_text(k, "windows_halo") || same_text(k, "reflect") ? 0 : same_text(k, "reflect_sun") ? 100 : ini(k, o); }
 static uint32_t g_cell_flags = 8, g_cells;
 static uint32_t __attribute__((stdcall)) toy_cell(const float *, uint32_t) { return g_cells; }
 static void __cdecl toy_glow(uint32_t) {}
 static uint8_t g_text[0x642000];
+static uint32_t g_tex_vt[20], g_surf_vt[4]; static Obj g_surf; // a texture of ours: +0x48 gives its surface, +8 takes both back
+static uint32_t W s_release(void *) { return 0; }
+static int32_t W t_level(void *, uint32_t, uint32_t *o) { *o = (uint32_t)&g_surf; return 0; }
+static uint32_t g_made_w, g_made_h;
+static int32_t W d_texture(void *, uint32_t w, uint32_t h, uint32_t, uint32_t usage, uint32_t format, uint32_t pool, uint32_t *o, void *)
+{
+    g_made_w = w, g_made_h = h, *o = thing(1), g_tex_vt[2] = g_obj_vt[2], g_tex_vt[18] = (uint32_t)&t_level, ((Obj *)*o)->vt = g_tex_vt, g_surf_vt[2] = (uint32_t)&s_release, g_surf.vt = g_surf_vt;
+    return usage == 1 && format == 21 && !pool ? 0 : -1;
+}
 static bool clean() { for (uint32_t i = 0; i < sizeof(g_text); ++i) if (g_text[i] != ((const uint8_t *)0x401000)[i]) return say("differs at %x\n", 0x401000 + i), false; return true; }
 extern "C" __attribute__((used)) void real_main(long *sp)
 {
@@ -20,7 +29,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     mod::start(L, 3, true);
     say("patches of the three parts: %d of %d\n", mod::g_patches, mod::PATCHES);
     check(mod::g_n == 3 && signs::g_bright == 100 && mod::g_patches >= 10 + 3 + 2 + signs::N_SIGNS && mod::g_patches < 10 + 3 + 2 + signs::N_SIGNS + 6, "all three are on");
-    toy_device();
+    toy_device(), g_vt[0x5C / 4] = (uint32_t)&d_texture;
     bool ok = true;
     for (int i = 0; i < signs::N_SIGNS; ++i)
     {
@@ -28,8 +37,12 @@ extern "C" __attribute__((used)) void real_main(long *sp)
         const uint32_t *const own = (const uint32_t *)(uintptr_t)p.code;
         uint32_t out = 0;
         const auto make = (int32_t(W *)(void *, const uint32_t *, uint32_t *))target_of(p.push + 6);
-        ok &= make(g_devo, own, &out) == 0 && out && g_code != own && g_code[0] == 0xFFFF0300 && g_code[p.n + p.add[0].n - 1] == 0xFFFF && signs::g_taken == i + 1;
-        for (int j = 0; j < p.n; ++j) ok &= g_code[j + (j >= p.add[0].at ? p.add[0].n : 0)] == own[j];
+        ok &= make(g_devo, own, &out) == 0 && out && g_code != own && g_code[0] == 0xFFFF0300 && signs::g_taken == i + 1;
+        for (int j = 0, k = 0, more = 0; j < p.n; ++j)
+        {
+            for (; k < 6 && p.add[k].words && p.add[k].at == j; ++k) more += p.add[k].n;
+            ok &= g_code[j + more] == own[j] && (j < p.n - 1 || own[j] == 0xFFFF);
+        }
         g_refuse = 1, ok &= make(g_devo, own, &out) < 0, g_refuse = 0;
     }
     check(ok, "60 shaders: ours, with the words of the game around our instruction"), signs::g_error = 0;
@@ -67,9 +80,32 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     turn(23, 20);
     const int alive = g_alive;
     mod::lost(), mod::lost();
-    check(alive - g_alive == 7 && !g_twice, "lost: three shaders and four questions are given back once");
+    check(alive - g_alive == 4 + 4 && !g_twice, "lost: four shaders and four questions are given back once");
     turn(23, 1);
     check(g_rn == 9, "and made again");
+    // the halo of the lit windows: before the glow of the game, by the alpha
+    jump_to(0x79A150, (uintptr_t)&toy_cell);
+    const auto before = [&] { g_rn = 0; ((void(__cdecl *)())&signs::our_before)(); };
+    before(), check(g_rn == 0 && g_c[217][2] == 0, "windows_halo=0: nothing, and no mark");
+    signs::g_windows = 100, turn(23, 20), check(g_rn == 9 && g_c[217][2] == 1 && g_c[217][3] == 0 && g_c[217][0] > 2.3f, "with it the houses are asked for the mark, the signs stay");
+    before();
+    check(g_rn == 7 && g_r[0].tex0 == 0x100 && g_r[0].target == 0x1200 && g_r[0].mag0 == 1 && g_r[1].mag0 == 2, "windows: seven rectangles, the first takes the points as they are");
+    check(g_r[6].target == 0x1100 && g_r[6].tex0 == 0x400 && g_r[6].src == 2 && g_r[6].dst == 4 && g_r[6].blend && !g_rs[27], "and back onto the picture, added");
+    turn(12, 20), before(), check(g_rn == 0 && g_c[217][2] == 0, "none by day");
+    signs::g_windows = 0, turn(23, 20);
+    // the variants of the signs
+    signs::g_keep = signs::g_tight = true, signs::g_dark = 100, turn(23, 20);
+    check(g_rn == 0 && g_c[217][0] > -0.7f && g_c[217][0] < -0.6f && g_c[217][2] == 8 && g_c[217][3] > 0.29f && g_c[217][3] < 0.31f, "keep, tight, dark: said to the shaders, and nothing after the glow of the game");
+    before();
+    check(g_rn == 6 && g_r[0].mag0 == 1 && g_r[0].target == (uint32_t)&g_surf && g_r[1].tex0 == (uint32_t)signs::g_cover && g_made_w == 320 && g_made_h == 180 && g_r[4].tex1 == 0x400 && g_txr[2] == (uint32_t)signs::g_cover && g_r[4].target == 0x1300 && g_r[5].target == 0x1100 && g_r[5].tex0 == 0x300 && g_r[5].blend, "tight: six rectangles for signs and windows, before it");
+    for (int i = 0; i < g_rn; ++i) check(g_r[i].target != g_r[i].tex0 + 0x1000 && g_r[i].target != (g_r[i].tex1 ? g_r[i].tex1 + 0x1000 : 0), "tight: nothing is drawn into itself");
+    check(light::g_cover == (uint32_t)(uintptr_t)&signs::g_cover_tex, "tight: and the glow is told where the signs are");
+    mod::lost(), check(!signs::g_cover && !light::g_cover && !g_twice, "lost: the cover is given back"), turn(23, 20), before(), check(g_rn == 6 && signs::g_cover, "and made again");
+    turn(12, 20), check(g_c[217][3] == 0 && g_c[217][0] < 0, "by day the walls are as they were");
+    signs::g_keep = signs::g_tight = false, signs::g_dark = 0, turn(23, 20), before(), check(g_rn == 0 && g_c[217][0] > 2.3f && g_c[217][2] == 0 && g_c[217][3] == 0, "off again: as before");
+    const int bright = signs::g_bright, wide = signs::g_halo;
+    signs::g_bright = signs::g_halo = 0, turn(23, 20), check(g_rn == 0 && g_c[217][0] == 1 && g_c[217][1] == 1 && signs::g_halo_now == 0, "bright=0 halo=0: factor 1 and no halo at all");
+    signs::g_bright = bright, signs::g_halo = wide, turn(23, 20);
     g_nb = 0, g_nh = 100, mod::stop(), jump_to(0x809840, (uintptr_t)&toy_cell);
     say("%d checks, %d failed\n", g_checks, g_failed);
     sys(1, g_failed ? 1 : 0);

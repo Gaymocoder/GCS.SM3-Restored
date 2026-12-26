@@ -20,7 +20,8 @@ static bool init()
 {
     g_whose = mod::g_now;
     const auto number = [](const char *key, uint32_t otherwise) { const uint32_t v = mod::number(key, otherwise); return (int32_t)v < 0 ? 0u : v; };
-    const uint32_t n = number("light", 2), black = number("light_black", 55), cheap = number("light_cheap", 2);
+    const uint32_t n = number("light", 2), black = number("light_black", 55), cheap = number("light_cheap", 2), sunset = number("haze_sunset", 100), dark = number("haze_night", 100);
+    g_haze[0] = (float)(sunset > 150 ? 150 : sunset) * 0.01f, g_haze[1] = (float)(dark > 150 ? 150 : dark) * 0.01f;
     if (!n && !black)
         return mod::say("off in sm3fix.ini"), false;
     if (!bytes_ok())

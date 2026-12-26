@@ -13,8 +13,13 @@ static const mod::Module *g_whose; // set by our init()
 #endif
 using reflect::rd;
 #include "stars_ps.inc"
+#include "stars_map.inc"
 static const int N_DOMES = 2;
 static int g_strength; // percent, 0 = off
+static bool g_real;    // the sky of a city: few stars over bright streets, many over dark roofs. false = the same stars everywhere, as up to r8
+static float g_fixed;  // the threshold by hand, 0 = by the place
+static float g_light = -1, g_limit; // light of the place now, 0..1, below 0: not known yet; the threshold it makes
+static uint32_t g_last;
 static int g_taken;
 static const char *g_error;
 static uint32_t g_before[N_DOMES]; // who was called there before: 0 = the device itself
@@ -90,9 +95,43 @@ static bool ours_at(int i, uint8_t *was, uint8_t *b) // what is there now (the g
     fr::jump(b, 0xE8, site(i), (uintptr_t)&make_dome, 6);
     return true;
 }
+// The light of a place: lamps are in every street, less of them where there are no signs (the park); the signs come from a map made of the packs. Both stay below: at 90 m above the street
+// half of it is left, on a roof at 220 m a tenth. Only the place counts, so turning the camera changes nothing
+static float light_of(float x, float y, float z)
+{
+    float u = (x - (float)MAP_X) / (float)MAP_STEP, v = (z - (float)MAP_Z) / (float)MAP_STEP, up = (y - 20) / 70;
+    u = u > 0 ? u : 0, v = v > 0 ? v : 0, up = up > 0 ? up : 0; // the other way round for a number that is none
+    u = u < MAP_W - 1.01f ? u : MAP_W - 1.01f, v = v < MAP_H - 1.01f ? v : MAP_H - 1.01f;
+    const int i = (int)u, j = (int)v;
+    const float a = u - (float)i, b = v - (float)j;
+    const unsigned char *const m = MAP + j * MAP_W + i;
+    const float s = (((float)m[0] * (1 - a) + (float)m[1] * a) * (1 - b) + ((float)m[MAP_W] * (1 - a) + (float)m[MAP_W + 1] * a) * b) / 255;
+    return (0.10f + 0.20f * (s < 0.15f ? s / 0.15f : 1) + 0.70f * s) / (1 + up * up);
+}
+static float threshold(float light) // 1.6 in the dark: half of all stars; 24 over Times Square: one of sixty
+{
+    static const float AT[6] = {1.6f, 2.75f, 4.73f, 8.13f, 14.0f, 24.0f};
+    const float x = light < 0 ? 0 : light > 0.999f ? 4.995f : light * 5;
+    const int i = (int)x;
+    return AT[i] + (AT[i + 1] - AT[i]) * (x - (float)i);
+}
+static void look_up() // slowly, as eyes do: from one end to the other in four seconds; at once when he has been put somewhere else
+{
+    static float at[3];
+    const uint32_t world = rd(0x10D2F20), now = GetTickCount(), ms = now - g_last;
+    g_last = now;
+    if (!world)
+        return void(g_light = -1);
+    const float x = reflect::rf(world + 0x110), y = reflect::rf(world + 0x114), z = reflect::rf(world + 0x118), dx = x - at[0], dy = y - at[1], dz = z - at[2];
+    const float want = light_of(x, y, z), step = (float)(ms > 100 ? 100 : ms) * 0.00025f;
+    g_light = g_light < 0 || dx * dx + dy * dy + dz * dz > 60 * 60 ? want : want > g_light ? (g_light + step < want ? g_light + step : want) : (g_light - step > want ? g_light - step : want);
+    at[0] = x, at[1] = y, at[2] = z;
+    g_limit = g_fixed > 0 ? g_fixed : threshold(g_light);
+}
 static void every_frame(void *dev, float h) // from signs::our_world
 {
-    const float c[4] = {h < 0 ? 0 : 1.1f * (float)g_strength * 0.01f * signs::hours(h).night, 0, 0, 0};
+    look_up();
+    const float c[4] = {h < 0 ? 0 : 1.1f * (float)g_strength * 0.01f * signs::hours(h).night * (1 - 0.5f * light::hours(h).dusk), g_real && g_limit > 0 ? 1 / g_limit : 0, 5, 1}; // at the horizon six times the threshold
     reflect::constants(dev, 223, c, 1);
 }
 } // namespace stars

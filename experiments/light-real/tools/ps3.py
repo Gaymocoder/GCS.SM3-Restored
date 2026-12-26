@@ -5,10 +5,10 @@ import sys,os,struct,re
 ROOT=os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0,os.path.join(ROOT,'../../../research/lighting/tools'))
 import d3dbc as D
-OPS=dict(mov=(1,2),add=(2,3),mad=(4,4),mul=(5,3),rcp=(6,2),dp3=(8,3),nrm=(36,2),min=(10,3),max=(11,3),lrp=(18,4),pow=(32,3),texld=(66,3),rsq=(7,2),frc=(19,2),sge=(13,3),log=(15,2),cmp=(88,4)); KIND={'r':0,'v':1,'c':2,'o':6,'oC':8,'s':10}
+OPS=dict(mov=(1,2),add=(2,3),mad=(4,4),mul=(5,3),rcp=(6,2),dp3=(8,3),nrm=(36,2),min=(10,3),max=(11,3),lrp=(18,4),pow=(32,3),texld=(66,3),rsq=(7,2),frc=(19,2),sge=(13,3),log=(15,2),cmp=(88,4),exp=(14,2)); KIND={'r':0,'v':1,'c':2,'o':6,'oC':8,'s':10,'vP':17}
 f2u=lambda x:struct.unpack('<I',struct.pack('<f',float(x)))[0]
 def reg(s,src):
-    neg=s.startswith('-'); s=s.lstrip('-'); m=re.fullmatch(r'(oC|[rvcso])(\d+)(?:\.([xyzw]+))?',s); assert m,s
+    neg=s.startswith('-'); s=s.lstrip('-'); m=re.fullmatch(r'(oC|vP|[rvcso])(\d+)(?:\.([xyzw]+))?',s); assert m,s
     k,n,sw=KIND[m[1]],int(m[2]),m[3]; v=0x80000000|n|((k&7)<<28)|((k>>3)<<11)
     if src:
         sw=sw or 'xyzw'; sw+=sw[-1]*(4-len(sw)); return v|sum('xyzw'.index(c)<<(16+2*i) for i,c in enumerate(sw))|(1<<24 if neg else 0)
@@ -16,6 +16,7 @@ def reg(s,src):
 def ins(l):
     op,*a=re.split(r'[\s,]+',l.strip())
     if op=='dcl_uv': return [31|2<<24,0x80000005,reg(a[0],0)]
+    if op=='dcl_pos': return [31|2<<24,0x80000000,reg(a[0],0)] # vP0 = the pixel of the screen
     if op=='dcl_2d': return [31|2<<24,0x90000000,reg(a[0],0)]
     if op=='def': return [81|5<<24,reg(a[0],0)&0xFFF0FFFF|0xF0000]+[f2u(x) for x in a[1:]]
     sat=op.endswith('_sat'); op=op.replace('_sat',''); code,n=OPS[op]; assert len(a)==n,l; assert len({x.split('.')[0].lstrip('-') for x in a[1:] if x.lstrip('-')[0]=='c'})<2,'one constant for an instruction: '+l
@@ -112,6 +113,7 @@ min r1.y, r1.y, r0.z
 add r1.y, r1.x, -r1.y
 mad_sat r1.y, -r1.y, c222.y, c222.x
 mad_sat r1.z, v0.z, c202.x, c202.y
+max r1.z, r1.z, -c222.w
 mul r1.y, r1.y, r1.z
 mad r0.xyz, -r0, r1.y, r0
 mul r1.z, r1.y, c222.w
@@ -219,6 +221,40 @@ mad r0, r1, c1.z, r0
 add r1.xy, r5, -c0.zwzw
 texld r1, r1, s0
 mad oC0, r1, c1.z, r0'''
+# A big white screen glows over its whole surface, and the sum burnt the picture around it. Up to a brightness of k.x nothing changes, above it the light comes
+# near to k.w and never over it; the colour stays. k = where it begins, room above that, -1.4427 / room, the ceiling
+SOFT='''def c15, 1, 0, 0, 0
+max r2.x, %(c)s.x, %(c)s.y
+max r2.x, r2.x, %(c)s.z
+add r2.y, r2.x, -%(k)s.x
+mul r2.z, r2.y, %(k)s.z
+exp r2.z, r2.z
+mad r2.z, r2.z, -%(k)s.y, %(k)s.w
+max r2.x, r2.x, %(k)s.x
+rcp r2.x, r2.x
+mul r2.z, r2.z, r2.x
+cmp r2.z, r2.y, r2.z, c15.x
+mul %(c)s.xyz, %(c)s, r2.z
+'''
+# the last pass into the small picture with the strength and the ceiling: there it costs nothing. c3.z = strength, c3.w = 1 / ceiling, so that the 8 bits are used
+GLOW4=GLOW2.replace('mad oC0, r1, c1.z, r0','mad r0, r1, c1.z, r0\nmul r0.xyz, r0, c3.z\n'+SOFT%dict(c='r0',k='c4')+'mul oC0.xyz, r0, c3.w\nmov oC0.w, c15.x')
+# the same two with the signs left out: s1 of LAMPS5 and its alpha = where a sign shines (TMASK of light-reflect's ps_signs.py), handed on in the alpha of the quarter
+CORNERS='''def c10, 1, -1, 0.25, 0
+mul r6.xy, %(half)s, c10
+add r7.xy, %(at)s, %(half)s
+texld r8, r7, %(s)s
+add r7.xy, %(at)s, -%(half)s
+texld r9, r7, %(s)s
+add r8, r8, r9
+add r7.xy, %(at)s, r6
+texld r9, r7, %(s)s
+add r8, r8, r9
+add r7.xy, %(at)s, -r6
+texld r9, r7, %(s)s
+add r8, r8, r9
+mul %(to)s.w, r8.w, c10.z
+''' # four corners of the point: without them the edge of a sign has steps of four pixels
+LAMPS5=LAMPS.replace('dcl_2d s0','dcl_2d s0\ndcl_2d s1').replace('mul r0, r0, c1.x\nmov oC0, r0','mul r0.xyz, r0, c1.x\nmov r4.xy, c3\n'+CORNERS%dict(at='r5',half='r4',s='s1',to='r1')+'add_sat r0.w, -r1.w, c1.y\nmov oC0, r0'); assert 's1' in LAMPS5 and 'add_sat r0.w' in LAMPS5
 # far glow (small picture, four reads so that its texels do not show) + near glow (a quarter, cut at the same threshold)
 GLOW3='''dcl_uv v0.xy
 dcl_2d s0
@@ -240,6 +276,7 @@ mad_sat r1, r1, c2.x, c2.y
 mul r0.xyz, r0, c3.x
 mad oC0.xyz, r1, c3.y, r0
 mov oC0.w, c3.w'''
+GLOW5=GLOW3.replace('texld r1, r5, s1\n','texld r1, r5, s1\nmov r2.w, r1.w\n').replace('mad oC0.xyz, r1, c3.y, r0','mad r0.xyz, r1, c3.y, r0\nmul oC0.xyz, r0, r2.w'); assert GLOW5.count('r2.w')==2
 # the city of the black suit. c0 = weights of grey, how much; c1 = red that stays: gain, lamps that stay: gain, bias; c2 = colour of the grey
 GREY='''dcl_uv v0.xy
 dcl_2d s0
@@ -271,7 +308,7 @@ def make():
         assert [i[0] for i in I]==sorted(i[0] for i in I)
         assert len(I)<=8 and n+sum(len(i[1]) for i in I)<2048,'SUIT_WORDS and Splice of sm3light.h are too small'
         sh.append(dict(va=s['va'],push=s['push'],n=n,sum=fnv(D.d[o:o+4*n]),I=I))
-    return sh,{k:asm(v,True) for k,v in (('COPY',COPY),('GLOW1',GLOW1),('GLOW2',GLOW2),('GLOW3',GLOW3),('GREY',GREY),('LAMPS',LAMPS))}
+    return sh,{k:asm('\n'.join(sorted(v.split('\n'),key=lambda l:0 if l.startswith('dcl') else 1 if l.startswith('def') else 2)),True) for k,v in (('COPY',COPY),('GLOW1',GLOW1),('GLOW2',GLOW2),('GLOW3',GLOW3),('GREY',GREY),('LAMPS',LAMPS),('GLOW4',GLOW4),('LAMPS5',LAMPS5),('GLOW5',GLOW5))}
 def arr(w): return ', '.join('0x%08X'%x for x in w)
 if __name__=='__main__':
     sh,P=make(); o=['// Generated by Claude (Opus 5.6), 25.12.2026, by ps3.py. Do not edit. Our words only, no byte of the game.']

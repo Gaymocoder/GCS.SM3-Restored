@@ -7,7 +7,7 @@ namespace pilot
 {
 static bool g_windows_ok;
 static const char *g_windows_why = "not started";
-static int g_windows_part; // the shaders are ours from the start, with 0 they give the light of the release (which rooms are lit is ours all the same)
+static int g_windows_part; // the shaders are ours from the start, with 0 they give the light of the release
 static void windows_start()
 {
     uint8_t was[6], ours[windows::N_HOUSES][6];
@@ -28,22 +28,31 @@ static void windows_look() // every picture
 }
 static void windows_command(const Args &a)
 {
-    static const char *const HOW = "windows [on | off | 0..200]   light of the lit windows in percent, on = 100, off = the light of the release";
+    static const char *const HOW = "windows [on | off | 0..200] [amount=0..200] [halo=0..300]   light of the lit windows in percent, on = 150 halo=100 as in the mod, off = the light of the release; amount: the same number; halo: light around them, 45 weak, 100 strong, 0 none";
     const char *id = a.w[0], *w = a.pos_ >= 3 ? a.w[2] : "";
     if (!g_windows_ok)
         return result(id, "windows", "error", g_windows_why);
-    float n = (float)g_windows_part;
+    float n = (float)g_windows_part, amount = -1, halo = (float)signs::g_windows;
     if (ieq(w, "on") || ieq(w, "off"))
-        n = ieq(w, "on") ? 100.f : 0.f;
+        n = ieq(w, "on") ? 150.f : 0.f, halo = ieq(w, "on") ? 100.f : 0.f;
     else if (*w && !parse_num(w, &n))
         n = -1;
-    if (a.pos_ > 3 || !known_opts(a, "") || !(n >= 0 && n <= 200))
+    if (a.pos_ > 3 || !known_opts(a, "amount halo") || !opt_num(a, "amount", 0, 200, &amount) || !opt_num(a, "halo", 0, 300, &halo) || !(n >= 0 && n <= 200))
         return result(id, "windows", "refused", HOW);
+    if (ieq(w, "off") && !a.opt("halo"))
+        halo = 0;
+    if (halo > 0 && !(g_signs_ok && g_window_halo_ok))
+        return result(id, "windows", "error", "the halo needs signs and the call at 0x798585");
+    if (a.opt("amount"))
+        n = amount;
+    signs::g_window_clock.none = !device_ours();
+    if (*w || a.n > a.pos_)
+        signs::g_window_clock.us = signs::g_window_clock.n = 0;
     if (!grade_hook(true))
         return result(id, "windows", "error", "somebody else has changed the call at 0x80BEFA");
-    g_windows_used = true, g_windows_part = (int)n;
+    g_windows_used = true, g_windows_part = (int)n, signs::g_windows = (int)halo;
     Str s;
-    s.i(g_windows_part).s(" taken=").i(windows::g_taken).s(" refused=").i(windows::g_refused).s(" amount=").f(windows::g_c[3]);
+    s.i(g_windows_part).s(" taken=").i(windows::g_taken).s(" refused=").i(windows::g_refused).s(" amount=").f(windows::g_c[3]).s(" light=").f(windows::g_c[0]).s(" halo=").i(signs::g_windows).s(" now=").f(signs::g_window_now).s(" drawn=").i(signs::g_window_halos).s(" gpu_us=").i(signs::g_window_clock.mean());
     if (windows::g_error)
         s.s(" ERROR ").s(windows::g_error);
     result(id, "windows", "done", s.b);

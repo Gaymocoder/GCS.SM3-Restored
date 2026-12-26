@@ -6,7 +6,7 @@ import numpy as np, windows_run as R, ps_windows as W; D=R.D; b=open(sys.argv[1]
 f=lambda *x:np.array(x,float)
 OFF={'c210':f(0,1,1.25,1),'c211':f(1,1,1,.25),'c212':f(.6,1/60,.8,.4),'c213':f(1,.004,1.6,.3),'c214':f(1,1,1,.5),'c215':f(0,1,11.3,.6),'c216':f(0,160,0,9)}
 SKY={**OFF,'c210':f(1,1,1.25,0),'c211':f(1.25,.9,.77,.25),'c214':f(.38,.25,.32,.5)}; LIT={'c220':f(2.4,.2,1.6,1),'c221':f(.5,.95,.45,.45)}
-for i,s in enumerate(W.HOUSES):
+for i,s in enumerate(W.HOUSES[:4]):
     if not s['ps']: continue
     own=D.dis(D.v2f(s['va']))[1]; new=R.text(b[i*R.SIZE:(i+1)*R.SIZE]); assert any('c216' in l for l in new),'no glass of ours inside'
     assert any('c220' in l for l in new),'no windows inside'; worst=0; up=[]

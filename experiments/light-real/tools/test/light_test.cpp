@@ -12,7 +12,7 @@ static const int GLASS_TOO = 1;
 static const int GLASS_TOO = 0;
 #endif
 struct Tex { uint8_t raw[0x80]; };
-struct Rect { uint32_t target, tex0, tex1, ps, blend, src, dst, mag0, mag1; float c[16]; };
+struct Rect { uint32_t target, tex0, tex1, ps, blend, src, dst, mag0, mag1; float c[20]; };
 static Rect g_r[40];
 static int g_rn, g_refuse;
 static uint32_t g_tgt, g_txr[16], g_pso, g_rs[256], g_vt[130], g_devo[4], g_leak;
@@ -60,7 +60,7 @@ static int32_t W d_draw(void *, uint32_t, uint32_t, uint32_t)
     if (g_rn == 40) return 0;
     Rect &r = g_r[g_rn++];
     r.target = g_tgt, r.tex0 = g_txr[0], r.tex1 = g_txr[1], r.ps = g_pso, r.blend = g_rs[27], r.src = g_rs[19], r.dst = g_rs[20], r.mag0 = g_mag[0], r.mag1 = g_mag[1];
-    memcpy(r.c, g_c, 64);
+    memcpy(r.c, g_c, 80);
     return 0;
 }
 static void toy_device()
@@ -104,8 +104,8 @@ static void dump(const char *to)
         const Rect &r = g_r[i];
         int ps = -1;
         for (int k = 0; k < (int)(sizeof(light::g_ps) / sizeof(void *)); ++k) if (r.ps == (uint32_t)(uintptr_t)light::g_ps[k]) ps = k;
-        uint32_t w[25] = {r.target - 0x1000, r.tex0, r.tex1, (uint32_t)ps, r.blend, r.src, r.dst, r.mag0, r.mag1};
-        memcpy(w + 9, r.c, 64);
+        uint32_t w[29] = {r.target - 0x1000, r.tex0, r.tex1, (uint32_t)ps, r.blend, r.src, r.dst, r.mag0, r.mag1};
+        memcpy(w + 9, r.c, 80);
         sys(4, h, (long)w, sizeof(w));
     }
     sys(6, h);
@@ -145,7 +145,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
 #endif
         &windows::MODULE};
     mod::start(ALL, 2 + GLASS_TOO, true);
-    check(mod::g_n == 2 + GLASS_TOO && mod::g_patches == 17 + 3 * GLASS_TOO, "on: five calls, three shaders of the suit, three of the sky, two of the smoke, four of the houses, before any step");
+    check(mod::g_n == 2 + GLASS_TOO && mod::g_patches == 19 + 3 * GLASS_TOO, "on: five calls, three shaders of the suit, three of the sky, two of the smoke, six of the houses, before any step");
     toy_device();
     for (int i = 0; i < windows::N_HOUSES; ++i)
     {
@@ -197,13 +197,24 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     { // the lights of the windows by the hour
         const auto at = [&](float h) { hour(h); mod::step(0.033f); return g_c[220][3]; };
         const float noon = at(12), dusk = at(18.5f), eve = at(20.5f), night = at(23), dawn = at(5);
-        check(noon == 0.6f && dusk > 0.6f && dusk < eve && eve < night + 0.01f && night == 1 && dawn < 0.95f && dawn > 0.6f && g_c[221][3] == 0.45f && g_c[219][0] == g_c[219][0], "windows: they come up slowly"); hour(12), eval(g_city, g_out, o, e);
+        const auto lit = [](float h) { float a, b; windows::share(h, &a, &b); return a < 0 ? 0 : a * (1 - b); };
+        check(lit(12) == 0 && lit(17) == 0 && lit(18) < 0.07f && lit(18.5f) > 0.1f && lit(18.5f) < 0.2f && lit(19.5f) > 0.38f && lit(20.5f) > 0.6f && lit(22) == lit(23.5f) && lit(22) > 0.73f && lit(1.5f) < 0.6f && lit(1.5f) > 0.4f && lit(3.5f) < 0.16f && lit(5) > 0 && lit(5) < 0.05f && lit(7.1f) == 0, "windows: one by one from the sunset, most of them until midnight, a few in the morning");
+        for (float h = 0; h < 24; h += 0.01f) if (__builtin_fabsf(lit(h) - lit(h + 0.01f < 24 ? h + 0.01f : 0)) > 0.01f) check(false, "windows: no jump");
+        check(noon == 1.5f && dusk == noon && eve == noon && night == noon && dawn == noon && g_c[221][3] == 0.45f && g_c[219][0] == g_c[219][0], "windows: a lamp is as bright at any hour"); hour(12), eval(g_city, g_out, o, e);
+    }
+    { // the evening is lighter and bluer than the night, and the night is as it was
+        const auto fill = [&](float h, int k) { hour(h), eval(g_city, g_out, o, e); return o[0x20 + k]; };
+        const auto top = [&](float h) { hour(h), eval(g_city, g_out, o, e); return light::g_sky.top[2]; };
+        check(fill(20, 1) > 1.25f * fill(23, 1) && fill(21, 1) < fill(20, 1) && fill(21, 1) > fill(22, 1) && fill(22.3f, 1) == fill(23, 1) && fill(2, 1) == fill(23, 1), "20:00, 21:00, 22:00, 23:00: the walls get darker");
+        check(top(20) > top(21) && top(21) > top(22) && top(22.3f) == top(23) && top(4) == top(23), "and the sky"); hour(12), eval(g_city, g_out, o, e);
     }
     { // smoke at night: only what covers, only in the city
         static uint32_t looks[0x5C0 / 4], thing[0xC8 / 4]; static float m[2][16], r[32]; thing[0xC4 / 4] = (uint32_t)(uintptr_t)looks;
         const auto cloud = [&](uint32_t blend) { looks[0x5B4 / 4] = blend; for (int k = 0; k < 4; ++k) g_c[222][k] = 9; light::our_particles(r, (uint32_t)(uintptr_t)thing, m[0]); return g_c[222][0]; };
         check(cloud(2) == 0, "noon: smoke stays"); hour(23), eval(g_city, g_out, o, e);
         check(cloud(2) > 0.7f && cloud(2) < 0.8f && g_c[222][1] == 2.5f && g_c[222][2] == 1 && cloud(3) == 0 && cloud(0) == 0 && g_c[222][1] == 0, "23:00: smoke gets darker, light does not");
+        menu::set_smoke(false); check(cloud(2) == 1 && g_c[222][1] == 0 && g_c[222][3] == -1 && cloud(3) == 1 && g_c[222][1] == 4 && cloud(0) == 0 && cloud(4) == 0, "without smoke: nothing of it is left, what is lit and coloured stays");
+        hour(12), eval(g_city, g_out, o, e); check(cloud(2) == 1, "by day too"); menu::set_smoke(true); check(cloud(2) == 0, "and back"); hour(23), eval(g_city, g_out, o, e);
         const float out = light::g_out; light::g_out = 0; check(cloud(2) == 0, "in a room it stays"); light::g_out = out;
     }
     hour(18.5f), eval(g_city, g_out, o, e);

@@ -12,6 +12,7 @@
 #define __SM3LIGHT_H__
 #include <windows.h>
 #include <stdint.h>
+#include "menu_flag.h" // smoke over the city, on or off: a line of the pause menu
 #include "framerate.h"
 #include "light_tune.h"
 namespace light
@@ -27,6 +28,9 @@ struct Splice { uint32_t push, code; int n; uint32_t sum; Insert add[8]; };
 #include "light_ps.inc"
 #include "light_proofs.inc"
 static Sky g_sky;
+static uint32_t g_cover; // from the tight halo of the signs (sm3signs.h) for this picture: a quarter whose alpha says where a sign shines. The glow stays off it. 0 = none
+static bool g_limit = true; // the glow has a ceiling, see SOFT of ps3.py. false = as before r9, to compare
+static bool g_glows_on = true, g_own = true; // to find what spoils a picture: our glow, the second glow of the game
 static float g_glow = 1, g_cut = 0.62f, g_night, g_smoke[4]; // g_night: the glow keeps the colour of a lamp instead of cutting each colour by itself
 static float g_suit[8]; // light_tune.h, for_suit: what the light of this moment is changed by on the suit
 static const int N_SUITS = sizeof(SUITS) / sizeof(SUITS[0]), OF_SUIT = 3; // three of the suit, then dome by day, dome by night, clouds, smoke and its vertices
@@ -42,7 +46,7 @@ static bool g_black, g_force_black; // the hero wears the black suit; for tests
 static bool g_nobody = true;        // there was no hero the last time we looked
 static uint32_t g_lit, g_fogged, g_glows, g_greys, g_last, g_pictures;
 static const char *g_error;
-enum { COPY, GLOW1, GLOW2, GLOW3, GREY, LAMPS, N_PS };
+enum { COPY, GLOW1, GLOW2, GLOW3, GREY, LAMPS, GLOW4, LAMPS5, GLOW5, N_PS };
 static void *g_ps[N_PS];
 static const int SUIT_WORDS = 2048; // the longest has 1543
 static uint32_t g_suit_code[N_SUITS][SUIT_WORDS];
@@ -174,18 +178,20 @@ static void suit_constants(void *dev) // registers the game does not know. It is
 }
 // Before every cloud of particles: 0x46C610 multiplies its matrices, "what" is the thing to draw. Only smoke that covers (blending 2 of the game,
 // SRCALPHA INVSRCALPHA) gets darker at night; what is added to the picture, like fire and light, stays
-static uint32_t g_smokes;
+static uint32_t g_smokes, g_blends[6];
 static void *__cdecl our_particles(void *out, uint32_t what, const void *m)
 {
     LIGHT_HERE;
     void *const r = ((void *(__cdecl *)(void *, uint32_t, const void *))0x46C610)(out, what, m);
     void *dev = (void *)(uintptr_t)rd(0x10FFA24);
     const uint32_t looks = rd(what + 0xC4);
-    const bool covers = g_on && g_out > 0 && g_smoke[0] > 0 && looks && rd(looks + 0x5B4) == 2;
+    const uint32_t blend = looks ? rd(looks + 0x5B4) : 5;
+    const bool cloud = blend == 2, covers = cloud && g_on && g_out > 0 && g_smoke[0] > 0, gone = !menu::smoke() && (cloud || blend == 3);
     const float c[4] = {covers ? g_smoke[0] * g_out : 0, covers ? g_smoke[1] : 0, covers ? g_smoke[2] : 0, covers ? g_smoke[3] : 0};
+    const float none[4] = {1, cloud ? 0 : 4.0f, 1, cloud ? -1 : -0.85f}; // the thickness gets 0 at any distance. Steam and mist that are added to the picture (3) go too, but not what has a colour: fire, sparks, lamps
     if (dev)
-        constants(dev, 222, c, 1);
-    g_smokes += covers;
+        constants(dev, 222, gone ? none : c, 1);
+    g_smokes += covers, ++g_blends[blend < 5 ? blend : 5];
     return r;
 }
 static void shader(void *dev, uint32_t cache, int method_at, uint32_t s)
@@ -212,7 +218,7 @@ static void draw(void *dev, uint32_t target, uint32_t ps)
 static void opaque() { ((void(__cdecl *)())0x471070)(); }
 static bool shaders(void *dev)
 {
-    static const uint32_t *const CODE[N_PS] = {PS_COPY, PS_GLOW1, PS_GLOW2, PS_GLOW3, PS_GREY, PS_LAMPS};
+    static const uint32_t *const CODE[N_PS] = {PS_COPY, PS_GLOW1, PS_GLOW2, PS_GLOW3, PS_GREY, PS_LAMPS, PS_GLOW4, PS_LAMPS5, PS_GLOW5};
     for (int i = 0; i < N_PS; ++i)
         if (!g_ps[i] && (method<int32_t(__attribute__((stdcall)) *)(void *, const uint32_t *, void **)>(dev, 0x1A8)(dev, CODE[i], &g_ps[i]) < 0 || !g_ps[i]))
             return g_ps[i] = 0, g_error = "a shader was refused", false;
@@ -239,10 +245,15 @@ static void glow_pass(void *dev, uint32_t scene, uint32_t quarter, uint32_t quar
     const float k = cut + (1 - cut) * n, from = -g_cut * cut * (1 - n);
     const float first[16] = {px, py, px, -py, 0, 0, 0, 0, n > 0 ? 1 / 0.7f : 1, n > 0 ? -0.5f / 0.7f : 0, n, 1 - n, px * 2, py * 2, 0, 0}; // half a pixel of the quarter is two points
     const float second[16] = {w, h, w, -h, 0, 0, 0, 0, k, from, 0, 0, w, h, 0, 0};
+    // the ceiling: up to 0.20 as it was, above it slowly to 0.34. By day only the smallest and brightest things glow, there it stays out
+    const float knee = 0.20f + 4 * (1 - n), room = 0.14f, top = knee + room, wide = g_out * g_show * g_glow * g_p.glow;
+    const bool limit = g_limit && n > 0 && top <= 1, cover = g_cover && n > 0;
     opaque();
     input(0, scene, true);
     constants(dev, 0, first, 4);
-    draw(dev, quarter, (uint32_t)(uintptr_t)g_ps[n > 0 ? LAMPS : GLOW1]);
+    if (cover)
+        input(1, g_cover, true);
+    draw(dev, quarter, (uint32_t)(uintptr_t)g_ps[cover ? LAMPS5 : n > 0 ? LAMPS : GLOW1]);
     input(0, quarter, true);
     constants(dev, 0, second, 4);
     draw(dev, small, (uint32_t)(uintptr_t)g_ps[GLOW1]);
@@ -250,20 +261,21 @@ static void glow_pass(void *dev, uint32_t scene, uint32_t quarter, uint32_t quar
     {
         const float x = (i ? 2.6f : 1.f) / 160, y = (i ? 2.6f : 1.f) * 1.33f / 120;
         const float a[16] = {x * 1.3846f, 0, x * 3.2308f, 0, 0, 0, 0, 0, 0, 0, 0, 0, px * 2, py * 2, 0, 0};
-        const float b[16] = {0, y * 1.3846f, 0, y * 3.2308f, 0, 0, 0, 0, 0, 0, 0, 0, w, h, 0, 0};
+        const float b[20] = {0, y * 1.3846f, 0, y * 3.2308f, 0, 0, 0, 0, 0, 0, 0, 0, w, h, wide, 1 / top, knee, room, -1.4427f / room, top};
         input(0, small, true);
         constants(dev, 0, a, 4);
         draw(dev, quarter2, (uint32_t)(uintptr_t)g_ps[GLOW2]);
         input(0, quarter2, true);
-        constants(dev, 0, b, 4);
-        draw(dev, small, (uint32_t)(uintptr_t)g_ps[GLOW2]);
+        constants(dev, 0, b, 5);
+        draw(dev, small, (uint32_t)(uintptr_t)g_ps[limit && i ? GLOW4 : GLOW2]);
     }
-    const float last[16] = {w, h, w, -h, px * 0.5f, py * 0.5f, 0, 0, k, from, 0, 0, g_out * g_show * g_glow * g_p.glow * 0.25f, g_out * g_show * g_glow * g_p.near_glow * (1 - 0.7f * n), 0, 0};
+    const float last[16] = {w, h, w, -h, px * 0.5f, py * 0.5f, 0, 0, k, from, 0, 0, (limit ? top : wide) * 0.25f, g_out * g_show * g_glow * g_p.near_glow * (1 - 0.7f * n), 0, 0};
     input(0, small, true);
     input(1, quarter, true);
     constants(dev, 0, last, 4);
     ((void(__cdecl *)(int, int, int, int, int, int, int, int))0x471160)(2, 4, 0, 1, 1, 0, 1, 1); // ONE, INVSRCCOLOR: added, and white stays white
-    draw(dev, scene, (uint32_t)(uintptr_t)g_ps[GLOW3]);
+    draw(dev, scene, (uint32_t)(uintptr_t)g_ps[cover ? GLOW5 : GLOW3]);
+    g_cover = 0;
     opaque();
     ++g_glows;
 }
@@ -410,7 +422,8 @@ static float glide(float x, float to, float step) { return x < to ? (x + step < 
 static void __cdecl our_post()
 {
     LIGHT_HERE;
-    ((void(__cdecl *)())0x799E70)();
+    if (g_own)
+        ((void(__cdecl *)())0x799E70)();
     void *dev = (void *)(uintptr_t)rd(0x10FFA24);
     if (!dev)
         return;
@@ -437,7 +450,7 @@ static void __cdecl our_post()
     if (!scene || !flags || *(volatile uint16_t *)(uintptr_t)(flags + 0x8840)) // the effects of the spider sense have the targets now
         return;
     const float show = g_out * g_show;
-    const bool grey = g_grey * show * g_grey_most > 0.004f && full, glow = g_on && show > 0.004f && g_p.glow > 0 && quarter && quarter2 && small;
+    const bool grey = g_grey * show * g_grey_most > 0.004f && full, glow = g_on && g_glows_on && show > 0.004f && g_p.glow > 0 && quarter && quarter2 && small;
     if ((!grey && !glow) || !shaders(dev))
         return;
     clock_begin(dev, ms);

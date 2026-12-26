@@ -4,19 +4,20 @@ import sys,os
 T=sys.argv[1]; sys.path.insert(0,T); HERE=os.path.dirname(os.path.abspath(__file__))
 import numpy as np, post_check as C
 from PIL import Image
-far,near=float(sys.argv[2]),float(sys.argv[3]); P=C.words(T+'/light_ps.inc'); S=C.words(HERE+'/../signs_ps.inc'); run=C.run; K=(.5,.8,1.1,1.5)
+far,near=float(sys.argv[2]),float(sys.argv[3]); P=C.words(T+'/light_ps.inc'); S=C.words(HERE+'/../signs_ps.inc'); run=C.run; KNEE=lambda a,r:(a,r,-1.4427/r,a+r); K=(.5,.8,1.1,1.5)
 def theirs(im):
     h,w=im.shape[:2]; px,py=.5/w*2,.5/h*2; q4=(h//4,w//4); x=.5/160; y=.5/120
     q=run(P['LAMPS'],q4,[im],{0:(px,py,px,-py),1:(0,0,0,0),2:(1/.7,-.5/.7,1,0),3:(px*2,py*2,0,0)}); a=run(P['GLOW1'],(120,160),[q],{0:(x,y,x,-y),2:(1,0,0,0),3:(x,y,0,0)})
     for i in (1.,2.6):
-        s,t=i/160,i*1.33/120; b=run(P['GLOW2'],q4,[a],{0:(s*1.3846,0,s*3.2308,0),3:(px*2,py*2,0,0)}); a=run(P['GLOW2'],(120,160),[b],{0:(0,t*1.3846,0,t*3.2308),3:(x,y,0,0)})
-    g=run(P['GLOW3'],(h,w),[a,q],{0:(x,y,x,-y),1:(px*.5,py*.5,0,0),2:(1,0,0,0),3:(3.7*far*.25,3.7*near*.3,0,0)}); return np.clip(im+g*(1-im),0,1)
+        s,t=i/160,i*1.33/120; b=run(P['GLOW2'],q4,[a],{0:(s*1.3846,0,s*3.2308,0),3:(px*2,py*2,0,0)}); a=run(P['GLOW2' if i==1. else 'GLOW4'],(120,160),[b],{0:(0,t*1.3846,0,t*3.2308),3:(x,y,3.7*far,1/.34),4:KNEE(.20,.14)})
+    g=run(P['GLOW3'],(h,w),[a,q],{0:(x,y,x,-y),1:(px*.5,py*.5,0,0),2:(1,0,0,0),3:(.34*.25,3.7*near*.3,0,0)}); return np.clip(im+g*(1-im),0,1)
 def ours(im,k):
     h,w=im.shape[:2]; px,py=1/w,1/h; q4=(h//4,w//4); x=.5/160; y=.5/120; c=1/.45
     q=run(S['BRIGHT'],q4,[im],{0:(px,py,px,-py),1:(0,1,0,0),2:(px*2,py*2,0,0)}); a=run(S['BRIGHT'],(120,160),[q],{0:(x,y,x,-y),1:(c,-.55*c,0,0),2:(x,y,0,0)})
     for i in (1.,2.4,5.5):
-        b=run(S['BLUR'],q4,[a],{0:(i/160,0,0,0),2:(px*2,py*2,0,0)}); a=run(S['BLUR'],(120,160),[b],{0:(0,i*1.33/120,0,0),2:(x,y,0,0)})
-    for z in k: g=run(S['ADD'],(h,w),[a],{0:(z,z*.96,z*.92,0),2:(px*.5,py*.5,0,0)}); yield np.clip(im+g*(1-im),0,1)
+        b=run(S['BLUR'],q4,[a],{0:(i/160,0,0,0),2:(px*2,py*2,0,0)}); c={0:(0,i*1.33/120,0,0),2:(x,y,0,0)}
+        if i<5: a=run(S['BLUR'],(120,160),[b],c)
+    for z in k: g=run(S['ADD'],(h,w),[run(S['LAST'],(120,160),[b],{**c,1:KNEE(.16,.08),3:(z,z*.96,z*.92,1/.24)})],{0:(.24,)*4,2:(px*.5,py*.5,0,0)}); yield np.clip(im+g*(1-im),0,1)
 rows=[]
 for n in sys.argv[5:]:
     im=Image.open(n).convert('RGB').resize((960,540)); a=np.ones((540,960,4)); a[...,:3]=np.asarray(im)/255.; v=theirs(a); L=[a,v]+list(ours(v,K)); lum=lambda z:z[...,:3]@np.array([.3,.59,.11]); d=lum(a); dark=d<np.median(d)

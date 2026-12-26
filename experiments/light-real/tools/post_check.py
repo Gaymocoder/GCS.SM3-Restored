@@ -22,7 +22,7 @@ def run(words,size,tex,c,flt=(2,2),lean=0.):
         if op==81: C[a[0]&0x7ff]=np.array(struct.unpack('<4f',struct.pack('<4I',*a[1:]))); continue
         if op==66: s=src(a[1]); k=a[2]&0x7ff; v=linear(tex[k],s[...,0],s[...,1]) if flt[k]==2 else point(tex[k],s[...,0],s[...,1],lean)
         else:
-            s=[src(x) for x in a[1:]]; v={1:lambda:s[0],2:lambda:s[0]+s[1],4:lambda:s[0]*s[1]+s[2],5:lambda:s[0]*s[1],8:lambda:np.repeat((s[0][...,:3]*s[1][...,:3]).sum(-1,keepdims=True),4,-1),15:lambda:np.repeat(np.log2(np.maximum(np.abs(s[0][...,:1]),1e-30)),4,-1),10:lambda:np.minimum(*s),11:lambda:np.maximum(*s),18:lambda:s[0]*s[1]+(1-s[0])*s[2]}[op]()
+            s=[src(x) for x in a[1:]]; v={1:lambda:s[0],2:lambda:s[0]+s[1],4:lambda:s[0]*s[1]+s[2],5:lambda:s[0]*s[1],8:lambda:np.repeat((s[0][...,:3]*s[1][...,:3]).sum(-1,keepdims=True),4,-1),15:lambda:np.repeat(np.log2(np.maximum(np.abs(s[0][...,:1]),1e-30)),4,-1),10:lambda:np.minimum(*s),11:lambda:np.maximum(*s),18:lambda:s[0]*s[1]+(1-s[0])*s[2],6:lambda:np.repeat(1/np.where(s[0][...,:1]==0,1e-30,s[0][...,:1]),4,-1),14:lambda:np.repeat(2.**np.clip(s[0][...,:1],-99,99),4,-1),19:lambda:s[0]-np.floor(s[0]),88:lambda:np.where(s[0]>=0,s[1],s[2])}[op]()
         if a[0]>>20&1: v=np.clip(v,0,1)
         k=(N[kind(a[0])],a[0]&0x7ff); d=R.get(k,np.zeros((h,w,4))).copy(); m=[j for j in range(4) if a[0]>>(16+j)&1]; d[...,m]=v[...,m]; R[k]=d
     return np.clip(R[('o',0)],0,1)
@@ -30,8 +30,8 @@ PLAIN=[0xffff0300,0x03000042,0x800F0000,0x90E40000,0xA0E40800,0x02000001,0x800F0
 SIZE={0x100:(720,1280),0x200:(180,320),0x300:(180,320),0x400:(120,160),0x500:(720,1280)} # light_test.cpp: 0xE92B28 = 1/1280, 0xE92BA4 = 1/720
 def passes(path,P,scene,lean,glow_only=None):
     b=open(path,'rb').read(); names=list(P); T={0x100:scene}; out=[]
-    for i in range(0,len(b),100):
-        w=struct.unpack_from('<9I',b,i); c=np.frombuffer(b,'<f4',16,i+36).reshape(4,4).copy(); target,t0,t1,ps,blend=w[:5]
+    for i in range(0,len(b),116):
+        w=struct.unpack_from('<9I',b,i); c=np.frombuffer(b,'<f4',20,i+36).reshape(5,4).copy(); target,t0,t1,ps,blend=w[:5]
         if blend and glow_only is not None: c[3,1-glow_only]=0
         name='game' if ps==0xffffffff else names[ps]; r=run(P.get(name,PLAIN),SIZE[target],[T[t0],T.get(t1)],dict(enumerate(c)),w[7:9],lean)
         out.append((name,r)); T[target]=T[target]+r*(1-T[target]) if blend else r
@@ -40,7 +40,7 @@ def align(path,inc):
     P=words(inc); bad=0; h,w=SIZE[0x100]; rnd=np.random.default_rng(1).random((h,w,4))
     for lean in (-1e-3,1e-3):
         o=passes(path,P,rnd,lean); k=[n for n,_ in o].index('GREY'); a=o[k][1] # the grey of the very pixel, from its shader without any reading aside
-        c=np.frombuffer(open(path,'rb').read(),'<f4',16,k*100+36).reshape(4,4); r=rnd[...,:3]; y=(r*c[0,:3]).sum(-1); red=np.clip((r[...,0]-r[...,1:].max(-1))*c[1,0],0,1); lamp=np.clip(r.max(-1)*c[1,1]+c[1,2],0,1)
+        c=np.frombuffer(open(path,'rb').read(),'<f4',20,k*116+36).reshape(5,4); r=rnd[...,:3]; y=(r*c[0,:3]).sum(-1); red=np.clip((r[...,0]-r[...,1:].max(-1))*c[1,0],0,1); lamp=np.clip(r.max(-1)*c[1,1]+c[1,2],0,1)
         m=(c[0,3]*(1-np.maximum(red,lamp)))[...,None]; e=float(np.abs(a[...,:3]-np.clip(m*y[...,None]*c[2,:3]+(1-m)*r,0,1)).max())
         ok=e<1e-3; bad+=not ok; print('grey pass, rounding %+d: largest difference to the same pixel %.4f %s'%(1 if lean>0 else -1,e,'ok' if ok else 'FAIL: the picture moves'))
     lamp=np.zeros((h,w,4)); lamp[h//2-32:h//2+32,w//2-32:w//2+32]=1; c0=((w-1)/2,(h-1)/2) # 64 points: a smaller one, averaged in the small picture, stays under the cut of noon and has no far glow
@@ -54,7 +54,7 @@ def glow(P,im,p,day=False):
     q=run(P['GLOW1'],q4,[im],{0:(1/w,1/h,1/w,-1/h),2:(1,0,0,0),3:hq}); a=run(P['GLOW1'],(120,160),[q],{0:(1/320,1/240,1/320,-1/240),2:cc,3:hs})
     for r in (1.,2.6):
         x=r/160; b=run(P['GLOW2'],q4,[a],{0:(x*1.3846,0,x*3.2308,0),3:hq}); y=r/120*1.33; a=run(P['GLOW2'],(120,160),[b],{0:(0,y*1.3846,0,y*3.2308),3:hs})
-    g=run(P['GLOW3'],(h,w),[a,q],{0:(.5/160,.5/120,.5/160,-.5/120),1:(.5/w,.5/h,0,0),2:cc,3:(far*.25,near,0,0)}); return im+g*(1-im)
+    g=run(P['GLOW3'],(h,w),[a,q],{0:(.5/160,.5/120,.5/160,-.5/120),1:(.5/w,.5/h,0,0),2:cc,3:(far*.25,near,0,0),4:(8,.14,-10.3,8.14)}); return im+g*(1-im)
 def grey(P,im,p): h,w=im.shape[:2]; return run(P['GREY'],(h,w),[im],{0:(.3,.59,.11,GREY[p]),1:(5.,4.,-3.2,0),2:(.97,1.,1.04,1),3:(.5/w,.5/h,0,0)},(1,1))
 if __name__=='__main__':
     if sys.argv[1]=='align': sys.exit(align(*sys.argv[2:4]))

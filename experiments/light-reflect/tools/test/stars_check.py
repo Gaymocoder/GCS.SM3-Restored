@@ -6,14 +6,14 @@ src=open(H+'/reflect_check.py').read(); src=src[src.index('def L2'):src.index('r
 o=[0xffff0300]+P.asm(S.DEFS)+P.asm(S.STAR)+[0xffff]; import struct
 lines=[re.sub(r'^(\w+)_sat ',r'\1 sat ',l) for l in (S.DEFS.replace('def c','def c').split('\n'))]; lines=[re.sub(r'def (c\d+), (.*)',lambda m:'def %s = %s'%(m[1],m[2].replace(',','')),l) for l in lines]
 code=[re.sub(r'^(\w+)_sat ',r'\1 sat ',l) for l in S.STAR.split('\n')]+['mov oC0, r1']
-PX=1.2/1920; bad=0 # radians in a pixel
+REAL=[0,0,1]; PX=1.2/1920; bad=0 # radians in a pixel
 def way(az,h): return [math.cos(h)*math.sin(az),math.sin(h),math.cos(h)*math.cos(az)]
 def cell(d): k=110/max(d[1]+1,.4); return d[0]*k,d[2]*k
 def star(az,h,k):
     global slope
     a,b,c=cell(way(az,h)),cell(way(az+PX/max(.05,math.cos(h)),h)),cell(way(az,h+PX)); gx=[b[0]-a[0],b[1]-a[1]]; gy=[c[0]-a[0],c[1]-a[1]]
     def slope(op): g=gx if op=='dsx' else gy; return [g[0],g[1],g[1],g[1]] if op=='dsx' else [g[0],g[0],g[0],g[1]] # .zw of r21.xxxy = x, y
-    C={223:[k,0,0,0]}; R={0:[x*3 for x in way(az,h)]+[1]}
+    C={223:[k,*REAL]}; R={0:[x*3 for x in way(az,h)]+[1]}
     return run(lines+['mov r1, c223.y']+code,C,R,None)[:3]
 W,HH=300,200; pic=[]
 for y in range(HH): pic.append([max(star(1+x*PX,.45+(HH-y)*PX,.85)) for x in range(W)])
@@ -28,5 +28,15 @@ for p in lit:
     groups+=1; sizes.append(n); peaks.append(m)
 print('stars in %d x %d pixels: %d, in a screen of sky 1920 x 500 about %d; pixels each %.1f, largest %d; brightest %.2f, middle %.2f'%(W,HH,groups,groups*1920*500/(W*HH),sum(sizes)/max(1,groups),max(sizes or [0]),max(peaks or [0]),sorted(peaks)[groups//2] if peaks else 0))
 day=max(max(star(random.uniform(0,6),random.uniform(0,1.5),0)) for _ in range(400)); low=max(max(star(random.uniform(0,6),random.uniform(-1.4,.04),.85)) for _ in range(400)); print('by day %.3f, at and under the horizon %.3f'%(day,low))
+def count(h0): # the sky of a city: spots brighter than a twentieth, in 300 x 200 pixels
+    p=[[max(star(1+x*PX,h0+(HH-y)*PX,1.1)) for x in range(0,W)] for y in range(0,HH)]; top=[]
+    for y in range(1,HH-1):
+        for x in range(1,W-1):
+            v=p[y][x]
+            if v>.05 and v>=max(p[y-1][x-1:x+2]+p[y+1][x-1:x+2]+[p[y][x+1]]) and v>p[y][x-1]: top.append(v)
+    top.sort(reverse=True); return top
+many=[]
+for t in (1.6,8.13,24): REAL=[1/t,5,1]; q=count(.45); many.append(len(q)); print('threshold %5.1f: %3d stars here, about %d in a sky of 1920 x 500; brightest %s, middle %.2f'%(t,len(q),len(q)*16,' '.join('%.2f'%v for v in q[:4]),q[len(q)//2] if q else 0))
+REAL=[1/1.6,5,1]; low_sky=len(count(.08)); print('the same dark place just over the horizon: %d'%low_sky); REAL=[0,0,1]
 if len(sys.argv)>1: open(sys.argv[1],'wb').write(b'P5 %d %d 255\n'%(W,HH)+bytes(min(255,int(v*255)) for r in pic for v in r))
-ok=5<=groups<=80 and max(sizes)<=14 and max(peaks)>.4 and day==0 and low==0; print('ALL OK' if ok else 'WRONG'); sys.exit(not ok)
+ok=5<=groups<=80 and max(sizes)<=14 and max(peaks)>.4 and day==0 and low==0 and many[0]>3*many[1]>3*many[2] and low_sky<many[0]/2; print('ALL OK' if ok else 'WRONG'); sys.exit(not ok)

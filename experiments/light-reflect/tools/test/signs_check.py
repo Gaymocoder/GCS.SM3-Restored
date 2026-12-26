@@ -4,21 +4,34 @@ import sys,os,re,random,types
 H=os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0,H+'/..')
 import ps_signs as S; from ps_reflect import P,D
 src=open(H+'/reflect_check.py').read(); src=src[src.index('def L2'):src.index('random.seed(5)')]; import math; I='xyzw'; src=src.replace("neg=s[0]=='-'; s=s.lstrip('-');","neg=s[0]=='-'; s=s.lstrip('-'); ab='|' in s; s=s.replace('|','');").replace("return [(-1 if neg else 1)*v[I.index(c)] for c in w]","return [(-1 if neg else 1)*(abs(v[I.index(c)]) if ab else v[I.index(c)]) for c in w]"); exec(src) # |x| too
-random.seed(2); seen={}; bad=0
+random.seed(2); marks=wrong=0; seen={}; bad=0; hue=high=0; low=deep=9
 for s in S.table():
-    _,l,_=D.dis(D.v2f(s['va'])); find,add=s['I'][0]
+    _,l,_=D.dis(D.v2f(s['va'])); E=[(f,x) for f,t in s['I'] for x in t.split('\n')]
     if any(x.startswith(('if','loop','rep')) for x in l): print(hex(s['va']),'has branches, not run'); continue
-    new=[y for x in l for y in ([x,add] if x==find else [x])]; up=dn=al=0; worst=0
-    N={a:(b,n) for a,b,n in D.ctab(D.v2f(s['va']))}
+    word=lambda x:'def %s = %s'%(x.split(',')[0].split()[1],' '.join(y.strip() for y in x.split(',')[1:])) if x.startswith('def') else re.sub(r'^(\w+)_sat ',r'\1 sat ',x).replace('vP0','v15')
+    new=[y for x in l for y in [x]+[word(b) for a,b in E if a==x]]; up=dn=al=0; worst=0; N={a:(b,n) for a,b,n in D.ctab(D.v2f(s['va']))}; city='emissivenessSampler' in N
     def fixed(C): # what must not be random
-        for n,v in (('debug',[0.]*4),('exposure',[-1.]*4)):
+        for n,v in (('debug',[0.]*4),('exposure',[-1.]*4),('forcecolor',[0.]*4)):
             if n in N: C[int(N[n][0][1:])]=v
         if 'special_effects_matrix' in N:
             for i in range(4): C[int(N['special_effects_matrix'][0][1:])+i]=[float(i==j) for j in range(4)]
     for q in range(6):
-        C={j:[random.uniform(.05,1) for _ in range(4)] for j in range(224)}; fixed(C); V={j:[random.uniform(.05,1) for _ in range(4)] for j in range(10)}; T={j:[random.uniform(.1,.9) for _ in range(4)] for j in range(16)}; tx=lambda st,co:T[st]
+        C={j:[random.uniform(.05,1) for _ in range(4)] for j in range(224)}; fixed(C); V={j:[random.uniform(.05,1) for _ in range(4)] for j in range(10)}; V[15]=[5,9,0,0]; T={j:[random.uniform(.1,.9) for _ in range(4)] for j in range(16)}; tx=lambda st,co:T[st]
         try: a=run(l,C,V,tx)
         except SystemExit as e: print(hex(s['va']),e); bad+=1; break
         C[217]=[1,1,0,0]; b=run(new,C,V,tx); C[217]=[4,4,0,0]; c=run(new,C,V,tx); worst=max(worst,*(abs(x-y) for x,y in zip(a,b))); up+=max(c[:3])>max(b[:3])+1e-6; dn+=min(z-y for y,z in zip(b[:3],c[:3]))<-1e-6; al+=abs(c[3]-b[3])>1e-6
+        if city: # the pictures stay: the hue of the release, never over white; without light the wall goes down by the dark and no further
+            C[217]=[-1,1,0,0]; k=run(new,C,V,tx); m=max(b[:3]); g=max(k[:3])/max(m,1e-9); hue=max(hue,max(abs(x*g-y) for x,y in zip(b[:3],k[:3]))); high=max(high,max(k[:3])); low=min(low,g)
+            C[0]=[1.]*4; C[1]=[0.]*4; C[217]=[1,1,0,0]; e=N['emissivenessSampler'][0]; dim=lambda st,co:[0.]*4 if 's%d'%st==e else T[st]; b=run(new,C,V,dim); m=max(b[:3]); C[217]=[1,1,0,.3]; k=run(new,C,V,dim); g=max(k[:3])/max(m,1e-9); hue=max(hue,max(abs(x*g-y) for x,y in zip(b[:3],k[:3]))); deep=min(deep,g); al+=abs(k[3]-b[3])>1e-6
+            for Z,tex,lit in ((1,tx,1),(8,tx,1),(1,dim,0),(8,dim,0)): # the mark: where a sign shines, two higher than that of a window, only in the alpha, never by more than a sixteenth
+                C[0]=[1.]*4; C[1]=[0.,(.5 if Z==1 else .04)*lit,0,0]; V[15]=[random.randrange(1920),random.randrange(1080),0,0]; C[217]=[-1,1,0,0]; a=run(new,C,V,tex); C[217]=[-1,1,Z,0]; k=run(new,C,V,tex); x,y=[int(j)%4 for j in V[15][:2]]; n=round(k[3]*255); marks+=lit
+                good=n%16==4*x+(y+2*x+2)%4 and abs(k[3]*255-n)<1e-3 and abs(k[3]-min(1,max(0,a[3])))<.0628 if lit else abs(k[3]-a[3])<1e-9
+                wrong+=not good or (Z==1 or not lit) and max(abs(x-y) for x,y in zip(a[:3],k[:3]))>1e-9
+        else: # a board: the alpha is the mark alone, nothing of it is left for the glow of the game; without light, and for a lamp that is wholly white, the alpha of the release
+            C[int(N['effects_mul'][0][1:])]=[1.]*4; C[int(N['effects_add'][0][1:])]=[0.]*4; e=N['emissiveness_sampler'][0]
+            for Z,light in ((8,.05),(8,.4),(8,.95),(1,.4),(1,.1),(8,0.),(8,1.),(0,.4)):
+                lit=light*Z>=.25 and light<.98; tex=lambda st,co:[light]*4 if 's%d'%st==e else T[st]; V[15]=[random.randrange(1920),random.randrange(1080),0,0]; C[217]=[-1,2.8,0,0]; a=run(new,C,V,tex); C[217]=[-1,2.8,Z,0]; k=run(new,C,V,tex)
+                x,y=[int(j)%4 for j in V[15][:2]]; marks+=lit; wrong+=(abs(k[3]*255-(4*x+(y+2*x+2)%4))>1e-3 if lit else abs(k[3]-a[3])>1e-9) or max(abs(x-y) for x,y in zip(a[:3],k[:3]))>1e-9
     D and seen.setdefault((worst<1e-9,up>0,dn,al),[]).append(hex(s['va']))
 for k,v in seen.items(): print('factor 1 = release: %s, brighter with 4: %s, darker %d, alpha changed %d of 6'%k,len(v),'shaders',v[:42])
+ok=hue<1e-6 and high<=1 and low>.97 and deep<.999 and .7-1e-9<=deep<1 and not bad and marks and not wrong and all(k[0] and not k[2] for k in seen); print('marks: %d, wrong %d'%(marks,wrong)); print('keep: hue off by %.0e, brightest %.3f, smallest gain %.3f; dark: at least %.2f stays'%(hue,high,low,deep)); print('ALL OK' if ok else 'WRONG'); sys.exit(not ok)

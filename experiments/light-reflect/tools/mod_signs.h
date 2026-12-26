@@ -5,16 +5,21 @@
 #include "sm3signs.h"
 namespace signs
 {
-static int percent(const char *key)
+static int percent(const char *key, uint32_t usual)
 {
-    const int32_t v = (int32_t)mod::number(key, 100);
+    const int32_t v = (int32_t)mod::number(key, usual);
     return v < 0 ? 0 : v > 300 ? 300 : v;
 }
 static bool init()
 {
     g_whose = mod::g_now;
-    g_bright = percent("signs"), g_halo = percent("signs_halo");
-    if (!g_bright && !g_halo)
+    g_bright = percent("signs", 150), g_halo = percent("signs_halo", 100);
+    const int32_t windows = (int32_t)mod::number("windows_halo", 100);
+    g_windows = windows < 0 ? 0 : windows > 300 ? 300 : windows;
+    g_keep = mod::number("signs_keep", 1) != 0, g_tight = mod::number("signs_tight", 1) != 0;
+    const uint32_t dark = mod::number("night_dark", 100);
+    g_dark = dark > 100 ? 0 : (int)dark;
+    if (!g_bright && !g_halo && !g_windows && !g_dark)
         return mod::say("off in sm3fix.ini"), false;
     for (const Want &w : WANTS)
     {
@@ -26,6 +31,8 @@ static bool init()
         return false;
     const uint32_t ours = (uint32_t)(uintptr_t)&our_glow;
     if (g_halo && !mod::patch(GLOW_AT, &GLOW_WAS, &ours, 4))
+        return false;
+    if ((g_windows || g_tight) && !mod::call(BEFORE_CALL.at, BEFORE_CALL.from, BEFORE_CALL.to))
         return false;
     static uint32_t room[reflect::WORDS];
     int n = 0;

@@ -6,20 +6,63 @@
 import sys,os,struct
 sys.path[:0]=[os.path.dirname(os.path.abspath(__file__)),os.path.join(os.path.dirname(os.path.abspath(__file__)),'../../../research/lighting/tools')]
 import d3dbc as D, ps3 as P
-# --- which rooms are lit: the number of the room times a factor of the house (its place in the horizon map, c59.w and c60.w): some houses have few lights, some many,
-# one of seven glows nearly whole. The hours are the game's own. Its second number, 0..1, goes on to the pixel in the free fourth part of o9
-def house(room): return '''mov r8.x, r1.w
-mov r8.y, c59.w
-mov r8.z, c60.w
-mul r8.y, r8.y, c200.x
-mad r8.y, r8.z, c200.y, r8.y
-frc r8.y, r8.y
-sge r8.z, r8.y, c200.z
-mad r8.y, r8.y, c201.x, c201.y
-add r8.w, c201.z, -r8.y
-mad r8.y, r8.z, r8.w, r8.y
-mul %s, %s, r8.y'''%(room,room)
-VDEF='def c200, 12.9898, 7.233, 0.86, 0\ndef c201, 0.9, 0.75, 0.54, 0'
+# --- which rooms are lit. Near houses are walls of tiles of 5 x 5 m, a room each; far ones (a district that is not loaded) are one coarse mesh with a shader of its own,
+# sm_buildinglod, which knows nothing of rooms but has the glass in its texture. So that a window does not change when the district comes, both ask the same question: where
+# is the middle of the room in the world. Rounded to 2.5 m that gives three whole numbers, and all that is made of them before "p" is exact in a float, near and far.
+# Of them come two random numbers: at which share of the evening the room is lit, at which share of the night its people go to bed. c250 (vertex; the far houses hand it on
+# to the pixel) = share that is lit by now, share that has gone to bed, 0, 1 = ours, 0 = the rule of the game. Streets have more and fewer lights, a quarter up or down.
+# C: the middle (used up). Afterwards K.x = random number of the room, K.y = 1 when it is lit. K, L: free registers. n: number of the first of four constants
+def when(C,K,L,n,now): return f'''mad {C}.xyz, {C}, c{n}.x, c{n}.y
+frc {L}.xyz, {C}
+add {C}.xyz, {C}, -{L}
+mul {L}.xyz, {C}, c{n+1}
+frc {L}.xyz, {L}
+dp3 {K}.x, {L}, c{n}.w
+frc {K}.x, {K}.x
+mul {L}.xyz, {C}, c{n+2}
+frc {L}.xyz, {L}
+dp3 {K}.z, {L}, c{n}.w
+frc {K}.z, {K}.z
+mul {K}.w, {K}.x, {K}.z
+mad {C}.w, {K}.w, c{n+1}.w, {K}.x
+frc {C}.w, {C}.w
+mad {K}.x, {K}.w, c{n+2}.w, {K}.z
+frc {K}.x, {K}.x
+dp3 {K}.z, {C}, c{n+3}
+frc {K}.z, {K}.z
+add {K}.z, {K}.z, -c{n}.y
+max {K}.z, {K}.z, -{K}.z
+add {K}.z, {K}.z, c{n}.z
+mul {K}.z, {K}.z, {now[0]}
+sge {K}.y, {K}.z, {K}.x
+sge {K}.w, {C}.w, {now[1]}
+mul {K}.y, {K}.y, {K}.w'''
+def wdef(n): return f'''def c{n}, 0.4, 0.5, 0.75, 1
+def c{n+1}, {1117/2048}, {733/2048}, {1291/2048}, 977.3
+def c{n+2}, {857/2048}, {1499/2048}, {631/2048}, 1265.6
+def c{n+3}, 0.0147, 0, 0.0083, 0'''
+NEAR='\n'+when('r9','r8','r10',200,('c250.x','c250.y'))+'''
+add r8.w, c200.w, -r8.y
+add r8.w, r8.w, -r1.w
+mad r1.w, r8.w, c250.w, r1.w'''
+TILE='''add r8.xy, v0, c200.y
+mul r8.xy, r8, c204
+mul r9.xyz, r8.y, c45
+mad r9.xyz, r8.x, c44, r9
+add r9.xyz, r9, c47'''
+VDEF=wdef(200)+'\ndef c204, 5, -5, 0, 0'
+# The coarse mesh. Its vertex shader makes u, v (o4.xy) of the bits of a vertex, in one of three ways (bits 6 and 7 of the fourth byte of its colour, "way"); r1.x = 1 for ways 2 and 3.
+# From them: how many rooms to the side and how many up, counted from anywhere. to the side = -(2u, u or 2v), up = -(2v, 2v or u). Checked with 2644 triangles against the houses
+CDEF='def c200, 3.984375, 0.0078125, 1, 0'
+COUNT='''mad r8.xy, r1.x, r4, r0.xzzw
+mad r8.z, v1.w, c200.x, c200.y
+sge r8.z, r8.z, c200.z
+add r8.z, c200.z, -r8.z
+mad r9.x, r8.z, r8.x, r8.x
+add r9.y, r8.y, r8.y
+mov r9.z, r8.x
+mov r8.w, r1.x
+lrp r10.xy, r8.w, r9.yzzw, r9'''
 # --- its light. r0.w = how much of the lit room is seen past wall and glass, the share of the game itself. c220 = strength of the picture, light everywhere in the
 # room, more for far houses, all together; c221 = darkest room, brightest - darkest, how much of its colour the picture keeps. c220.w = 0: the release.
 # The white light the game gives the picture goes (r0.xyz), or it would wash the colour out. Two of five rooms are amber, half soft yellow, one of twelve blue;
@@ -29,7 +72,36 @@ def c201, 1, 0.84, 0.54, -0.3
 def c202, 0.42, 0.72, 1, -0.92
 def c203, 11, 37, 8, -3.36
 def c204, 0.3, 0.59, 0.11, 0'''
-def room(R): return '''mul r26.xy, v8.w, c203
+# The mark for the halo (WINDOWS of light-reflect's ps_signs.py). The alpha of the picture is the distance, 1/255 for 6 m; the game mixes far things with a soft copy by it. In a lit
+# window its last four bits become a number of the place on the screen: 4 * column + (row + 2 * column) of a square of 4 x 4. 0.06 of the way to the soft copy at most, not to be seen.
+# r25.w = share of the lit room, c217.z = 1 when there is a halo, 0: the alpha of the game.
+# DARK: c217.w = how much darker the walls are at night, not the lit rooms, and less with the distance (none from 450 m on). r27.w = the share taken away
+MDEF='''dcl_pos vP0.xy
+def c205, 0.25, 15.9375, 0.062745, 0.015686
+def c206, -0.25, 0, -3.3, 1'''
+DARK='''mad_sat r27.w, r26.w, c206.z, c206.w
+add_sat r27.z, -r25.w, c206.w
+mul r27.w, r27.w, r27.z
+mul r27.w, r27.w, c217.w
+'''
+MARK='''mul r27.xy, vP0, c205.x
+frc r27.xy, r27
+add r27.y, r27.y, r27.x
+add r27.y, r27.y, r27.x
+frc r27.y, r27.y
+mov_sat r27.z, r26.w
+mul r27.z, r27.z, c205.y
+frc r27.w, r27.z
+add r27.z, r27.z, -r27.w
+mul r27.z, r27.z, c205.z
+mad r27.z, r27.x, c205.z, r27.z
+mad r27.z, r27.y, c205.w, r27.z
+add r27.w, r25.w, c206.x
+cmp r27.w, r27.w, c217.z, -c217.z
+cmp r26.w, -r27.w, r26.w, r27.z
+'''
+def room(R): return '''mov r25.w, r0.w
+mul r26.xy, v8.w, c203
 frc r26.xy, r26
 mad_sat r26.z, r26.x, c203.z, c203.w
 mov r25.xyz, c200
@@ -60,22 +132,73 @@ mad r26.x, r26.x, r26.y, r26.x
 mul r25.xyz, r25, r26.x'''%(R,R,R)
 AFTER,INSTEAD,FIRST=0,1,2
 WIDE='dcl 1000a v8.xyz'
+# --- the far houses in the pixel. r20.w = the wall (1) or the glass (.2) of the texture, with no step in between: from afar the texture gives their mean. Middle of the room: from the point to the side (up x normal) and up to the half of the tile.
+# From 1.8 km on the rooms go over into their mean, or they would flicker. There is no picture of a room, so its light is that of a middling one; no mark, a halo ends at 340 m
+LDEF=wdef(206)+'''
+def c205, 0.5, 5, 0.000667, -1.2
+def c210, 1.25, 0, 0.35, 1.28
+def c211, -2, 1, 0, 0'''
+def lod(): return '''mov r21.x, v4.w
+mov r21.y, v6.w
+frc r21.zw, r21.xxxy
+add r21.zw, -r21, c205.x
+mul r21.zw, r21, c205.y
+mov r22.xyz, v0
+mad r22.x, v2.z, r21.z, r22.x
+mad r22.z, -v2.x, r21.z, r22.z
+add r22.y, r22.y, r21.w
+'''+when('r22','r23','r24',206,('v1.z','v1.w'))+'''
+add r24.x, c200.x, -v1.w
+mul r24.x, r24.x, v1.z
+mad_sat r24.y, v0.w, c205.z, c205.w
+add r24.x, r24.x, -r23.y
+mad r24.x, r24.x, r24.y, r23.y
+mad_sat r24.y, -r20.w, c210.w, c210.x
+mul r24.x, r24.x, r24.y
+mad_sat r24.y, v2.y, c211.x, c211.y
+mul r24.x, r24.x, r24.y
+mul r26.xy, r23.x, c203
+frc r26.xy, r26
+mad_sat r26.z, r26.x, c203.z, c203.w
+mov r25.xyz, c200
+lrp r27.xyz, r26.z, c201, r25
+add r26.w, r26.x, c202.w
+cmp r25.xyz, r26.w, c202, r27
+add r27.w, r26.y, c202.w
+mul_sat r27.w, r27.w, c203.x
+mad r26.y, r26.y, c221.y, c221.x
+add r26.y, r26.y, r27.w
+mul r25.xyz, r25, r26.y
+mov r26.x, c210.z
+mad r26.x, r26.x, c220.x, c220.y
+mov r26.z, c201.w
+mad_sat r26.z, v0.w, c200.w, r26.z
+mul r26.z, r26.z, c220.z
+mad r26.x, r26.x, r26.z, r26.x
+mul r26.x, r26.x, r24.x
+mul r26.x, r26.x, c220.w
+mad r0.xyz, r25, r26.x, r0'''
 HOUSES=[ # shader, the push that creates it, is it a pixel shader, what to do where. After the fog as well: lamps are seen through haze
-  dict(va=0xadafc0,push=0x501667,ps=0,E=[(None,VDEF,FIRST),('frc r1.w, r0.w',house('r1.x'),AFTER),('mov o9.w, c69.x','mov o9.w, r8.x',INSTEAD)]),
-  dict(va=0xada4c8,push=0x501698,ps=0,E=[(None,VDEF,FIRST),('frc r1.w, r1.w',house('r2.x'),AFTER),('mov o9.w, c65.z','mov o9.w, r8.x',INSTEAD)]),
-  dict(va=0xad87d0,push=0x5016c9,ps=1,E=[(None,PDEF,FIRST),(WIDE,None,INSTEAD),('mad r0, r1.x, r0, r2',room('r2'),AFTER),('mad r1.xyz, r1, r0, r2','mad r1.xyz, r25, c221.w, r1',AFTER),
-    ('lrp r1.xyz, c27.w, r2, r3','mov r26.x, c221.w\nadd r26.x, -r26.x, c48.z\nmad r1.xyz, r25, r26.x, r1',AFTER)]),
-  dict(va=0xa4b0f0,push=0x5180df,ps=1,E=[(None,PDEF,FIRST),(WIDE,None,INSTEAD),('mad r0, r1.x, r0, r3',room('r3'),AFTER),('mad r0.xyz, r2, r0, r1','add r0.xyz, r0, r25',AFTER)])]
+  dict(va=0xadafc0,push=0x501667,ps=0,E=[(None,VDEF,FIRST),('sge r0.w, r1.x, c50.x','mov r9.xyz, c47'+NEAR.replace('r1.w','r0.w'),AFTER),('mov o9.w, c69.x','mov o9.w, r8.x',INSTEAD)]),
+  dict(va=0xada4c8,push=0x501698,ps=0,E=[(None,VDEF,FIRST),('sge r1.w, r2.x, c50.x',TILE+NEAR,AFTER),('mov o9.w, c65.z','mov o9.w, r8.x',INSTEAD)]),
+  dict(va=0xad87d0,push=0x5016c9,ps=1,E=[(None,MDEF+'\n'+PDEF,FIRST),(WIDE,None,INSTEAD),('mad r0, r1.x, r0, r2',room('r2'),AFTER),('mad r1.xyz, r1, r0, r2','mad r1.xyz, r25, c221.w, r1',AFTER),
+    ('lrp r1.xyz, c27.w, r2, r3','mov r26.x, c221.w\nadd r26.x, -r26.x, c48.z\nmad r1.xyz, r25, r26.x, r1',AFTER),
+    ('mad oC0, c41.w, r0, r1','mad r26, c41.w, r0, r1\n'+DARK+'mad r26.xyz, r26, -r27.w, r26\n'+MARK+'mov oC0, r26',INSTEAD)]),
+  dict(va=0xa4b0f0,push=0x5180df,ps=1,E=[(None,MDEF+'\n'+PDEF,FIRST),(WIDE,None,INSTEAD),('mad r0, r1.x, r0, r3',room('r3'),AFTER),('mad r0.xyz, r2, r0, r1','add r0.xyz, r0, r25',AFTER),
+    ('mad oC0.w, c24.x, r0.w, r1.w','mad r26.w, c24.x, r0.w, r1.w\n'+DARK+'add r27.xyz, -r0, c206.w\nmad r0.xyz, r27, r27.w, r0\n'+MARK+'mov oC0.w, r26.w',INSTEAD)]),
+  dict(va=0xb0ac58,push=0x516067,ps=0,E=[(None,CDEF,FIRST),('mov o2.zw, r0','mov o2.zw, c250.xxxy',INSTEAD),('mad o4.xy, r1.x, r4, r0.xzzw',COUNT,AFTER),('mov o5.w, c29.y','mov o5.w, -r10.x',INSTEAD),('mov o7.w, c32.z','mov o7.w, -r10.y',INSTEAD)]),
+  dict(va=0xb0a1a0,push=0x516098,ps=1,E=[(None,PDEF+'\n'+LDEF,FIRST),('dcl 10005 v1.xy',None,INSTEAD),('dcl 40005 v4.xyz',None,INSTEAD),('dcl 1000a v6.xyz',None,INSTEAD),
+    ('texldd r0, r9, s4, r0, r10','mov r20.w, r0.y',AFTER),('lrp r0.xyz, c9.w, r1, r2',lod(),AFTER)])]
 def make():
     out=[]
     for s in HOUSES:
         L,n=P.lines(s['va']); o=D.v2f(s['va']); f=D.v2f(s['push']); text=[t for _,t in L]; E=[]; w=struct.unpack_from('<%dI'%n,D.d,o)
         assert D.d[f:f+5]==b'\x68'+struct.pack('<I',s['va']) and D.d[f+5:f+12]==b'\x50\xff\x91'+(b'\xa8' if s['ps'] else b'\x6c')+b'\x01\x00\x00',hex(s['push'])
-        import re; used={x for t in text for x in re.findall(r'\br\d+\b',t)}; assert not used&({'r25','r26','r27'} if s['ps'] else {'r8'}); assert not {x for t in text for x in re.findall(r'\bc2\d\d\b',t)}
+        import re; used={x for t in text for x in re.findall(r'\br\d+\b',t)}; assert not used&({'r20','r21','r22','r23','r24','r25','r26','r27'} if s['va']==0xb0a1a0 else {'r25','r26','r27'} if s['ps'] else {'r8','r9','r10'}); assert not {x for t in text for x in re.findall(r'\bc2\d\d\b',t)}
         for find,add,how in s['E']:
             if how==FIRST: E.append((0,0,how,P.asm(add))); continue
             assert text.count(find)==1,(hex(s['va']),find,text.count(find)); k=text.index(find); a=L[k][0]; b=L[k+1][0] if k+1<len(L) else n-1; own=w[a:b]
-            if add is None: assert len(own)==3 and own[2]>>16&15==7; new=[own[0],own[1],own[2]|0xF0000] # the declaration, with the fourth part
+            if add is None: assert len(own)==3 and own[2]>>16&15 in (3,7); new=[own[0],own[1],own[2]|0xF0000] # the declaration, with the fourth part
             else: new=P.asm(add)
             E.append((P.fnv(struct.pack('<%dI'%len(own),*own)),len(own),how,new))
         out.append(dict(va=s['va'],push=s['push'],ps=s['ps'],n=n,sum=P.fnv(D.d[o:o+4*n]),E=E))
