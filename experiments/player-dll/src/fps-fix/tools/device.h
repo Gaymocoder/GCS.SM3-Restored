@@ -35,6 +35,8 @@ static create_t g_create;
 static bool g_frames; // some part wants frame()
 static int g_resets;
 static uint32_t g_told, g_asked; // Hz at the last look; when it was asked last
+static const uint32_t ASK_US = 2000; // a system that takes longer to say the rate of the monitor is asked again only when the device is made or reset
+static int g_dear;                   // so often it took longer
 
 static void line(const char *text) { mod::g_now = 0, mod::g_line ? mod::g_line("screen", text, 0) : (void)0; }
 static bool hang(void **slot, void *ours) // a word of a table of methods
@@ -126,14 +128,18 @@ static void check() // now and then, from the thread of the game
     }
     hold(g_dev);
     const uint32_t now = fr::clock_us();
-    if (now - g_asked < 1000000)
+    if (g_dear >= 2 || now - g_asked < 1000000)
         return;
     g_asked = now;
     uint32_t m[4] = {0, 0, 0, 0}; // a laptop on its battery, another monitor: the rate may change without a Reset
-    if (((mode_t)(*(void ***)g_dev)[M_MODE])(g_dev, 0, m) < 0 || !m[2] || m[2] == g_told)
+    const HR hr = ((mode_t)(*(void ***)g_dev)[M_MODE])(g_dev, 0, m);
+    const uint32_t took = fr::clock_us() - now;
+    char t[160];
+    if (took > ASK_US && ++g_dear == 2) // a stumble once a second is worse than a rate that is not known
+        wsprintfA(t, "the system takes %u us to say the rate of the monitor: it is not asked every second any more", took), line(t);
+    if (hr < 0 || !m[2] || m[2] == g_told)
         return;
     interp::monitor(m[2]), g_told = m[2];
-    char t[40];
     wsprintfA(t, "the monitor has %u Hz now", m[2]);
     line(t);
 }

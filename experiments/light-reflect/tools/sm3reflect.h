@@ -124,9 +124,12 @@ struct Clock // what something costs the card: two time stamps, the answer is ta
     void *q[4];
     bool asked, open, none;
     uint32_t us, n, top; // sums and the largest, for the owner to read and to clear
+    uint32_t every, turn; // measured is every so many-th time only, 0 = always. With the d3d9.dll of Windows a question to the card may make its driver finish its own thread first
     void begin(void *dev)
     {
         static const int TYPE[4] = {10, 10, 11, 12};
+        if (every && ++turn % every)
+            return;
         for (int i = 0; !none && i < 4; ++i)
             if (!q[i] && (method<int32_t(__attribute__((stdcall)) *)(void *, int, void **)>(dev, 0x1D8)(dev, TYPE[i], &q[i]) < 0 || !q[i]))
                 none = true;
@@ -360,6 +363,8 @@ static uint8_t g_detail_was;
 static float g_now[28]; // the constants of this picture
 static uint32_t g_drawn;
 static uint32_t g_cpu_us, g_cpu_n; // sum, for the owner to read and to clear
+static uint32_t g_send_us, g_send_at; // the same for sending the side to Direct3D, g_drawn times
+static uint32_t us_now();
 static uint32_t g_list_used, g_list_size, g_list_at; // at: when that was seen
 // Below the horizon the cube is mostly empty: the streets are not among the things we draw. The glass would show the light rim of the sky there, a bright band under
 // the houses. So first of all the lower half gets the colour of a street in the shade; what is drawn afterwards covers it. The upper half stays as it was cleared
@@ -390,6 +395,7 @@ static void __cdecl before_side(void *)
     void *dev = (void *)(uintptr_t)rd(0x10FFA24);
     if (!dev)
         return;
+    g_send_at = us_now();
     g_list_at = GetTickCount(), g_list_used = rd(0x11098C4) - rd(0x11098BC), g_list_size = rd(0x11098C0); // from the start to the free place, and how much there is (0x8DD430). All scenes of the picture are in the list now
     g_clock.begin(dev);
     pictures(false), unbind();
@@ -417,6 +423,7 @@ static void __cdecl after_side(void *)
     pictures(g_out > 0);
     constants(dev, 210, g_now, 7);
     g_clock.end();
+    g_send_us += us_now() - g_send_at;
     ++g_drawn;
 }
 static void side_scene(uint32_t world, int face, const Vec &eye)

@@ -39,6 +39,7 @@ typedef uint32_t (*number_t)(const char *key, uint32_t otherwise);
 typedef void (*line_t)(const char *what, const char *text, uint32_t at);
 static number_t g_number;
 static line_t g_line;
+static bool (*g_behind)(); // true: the processor could not make 45 pictures a second now, whatever the monitor and the video card do. 0 = nobody measures
 
 static const int MAX = 16, PATCHES = 128, PATCH_LEN = 64;
 struct Patch

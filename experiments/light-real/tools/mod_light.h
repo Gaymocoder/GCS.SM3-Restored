@@ -33,6 +33,7 @@ static bool init()
         return false;
     strength((int)(n > 3 ? 3 : n));
     g_mode = cheap > 2 ? BY_COST : (int)cheap;
+    g_measure = g_mode == BY_COST ? WHEN_IN_DOUBT : NEVER;
     g_told = &told;
     g_grey_want = black ? 1.f : 0.f;
     g_grey_most = (float)(black > 100 ? 100 : black) * 0.01f;

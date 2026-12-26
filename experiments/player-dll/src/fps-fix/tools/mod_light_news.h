@@ -37,7 +37,7 @@ static void step(float)
     char t[400];
     int n = wsprintfA(t, "%s, %02d:%02d: shaders taken: suit %d, sky %d, windows %d, glass %d%s, signs %d, stars %d; refused: %d", NAMES[now], (int)h, (int)(h * 60) % 60, light::g_suits, light::g_skies, windows::g_taken, reflect::g_taken, !reflect::g_taken && windows::g_taken && reflect::taken() ? " (inside windows)" : "", signs::g_taken, stars::g_taken,
         __builtin_popcount(light::g_suits_said) + windows::g_refused + reflect::g_refused + signs::g_refused + (stars::g_error != 0));
-    wsprintfA(t + n, "; drawn: houses in the glass %u times, %d us each%s%s, halo %d, headlights %u", reflect::g_drawn, reflect::g_clock.mean(), *reflect::g_why ? ", now waiting: " : "", reflect::g_why, signs::g_halos, lamps::g_drawn);
+    wsprintfA(t + n, "; drawn: houses in the glass %u times, %d us of the card each, %u us of the processor%s%s, halo %d, headlights %u", reflect::g_drawn, reflect::g_clock.mean(), (reflect::g_cpu_n ? reflect::g_cpu_us / reflect::g_cpu_n : 0) + (reflect::g_drawn ? reflect::g_send_us / reflect::g_drawn : 0), *reflect::g_why ? ", now waiting: " : "", reflect::g_why, signs::g_halos, lamps::g_drawn);
     mod::say(t);
     const char *const wrong[] = {light::g_error, windows::g_error, reflect::g_error, signs::g_error, lamps::g_error, stars::g_error};
     for (const char *w : wrong)

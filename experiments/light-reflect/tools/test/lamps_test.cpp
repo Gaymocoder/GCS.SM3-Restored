@@ -145,7 +145,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     check(!g_passes, "not into the cube of the reflections"), w32(view + 0x2FC, scene);
     const int alive = g_alive;
     mod::lost(), mod::lost();
-    check(alive - g_alive == 9 && !g_twice, "lost: all is given back once");
+    check(alive - g_alive == 5 && !g_twice, "lost: all is given back once, and no question to the card was made");
     tag(0, 1), wfl(world + 0x118, 17), turn(23, 1), check(g_passes == 4, "and made again");
     mod::stop();
     check(g32(lamps::NODE_AT) == 0x7873D0 && g32(0xA5283C) == 0x4E74C0 && 0x613881 + g32(0x61387D) == 0x8BF120, "off: the bytes of the game are back");

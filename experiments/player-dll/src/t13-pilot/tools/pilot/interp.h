@@ -124,7 +124,7 @@ struct State
     uint32_t pool_n[2];
     // counters since "tick"
     uint32_t steps, drawn, extra, snaps, flips, cuts, late, native, pool_full, moved_max, bones_max, t0;
-    uint32_t note_us, notes, shown_us, shown, slow_turns, turns, cost_sum, costed; // for the log: noting the places, Present, turns, costs of a step with a picture
+    uint32_t note_us, notes, shown_us, shown, slow_turns, turns, cost_sum, costed, cost_step, cost_draw; // for the log: noting the places, Present, turns, costs of a step with a picture
     uint32_t work_us, draw_us, lost, changed; // changed: words that were no longer ours after the drawing
     uint32_t avg_draw_us;                    // a picture and its flip, without what the monitor makes us wait
     uint32_t present_us, sent_at, beat_us;   // of the last flip: how long Present took; when it was over. Between two beats of the monitor
@@ -988,7 +988,7 @@ static void costs(uint32_t now) // of the picture that has just been sent by the
     if (g.step_now && g.flipped)
     {
         const uint32_t cost = g.step_now + g.draw_now + g.flip_now + (now - g.flipped);
-        g.cost_us = mean(g.cost_us, cost), g.cost_sum += cost, ++g.costed;
+        g.cost_us = mean(g.cost_us, cost), g.cost_sum += cost, g.cost_step += g.step_now, g.cost_draw += g.draw_now, ++g.costed;
     }
     g.step_now = 0;
 }
@@ -1093,6 +1093,9 @@ static bool before(void *app)
         g.ours = g.synced = false;
         g.hidden = 0, g.lately = 0;
         ++g.native;
+        const uint32_t gone = since_watch(); // the game would turn round and round at 0x546120 until 1/30 s is over, with a whole core: we sleep, up to the last 2 ms
+        if (gone < STEP_US - 2000 && fr::near_limit() > fr::THIRTIETH - 1e-6f && !*(volatile uint8_t *)0xDE30A1)
+            wait_until(fr::clock_us() + STEP_US - 2000 - gone);
         return false;
     }
     if (was_slow)

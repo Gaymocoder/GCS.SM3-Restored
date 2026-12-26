@@ -180,6 +180,8 @@ static void suit_constants(void *dev) // registers the game does not know. It is
 // Before every cloud of particles: 0x46C610 multiplies its matrices, "what" is the thing to draw. Only smoke that covers (blending 2 of the game,
 // SRCALPHA INVSRCALPHA) gets darker at night; what is added to the picture, like fire and light, stays
 static uint32_t g_smokes;
+static float g_smoke_sent[4];
+static bool g_smoke_known; // c222 on the device is g_smoke_sent. Forgotten in every picture, so whoever else writes there is written over in the next one
 static void *__cdecl our_particles(void *out, uint32_t what, const void *m)
 {
     LIGHT_HERE;
@@ -189,8 +191,13 @@ static void *__cdecl our_particles(void *out, uint32_t what, const void *m)
     const uint32_t blend = looks ? rd(looks + 0x5B4) : 5;
     const bool cloud = blend == 2, covers = cloud && g_on && g_out > 0 && g_smoke[0] > 0;
     const float c[4] = {covers ? g_smoke[0] * g_out : 0, covers ? g_smoke[1] : 0, covers ? g_smoke[2] : 0, covers ? g_smoke[3] : 0};
-    if (dev)
+    if (dev && !(g_smoke_known && c[0] == g_smoke_sent[0] && c[1] == g_smoke_sent[1] && c[2] == g_smoke_sent[2] && c[3] == g_smoke_sent[3])) // clouds come by the dozen, and most of them want the same
+    {
         constants(dev, 222, c, 1);
+        for (int i = 0; i < 4; ++i)
+            g_smoke_sent[i] = c[i];
+        g_smoke_known = true;
+    }
     g_smokes += covers;
     return r;
 }
@@ -363,6 +370,9 @@ static uint32_t g_cost_us, g_cost_n;       // the running round
 static uint32_t g_period_ms;               // sum of the times between the pictures of the round
 static uint32_t g_last_cost, g_last_period; // the last full round, microseconds
 static int g_dear;                         // rounds running that were too dear
+enum { EVERY_PICTURE, WHEN_IN_DOUBT, NEVER };
+static int g_measure = EVERY_PICTURE;      // the players' DLL: with BY_COST every picture of the first two rounds and of one after a dear round, else every 8th; without BY_COST nobody asks. A question to the card is not free with the d3d9.dll of Windows
+static uint32_t g_rounds, g_measure_turn;
 static void (*g_told)(uint32_t cost_us, uint32_t period_us); // the owner's log
 static void *g_q[4];                       // two time stamps, "disjoint", frequency
 static bool g_asked, g_open, g_no_clock;
@@ -379,7 +389,7 @@ static void round_done()
     if (g_cost_n < 120)
         return;
     g_last_cost = g_cost_us / g_cost_n, g_last_period = g_period_ms * 1000 / g_cost_n;
-    g_cost_us = g_cost_n = g_period_ms = 0;
+    g_cost_us = g_cost_n = g_period_ms = 0, ++g_rounds;
     g_dear = g_last_cost > 1500 && g_last_cost > g_last_period * 8 / 100 ? g_dear + 1 : 0;
     if (g_mode == BY_COST && g_dear >= 2 && !g_cheap)
     {
@@ -391,7 +401,7 @@ static void round_done()
 static void clock_begin(void *dev, uint32_t ms)
 {
     static const int TYPE[4] = {10, 10, 11, 12};
-    if (g_no_clock)
+    if (g_no_clock || g_measure == NEVER || (g_measure == WHEN_IN_DOUBT && (g_cheap || (g_rounds >= 2 && !g_dear && (++g_measure_turn & 7)))))
         return;
     for (int i = 0; i < 4; ++i)
         if (!g_q[i] && (method<int32_t(__attribute__((stdcall)) *)(void *, int, void **)>(dev, 0x1D8)(dev, TYPE[i], &g_q[i]) < 0 || !g_q[i]))
@@ -423,7 +433,7 @@ static void clock_end()
 static bool g_sent_off; // step() has told the device that the suit and the city are as released
 static void lost() // before a Reset and before another device: everything that was made with this one
 {
-    g_sent_off = g_no_ps = false; // a Reset forgets all constants
+    g_sent_off = g_no_ps = g_smoke_known = false; // a Reset forgets all constants
     const uint32_t bound = rd(0x1100AE4); // the pixel shader the game believes to be set
     for (void *&p : g_ps)
     {
@@ -454,6 +464,7 @@ static void __cdecl our_post()
     LIGHT_HERE;
     if (g_own)
         ((void(__cdecl *)())0x799E70)();
+    g_smoke_known = false;
     void *dev = (void *)(uintptr_t)rd(0x10FFA24);
     if (!dev)
         return;

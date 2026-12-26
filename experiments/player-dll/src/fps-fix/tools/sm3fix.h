@@ -83,13 +83,13 @@ static void meter_line()
         g_say("rate", t, 0);
         interp::State &g = interp::g; // what a step costs, in microseconds: which of these is long says who is slow
         const uint32_t steps = m.steps ? m.steps : 1;
-        wsprintfA(t, "mean us: step and picture %u, places noted %u, Present %u; memory asked %u times, %u us a step; by the game itself %u of %u turns, given up %u times, world stood still %u times", g.costed ? g.cost_sum / g.costed : 0,
+        wsprintfA(t, "mean us: step and picture %u (step %u, drawing %u), places noted %u, Present %u; memory asked %u times, %u us a step; by the game itself %u of %u turns, given up %u times, world stood still %u times", g.costed ? g.cost_sum / g.costed : 0, g.costed ? g.cost_step / g.costed : 0, g.costed ? g.cost_draw / g.costed : 0,
             g.notes ? g.note_us / g.notes : 0, g.shown ? g.shown_us / g.shown : 0, fr::g_asked, fr::g_asked_us / steps, g.slow_turns, g.turns, g.slows - m.slows0, g.late - m.stood0);
         if (g.on)
             g_say("costs", t, 0);
     }
     interp::State &g = interp::g;
-    g.costed = g.cost_sum = g.notes = g.note_us = g.shown = g.shown_us = g.slow_turns = g.turns = fr::g_asked = fr::g_asked_us = 0;
+    g.costed = g.cost_sum = g.cost_step = g.cost_draw = g.notes = g.note_us = g.shown = g.shown_us = g.slow_turns = g.turns = fr::g_asked = fr::g_asked_us = 0;
     const uint32_t last = m.last;
     memset(&m, 0, sizeof(m));
     m.any = true, m.last = m.line = last;
@@ -274,6 +274,11 @@ static bool install(const Config &c, say_t say) // from the thread of the game b
         say("web_slam", slam ? "on" : e, 0);
     }
     return pictures || slam || kf::g_on;
+}
+static bool behind() // a step with a picture, and half a picture more: that would be 45 a second
+{
+    const interp::State &g = interp::g;
+    return g.on && g.costed && g.cost_us + g.avg_draw_us / 2 > interp::STEP_US;
 }
 static void steps_for_parts(say_t say) // some part wants step(): the hook goes in even when nothing here needs it
 {

@@ -10,6 +10,7 @@ static bool init()
     g_whose = mod::g_now;
     const int32_t v = (int32_t)mod::number("headlights", 100);
     g_strength = v < 0 ? 0 : v > 200 ? 200 : v;
+    g_clock.none = true; // only the pilot reads it
     if (!g_strength)
         return mod::say("off in sm3fix.ini"), false;
     for (const Want &w : WANTS)

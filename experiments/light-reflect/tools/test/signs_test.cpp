@@ -80,7 +80,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     turn(23, 20);
     const int alive = g_alive;
     mod::lost(), mod::lost();
-    check(alive - g_alive == 4 + 4 && !g_twice, "lost: four shaders and four questions are given back once");
+    check(alive - g_alive == 4 && !g_twice, "lost: four shaders are given back once, and no question to the card was made");
     turn(23, 1);
     check(g_rn == 9, "and made again");
     // the halo of the lit windows: before the glow of the game, by the alpha

@@ -33,7 +33,8 @@ static Obj g_obj[400];
 static uint32_t g_obj_vt[8];
 static int g_objs, g_alive, g_twice, g_no_query, g_us_cost = 300;
 static uint32_t W o_release(void *o) { Obj *q = (Obj *)o; if (q->dead++) ++g_twice; else --g_alive; return 0; }
-static int32_t W o_issue(void *, uint32_t) { return 0; }
+static int g_issued, g_smoke_sends;
+static int32_t W o_issue(void *, uint32_t) { ++g_issued; return 0; }
 static int32_t W o_data(void *o, void *to, uint32_t n, uint32_t) // the clock of the card: a megahertz
 {
     static uint32_t end;
@@ -53,7 +54,7 @@ static uint32_t thing(int kind)
 static int32_t W d_query(void *, int kind, uint32_t *o) { if (g_no_query) return -1; *o = thing(kind); return 0; }
 static int32_t W d_make(void *, const uint32_t *c, uint32_t *o) { g_code = c; if (g_refuse || c == g_refused) return -1; *o = thing(0); return *c == 0xFFFF0300 ? 0 : -1; }
 static int32_t W d_make_vertex(void *, const uint32_t *c, uint32_t *o) { g_code = c; if (g_refuse || c == g_refused) return -1; *o = thing(0); return *c == 0xFFFE0300 ? 0 : -1; }
-static int32_t W d_const(void *, uint32_t at, const float *v, uint32_t n) { for (uint32_t i = 0; i < n * 4; ++i) g_c[at + i / 4][i % 4] = v[i]; return 0; }
+static int32_t W d_const(void *, uint32_t at, const float *v, uint32_t n) { g_smoke_sends += at == 222; for (uint32_t i = 0; i < n * 4; ++i) g_c[at + i / 4][i % 4] = v[i]; return 0; }
 static int32_t W d_stream(void *, uint32_t, uint32_t, uint32_t, uint32_t) { return 0; }
 static int32_t W d_draw(void *, uint32_t, uint32_t, uint32_t)
 {
@@ -216,9 +217,14 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     }
     { // smoke at night: only what covers, only in the city
         static uint32_t looks[0x5C0 / 4], thing[0xC8 / 4]; static float m[2][16], r[32]; thing[0xC4 / 4] = (uint32_t)(uintptr_t)looks;
-        const auto cloud = [&](uint32_t blend) { looks[0x5B4 / 4] = blend; for (int k = 0; k < 4; ++k) g_c[222][k] = 9; light::our_particles(r, (uint32_t)(uintptr_t)thing, m[0]); return g_c[222][0]; };
+        const auto cloud = [&](uint32_t blend) { looks[0x5B4 / 4] = blend; for (int k = 0; k < 4; ++k) g_c[222][k] = 9; light::g_smoke_known = false; light::our_particles(r, (uint32_t)(uintptr_t)thing, m[0]); return g_c[222][0]; };
         check(cloud(2) == 0, "noon: smoke stays"); hour(23), eval(g_city, g_out, o, e);
         check(cloud(2) > 0.7f && cloud(2) < 0.8f && g_c[222][1] == 2.5f && g_c[222][2] == 1 && cloud(3) == 0 && cloud(0) == 0 && g_c[222][1] == 0, "23:00: smoke gets darker, light does not");
+        { // the device is told once a picture, and whenever it changes
+            const auto next = [&](uint32_t blend) { looks[0x5B4 / 4] = blend, light::our_particles(r, (uint32_t)(uintptr_t)thing, m[0]); return g_c[222][0]; };
+            light::g_smoke_known = false, g_smoke_sends = 0; const float dark = next(2); for (int k = 0; k < 30; ++k) next(2);
+            check(dark > 0.7f && g_smoke_sends == 1, "31 clouds alike: one constant"); check(next(3) == 0 && next(3) == 0 && next(2) == dark && g_smoke_sends == 3, "a light among them: two more, and each has its own");
+        }
         { // the line of the menu, by the name of the effect
             static uint32_t effect[0x80 / 4]; const uint32_t at = (uint32_t)(uintptr_t)effect; const uint8_t ret[3] = {0xC2, 0x0C, 0}; uint8_t was[3]; // ret 12 instead of its drawing
             for (int k = 0; k < 3; ++k) was[k] = ((const uint8_t *)0x9833A0)[k];
@@ -288,6 +294,8 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     *(uint8_t *)(flags + 0x8840) = 1; post(12, o, e, g_out); check(g_rn == 0, "spider sense: we keep out"); *(uint8_t *)(flags + 0x8840) = 0;
     light::strength(0); post(12, o, e, g_out); check(g_rn == 6 && o[0x32] == 0.3f, "light=0: grey works alone"); light::strength(2);
     w32(pi, 0xA6C9F4); post(40, o, e, g_out); check(light::g_grey == 0 && g_rn == 11, "red again: colour is back");
+    check(light::g_measure == (light::g_mode == light::BY_COST ? light::WHEN_IN_DOUBT : light::NEVER), "the players' DLL asks the card only when somebody wants to know");
+    light::g_measure = light::EVERY_PICTURE, post(1, o, e, g_out);
     // before a Reset; before another device it is the same call
     check(g_alive == light::N_PS + 4 + g_games, "five shaders and four questions are alive");
     w32(0x1100AE4, (uint32_t)(uintptr_t)light::g_ps[light::GLOW3]); mod::lost(); mod::lost();
@@ -300,6 +308,12 @@ extern "C" __attribute__((used)) void real_main(long *sp)
       g_us_cost = 3000; for (int i = 0; i < 130; ++i) g_now -= 100 - each, post(1, o, e, g_out); check(!light::g_cheap, "one dear round is not enough");
       for (int i = 0; i < 400; ++i) g_now -= 100 - each, post(1, o, e, g_out); check(light::g_cheap && g_rn == 4 && has(g_said, "light: glow") && has(g_said, "3000 us") && has(g_said, "light_cheap=0"), "3 ms of 16: the passes are off, the log says it");
       check(o[0x32] < 0.09f && g_c[200][2] > 0, "sun and suit stay"); }
+    { const int each = 16, n0 = light::N_PS; (void)n0; const auto go = [&](int n) { g_issued = 0; for (int i = 0; i < n; ++i) g_now -= 100 - each, post(1, o, e, g_out); return g_issued; };
+      light::g_cheap = false, light::g_dear = 0, light::g_show = 1, light::g_cost_us = light::g_cost_n = light::g_period_ms = light::g_rounds = 0, light::g_mode = light::BY_COST, light::g_measure = light::WHEN_IN_DOUBT, g_us_cost = 900;
+      const int first = go(240), later = go(960); check(first == 240 * 5 && later <= 120 * 5 + 5 && later > 0 && light::g_rounds >= 3 && !light::g_cheap, "two rounds of every picture, then every eighth");
+      g_us_cost = 3000; go(120 * 8 * 2); check(!light::g_cheap || light::g_rounds >= 5, "dear from now on"); go(400); check(light::g_cheap && g_rn == 4, "and found out all the same");
+      check(go(200) == 0, "switched off: nobody asks any more");
+      light::g_measure = light::NEVER, light::g_cheap = false, light::g_show = 1; check(go(50) == 0 && g_rn == 11, "without BY_COST never"); light::g_measure = light::EVERY_PICTURE; }
     light::g_cheap = false, light::g_dear = 0, light::g_show = 1, light::g_mode = light::ALWAYS_CHEAP; post(40, o, e, g_out); check(g_rn == 4, "light_cheap=1"); light::g_mode = light::ALWAYS_FULL; post(40, o, e, g_out); check(g_rn == 11, "light_cheap=0");
     mod::lost(), g_no_query = 1, light::g_no_clock = false; post(3, o, e, g_out); check(g_rn == 11 && light::g_no_clock && g_alive == light::N_PS + g_games, "a card without a clock: no measuring, the passes run");
     mod::lost();

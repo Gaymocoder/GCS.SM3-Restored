@@ -3,13 +3,16 @@
 #include "../../../t13-pilot/tools/pilot/test/interp_test.cpp"
 #undef real_main
 #include "../modules.h"
-static uint32_t g_n_live = 2, g_n_sun = 100;
+static uint32_t g_n_live = 2, g_n_sun = 100, g_n_quality = 1;
 static bool same_text(const char *a, const char *b) { for (; *a && *a == *b; ++a, ++b) {} return *a == *b; }
-static uint32_t ini(const char *k, uint32_t o) { return same_text(k, "reflect_houses") ? g_n_live : same_text(k, "reflect_sun") ? g_n_sun : same_text(k, "reflect_sky") ? 0 : o; }
+static uint32_t ini(const char *k, uint32_t o) { return same_text(k, "reflect_houses") ? g_n_live : same_text(k, "reflect_sun") ? g_n_sun : same_text(k, "reflect_sky") ? 0 : same_text(k, "light_quality") ? g_n_quality : o; }
 static void say_l(const char *what, const char *t, uint32_t at) { char b[300]; wsprintfA(b, "%s: %s (0x%X)\n", what, t, at); say("%s", b); }
 static uint8_t g_text[0x642000];
 static bool untouched() { for (uint32_t i = 0; i < sizeof(g_text); ++i) if (g_text[i] != ((const uint8_t *)0x401000)[i]) return say("differs at %x\n", 0x401000 + i), false; return true; }
 static uint32_t target_of(uint32_t site) { return site + 5 + g32(site + 1); }
+static bool g_late;
+static bool toy_behind() { return g_late; }
+static void steps(int n) { while (n--) mod::step(1.0f / 30); }
 extern "C" __attribute__((used)) void real_main(long *sp)
 {
     char **av = (char **)(sp + 1);
@@ -41,6 +44,22 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     check(reflect::g_reset && !reflect::g_made && reflect::g_live == 2, "after a Reset: no sides any more, the rest of the part goes on");
     mod::stop();
     check(!mod::g_patches && untouched(), "switched off: the bytes of the game are back");
+    // light_quality
+    g_late = true;
+    mod::start(L, 1, true), reflect::g_why = "", steps(1000);
+    check(reflect::g_live == 2 && reflect::g_every == 2, "nobody measures the processor: nothing changes");
+    mod::g_behind = &toy_behind, g_late = false, steps(1000), g_late = true, reflect::g_why = "room", steps(1000), reflect::g_why = "", steps(119);
+    check(reflect::g_live == 2 && reflect::g_every == 2, "a processor with time, a room, under four seconds: nothing changes");
+    for (int i = 0; i < 1000; ++i)
+        g_late = i & 1, steps(1);
+    check(reflect::g_live == 2 && reflect::g_every == 2, "at the edge, to and fro: nothing changes"), g_late = false, steps(300), g_late = true, steps(120);
+    check(reflect::g_live == 2 && reflect::g_every == 4, "four seconds behind: half as often"), steps(119), check(reflect::g_live == 2 && reflect::g_every == 4, "then four more seconds"), steps(1);
+    check(reflect::g_live == 0 && reflect::g_sky == 0, "and the live city goes"), steps(1000), mod::stop();
+    g_n_quality = 2, mod::start(L, 1, true), reflect::g_why = "", steps(1000);
+    check(reflect::g_live == 2 && reflect::g_every == 2, "light_quality=2: never"), mod::stop();
+    g_n_quality = 0, mod::start(L, 1, true);
+    check(mod::g_n == 1 && reflect::g_live == 0 && reflect::g_sun == 100, "light_quality=0: sun and sky only"), mod::stop();
+    check(!mod::g_patches && untouched(), "and the bytes of the game are back again");
     say("%d checks, %d failed\n", g_checks, g_failed);
     sys(1, g_failed ? 1 : 0);
 }

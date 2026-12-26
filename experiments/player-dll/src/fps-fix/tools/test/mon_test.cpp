@@ -4,6 +4,7 @@
 #define MON_TEST
 #include "fix_test.cpp"
 #undef real_main
+#include "../device.h"
 
 static double g_jit; // us: Present comes back up to so much after the beat
 static void __cdecl late_present()
@@ -202,6 +203,31 @@ static void alttab_tests()
                 check(q.speed > 0.99 && q.speed < 1.01 && (hz > 0 ? q.fps > hz * 0.98 : q.fps > 90), "and all the pictures are back when there is time again");
             }
 }
+// The system is asked for the rate of the monitor once a second. What if its answer takes long?
+static double g_answer_us;
+static int g_questions;
+static long __attribute__((stdcall)) toy_mode(void *, uint32_t, uint32_t *m) { ++g_questions, g_us += g_answer_us; return m[0] = 1920, m[1] = 1080, m[2] = 120, m[3] = 22, 0; }
+static void ask_tests()
+{
+    static void *vt[120], *dev[1] = {vt};
+    static const int US[] = {50, 100000};
+    const uint32_t was = g32(0x10FFA24);
+    vt[3] = (void *)&toy_level, vt[device::M_MODE] = (void *)&toy_mode, w32(0x10FFA24, (uint32_t)(uintptr_t)dev);
+    device::g_dev = dev, device::g_table[0] = device::Table{vt, (device::reset_t)1, 0}, device::g_tables = 1; // known already, nothing to hang on it
+    g_fps = 0, g_jit = 300, jump_to(0x8C9980, (uintptr_t)&busy_present);
+    for (int us : US)
+    {
+        interp::g_hz = 120, again(120, 9500, 4400), g_on_flip = &screen_flip, g_answer_us = us, g_questions = 0, device::g_dear = 0;
+        fix::g_each = &device::check, run_us(10e6);
+        const int first = g_questions;
+        const Pace p = pace(20);
+        say("an answer after %d us: asked %d times in 10 s, %d in 20 more; %d fps, speed %d%%\n", us, first, g_questions - first, (int)(p.fps + .5), (int)(p.speed * 100 + .5));
+        check(us < 2000 ? first >= 9 && g_questions - first >= 18 : first <= 3 && g_questions == first, "asked every second only when it costs nothing");
+        check(p.fps > 119 && p.speed > 0.99 && p.speed < 1.01, "no stumbles");
+        fix::g_each = 0;
+    }
+    w32(0x10FFA24, was);
+}
 extern "C" __attribute__((used)) void real_main(long *sp)
 {
     char **av = (char **)(sp + 1);
@@ -225,6 +251,11 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     if (sp[0] > 3 && av[3][0] == 'a')
     {
         alttab_tests();
+        say("%d checks, %d failed\n", g_checks, g_failed), sys(1, g_failed ? 1 : 0);
+    }
+    if (sp[0] > 3 && av[3][0] == 'q')
+    {
+        ask_tests();
         say("%d checks, %d failed\n", g_checks, g_failed), sys(1, g_failed ? 1 : 0);
     }
     if (sp[0] > 3 && av[3][0] == 'p')

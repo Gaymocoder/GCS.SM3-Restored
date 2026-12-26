@@ -109,7 +109,7 @@ static void start()
         return;
     done = true;
     const bool known = known_exe();
-    mod::g_number = &number, mod::g_line = &say;
+    mod::g_number = &number, mod::g_line = &say, mod::g_behind = &fix::behind;
     if (known)
     {
         fix::install(fix::config(&number, &say), &say);

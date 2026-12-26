@@ -19,6 +19,7 @@ static bool init()
     g_keep = mod::number("signs_keep", 1) != 0, g_tight = mod::number("signs_tight", 1) != 0;
     const uint32_t dark = mod::number("night_dark", 100);
     g_dark = dark > 100 ? 0 : (int)dark;
+    g_clock.none = g_window_clock.none = true; // only the pilot reads them
     if (!g_bright && !g_halo && !g_windows && !g_dark)
         return mod::say("off in sm3fix.ini"), false;
     for (const Want &w : WANTS)

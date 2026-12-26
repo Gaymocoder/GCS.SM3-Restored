@@ -5,9 +5,28 @@
 #include "sm3reflect.h"
 namespace reflect
 {
+// light_quality: 2 = as the keys say, 0 = no live city, 1 = by itself: when the processor stays under 45 pictures a second for 4 seconds while the city is being drawn into
+// the glass, a side comes in every 4th picture only, and after 4 more seconds none at all, until the next start. A side is 100 to 300 more things to draw, and with the d3d9.dll
+// of Windows the thread of the game pays for each of them.
+static const int PATIENCE = 120; // steps, 30 a second
+static int g_quality = 2, g_behind_for;
+static void watch(float)
+{
+    if (g_quality != 1 || g_live <= 0 || *g_why || !mod::g_behind)
+        return;
+    g_behind_for += mod::g_behind() ? 1 : g_behind_for > 0 ? -1 : 0;
+    if (g_behind_for < PATIENCE)
+        return;
+    g_behind_for = 0;
+    if (g_every < 4)
+        return g_every = 4, mod::say("the processor is behind: the city in the glass is drawn half as often. light_quality=2 keeps it");
+    g_live = 0, mod::say("the processor is still behind: no live city in the glass until the next start. light_quality=2 keeps it");
+}
 static bool init()
 {
     g_whose = mod::g_now;
+    const uint32_t quality = mod::number("light_quality", 1);
+    g_quality = quality > 2 ? 1 : (int)quality, g_every = 2, g_behind_for = 0;
     const uint32_t live = mod::number("reflect_houses", 2), sun = mod::number("reflect_sun", 100), sky = mod::number("reflect_sky", 100);
     if ((int32_t)live <= 0 && (int32_t)sun <= 0 && (int32_t)sky <= 0)
         return mod::say("off in sm3fix.ini"), false;
@@ -29,8 +48,9 @@ static bool init()
         if (!mod::patch(make_site(i), MAKE_WAS, b, 6))
             return false;
     }
+    g_clock.every = 16; // the summary in the log wants a number now and then
     g_sky = (int32_t)sky < 0 ? 0 : sky > 100 ? 100 : (int)sky;
-    g_live = (int32_t)live < 0 ? 0 : live > 3 ? 3 : (int)live, g_sun = (int32_t)sun < 0 ? 0 : sun > 300 ? 300 : (int)sun;
+    g_live = (int32_t)live < 0 || !g_quality ? 0 : live > 3 ? 3 : (int)live, g_sun = (int32_t)sun < 0 ? 0 : sun > 300 ? 300 : (int)sun;
     return true;
 }
 // After Alt+Tab on Windows every picture with a side of the cube in it came without all that is not transparent: houses, people, the hero (video of a player, beta 1:
@@ -42,6 +62,6 @@ static void gone()
         mod::say("the device was reset: no live city in the glass until the next start");
     g_reset = true;
 }
-static const mod::Module MODULE = {"reflect", false, &init, 0, 0, &gone, &lost};
+static const mod::Module MODULE = {"reflect", false, &init, &watch, 0, &gone, &lost};
 } // namespace reflect
 #endif
