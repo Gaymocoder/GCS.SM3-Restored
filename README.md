@@ -9,7 +9,8 @@ Not connected with Activision, Treyarch or Marvel. You need your own copy of the
 
 ## For players
 
-The archive is on the Releases page. It needs the **Russian** PC version of 2007; on any other version it writes nothing and says so.
+Everything is on the [Releases](https://github.com/Gaymocoder/GCS.SM3-Restored/releases) page: `SM3-Resurrection-28.exe` is the setup for Windows, `SM3-Restored-28.zip` is for Linux.
+It needs the **Russian** PC version of 2007; if the files of the game are not the original ones, it writes nothing and says so.
 How to install, remove and what is inside: [Russian](experiments/t11-installer/player/README.ru.md),
 [English](experiments/t11-installer/player/README.en.md).
 
