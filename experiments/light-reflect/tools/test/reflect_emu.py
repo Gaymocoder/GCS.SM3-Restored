@@ -150,5 +150,5 @@ C=alloc(128); print('   hour  sky horizon / above              sun glass wall')
 for hh in (3,6,8,12,17.5,18.5,19.2,21): T('t_set',2,100,2); T('t_glass',F(hh),F(1.),C); c=e.f(C,28); print('  %5.1f  %.2f %.2f %.2f / %.2f %.2f %.2f   %.2f %.2f'%((hh,)+c[4:7]+c[16:19]+(c[24],c[26])))
 # ---- the shaders, for reflect_check.py
 out=b''
-for i in range(2): a=T('t_splice',i); check(a!=0,'shader %d fits'%i); out+=bytes(u.mem_read(a,8192))
+for i in range(2): a=T('t_splice',i); check(a!=0,'shader %d fits'%i); out+=bytes(u.mem_read(a,8800))
 open(W+'/glass.bin','wb').write(out); print('%d checks, %d failed'%(n_checks,failed)); sys.exit(1 if failed else 0)

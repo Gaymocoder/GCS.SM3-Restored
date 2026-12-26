@@ -52,10 +52,10 @@ static void amounts(float h, float out, float *c, float *halo) // light of the s
 {
     const Hours t = hours(h);
     const float k = (float)g_bright * 0.01f * out;
-    c[0] = 1 + (0.8f * t.day + 2.2f * t.dusk + 3.6f * t.night) * k;
-    c[1] = 1 + (0.0f * t.day + 0.8f * t.dusk + 1.5f * t.night) * k;
+    c[0] = 1 + (0.7f * t.day + 1.3f * t.dusk + 1.4f * t.night) * k;
+    c[1] = 1 + (0.0f * t.day + 0.7f * t.dusk + 1.2f * t.night) * k;
     c[2] = c[3] = 0;
-    *halo = (float)g_halo * 0.01f * out * (0.9f * t.dusk + 1.7f * t.night);
+    *halo = (float)g_halo * 0.01f * out * (0.7f * t.dusk + 0.8f * t.night);
 }
 static float g_halo_now;
 static void (*g_each)(void *dev, float hour); // more work for every picture: the stars
@@ -117,7 +117,7 @@ static void halo(void *dev)
     if (!scene || !quarter || !quarter2 || !small || !flags || *(volatile uint16_t *)(uintptr_t)(flags + 0x8840) || !shaders(dev)) // spider sense has the targets
         return;
     const float px = reflect::rf(0xE92B28), py = reflect::rf(0xE92BA4), w = 0.5f / 160, h = 0.5f / 120; // one point of the screen; half a pixel of the small one
-    const float cut = 0.72f, scale = 1 / (1 - cut);
+    const float cut = 0.55f, scale = 1 / (1 - cut);
     const float first[12] = {px, py, px, -py, 0, 1, 0, 0, px * 2, py * 2, 0, 0}, second[12] = {w, h, w, -h, scale, -cut * scale, 0, 0, w, h, 0, 0};
     g_clock.begin(dev);
     ((void(__cdecl *)())0x471070)(); // no blending

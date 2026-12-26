@@ -47,17 +47,17 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     w32(0xE92BA0, vb), w32(vb, vbo), w32(vbo, 0x99);
     const auto turn = [&](float h, int n) { for (int i = 0; i < n; ++i) { g_now += 100, w32(clock + 0xDC, (uint32_t)(h * 3600)); ((void(__cdecl *)())target_of(0x80BD26))(); g_rn = 0; ((void(__cdecl *)(uint32_t))g32(signs::GLOW_AT))(0); } };
     turn(12, 20);
-    check(g_rn == 0 && g_c[217][0] > 1.7f && g_c[217][0] < 1.9f && g_c[217][1] == 1, "noon: signs a little brighter, no halo");
+    check(g_rn == 0 && g_c[217][0] > 1.6f && g_c[217][0] < 1.8f && g_c[217][1] == 1, "noon: signs a little brighter, no halo");
     turn(23, 20);
     say("night: signs x%d%% things x%d%% halo %d%%, rectangles %d\n", (int)(g_c[217][0] * 100), (int)(g_c[217][1] * 100), (int)(signs::g_halo_now * 100), g_rn);
-    check(g_rn == 9 && g_c[217][0] > 4.5f && g_c[217][1] > 2.4f, "night: nine rectangles");
+    check(g_rn == 9 && g_c[217][0] > 2.3f && g_c[217][0] < 2.5f && g_c[217][1] > 2.1f, "night: nine rectangles");
     for (int i = 0; i < g_rn; ++i)
         check(g_r[i].target != g_r[i].tex0 + 0x1000 && g_r[i].ps && (i == 8) == (g_r[i].blend != 0), "nothing is drawn into itself, only the last is blended");
     check(g_r[0].tex0 == 0x100 && g_r[8].target == 0x1100 && g_r[8].tex0 == 0x400 && g_r[8].src == 2 && g_r[8].dst == 4 && !g_rs[27], "from the picture and back onto it, added, white stays white");
     turn(18.7f, 20);
-    check(g_rn == 9 && signs::g_halo_now > 0.7f && signs::g_halo_now < 1.2f && g_c[217][0] > 3, "sunset: half of it");
+    check(g_rn == 9 && signs::g_halo_now > 0.6f && signs::g_halo_now < 1.1f && g_c[217][0] > 2.2f, "sunset: half of it");
     *(uint8_t *)0xDE30E8 = 0, turn(23, 2);
-    check(g_rn == 0 && g_c[217][0] > 4.5f, "no automatic exposure: no halo, the signs stay"), *(uint8_t *)0xDE30E8 = 1;
+    check(g_rn == 0 && g_c[217][0] > 2.3f, "no automatic exposure: no halo, the signs stay"), *(uint8_t *)0xDE30E8 = 1;
     *(uint8_t *)(flags + 0x8840) = 1, turn(23, 2);
     check(g_rn == 0, "spider sense: no halo"), *(uint8_t *)(flags + 0x8840) = 0;
     w32(g_cells + 0x94, 0x88), turn(23, 20);

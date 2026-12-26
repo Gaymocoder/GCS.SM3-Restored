@@ -16,7 +16,7 @@ struct Insert { int at; const uint32_t *words; int n; };
 struct Splice { uint32_t push, code; int n; uint32_t sum; Insert add[6]; };
 #include "reflect_ps.inc"
 #include "reflect_proofs.inc"
-static const int N_GLASS = sizeof(GLASS) / sizeof(GLASS[0]), WORDS = 2048;
+static const int N_GLASS = sizeof(GLASS) / sizeof(GLASS[0]), WORDS = 2200;
 static uint32_t g_code[N_GLASS][WORDS];
 static int g_live;             // 0 off, 1..3: side of the cube 128, 256, 512
 static int g_sun;              // percent
@@ -66,7 +66,10 @@ static int32_t __attribute__((stdcall)) make_glass(void *dev, const uint32_t *co
         if (GLASS[i].code == (uint32_t)(uintptr_t)code && g_code[i][0])
         {
             *out = 0;
-            if (make(dev, g_code[i], out) >= 0 && *out)
+            static uint32_t alone[WORDS]; // we are called only when light-real's windows do not make this shader: then nobody gives the pixel the number of its room
+            for (int k = 0; k < WORDS; ++k)
+                alone[k] = g_code[i][k] == 0x90FF0008 ? 0xA0FF00D5 : g_code[i][k]; // v8.w -> c213.w
+            if (make(dev, alone, out) >= 0 && *out)
                 return ++g_taken, g_made_ps = GLASS[i].code == 0xAD87D0 ? (uint32_t)(uintptr_t)*out : g_made_ps, 0;
             ++g_refused, g_error = "a shader of the houses was refused, the game's own is used";
             *out = 0;
@@ -75,6 +78,11 @@ static int32_t __attribute__((stdcall)) make_glass(void *dev, const uint32_t *co
 }
 static const uint8_t MAKE_WAS[6] = {0xFF, 0x91, 0xA8, 0x01, 0x00, 0x00};
 static uint32_t make_site(int i) { return GLASS[i].push + 6; }
+static bool taken() // our words are in the shader: we made it, or the windows of light-real did, who begin with g_code (SHARED.md) and call make_glass when theirs is refused
+{
+    const uint32_t at = make_site(0);
+    return g_taken || (g_code[0][0] && *(volatile uint8_t *)(uintptr_t)at == 0xE8 && at + 5 + rd(at + 1) != (uint32_t)(uintptr_t)&make_glass);
+}
 static void make_ours(int i, uint8_t *b) { fr::jump(b, 0xE8, make_site(i), (uintptr_t)&make_glass, 6); }
 
 // ---- what belongs to the device
@@ -218,12 +226,20 @@ static void glass(float h, float out, float *c) // seven constants, c210..c216
     static const float TOP[3] = {0.050f, 0.048f, 0.056f}, SIDE[3] = {0.130f, 0.108f, 0.095f}; // the sky of the night, as light
     const float day = day_at(h), low = low_sun(h), sun = (float)g_sun * 0.01f * (day * (0.35f + 0.65f * low));
     const float *top = (const float *)0xDE87E0, *side = (const float *)0xDE8280; // what the release lets the glass reflect by day; light-real has changed them already
-    const float v[28] = {live, (float)g_city * 0.01f, 1.25f, 1 - live, 0, 0, 0, 0, 0.6f, 1 / 60.f, 0.8f, 0, 1, 0.004f, 1.6f, 0, 0, 0, 0, 0, 10 * out, 1 - 9.5f * out, 0, 0,
+    const float v[28] = {live, (float)g_city * 0.01f, 1.25f, 1 - live, 0, 0, 0, 0.25f, 0.6f, 1 / 60.f, 0.8f, 0.4f, 1, 0.004f, 1.6f, 0.37f, 0, 0, 0, 0.5f, 10 * out, 1 - 9.5f * out, 11.3f, 1.2f,
         1.6f * sun, 160, 0.38f * sun, 9};
     for (int i = 0; i < 28; ++i)
         c[i] = v[i];
     for (int i = 0; i < 3; ++i)
         c[4 + i] = SIDE[i] + (side[i] * 1.4f - SIDE[i]) * day, c[16 + i] = TOP[i] + (top[i] * 1.1f - TOP[i]) * day;
+    static const float MOST[2] = {1.5f, 1.1f}; // at noon the game's numbers are several times those of the evening and every pane became white: the colour stays, the brightest channel does not pass this
+    for (int k = 0; k < 2; ++k)
+    {
+        float *q = c + (k ? 16 : 4), m = q[0] > q[1] ? q[0] : q[1];
+        m = m > q[2] ? m : q[2];
+        for (int i = 0; m > MOST[k] && i < 3; ++i)
+            q[i] *= MOST[k] / m;
+    }
 }
 static void constants(void *dev, uint32_t at, const float *v, uint32_t n) { method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, const float *, uint32_t)>(dev, 0x1B4)(dev, at, v, n); }
 
@@ -419,7 +435,7 @@ static void picture()
     const Vec eye = world ? Vec{rf(world + 0x110), rf(world + 0x114), rf(world + 0x118)} : Vec{0, 0, 0};
     int face = -1;
     const uint32_t opt = rd(0xE8A9DC), flags = opt ? rd(opt + 0x60) : 0;
-    if (g_live <= 0 || !g_taken)
+    if (g_live <= 0 || !taken())
         g_why = g_live <= 0 ? "off" : "no shader";
     else if (!world || h < 0 || !g_day || !g_night)
         g_why = "no city yet";

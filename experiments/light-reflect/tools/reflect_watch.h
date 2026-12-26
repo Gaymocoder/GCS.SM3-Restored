@@ -9,6 +9,24 @@ struct Count { uint32_t houses, walls, ours, shaped; }; // boxes, their sides, s
 static Count g_count, g_count_last;
 static bool g_seen_view, g_have_view;
 static float g_sun_dir[3], g_view[16], g_eye_at[3];
+static bool ours_inside(uint32_t ps) // whoever made this shader, does it read c216? Asked once for each
+{
+    static uint32_t known[16], w[2560];
+    static bool yes[16];
+    static int n;
+    for (int i = 0; i < n; ++i)
+        if (known[i] == ps)
+            return yes[i];
+    uint32_t bytes = sizeof(w);
+    bool is = false;
+    if (ps && method<int32_t(__attribute__((stdcall)) *)(void *, void *, uint32_t *)>((void *)(uintptr_t)ps, 0x10)((void *)(uintptr_t)ps, w, &bytes) >= 0)
+        for (uint32_t i = 0; i < bytes / 4; ++i)
+            is = is || (w[i] & 0xF0001FFF) == 0xA00000D8;
+    if (n == 16)
+        n = 0;
+    known[n] = ps, yes[n++] = is;
+    return is;
+}
 static void see() // at the first house of the city: the numbers of this picture are in place
 {
     if (g_seen_view)
@@ -40,13 +58,13 @@ static uint32_t __cdecl our_wall() // instead of "mov eax, [0x10FF014]"
 {
     const uint32_t ps = rd(0x10FF014);
     if (!in_a_side())
-        ++g_count.walls, g_count.ours += g_made_ps && ps == g_made_ps;
+        ++g_count.walls, g_count.ours += ours_inside(ps);
     return ps;
 }
 static void __cdecl our_shaped(uint32_t vs, uint32_t ps)
 {
     if (!in_a_side())
-        see(), g_count.shaped += g_made_ps && ps == g_made_ps;
+        see(), g_count.shaped += ours_inside(ps);
     ((void(__cdecl *)(uint32_t, uint32_t))0x487CC0)(vs, ps);
 }
 static void next_picture() { g_count_last = g_count, g_count = Count(), g_seen_view = false; }

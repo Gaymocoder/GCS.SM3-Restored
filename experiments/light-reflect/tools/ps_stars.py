@@ -6,8 +6,8 @@ sys.path.insert(0,os.path.dirname(os.path.abspath(__file__))+'/../../light-real/
 P.OPS.setdefault('dp4',(9,3)); P.OPS.setdefault('dsx',(0x5B,2)); P.OPS.setdefault('dsy',(0x5C,2))
 DEFS='''def c210, 110, 437.585, 211.3, 91.7
 def c211, 0.12989, 0.78233, 0.5, 33.33
-def c212, 0.4, 0.3, 5, -4
-def c213, 3, -0.15, 0.5, 1
+def c212, 0.72, 0.14, 4, -3
+def c213, 3, -0.15, 0.45, 1
 def c214, -0.25, -0.05, 0.3, 0
 def c215, 1, 0.93, 0.8, 0'''
 STAR='''nrm r20.xyz, v0
@@ -41,7 +41,7 @@ mul r22.x, r22.x, r23.x
 mad_sat r22.x, r22.x, -c213.z, c213.w
 mul r22.x, r22.x, r22.x
 mad_sat r22.y, r21.y, c212.z, c212.w
-mul r22.y, r22.y, r22.y
+mad r22.y, r22.y, r22.y, r22.y
 mad_sat r22.z, r20.y, c213.x, c213.y
 mul r22.x, r22.x, r22.y
 mul r22.x, r22.x, r22.z

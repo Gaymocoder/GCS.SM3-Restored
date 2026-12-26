@@ -9,14 +9,30 @@ P.OPS.update(rsq=(7,2),log=(15,2),exp=(14,2))
 # c213 = 1, smallest 1-colour, how fast the sky gets its upper colour               c214 = sky above     c215 = alpha of the cube -> "this is sky"
 # c216 = the sun in the facade: on glass, its power, on the whole wall, its power. All 0 (c210.w = 1) = the release
 # v3 = eye - point, R = the reflected view of the release (with the relief of the glass), c29.x = the exposure, below 0: colour on the screen = 1 - 2^(light * c29.x)
+# Each room has its own number (v8.w, light-real's windows put it there; without them make_glass writes c213.w in its place): the panes lean a little, c211.w, and take 0..c215.w of the picture,
+# so neighbours differ and some stay dark. r24.w = this times the edge law of glass: c212.w seen straight on, 2.6 times as much along the wall (1 + c213.z). c214.w = 0.5, c215.z = the hash
 # r20 = what the glass reflects, as light before the exposure; r23.w = how much of the point is glass; r24 = the sun
-def look(R): return '''dp3 r21.x, v3, v3
-rsq r21.x, r21.x
-mul r21.x, r21.x, c212.x
+def look(R): return '''dp3 r20.x, v3, v3
+rsq r20.x, r20.x
+mul r21.x, r20.x, c212.x
 min r21.x, r21.x, c212.y
 mad r23.xyz, v3, -r21.x, %s
-mul r21.y, r23.y, -c212.z
-max r23.y, r23.y, r21.y
+mov r21.x, v8.w
+mul r21.x, r21.x, c215.z
+frc r21.x, r21.x
+mul r21.y, r21.x, c216.y
+frc r21.y, r21.y
+mad r23.xy, r21.yxzw, c211.w, r23
+mul r21.w, r23.y, -c212.z
+max r23.y, r23.y, r21.w
+dp3 r20.y, v3, %s
+mul r20.y, r20.y, r20.x
+mad_sat r20.y, r20.y, -c214.w, c214.w
+mul r20.y, r20.y, r20.y
+mad r20.y, r20.y, c213.z, c213.x
+mul r20.y, r20.y, c212.w
+mul r21.y, r21.y, c215.w
+mul r24.w, r20.y, r21.y
 texld r20, r23, s6
 add r21.xyz, -r20, c213.x
 max r21.xyz, r21, c213.y
@@ -31,7 +47,7 @@ mov r22.xyz, c214
 add r22.xyz, r22, -c211
 mad r22.xyz, r22, r22.w, c211
 mad_sat r20.w, r20.w, c215.x, c215.y
-lrp r20.xyz, r20.w, r22, r21'''%R
+lrp r20.xyz, r20.w, r22, r21'''%(R,R)
 def sun(rs,colour,shadow=None): return '''pow r24.x, %s, c216.y
 mul r24.x, r24.x, r23.w
 mul r24.x, r24.x, c216.x
@@ -40,7 +56,7 @@ mad r24.x, r24.y, c216.z, r24.x
 mul r24.xyz, r24.x, %s'''%(rs,rs,colour)+('\nmul r24.xyz, r24, %s'%shadow if shadow else '')
 # What is glass: NOT the red of the gloss picture, by which the release mixes the reflection in: on the panes of the towers it is 25..35 of 255, and all we add would be a seventh.
 # The panes are where the diffuse picture lets the room behind be seen: its alpha is 46 there and 255 on the wall, in all four pictures of the walls. r0.w is this alpha here.
-GLASSY='add r23.w, -r0.w, c213.x\nmul_sat r23.w, r23.w, c210.z\nmul r20.xyz, r20, r23.w'
+GLASSY='add r23.w, -r0.w, c213.x\nmul_sat r23.w, r23.w, c210.z\nmul r20.xyz, r20, r23.w\nmul r20.xyz, r20, r24.w'
 GLASS=[
  dict(va=0xad87d0,push=0x5016c9,I=[('texld r0, r10, s6',look('r10')),('mul r9.xyz, r0, r0.w','mul r9.xyz, r9, c210.w'),('mad r0.xyz, r4.z, r0, r6',GLASSY),
    ('mad r0, r1.x, r0, r2','mul r20.xyz, r20, r1.x'),('mad r2.xyz, r5, r0.w, r2',sun('r1.w','r5','r8.w')),('mad r1.xyz, r1, r0, r2','mad r1.xyz, r20, c210.x, r1\nadd r1.xyz, r1, r24')]),
@@ -54,7 +70,7 @@ def make(table):
         assert D.d[f:f+5]==b'\x68'+struct.pack('<I',s['va']) and D.d[f+5:f+12]==b'\x50\xff\x91\xa8\x01\x00\x00',hex(s['push'])
         for find,add in s['I']:
             assert text.count(find)==1,(hex(s['va']),find,text.count(find)); I.append((L[text.index(find)+1][0],P.asm(add)))
-        assert [i[0] for i in I]==sorted(i[0] for i in I) and len(I)<=6 and n+sum(len(i[1]) for i in I)<2048
+        assert [i[0] for i in I]==sorted(i[0] for i in I) and len(I)<=6 and n+sum(len(i[1]) for i in I)<2200
         out.append(dict(va=s['va'],push=s['push'],n=n,sum=P.fnv(D.d[o:o+4*n]),I=I))
     return out
 def write(path,name,table,head):

@@ -85,7 +85,7 @@ static bool ours_at(int i, uint8_t *was, uint8_t *b) // what is there now (the g
 }
 static void every_frame(void *dev, float h) // from signs::our_world
 {
-    const float c[4] = {h < 0 ? 0 : 0.85f * (float)g_strength * 0.01f * signs::hours(h).night, 0, 0, 0};
+    const float c[4] = {h < 0 ? 0 : 1.1f * (float)g_strength * 0.01f * signs::hours(h).night, 0, 0, 0};
     reflect::constants(dev, 223, c, 1);
 }
 } // namespace stars

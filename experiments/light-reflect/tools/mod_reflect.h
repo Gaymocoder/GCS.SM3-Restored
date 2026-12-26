@@ -7,7 +7,7 @@ namespace reflect
 {
 static bool init()
 {
-    const uint32_t live = mod::number("reflect", 2), sun = mod::number("reflect_sun", 100), sky = mod::number("reflect_sky", 100);
+    const uint32_t live = mod::number("reflect", 0), sun = mod::number("reflect_sun", 100), sky = mod::number("reflect_sky", 100);
     if ((int32_t)live <= 0 && (int32_t)sun <= 0 && (int32_t)sky <= 0)
         return mod::say("off in sm3fix.ini"), false;
     for (const Want &w : WANTS)

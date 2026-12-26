@@ -32,6 +32,10 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     mod::start(L, 1, true);
     check(mod::g_n == 1 && mod::g_patches == 1 + reflect::N_GLASS && target_of(0x80BD21) == (uint32_t)(uintptr_t)&reflect::our_begin, "on: one call, two shaders");
     check(target_of(0x5016CF) == target_of(0x5180E5) && target_of(0x5016CF) == (uint32_t)(uintptr_t)&reflect::make_glass && reflect::g_live == 2 && reflect::g_sun == 100, "the shaders are ours");
+    check(!reflect::taken(), "nobody has made the shader of the houses yet");
+    const uint32_t site = reflect::make_site(0), was = g32(site + 1);
+    *(uint32_t *)(uintptr_t)(site + 1) = was + 16; // light-real's windows stand at the call instead of us
+    check(reflect::taken(), "the windows of light-real make it from our words: the sides are drawn"), *(uint32_t *)(uintptr_t)(site + 1) = was;
     mod::lost(), mod::lost();
     mod::stop();
     check(!mod::g_patches && untouched(), "switched off: the bytes of the game are back");

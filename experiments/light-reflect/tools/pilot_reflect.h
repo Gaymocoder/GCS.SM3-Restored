@@ -60,20 +60,18 @@ static void reflect_command(const Args &a)
         reflect::g_clock.us = reflect::g_clock.n = reflect::g_cpu_us = reflect::g_cpu_n = 0;
     reflect::g_live = (int)live, reflect::g_sun = (int)sun, reflect::g_city = (int)city, reflect::g_sky = (int)sky;
     Str s;
-    s.s("live=").i(reflect::g_live).s(" sun=").i(reflect::g_sun).s(" sky=").i(reflect::g_sky).s(" now=").f(reflect::g_out).s(" sides=").i(__builtin_popcount(reflect::g_have)).s(" drawn=").u(reflect::g_drawn);
+    s.s("live=").i(reflect::g_live).s(" sun=").i(reflect::g_sun).s(" sky=").i(reflect::g_sky).s(" now=").f(reflect::g_out).s(" waits=\"").s(reflect::g_why).s("\"").s(" ours=").u(reflect::g_count_last.ours).s("/").u(reflect::g_count_last.walls).s(" sides=").i(__builtin_popcount(reflect::g_have)).s(" drawn=").u(reflect::g_drawn);
     s.s(" shaders=").i(reflect::g_taken).s(" last: face=").i(reflect::g_face).s(" houses=").u(reflect::g_houses).s(" meshes=").u(reflect::g_meshes).s(" things=").u(reflect::g_things);
     s.s(" gpu_us=").i(reflect::g_clock.mean()).s(" cpu_us=").i(reflect::g_cpu_n ? (int)(reflect::g_cpu_us / reflect::g_cpu_n) : -1).s(" timed=").u(reflect::g_cpu_n);
     s.s(" list=").u(reflect::g_list_used >> 10).s("/").u(reflect::g_list_size >> 10).s("k skipped=").u(reflect::g_skipped).s(" sun_now=").f(reflect::g_now[24]);
     const reflect::Count &n = reflect::g_count_last;
-    s.s(" houses_now=").u(n.houses).s(" walls=").u(n.walls).s(" ours=").u(n.ours).s(" shaped=").u(n.shaped).s(" sun_dir=").f(reflect::g_sun_dir[0]).s(",").f(reflect::g_sun_dir[1]).s(",").f(reflect::g_sun_dir[2]);
+    s.s(" houses_now=").u(n.houses).s(" shaped=").u(n.shaped).s(" sun_dir=").f(reflect::g_sun_dir[0]).s(",").f(reflect::g_sun_dir[1]).s(",").f(reflect::g_sun_dir[2]);
     for (int k = 0; k < 4; ++k) // where the sun must be in a flat wall of this direction: percent from the left, from the top
     {
         float xy[2];
         if (reflect::glint(k & 2, k & 1 ? -1.f : 1.f, xy) && xy[0] > -0.5f && xy[0] < 1.5f && xy[1] > -0.5f && xy[1] < 1.5f)
             s.s(" glint").s(k & 1 ? "-" : "+").s(k & 2 ? "z=" : "x=").i((int)(xy[0] * 100)).s(",").i((int)(xy[1] * 100));
     }
-    if (*reflect::g_why)
-        s.s(" waits: ").s(reflect::g_why);
     if (reflect::g_error)
         s.s(" ERROR ").s(reflect::g_error);
     result(id, "reflect", "done", s.b);

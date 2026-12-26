@@ -20,20 +20,20 @@ static void lamps_command(const Args &a)
     const char *id = a.w[0], *w = a.pos_ >= 3 ? a.w[2] : "";
     if (*g_lamps_why)
         return result(id, "headlights", "error", g_lamps_why);
-    float n = (float)lamps::g_strength;
+    float n = (float)lamps::g_strength, through = lamps::g_through;
     if (ieq(w, "on") || ieq(w, "off"))
         n = ieq(w, "on") ? 100 : 0;
     else if (*w && (!parse_num(w, &n) || !(n >= 0 && n <= 200)))
         n = -1;
-    if (a.pos_ > 3 || !known_opts(a, "") || n < 0)
-        return result(id, "headlights", "refused", "headlights [on | off | 0..200]   percent: light of the cars on the road at night");
+    if (a.pos_ > 3 || !known_opts(a, "through") || !opt_num(a, "through", 0, 1, &through) || n < 0)
+        return result(id, "headlights", "refused", "headlights [on | off | 0..200] [through=0|1]   percent: light of the cars on the road at night; through: not hidden by anything, to look for them");
     if (!device_ours() && n > 0)
         return result(id, "headlights", "refused", "needs the background mode: nobody tells us about a Reset here");
     if (*w)
         lamps::g_clock.us = lamps::g_clock.n = 0;
-    lamps::g_strength = (int)n;
+    lamps::g_strength = (int)n, lamps::g_through = through > 0.5f;
     Str s;
-    s.i(lamps::g_strength).s(" cars=").u(lamps::g_cars).s(" drawn=").u(lamps::g_drawn).s(" gpu_us=").i(lamps::g_clock.mean());
+    s.i(lamps::g_strength).s(" cars=").u(lamps::g_cars).s(" nearest=").i((int)lamps::g_nearest).s(" drawn=").u(lamps::g_drawn).s(" gpu_us=").i(lamps::g_clock.mean());
     if (lamps::g_error)
         s.s(" ERROR ").s(lamps::g_error);
     result(id, "headlights", "done", s.b);
