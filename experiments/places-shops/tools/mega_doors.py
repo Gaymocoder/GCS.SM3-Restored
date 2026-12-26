@@ -4,12 +4,16 @@
 Refuses when they are there already.
 
   python3 -I mega_doors.py IN_DIR OUT_DIR [--rooms M16I01,H16I01,...] [--beat] [--replace]        IN_DIR: MEGACITY.PCPACK and amalga.toc
-  --replace: the doors are in IN_DIR already (a finished set).  Only the functions that differ get new code; everything else of the pack stays
+  --replace: the doors are in IN_DIR already (a finished set, 28 or later).  Only the functions that differ get new code; everything else of the pack stays,
+             also what others have put into _megacity after the doors
 
 Doors, one thread started by the constructor.  The hero stands still for a moment on the ground right at a door and faces it: the button hint of the release
 (add_tip "~attack") comes up, the button takes him through.  Running past, crawling on the wall or fighting there does nothing.
   in    no mission, no street event (get_running_script_index() = 0), no fight, alive, nobody in his arms, not New Goblin; asked again behind the black screen
-  out   works by the place alone (after a loaded save too).  If we let him in, also while an event or a mission runs
+  out   works by the place alone: whoever is in a room while no mission runs may leave it, also during a street event, after a loaded save, after a mission that
+        ended in there (GOTHIC LOLITA 3 ends in the library).  The hint comes at once, 2 m before the wall, 1 m past the sides, on the ground, in the air, on the wall,
+        whatever way he looks.  In a fight he must stand still at the door and face it.  While a mission runs only if we let him in.
+        Safety net: 2 min in a room without a mission and without having been at its door, and the hint comes wherever he stands still
   both  the teleport waits for the streamer and for the cell or room, 12 s at most.  Not there in time: he is put back where he came from
 The picture and the controls come back on every path.  blackscreen_off() of the game does nothing, and says nothing, while the mission manager is starting something
 (0x44C27C -> 0x542090: bits 0 and 1 of +0x1D4, status 2 and 3, about 0.2 s for a street event); a black screen of a script is never opened by the game itself.  Run k2_places
@@ -58,18 +62,24 @@ ICON, BEAT = 17, P + 'beat()'                    # a number of the map no releas
 SQUARE, WAIT, TICK, STILL = 2, 120, 0.2, 3       # button of ~attack; tenths of a second; s; ticks to stand still
 TALKS, NARRATOR, BUGLE = ('voice_CM01_01', 'voice_CM01_02'), 'voice_narr_opencity', 'dbgi02'
 VARS = ('d', 8), ('n', 8), ('w', 4), ('g', 4), ('yo', 4), ('yi', 4), ('a', 4), ('b', 4), ('u', 4), ('z', 4), ('e', 8), ('m', 8), ('s', 4), ('title', 4), ('poi', 4), ('tick', 4), ('seen', 4), ('sign', 4), ('room', 4), ('cell', 4), ('h', 12), ('f', 12), ('last', 12), ('t', 4), ('y', 4), ('i', 4), \
-       ('in', 4), ('ok', 4), ('free', 4), ('near', 4), ('was', 4), ('calm', 4), ('shown', 4), ('tip', 4), ('ready', 4), ('turn', 4), ('c', 4), ('vo', 4), ('su', 4), ('pl', 4), ('door', 4), ('dk', 4), ('mi', 4)          # new ones go to the end: --replace
-NEW = 'dk', 'mi'
+       ('in', 4), ('ok', 4), ('free', 4), ('near', 4), ('was', 4), ('calm', 4), ('shown', 4), ('tip', 4), ('ready', 4), ('turn', 4), ('c', 4), ('vo', 4), ('su', 4), ('pl', 4), ('door', 4), ('dk', 4), ('mi', 4)
+NEW = ('may', 4), ('easy', 4), ('here', 4), ('long', 4)                   # not in the sets up to 28: --replace puts them behind everything _megacity has
+DEEP, SIDE, LOW, HIGH = 2.0, 1.0, -1.5, 4.5     # the way out: metres before the inner wall, past the sides of the opening, the hero against his height on the floor
+LONG = 520                                      # looks of TICK s in a room without having been at its door: about 2 min
+INSET = 1.5
+QUIET = -475.6, 868.1, 3.0                      # x, z, radius: the shop for hero points (points-shop) has a hint of its own here, on the same button; the net keeps away
 PARMS = {P + k: v for k, v in {'room(num)': 4, 'free()': 0, 'at(num,num)': 8, 'look()': 0, 'hide()': 0, 'streamer(num)': 4, 'wait()': 0, 'move(num)': 4, 'go()': 0, 'lost()': 0, 'map()': 0, 'thread()': 0, 'light()': 0}.items()}
 PARMS.update({'gcs_voice_back()': 0, 'gcs_voice()': 0, 'gcs_plain()': 0, 'gcs_suit()': 0})
 BUGLE_AT = 1290.0, 117.5, 180.0, 90.0, 6.5        # rooms of the Daily Bugle: x, y, z, radius, half height
 WARPING, BLACK_BEFORE = 768, 'gv(56, 0)'        # _megacity: a warp of the Bugle is under way; he came in the black suit
 
 
-def code(base, rooms, dress, beat=False):
-    """dress: the end of warp_to_bugle_roof() of this pack, everything after the suit is on"""
+def code(base, rooms, dress, beat=False, extra=None):
+    """dress: the end of warp_to_bugle_roof() of this pack, everything after the suit is on; extra: where the variables NEW go, None = right behind the others"""
     off, V = base, {}
     for n, s in VARS: V[n] = off; off += s
+    if extra is not None: off = extra
+    for n, s in NEW: V[n] = off; off += s
     v = lambda n, k=0: 'sdr(%s, %d)' % (OBJ, V[n] + 4 * k)
     psh = lambda n, k=0: 'PSH ' + v(n, k)
     pop = lambda n, k=0: 'POP ' + v(n, k)
@@ -94,22 +104,31 @@ def code(base, rooms, dress, beat=False):
     # at(side, floor): is the hero at the door on this side (1 = outside, -1 = inside), on this floor, and does he face it?  answer in `ok`; 2 = go at once
     off_ = lambda p: ([psh('h', 0), psh(p, 0), 'SUB'], [psh('h', 2), psh(p, 1), 'SUB'])
     aside = lambda p, q, w: off_(p)[0] + [psh(q, 1), 'MUL'] + off_(p)[1] + [psh(q, 0), 'MUL', 'SUB', pop('t'), psh('t'), psh('t'), 'MUL', psh(w), psh(w), 'MUL', 'SUB', 'LT_K 0.0', 'BF @no']
+    wide = lambda p, q, w: aside(p, q, w)[:-6] + [psh(w), num(SIDE), 'ADD', 'DUP', 'MUL', 'SUB', 'LT_K 0.0', 'BF @no']
     along = lambda p, q: off_(p)[0] + [psh(q, 0), 'MUL'] + off_(p)[1] + [psh(q, 1), 'MUL', 'ADD', pop('t')]
     facing = lambda q, s: [psh('f', 0), psh(q, 0), 'MUL', psh('f', 2), psh(q, 1), 'MUL', 'ADD', '%s 0.0' % ('GT_K' if s > 0 else 'LT_K'), 'BF @no', 'BRA @yes']
     zone = lambda deep: [psh('t'), 'GT_K -0.4', 'BF @no', psh('t')] + deep + ['SUB', 'LT_K 0.0', 'BF @no']      # t = metres in front of the wall of this side
-    B[P + 'at(num,num)'] = (put('ok', 0) + [psh('h', 1), 'PSH sp(-8)', 'SUB', num(1), 'SUB', pop('y'), psh('y'), psh('y'), 'MUL', 'LT_K 1.0', 'BF @no', 'PSH sp(-8)', 'LT_K 0.0', 'BF @out']
-        + aside('d', 'n', 'w') + along('d', 'n') + [psh('t'), psh('g'), 'SUB', pop('t'),
+    B[P + 'at(num,num)'] = (put('ok', 0) + [psh('h', 1), 'PSH sp(-8)', 'SUB', num(1), 'SUB', pop('y'),
+           psh('easy'), 'BF @strict', 'PSH sp(-8)', 'LT_K 0.0', 'BF @strict', psh('y'), 'GT_K %r' % LOW, 'BF @no', psh('y'), 'LT_K %r' % HIGH, 'BF @no'] + wide('d', 'n', 'w') + ['BRA @depth',
+           '@strict:', psh('y'), psh('y'), 'MUL', 'LT_K 1.0', 'BF @no', 'PSH sp(-8)', 'LT_K 0.0', 'BF @out']
+        + aside('d', 'n', 'w') + ['@depth:'] + along('d', 'n') + [psh('t'), psh('g'), 'SUB', pop('t'),
            # the inner doorway of the library opens into nothing: up to 3 m past it he is taken out without a button
-           psh('g'), 'GT_K 10.0', 'BF @have', psh('t'), 'LT_K 0.0', 'BF @have', psh('t'), 'GT_K -3.0', 'BF @no'] + put('ok', 2) + ['RETS -8', '@have:'] + zone([num(1.2)]) + facing('n', -1)
+           psh('g'), 'GT_K 10.0', 'BF @have', psh('t'), 'LT_K 0.0', 'BF @have', psh('t'), 'GT_K -3.0', 'BF @no'] + put('ok', 2) + ['RETS -8', '@have:', psh('easy'), 'BF @tight'] + zone([num(DEEP)]) + put('ok', 1) + ['RETS -8', '@tight:'] + zone([num(1.2)]) + facing('n', -1)
         + ['@out:'] + aside('e', 'm', 's') + along('e', 'm') + [num(0), psh('t'), 'SUB', pop('t')] + zone([psh('z')]) + facing('m', 1)
         + ['@yes:', g('spiderman_is_truly_on_the_ground()'), 'BF @no'] + put('ok', 1) + ['@no:', 'RETS -8'])
-    # look(): near = number of the door he may use now, + in, - out, 0 none.  A room he was let into may always be left
+    # look(): near = number of the door he may use now, + in, - out, 0 none.  A room he was let into may always be left, any room while no mission runs (may);
+    # easy = 1: nor a fight, then the way out asks for nothing but the place
+    # in the box of the room and INSET m from its sides: the boxes of the comics and the tailor reach over the pavement
+    deep_in = [x for ox, oz in ((INSET, 0), (-INSET, 0), (0, INSET), (0, -INSET)) for x in (psh('h', 0), num(ox), 'ADD', psh('h', 1), psh('h', 2), num(oz), 'ADD', psh('room'), g('is_in_district(vector3d,uint)'), 'BF @in')]
     B[P + 'look()'] = (put('near', 0) + put('ok', 0) + [g('hero()'), 'BSL entity::is_valid()', 'BF @end', g('hero()'), 'BSL entity::is_alive()', 'BF @end', g('hero()'), 'BSL entity::ai_is_carrying()', 'LNT', 'BF @end',
-        g('get_player_type()'), 'EQ_K 3.0', 'LNT', 'BF @end', me('free()')] + pos + [g('hero()'), 'BSL entity::get_z_facing()', 'POP.12 ' + v('f')] + put('i', 0)
-        + ['@next:', psh('i'), me('room(num)'), psh('free'), 'BF @ours', 'BRA @exit', '@ours:', psh('in'), psh('i'), 'SUB', 'EQ_K 1.0', 'BF @skip',
-           '@exit:', num(-1), psh('yi'), me('at(num,num)'), psh('ok'), 'BF @entry', num(-1), psh('i'), 'SUB', pop('near'), 'RET',
+        me('free()'), g('get_player_type()'), 'EQ_K 3.0', 'BF @hero'] + put('free', 0) + ['@hero:'] + put('may', 0) + put('easy', 0) + put('here', 0) + ['PSH sdr(%s, %d)' % (OBJ, WARPING), 'LNT', 'BF @asked', g('is_mission_running()'), 'LNT', 'BF @asked',
+        g('is_in_photo_mode()'), 'LNT', 'BF @asked'] + put('may', 1) + [g('is_in_battle_mode()'), 'LNT', 'BF @asked'] + put('easy', 1) + ['@asked:'] + pos + [g('hero()'), 'BSL entity::get_z_facing()', 'POP.12 ' + v('f')] + put('i', 0)
+        + ['@next:', psh('i'), me('room(num)'), psh('easy'), 'BF @in'] + deep_in + [psh('i'), num(1), 'ADD', pop('here'), '@in:', psh('may'), 'BF @ours', 'BRA @exit', '@ours:', psh('in'), psh('i'), 'SUB', 'EQ_K 1.0', 'BF @skip',
+           '@exit:', num(-1), psh('yi'), me('at(num,num)'), psh('ok'), 'BF @entry', num(-1), psh('i'), 'SUB', pop('near')] + put('long', 0) + ['RET',
            '@entry:', psh('free'), 'BF @skip', num(1), psh('yo'), me('at(num,num)'), psh('ok'), 'BF @skip', psh('i'), num(1), 'ADD', pop('near'), 'RET',
-           '@skip:'] + inc('i') + [psh('i'), 'EQ_K %r' % float(len(rooms)), 'BF @next', '@end:', 'RET'])
+           '@skip:'] + inc('i') + [psh('i'), 'EQ_K %r' % float(len(rooms)), 'BF @next',
+           # the safety net: ok = 3
+           psh('here'), 'BF @out'] + inc('long') + [psh('long'), 'GT_K %r' % float(LONG), 'BF @end', psh('h', 0), num(QUIET[0]), 'SUB', 'DUP', 'MUL', psh('h', 2), num(QUIET[1]), 'SUB', 'DUP', 'MUL', 'ADD', 'LT_K %r' % QUIET[2] ** 2, 'LNT', 'BF @end', num(0), psh('here'), 'SUB', pop('near')] + put('ok', 3) + ['RET', '@out:'] + put('long', 0) + ['@end:', 'RET'])
     B[P + 'hide()'] = put('calm', 0) + [psh('shown'), 'BF @end', psh('tip'), g('remove_tip(num)')] + put('shown', 0) + ['@end:', 'RET']
     # the wait of the game has no limit, so it sits in a thread of its own; a late one (turn is over) says nothing       (as subway_travel.py)
     B[P + 'streamer(num)'] = [g('wait_for_streamer_to_reach_equilibrium()'), 'PSH sp(-4)', psh('turn'), 'SUB', 'EQ_K 0.0', 'BF @late'] + put('ready', 1) + ['@late:', 'RETS -4']
@@ -128,11 +147,12 @@ def code(base, rooms, dress, beat=False):
     B[P + 'light()'] = put('dk', 0) + ['@again:', psh('mi'), 'LNT', 'BF @now', g('is_mission_running()'), 'BF @now', psh('dk'), 'LT_K 30.0', 'LNT', 'BF @look', '@now:', num(.3), g('blackscreen_off(num)'), '@look:', g('is_blackscreen()'), 'BF @open',
         num(.1), g('delay(num)')] + inc('dk') + [psh('dk'), 'EQ_K 100.0', 'BF @again', num(1), own('enable_controller(num)'), 'BRA @again', '@open:', 'RET']
     # go(): through the door `was`.  Everything is asked again behind the black screen; only the exact facing is not, he has just struck with that button
-    B[P + 'go()'] = (put('door', 1) + [g('is_mission_running()'), pop('mi'), num(0), own('enable_controller(num)'), g('retrieve_camera_from_wall()'), num(.2), g('blackscreen_on(num)'), num(.3), g('delay(num)'),
-        g('hero()'), 'BSL entity::is_valid()', 'BF @end', g('hero()'), 'BSL entity::is_alive()', 'BF @end', g('hero()'), 'BSL entity::ai_is_carrying()', 'LNT', 'BF @end'] + pos + apart + ['LT_K 2.5', 'BF @end', me('free()'),
-        psh('was'), 'GT_K 0.0', 'BF @leave', psh('free'), 'BF @end', psh('was'), num(1), 'SUB', me('room(num)'), psh('room'), g('unlock_district(uint)'), psh('room'), g('force_region(uint)'),
+    # On a wall he lets go of it first, as the release does it before its own teleports (mode 2 -> 1)
+    B[P + 'go()'] = (put('door', 1) + [g('is_mission_running()'), pop('mi'), num(0), own('enable_controller(num)'), g('spiderman_get_mode()'), 'EQ_K 2.0', 'BF @loose',
+        num(1), g('hero()'), 'BSL entity::get_z_facing()', g('spiderman_set_desired_mode(num,vector3d)'), '@loose:', g('retrieve_camera_from_wall()'), num(.2), g('blackscreen_on(num)'), num(.3), g('delay(num)'),
+        g('hero()'), 'BSL entity::is_valid()', 'BF @end', g('hero()'), 'BSL entity::is_alive()', 'BF @end', g('hero()'), 'BSL entity::ai_is_carrying()', 'LNT', 'BF @end', psh('was'), 'GT_K 0.0', 'BF @leave'] + pos + apart + ['LT_K 2.5', 'BF @end', me('free()'), psh('free'), 'BF @end', psh('was'), num(1), 'SUB', me('room(num)'), psh('room'), g('unlock_district(uint)'), psh('room'), g('force_region(uint)'),
         num(1), me('move(num)'), psh('ready'), 'BF @back', psh('was'), pop('in'), 'BRA @end', '@back:', num(-1), me('move(num)'), psh('room'), g('unforce_region(uint)')] + put('in', 0) + ['BRA @end',
-        '@leave:', num(-1), psh('was'), 'SUB', pop('i'), psh('free'), 'BF @ours', 'BRA @may', '@ours:', psh('in'), psh('i'), 'SUB', 'EQ_K 1.0', 'BF @end', '@may:', psh('i'), me('room(num)'),
+        '@leave:', num(-1), psh('was'), 'SUB', pop('i'), g('is_mission_running()'), 'LNT', 'BF @ours', 'BRA @may', '@ours:', psh('in'), psh('i'), 'SUB', 'EQ_K 1.0', 'BF @end', '@may:', psh('i'), me('room(num)'),
         num(-1), me('move(num)'), psh('ready'), 'BF @stay', psh('room'), g('unforce_region(uint)')] + put('in', 0) + ['BRA @end',
         '@stay:', num(1), me('move(num)'), '@end:', me('light()'), num(1), own('enable_controller(num)')] + put('door', 0) + [num(.5), g('delay(num)'), 'RET'])
     # he is 150 m from the room he was let into (another save, a mission moved him): the room is not held any more
@@ -144,12 +164,12 @@ def code(base, rooms, dress, beat=False):
     # but a mission, an event or a fight forbids; web = it does not turn any more (stands in a door, or dead)
     show = lambda b: [g('hero()'), 'PSH_STR "%s"' % b, 'PSH_STR ""', num(0), g('add_tip(entity,str,str,num)'), pop('sign'), 'BRA @shown']
     if beat: B[BEAT] = [num(6), g('delay(num)'), '@loop:', psh('tick'), pop('seen'), num(4), g('delay(num)'), g('hero()'), 'BSL entity::is_valid()', 'BF @loop', psh('tick'), psh('seen'), 'SUB', 'EQ_K 0.0', 'BF @turns'] + show('~web') + ['@turns:', psh('free'), 'BF @shut'] + show('~triangle') + ['@shut:'] + show('~circle') + ['@shown:', num(1), g('delay(num)'), psh('sign'), g('remove_tip(num)'), 'BRA @loop']
-    B[P + 'thread()'] = (put('door', 0) + put('in', 0) + put('shown', 0) + put('calm', 0) + put('turn', 0) + put('tick', 0) + [num(5), g('delay(num)'), me('map()')] + ['@loop:', 'WF'] + inc('tick') + [ psh('shown'), 'LNT', 'BF @look', num(TICK), g('delay(num)'), '@look:',
+    B[P + 'thread()'] = (put('door', 0) + put('in', 0) + put('shown', 0) + put('calm', 0) + put('turn', 0) + put('tick', 0) + put('long', 0) + [num(5), g('delay(num)'), me('map()')] + ['@loop:', 'WF'] + inc('tick') + [ psh('shown'), 'LNT', 'BF @look', num(TICK), g('delay(num)'), '@look:',
         g('hero()'), 'BSL entity::is_valid()', 'BF @none', g('is_blackscreen()'), 'LNT', 'BF @none', me('lost()'), me('look()'), psh('near'), 'EQ_K 0.0', 'LNT', 'BF @none', psh('ok'), 'EQ_K 2.0', 'BF @slow',
         me('hide()'), psh('near'), pop('was'), 'PSH.12 ' + v('h'), 'POP.12 ' + v('last'), me('go()'), 'BRA @loop',
-        '@slow:', psh('shown'), 'BF @stand', psh('near'), psh('was'), 'SUB', 'EQ_K 0.0', 'BF @none', 'PSH clv(10, 90)', num(SQUARE), 'BSL script_controller::was_button_triggered(num)', 'BF @loop',
+        '@slow:', psh('shown'), 'BF @stand', psh('ok'), 'EQ_K 3.0', 'BF @same'] + apart + ['LT_K 0.15', 'BF @none', '@same:', psh('near'), psh('was'), 'SUB', 'EQ_K 0.0', 'BF @none', 'PSH clv(10, 90)', num(SQUARE), 'BSL script_controller::was_button_triggered(num)', 'BF @loop',
         me('hide()'), 'PSH.12 ' + v('h'), 'POP.12 ' + v('last'), me('go()'), 'BRA @loop',
-        '@stand:'] + apart + ['LT_K 0.15', 'BF @walks'] + inc('calm') + [psh('calm'), 'LT_K %r' % float(STILL), 'LNT', 'BF @loop', psh('near'), pop('was'),
+        '@stand:', psh('near'), 'LT_K 0.0', 'BF @still', psh('easy'), 'BF @still', psh('ok'), 'EQ_K 1.0', 'BF @still', 'BRA @give', '@still:'] + apart + ['LT_K 0.15', 'BF @walks'] + inc('calm') + [psh('calm'), 'LT_K %r' % float(STILL), 'LNT', 'BF @loop', '@give:', psh('near'), pop('was'),
         g('hero()'), 'PSH_STR "~attack"', 'PSH_STR ""', num(.3), g('add_tip(entity,str,str,num)'), pop('tip')] + put('shown', 1) + ['BRA @loop',
         '@walks:', 'PSH.12 ' + v('h'), 'POP.12 ' + v('last')] + put('calm', 0) + ['BRA @loop', '@none:', me('hide()'), 'BRA @loop'])
     loaded = lambda s: ['PSH_STR "%s"' % s, g('voice_pack_is_loaded(str)')]
@@ -186,12 +206,14 @@ def main():
     k = [i for i, l in enumerate(L.L) if 'BST' in l and ANCHOR in l]; assert len(k) == 1 and L.L[k[0] + 1].split() == ['SPA', '-4'], 'the constructor is not the one of the release'
     ob = [i for i, l in enumerate(L.L) if l.startswith('.object %s ' % OBJ)]; assert len(ob) == 1
     data = int(L.L[ob[0]].split('data=')[1].split()[0]); assert data % 4 == 0
-    if again: old = dict(VARS); [old.pop(n) for n in NEW]; data -= sum(old.values())       # the old variables were the last of the object; replace() compares every function, a wrong place shows there
-    B, end, V = code(data, rooms, dress(L), beat); PARMS.update({BEAT: 0} if beat else {})
+    extra = None
+    if again:       # where the variables of the doors begin: free() starts with writing its own; replace() compares every function, a wrong place shows there
+        s, = [i for i, l in enumerate(L.L) if l.startswith('.func ') and '#%08x' % sh(P + 'free()') in l.split()[:3]]; at = next(int(re.search(r', (\d+)\)', l)[1]) for l in L.L[s:s + 9] if 'POP' in l); names = [n for n, z in VARS]; extra, data = data, at - sum(z for n, z in VARS[:names.index('free')])
+    B, end, V = code(data, rooms, dress(L), beat, extra); PARMS.update({BEAT: 0} if beat else {})
     s, e = L.func_span('distance2d(vector3d,vector3d)'); assert 'parms=24' in L.L[s] and [x.split()[-1] for x in L.L[e - 2:e]] == ['sp(-52)', '-48'], L.L[e - 2:e]
     ret = {n: (p, 0) for n, p in PARMS.items()}; ret['enable_controller(num)'] = (4, 0); ret['distance2d(vector3d,vector3d)'] = (24, 4)
     for n, b in B.items(): print('   stack balanced: %-26s %d states' % (n, sx_stack.walk([l for l in N.for_walker(b) if not l.startswith('KIL')], PARMS[n], ret, bounded=1 if n.endswith(('look()', 'map()')) else 0)))
-    L.L[ob[0]] = L.L[ob[0]].replace('data=%d ' % data, 'data=%d ' % end)
+    L.L[ob[0]] = L.L[ob[0]].replace('data=%d ' % (data if extra is None else extra), 'data=%d ' % end)
     if again: return finish(d, t, L, before, out, replace(L, B, beat), 'data of _megacity -> %d' % end)
     L.L[k[0] + 2:k[0] + 2] = [x for f in [P + 'thread()', 'gcs_voice()', 'gcs_suit()'] + [BEAT] * beat for x in ('    BST            sfr(%s, %s)' % (OBJ, f), '    SPA            -4')]
     for n, b in B.items(): L.add_func_to_object(OBJ, '.func new %s parms=%d flags=0x9' % (n, PARMS[n]), [x if x.startswith('@') else '    ' + x for x in b])
@@ -211,12 +233,12 @@ def replace(L, B, beat):
     new = changed = 0; names = {}
     for n, b in B.items():
         w = [x if x.startswith('@') else '    ' + x for x in b]; h = [i for i, l in enumerate(L.L) if l.startswith('.func ') and '#%08x' % sh(n) in l.split()[:3]]; assert len(h) <= 1
-        if not h: assert n == P + 'light()', n; L.add_func_to_object(OBJ, '.func new %s parms=%d flags=0x9' % (n, PARMS[n]), w); new += 1; names[n] = 'new'; continue
+        assert h, n
         e = h[0] + 1
         while not L.L[e].startswith('.'): e += 1
         if shape(low(L.L[h[0] + 1:e])) == shape(low(w)): continue
         L.L[h[0] + 1:e] = w; changed += 1; names[n] = 'changed'
-    print('replaced:', names); assert set(names) == {P + 'light()', P + 'go()', 'gcs_suit()'}, names; return new, changed
+    print('replaced:', names); assert set(names) == {P + x for x in ('at(num,num)', 'look()', 'go()', 'thread()')}, names; return new, changed
 
 
 def finish(d, t, L, before, out, want, line):

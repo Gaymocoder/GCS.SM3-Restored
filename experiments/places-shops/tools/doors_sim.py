@@ -6,7 +6,9 @@
 # up to v3 must fail here).
 # launch = (from, to, what): the mission manager is starting something (status 2 and 3); blackscreen_off() then does nothing (0x44C27C -> 0x542090), the index is still 0.
 # A black screen of a script is not opened by the game.  Run k2_places, antiques: the set 28 must fail in these scenes.
-# usage: python3 -I doors_sim.py BUILD_DIR [-v]          exit code 1 when a case fails (the build of 26.12 00:46 must fail)
+# The way out of a room he came into in any other way than by our door (a mission that ended in there, a loaded save) must work in every state without a mission:
+# beta 1 (set 28) must fail in these cases.
+# usage: python3 -I doors_sim.py BUILD_DIR [-v] [ROOM ...]          exit code 1 when a case fails (the build of 26.12 00:46 must fail)
 import math, os, re, sys; HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import mega_doors as M
 F, sh = M.F, M.sh
@@ -53,7 +55,7 @@ class World:
     def __init__(s, B):
         s.B = B; s.pos, s.face = [0., 0., 0.], [0., 0., 1.]; s.mission = s.event = s.fight = s.photo = s.carry = s.black = 0; s.alive = s.ground = s.ctrl = s.valid = 1; s.type = 0; s.press = 0
         s.rooms = s.street = True; s.stream = 0.6; s.unlocked, s.forced, s.mem, s.log, s.time = set(), set(), {}, [], 0.; s.threads = []; s.tips = 0; s.cut = {}; s.unsafe = 0; s.arrive = None; s.poi, s.shown = [], []; s.swaps, s.ifc = [], {}
-        s.bank, s.bugle, s.loading, s.dead_wait = M.NARRATOR, 0, None, 0; s.launch = None; s.opens = None; s.lost = 0
+        s.bank, s.bugle, s.loading, s.dead_wait = M.NARRATOR, 0, None, 0; s.mode = 1; s.dropped = 0; s.launch = None; s.opens = None; s.lost = 0
         for f in ('gcs_door_thread()', 'gcs_voice()', 'gcs_suit()', M.BEAT):
             if f in B: s.start(f, [])
 
@@ -75,6 +77,8 @@ class World:
         q = {'is_valid': s.valid, 'is_alive': s.alive, 'ai_is_carrying': s.carry, 'is_blackscreen': s.black, 'is_mission_running': s.mission, 'is_in_battle_mode': s.fight, 'is_in_photo_mode': s.photo,
              'get_running_script_index': 163 if s.mission else 34 if s.event else 0, 'spiderman_is_truly_on_the_ground': s.ground}
         if n in q: return [float(q[n])]
+        if n == 'spiderman_get_mode': return [float(s.mode)]
+        if n == 'spiderman_set_desired_mode': assert a[0] == 1 and s.mode == 2 and not s.ctrl; s.mode = 1; s.dropped += 1; return []
         if n == 'was_button_triggered': r = s.press if s.ctrl else 0; s.press = 0; return [float(r)]
         if n == 'get_abs_position': return list(s.pos)
         if n == 'get_z_facing': return list(s.face)
@@ -90,13 +94,15 @@ class World:
         if n == 'enable_controller': s.ctrl = int(a[0]); return []
         if n == 'malor':
             assert s.black and not s.ctrl; s.pos = a[:3]; s.unlocked = set(); s.arrive = s.time; s.log.append([round(x, 2) for x in s.pos])
-            if not s.alive or s.carry or s.fight or (s.event and not s.mem_in()): s.unsafe += 1
+            if not s.alive or s.carry or s.mode == 2 or ((s.fight or s.event) and not s.mem_in()): s.unsafe += 1
             return []
         if n == 'set_rel_position': s.pos = a[-3:]; return []
         if n == 'set_xz_facing': s.face = a[-3:]; return []
         if n == 'unlock_district': s.unlocked.add(a[0]); return []
         if n == 'force_region': s.forced.add(a[0]); return []
         if n == 'unforce_region': s.forced.discard(a[0]); return []
+        if n == 'is_in_district':       # 0x7EE5D0: the turned box of the region
+            c, ax = BOX[NAME[a[3]]]; q = [a[k] - c[k] for k in range(3)]; return [float(all(abs(sum(x * y for x, y in zip(q, u))) <= sum(y * y for y in u) for u in ax))]
         if n == 'is_district_loaded': return [float(s.loaded(a[0]))]
         if n == 'add_tip': s.tips += 1; s.shown.append((round(s.time, 1), a[1])); return [1.]
         if n == 'add_zoom_map_poi': s.poi.append([[round(x, 1) for x in a[:3]], a[3], None]); return [len(s.poi) - 1.]
@@ -178,6 +184,13 @@ def spot(r, side, t, u=0.):
     return dx + nx * q + nz * u, y + 1., dz + nz * q - nx * u, nx * side, nz * side
 
 
+def boxes(folder):
+    """region graph of the pack: name of a room -> middle, three half axes"""
+    sys.path.insert(0, os.path.expanduser('~/.cache/claude-tools/sm3-vm/level/tools')); import region_db, struct
+    d = open(folder + '/MEGACITY.PCPACK', 'rb').read(); D = region_db.DSG(next(d[o:o + z] for h, ty, o, z in M.packx._m.read_dir(d)[2] if ty == 30)); f = {q.name.upper(): struct.unpack_from('<12f', q.raw, 0x1C) for q in D.regions if q.name.upper() in ROOMS}
+    return {k: (v[:3], (v[3:6], v[6:9], v[9:12])) for k, v in f.items()}
+
+
 def icons():
     """what the city starts with a blow, from the table of the pack: name, place"""
     import mm_build as MB
@@ -185,6 +198,7 @@ def icons():
 
 
 def main():
+    global BOX; BOX = boxes(FOLDER); only = [x for x in sys.argv[2:] if x in ROOMS] or list(ROOMS)
     S = starts(FOLDER); print('threads that start in the constructor:', S)
     B = load(FOLDER); bad = [0]; v = '-v' in sys.argv; W = lambda: World(B).go(6)
     def case(n, ok):
@@ -196,8 +210,8 @@ def main():
         w = World(B); w.go(47); case('sign of life every 5 s, triangle: %s' % w.shown, len(w.shown) == 8 and all(b == '~triangle' for t, b in w.shown)); w = World(B); w.event = 1; w.go(41); case('sign of life while an event runs: circle', w.shown and all(b == '~circle' for t, b in w.shown[2:]))
         w = World(B); w.threads = [t for t in w.threads if t[1] != 'gcs_door_thread()']; w.go(41); case('sign of life when the thread of the doors is dead: web', w.shown and all(b == '~web' for t, b in w.shown))
     I = icons()
-    for r, R in ROOMS.items():
-        (dx, dz), (nx, nz), _, g, yi, a = R; (ex, ez), (mx, mz), wd, yo, b, u, z = STREET[r][:7]; tz = min(z * .6, .6); depth = lambda w: (w.pos[0] - dx) * nx + (w.pos[2] - dz) * nz; X = spot(r, 1, tz); Y = spot(r, -1, tz)
+    for r in only:
+        R = ROOMS[r]; (dx, dz), (nx, nz), _, g, yi, a = R; (ex, ez), (mx, mz), wd, yo, b, u, z = STREET[r][:7]; tz = min(z * .6, .6); depth = lambda w: (w.pos[0] - dx) * nx + (w.pos[2] - dz) * nz; X = spot(r, 1, tz); Y = spot(r, -1, tz)
         inside = lambda w: abs(depth(w) - g - a) < .05 and abs(w.pos[1] - yi - 1) < .05; out_ = lambda w: (w.pos[0] - ex) * mx + (w.pos[2] - ez) * mz; street = lambda w: -9 < out_(w) < -1 and math.dist((w.pos[0], w.pos[2]), (ex, ez)) < 9 and abs(w.pos[1] - yo - 1) < .05; fine = lambda w: not w.black and w.ctrl
         def enter(w): w.put(*X); w.go(3); w.press = 1; w.go(4); return w
         def leave(w): w.put(*Y); w.go(3); w.press = 1; w.go(4); return w
@@ -219,7 +233,26 @@ def main():
         w = W(); q = spot(r, 1, tz); w.put(*q); w.pos[0] += (5 if mz else 0); w.pos[2] += (0 if mz else 5); w.go(3); w.press = 1; w.go(4); case('%s 5 m along the front: nothing' % r, not w.log)
         for name, kw in (('an event', {'event': 1}), ('a mission', {'mission': 1})): w = enter(W()); [setattr(w, a_, b_) for a_, b_ in kw.items()]; leave(w); case('%s %s starts while he is inside: the way out works' % (r, name), street(w) and fine(w))
         w = W(); w.unlocked = {sh(r.lower())}; leave(w); case('%s save loaded inside: the way out works' % r, street(w) and fine(w))
-        w = W(); w.unlocked = {sh(r.lower())}; w.put(*Y); w.event = 1; w.go(3); w.press = 1; w.go(4); case('%s inside, we did not let him in, something runs: nothing' % r, not w.log)
+        def other(name, want, at=Y, wait=3, **kw):       # inside, but not by our door
+            w = W(); w.unlocked = {sh(r.lower())}; w.log.append('was there'); [setattr(w, a_, b_) for a_, b_ in kw.items()]; w.put(*at); w.go(wait); hint = w.tips; w.press = 1; w.go(4); gone = street(w) and w.dropped == (kw.get('mode') == 2)
+            case('%s inside by another way, %s: %s' % (r, name, 'the way out works' if want else 'nothing'), (gone and hint and fine(w) and not w.unsafe) if want else len(w.log) == 1 and w.pos == list(at[:3]))
+        away = lambda q: (q[0], q[1], q[2], -q[3], -q[4]); up = lambda q, h: (q[0], q[1] + h) + tuple(q[2:]); wd_in = R[2]
+        other('nothing runs', 1); other('a street event runs', 1, event=1); other('black suit, event', 1, event=1, type=2); other('New Goblin', 1, type=3); other('a mission runs', 0, mission=1); other('a fight, stands still at the door', 1, fight=1)
+        other('a fight, looks away', 0, away(Y), fight=1); other('a fight, on the wall', 0, up(Y, 2.), fight=1, ground=0, mode=2); other('carries a man', 0, carry=1); other('photo mode', 0, photo=1)
+        for h_ in (0., 1.5, 3., 4.): other('clings to the door %.1f m up' % h_, 1, up(spot(r, -1, .3), h_), event=1, ground=0, mode=2)
+        other('in the air', 1, up(Y, 1.2), ground=0); other('looks away', 1, away(Y)); other('2 m before the wall', 1, spot(r, -1, 1.9)); other('past the side of the opening', 1, spot(r, -1, tz, wd_in + .9)); other('past the other side', 1, spot(r, -1, tz, -wd_in - .9))
+        other('there only a third of a second', 1, wait=.35); other('3 m before the wall', 0, spot(r, -1, 2.3)); other('5 m above', 0, up(Y, 5.)); other('at the arrival point', 0, spot(r, -1, a))
+        far = (BOX[r][0][0], yi + 1, BOX[r][0][2], nx, nz)         # the middle of its box
+        def net(name, want, at, wait, **kw): other('2 min far from the door, ' + name, want, at, wait, **kw)
+        net('an event', 1, far, 135, event=1); net('looks away', 1, away(far), 135); net('not yet, 100 s', 0, far, 100); net('a mission runs', 0, far, 135, mission=1); net('a fight', 0, far, 135, fight=1)
+        w = W(); w.unlocked = {sh(r.lower())}; w.put(*far); w.go(135); one = w.tips > 0; k = 0
+        while k < 40: w.pos = [far[0] + k % 10 * .3 - 1.5, far[1], far[2]]; w.go(.05); w.press = w.press or k > 5; k += 1       # runs and strikes: the net does not take him
+        case('%s the net: runs about and strikes: nothing' % r, one and not w.log)
+        if r == 'M08I01': net('at the shop for hero points', 0, (M.QUIET[0], 1., M.QUIET[1], 0., 1.), 135)
+        q = spot(r, 1, tz); w = W(); w.put(*q[:3], -q[3], -q[4]); w.go(135); w.press = 1; w.go(3); case('%s 2 min in the street, his back to the door: nothing' % r, not w.log and not w.tips)
+        w = W(); w.unlocked = {sh(r.lower())}; k = 0; w.go(1)
+        while k < 40 and not w.tips: q = spot(r, -1, .8, -wd_in - 3 + k * .25); w.pos = list(q[:3]); w.go(.05); k += 1       # 5 m/s along the wall, as in the video of beta 1
+        w.press = 1; w.go(4); case('%s inside, runs along the doors and strikes: the hint is there, the way out works' % r, street(w) and fine(w))
         w = W(); w.rooms = False; enter(w); w.go(30); case('%s the room does not load: street, screen and controls back' % r, street(w) and fine(w) and not w.forced)
         w = W(); w.stream = 6.; enter(w); w.go(12); ok = inside(w); leave(w); w.go(12); case('%s slow loading, 6 s: the picture waits for the ground, both ways' % r, ok and street(w) and fine(w) and not w.unsafe)
         w = enter(W()); w.street = False; leave(w); w.go(40); ok = inside(w) and fine(w); w.street = True; leave(w); case('%s the street does not load: he is back in the room, later the door works' % r, ok and street(w) and fine(w))
