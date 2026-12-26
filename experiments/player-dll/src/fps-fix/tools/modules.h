@@ -17,6 +17,7 @@
 #include "mod_wall.h"
 #include "mod_wallcam.h"
 #include "mod_combo.h"
+#include "mod_haze.h"
 #include "mod_menu.h"
 
 namespace mod
@@ -37,7 +38,8 @@ static const Module *const LIST[] = {
     &wallcam::MODULE,
     &combo::MODULE,
     &light_news::MODULE, // the last: looks which parts of the light are on
-    &menu::MODULE,
+    &haze::MODULE, // after light: its two places are among what light compares
+    &menu::MODULE, // after haze: has a line for it
 };
 static const int LISTED = sizeof(LIST) / sizeof(LIST[0]);
 } // namespace mod

@@ -53,14 +53,14 @@ static void line(const char *what, const char *text, uint32_t)
     if (n < 7000)
         wsprintfA(g_log_text + n, "%s: %s\n", what, text);
 }
-static u32 g_key_menu = 1, g_key_smoke = 1, g_key_light = 1;
+static u32 g_key_menu = 1, g_key_smoke = 1, g_key_light = 1, g_key_haze = 1;
 static bool eq(const char *a, const char *b)
 {
     for (; *a && *a == *b; ++a, ++b)
         ;
     return *a == *b;
 }
-static uint32_t ini(const char *k, uint32_t otherwise) { return eq(k, "menu_smoke") ? g_key_menu : eq(k, "smoke") ? g_key_smoke : eq(k, "light_all") ? g_key_light : otherwise; }
+static uint32_t ini(const char *k, uint32_t otherwise) { return eq(k, "menu_smoke") ? g_key_menu : eq(k, "smoke") ? g_key_smoke : eq(k, "light_all") ? g_key_light : eq(k, "haze") ? g_key_haze : otherwise; }
 static bool has_text(const char *s)
 {
     for (const char *a = g_log_text; *a; ++a)
@@ -83,6 +83,8 @@ struct Widget
 };
 static u32 t_vt[0x100], t_list_vt[0x100];
 static Widget t_name[9], t_value[9], t_title, t_default, t_apply, t_list, t_values;
+static float t_gap[2] = {6.5f, 6.5f}; // names, values
+static int t_spreads;
 static uint8_t t_panel[0x1000], t_ui[0x400], t_game[0x400], t_dialog[0x100];
 static int t_resets, t_asked;
 static u32 p(const void *a) { return (u32)(uintptr_t)a; }
@@ -90,7 +92,8 @@ static u32 &at(u32 o) { return *(u32 *)(t_panel + o); }
 static u32 FAST toy_nothing(u32) { return 0; }
 static void FAST toy_set_y(Widget *w, int, float y) { w->y = y; }
 static float FAST toy_get_y(Widget *w) { return w->y; }
-static float FAST toy_gap(Widget *) { return 6.5f; }
+static float FAST toy_gap(Widget *w) { return t_gap[w == &t_values]; }
+static void FAST toy_set_gap(Widget *w, int, float g) { t_gap[w == &t_values] = g, ++t_spreads; }
 struct Str12 // a string of the game: the letters are at +4
 {
     u32 a;
@@ -150,11 +153,11 @@ static void press(uintptr_t f) { call3(f, at(0x2DC), at(0x2E0)); } // the common
 static const uintptr_t K_A = 0x6F8C30, K_RIGHT = 0x6F8C90, K_LEFT = 0x700540;
 static const char *const V_ON = "RESURRECTION   ", *const V_OFF = "\xC1\xC5\xC7" " " "\xC4\xDB\xCC\xC0" "   ", *const V_OLD = "\xCE\xD0\xC8\xC3\xC8\xCD\xC0\xCB" "   ", *const N_NOW = "\xC3\xD0\xC0\xD4\xC8\xCA\xC0", *const N_LATER = "\xC3\xD0\xC0\xD4\xC8\xCA\xC0" " (" "\xCF\xC5\xD0\xC5\xC7\xC0\xCF\xD3\xD1\xCA" ")";
 
-// ---- the tenth line (menu_fps.h): lists with children, whoever draws, the mouse
-static Widget t_tenth[2];
+// ---- the tenth and the eleventh line (menu_fps.h): lists with children, whoever draws, the mouse
+static Widget t_tenth[2], t_eleventh[2];
 static int t_children[2], t_set = -1, t_sets, t_saw_row, t_saw_lines, t_lit2[2], t_sounds;
-static u32 FAST toy_add_child(Widget *list, int, Str12) { ++t_children[list == &t_values]; return p(&t_tenth[list == &t_values]); }
-static u32 FAST toy_child(Widget *list, int, int n) { const int k = list == &t_values; return n < t_children[k] ? n == 9 ? p(&t_tenth[k]) : p(k ? &t_value[n] : &t_name[n]) : 0; }
+static u32 FAST toy_add_child(Widget *list, int, Str12) { ++t_children[list == &t_values]; return p(&(t_children[list == &t_values] == 11 ? t_eleventh : t_tenth)[list == &t_values]); }
+static u32 FAST toy_child(Widget *list, int, int n) { const int k = list == &t_values; return n < t_children[k] ? n == 10 ? p(&t_eleventh[k]) : n == 9 ? p(&t_tenth[k]) : p(k ? &t_value[n] : &t_name[n]) : 0; }
 static void FAST toy_light2(Widget *list, int, int n) { t_lit2[list == &t_values] = n; }
 static void FAST toy_sound(u32, int, u32) { ++t_sounds; }
 static int t_fps_now = 144;
@@ -169,6 +172,14 @@ extern "C" { u32 m_esp, m_regs[8], m_id, m_flags; }
 __asm__(".globl mouse_back\nmouse_back:\n\tmovl m_esp, %esp\n\tpopl %ebp\n\tpopl %edi\n\tpopl %esi\n\tpopl %ebx\n\tret\n"
         ".globl mouse_go\nmouse_go:\n\tpushl %ebx\n\tpushl %esi\n\tpushl %edi\n\tpushl %ebp\n\tmovl %esp, m_esp\n\tsubl $0x40, %esp\n\tmovl m_id, %eax\n\tmovl %eax, 0x14(%esp)\n\tmovl m_flags, %eax\n\tmovl %eax, 0x10(%esp)\n"
         "\tmovl m_regs, %esi\n\tmovl m_regs+4, %edx\n\txorl %ebx, %ebx\n\tpushl $0x70E777\n\tret\n");
+// the place of the haze: ebx = the record, edi = its numbers; what comes back in esi and edx, and whether the stack is where it was
+extern "C" { u32 a_in[2], a_out[5], a_to; }
+__asm__(".globl air_go\nair_go:\n\tpushl %ebx\n\tpushl %esi\n\tpushl %edi\n\tpushl %ebp\n\tmovl %esp, %ebp\n\tmovl a_in, %ebx\n\tmovl a_in+4, %edi\n\tcall *a_to\n\tmovl %esi, a_out\n\tmovl %edx, a_out+4\n\tmovl %ebx, a_out+8\n\tmovl %edi, a_out+12\n"
+        "\tsubl %esp, %ebp\n\tmovl %ebp, a_out+16\n\taddl %ebp, %esp\n\tpopl %ebp\n\tpopl %edi\n\tpopl %esi\n\tpopl %ebx\n\tret\n"
+        ".globl effect_go\neffect_go:\n\tpushl %ebx\n\tpushl %esi\n\tpushl %edi\n\tpushl %ebp\n\tmovl %esp, %ebp\n\tmovl a_in, %ecx\n\tpushl $0\n\tpushl $0\n\tpushl $0\n\tmovl $0x9833A0, %eax\n\tcall *%eax\n"
+        "\tsubl %esp, %ebp\n\tmovl %ebp, a_out+16\n\taddl %ebp, %esp\n\tpopl %ebp\n\tpopl %edi\n\tpopl %esi\n\tpopl %ebx\n\tret\n");
+extern "C" void air_go();
+extern "C" void effect_go();
 extern "C" void mouse_go();
 extern "C" void mouse_back();
 static void mouse(int child, u32 how) // the search of the game for the line below the mouse, 0x70E777 to 0x70E818. how: 1 moved, 2 left, 4 right button
@@ -284,7 +295,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     // ---- the page
     for (u32 &v : t_vt) v = p((void *)&toy_nothing);
     for (u32 &v : t_list_vt) v = p((void *)&toy_nothing);
-    t_vt[0x3C / 4] = p((void *)&toy_text), t_vt[0xC0 / 4] = p((void *)&toy_set_y), t_vt[0xCC / 4] = p((void *)&toy_get_y), t_list_vt[0xB0 / 4] = p((void *)&toy_gap);
+    t_vt[0x3C / 4] = p((void *)&toy_text), t_vt[0xC0 / 4] = p((void *)&toy_set_y), t_vt[0xCC / 4] = p((void *)&toy_get_y), t_list_vt[0xB0 / 4] = p((void *)&toy_gap), t_list_vt[0xB4 / 4] = p((void *)&toy_set_gap);
     Widget *all[] = {&t_title, &t_default, &t_apply};
     for (Widget *w : all) w->vt = p(t_vt), w->y = 65;
     for (int i = 0; i < 9; ++i)
@@ -555,6 +566,77 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     call1(target(0x6CF26D)), check(t_sets == 3 && t_set == 20, "yes: applied");
     texts_silent(true), at(0x2DC) = 4, picture(), check(!t_tenth[0].text[0] && !t_tenth[1].text[0] && t_default.y == 65, "another page: no tenth line, the buttons are back"), texts_silent(false), at(0x2DC) = 3;
     for (uintptr_t a : STRANGE10) if (a > 0xA00000) check(g32(a & ~3u) >= 0x20000000, "a method of the page is ours");
+
+    // ---- the eleventh line, "haze", and what it switches
+    mod::stop(), g_key_haze = 1, menu::g_haze = -1, t_children[0] = t_children[1] = 9, g_log_text[0] = 0;
+    static const mod::Module *const both[] = {&haze::MODULE, &menu::MODULE};
+    static const uintptr_t STRANGE11[] = {0x82FCA2, 0x82FCAA, 0x82FCB1, 0x9833A0, 0x9833A7, 0x7E61A3};
+    for (uintptr_t a : STRANGE11)
+    {
+        *(uint8_t *)a ^= 1, mod::start(both, 2, true);
+        check(mod::g_n == 1 && mod::g_patches == 29 && !menu::fps_line::g_two, "a strange byte in a place of the haze: no eleventh line, the tenth stays"), mod::stop();
+        *(uint8_t *)a ^= 1;
+    }
+    mod::start(both, 2, true), check(mod::g_n == 2 && mod::g_patches == 31 && menu::haze(), "with the haze: 31 patches");
+    t_eleventh[0].vt = t_eleventh[1].vt = p(t_vt), open_page(), picture(), check(t_default.y == 71.5f && t_gap[0] == 6.5f, "no children yet: nine lines, 6.5 apart");
+    call1(target(0x713BAD)), check(t_children[0] == 11 && t_children[1] == 11, "the building of the page adds two to each list");
+    static const char *const HAZE11 = "\xC4\xDB\xCC\xCA\xC0", *const ON11 = "\xC2\xCA\xCB   ", *const OFF11 = "\xC2\xDB\xCA\xCB   ";
+    t_spreads = 0, open_page(), picture(), picture();
+    check(eq(t_eleventh[0].text, HAZE11) && eq(t_eleventh[1].text, ON11) && eq(t_tenth[0].text, NAME10) && !t_panel[0x658], "HAZE: ON, below FRAME RATE");
+    check(t_gap[0] == 6.2f && t_gap[1] == 6.2f && t_spreads == 2 && t_default.y == 81.3f && t_apply.y == 81.3f, "the lines 6.2 apart, set once; the buttons at 81.3, as on the page \"sound\"");
+    check(12 + 6.2f * 10 < 81.3f - 7 && 6.2f * 10 + 12 > 73, "the eleventh line at 74, 7.3 above the buttons (the game: 7.5)");
+    for (int ap = 0; ap < 2; ++ap)
+    {
+        int seen[8];
+        t_panel[0x658] = (uint8_t)ap, row(8);
+        for (int k = 0; k < 3; ++k) call1(g32(0xA78E04)), seen[k] = row(), seen[5 + k] = t_lit2[0];
+        call1(g32(0xA78E08)), seen[3] = row(), call1(g32(0xA78E08)), seen[4] = row(), call1(g32(0xA78E08));
+        check(seen[0] == 11 && seen[5] == 9 && seen[1] == 12 && seen[6] == 10 && seen[2] == (ap ? 10 : 9) && seen[7] == menu::fps_line::NOBODY && seen[3] == 12 && seen[4] == 11 && row() == 8, "down 8, 11, 12, the button; up the same way");
+    }
+    { const uint8_t was = t_panel[0x659]; t_panel[0x658] = t_panel[0x659] = 0, row(12), call1(g32(0xA78E04)), check(row() == 12, "no button there: it stays"), t_panel[0x659] = was; }
+    row(12), draw(p(&t_values)), check(t_saw_row == 10 && row() == 12, "child 10 is lit"), draw(p(&t_default)), check(t_saw_row == 12, "and not \"apply\"");
+    row(10), draw(p(&t_list)), check(t_saw_row == menu::fps_line::NOBODY, "\"apply\" is chosen: the eleventh is not lit"), draw(p(&t_apply)), check(t_saw_row == 10, "but the button is");
+    row(12), frame(), check(t_saw_row == 10 && t_saw_lines == 11 && row() == 12, "the frame goes round the eleventh line"), row(11), frame(), check(t_saw_row == 9 && t_saw_lines == 10, "the tenth"), row(10), frame(), check(t_saw_row == 10 && t_saw_lines == 9, "and \"apply\"");
+    for (int i = 0; i < 100; ++i) at(0x104 + 4 * i) = i < 11 ? 0x700 + i : 0; // the search ends by clearing them
+    row(0), mouse(10, 1), check(row() == 12, "the mouse over the eleventh line"), mouse(9, 1), check(row() == 11, "over the tenth"), mouse(8, 1), check(row() == 8, "over the ninth"), mouse(11, 1), check(row() == 8, "below it: none");
+    open_page(), mouse(10, 2), picture(), check(eq(t_eleventh[1].text, OFF11) && row() == 12 && t_panel[0x658] == 1 && menu::haze(), "a click: OFF, to be applied"), mouse(10, 4), picture(), check(eq(t_eleventh[1].text, ON11) && !t_panel[0x658], "the right button: back");
+    for (uintptr_t k : KEYS) row(12), press(k), picture(), check(eq(t_eleventh[1].text, OFF11) && t_panel[0x658] == 1, "A, right, left: OFF"), press(k), picture(), check(eq(t_eleventh[1].text, ON11) && !t_panel[0x658], "and ON again");
+    // the air of the picture and the effects, through the places of the game
+    static u32 rec[0x40];
+    static float e[0xB4];
+    static u32 effect[0x40];
+    static char name[40];
+    static const u32 was_city = g32(0xF3999C);
+    const auto air = [&](bool city) {
+        for (int i = 0; i < 0xB4; ++i) e[i] = (float)i;
+        rec[0x78 / 4] = 0x1234, w32(0xF3999C, city ? p(rec) : 0x5555), a_in[0] = p(rec), a_in[1] = p(e), a_to = (u32)target(0x82FCAA), a_out[1] = 7, air_go();
+        int changed = 0;
+        for (int i = 0; i < 0xB4; ++i) changed += e[i] != (float)i;
+        return a_out[0] == 0x1234 && !a_out[1] && a_out[2] == p(rec) && a_out[3] == p(e) && !a_out[4] ? changed : -1;
+    };
+    const auto drawn = [&](const char *n) { // the function of the game takes a bit of +4Ah away; it has no emitters to draw here
+        cstrcpy(name, sizeof(name), n), memset(effect, 0, sizeof(effect)), effect[0x44 / 4] = n[0] ? p(name) : 0, *(uint16_t *)((uint8_t *)effect + 0x4A) = 2, a_in[0] = p(effect), effect_go();
+        return a_out[4] ? -1 : *(uint16_t *)((uint8_t *)effect + 0x4A) == 0;
+    };
+    check(air(true) == 0 && air(false) == 0, "ON: not one number is changed, registers and stack as the game left them");
+    check(drawn("fx_player_cam_hn") == 1 && drawn("fx_smk_chimney") == 1 && drawn("") == 1, "ON: every effect is drawn by the game");
+    spill("sm3fix.ini", "[fixes]\r\nhaze=1\r\nfps=20\r\n", 25), g_file_writes = 0, t_sets = 0, t_resets = 0;
+    row(12), press(K_A), open_page(), picture(), check(menu::haze() && eq(t_eleventh[1].text, ON11) && !g_file_writes, "left without \"apply\": as before");
+    row(12), press(K_A), row(10), press(K_A), picture(), n = slurp("sm3fix.ini", f_a);
+    check(!menu::haze() && bytes_are(f_a, n, "[fixes]\r\nhaze=0\r\nfps=20\r\n", 25) && g_file_writes == 1 && !t_sets && !t_panel[0x658] && !t_resets, "\"apply\": off at once, haze=0 in the file, nothing else, no new screen");
+    check(air(true) == 4 && e[0xA0] == 2000 && e[0xA1] == 5000 && e[0xA2] == 1 && e[0xA3] == 1 && e[0x9F] == 0x9F, "OFF: the haze begins at 2 km and is whole at 5; its colour and share stay");
+    check(air(false) == 0, "OFF: a room keeps its air");
+    check(!drawn("fx_player_cam_hn") && !drawn("fx_player_cam_ld") && drawn("fx_player_ca") == 1 && drawn("fx_smk_chimney") == 1 && drawn("") == 1, "OFF: only the mist that flies with the camera is left out, the stack is right");
+    open_page(), picture(), check(eq(t_eleventh[1].text, OFF11) && !t_panel[0x658], "opened again: OFF");
+    row(9), press(K_A), picture(), check(eq(t_eleventh[1].text, ON11) && !menu::haze() && t_panel[0x658], "\"default\": ON, not applied yet");
+    call1(target(0x6CF24B)), picture(), check(eq(t_eleventh[1].text, OFF11) && !menu::haze(), "undone");
+    row(12), press(K_A), row(3), press(K_A), row(10), press(K_A), check(!menu::haze(), "with a new screen: waits for the answer"), call1(target(0x6CF26D)), check(menu::haze() && air(true) == 0, "yes: on again");
+    texts_silent(true), at(0x2DC) = 4, picture(), check(!t_eleventh[0].text[0] && !t_eleventh[1].text[0] && t_gap[0] == 6.5f && t_gap[1] == 6.5f && t_default.y == 65, "another page: no such line, 6.5 apart, the buttons are back"), texts_silent(false), at(0x2DC) = 3;
+    mod::stop(), g_key_haze = 0, menu::g_haze = -1, mod::start(both, 2, true), open_page(), picture(), check(!menu::haze() && air(true) == 4 && eq(t_eleventh[1].text, OFF11), "haze=0 in the file: off from the start");
+    mod::stop(), g_key_menu = 0, menu::g_haze = -1, mod::start(both, 2, true), check(mod::g_n == 1 && mod::g_patches == 2 && air(true) == 4, "menu_smoke=0: no lines, the key counts all the same");
+    mod::stop(), g_key_haze = 1, menu::g_haze = -1, mod::start(both, 2, true), check(!mod::g_n && !mod::g_patches, "menu_smoke=0 and haze=1: nothing to do, nothing changed");
+    w32(0xF3999C, was_city);
+    for (uintptr_t a : STRANGE11) check(a == 0x82FCAA || a == 0x9833A0 || *(uint8_t *)a == before[a - 0x401000], "beside the places nothing is changed"); // (both are off here)
     say("%s", g_log_text);
     // ---- off again (the toys lie over the exe: look at the places of the part only)
     mod::stop();
@@ -563,6 +645,10 @@ extern "C" __attribute__((used)) void real_main(long *sp)
         back = back && *(uint8_t *)a == before[a - 0x401000];
     for (uintptr_t a : STRANGE10)
         back = back && (a > 0xA43000 ? g32(a & ~3u) < 0x20000000 : *(uint8_t *)a == before[a - 0x401000]);
+    for (uintptr_t a = 0x9833A0; a < 0x9833A6; ++a)
+        back = back && *(uint8_t *)a == before[a - 0x401000];
+    for (uintptr_t a = 0x82FCAA; a < 0x82FCAF; ++a)
+        back = back && *(uint8_t *)a == before[a - 0x401000];
     check(back, "off: every byte is back");
     say("%d checks, %d failed\n", g_checks, g_failed);
     sys(1, g_failed ? 1 : 0);
