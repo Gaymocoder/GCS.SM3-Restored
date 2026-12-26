@@ -83,12 +83,13 @@ def main():
     J = json.load(open(sys.argv[1] + '/places.json')); V = J['variables']; m = Machine(L, native); m.call(tag('points()'))
     others = sum('add_zoom_map_poi' in l for l in L); others == 1 or bad.append('add_zoom_map_poi stands in %d places' % others)
     n = len(poi); near = n - 3; print('%-20s %-8s %-7s %-45s %-26s %-7s %-6s %s' % ('place', 'number', 'section', 'name', 'second line', 'beacon', 'mark', 'on the map'))
-    m.var[V['has']] = 0.0; seen = {}
+    m.var[V['has']] = m.var[V['from']] = 0.0; seen = {}
     for u in (0.0, 1.0): m.var[V['u']] = u; m.call(tag('show()')); seen[u] = [p['shown'] for p in poi]
     for i, p in enumerate(poi):
         w = J['points'][i]['what']; s = section(p['number']); beacon = told.get(i + 100) == p['pos']; mark = '-'
-        if i < near:
-            m.var.update({V['h']: p['pos'][0] + 20.0, V['h'] + 4: 100.0, V['h'] + 8: p['pos'][2] + 20.0, V['to']: float(near), V['bd']: 80.0}); m.call(tag('near()')); m.var[V['cur']] = m.var[V['best']]; best = int(m.var[V['best']])
+        if 1:
+            up = i >= near; far = 200.0 if up else 20.0; m.var[V['from']] = float(near if up else 0); lim = 9999.0 if up else 80.0
+            m.var.update({V['h']: p['pos'][0] + (0 if up else 20.0), V['h'] + 4: 100.0, V['h'] + 8: p['pos'][2] + far * (-1 if up else 1), V['to']: float(n if up else near), V['bd']: lim}); m.call(tag('near()')); m.var[V['cur']] = m.var[V['best']]; best = int(m.var[V['best']])
             if best >= 0:
                 m.call(tag('on()')); dist = sum((a - b) ** 2 for a, b in zip(ent['pos'], p['pos'])) ** .5; mark = 'yes' if best == i and dist < 2.3 and all(trk.get(k) == 1.0 for k in ('set_poi_icon', 'set_poi_active', 'set_mini_map_active')) else 'NO'; m.call(tag('off()')); trk and bad.append(w + ': the mark stays on')
             if mark != 'yes': bad.append('%s: no mark (nearest %d)' % (w, best))
