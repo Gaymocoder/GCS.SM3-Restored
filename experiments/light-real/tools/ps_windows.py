@@ -137,7 +137,26 @@ WIDE='dcl 1000a v8.xyz'
 LDEF=wdef(206)+'''
 def c205, 0.5, 5, 0.000667, -1.2
 def c210, 1.25, 0, 0.35, 1.28
-def c211, -2, 1, 0, 0'''
+def c211, -2, 1, 0, 0
+def c212, 12, -1.92, 0.00143, -2.14
+def c213, 0.056, 0.014, -0.056, -0.014
+def c214, -0.7, 1, 0.35, -0.5
+def c215, 0, 0, 0, 0'''
+# Far off the mask of the glass came back as 0 = all glass: its picture has five sizes, the last 16 x 64, and a wall beyond some 2.5 km asks for a smaller one. Whole districts became white
+# (229 218 194 in a frame of 22:00, 227 212 173 by these numbers with a mask of 0; 98 89 70 with the true one). So the mask is read once more, never smaller than the last size (c213), and
+# from 1.5 to 2.2 km the glass is at most 0.3 of a wall. r29.x = the evening: 0 up to 18:30 (nothing changes there), 1 from a quarter of the rooms on (18:55). By night the rooms stay single at any
+# distance, and a lit one is mixed less with the soft copy of the game (LODMARK), or no points would be left.
+# From 1.8 to 3.3 km a room fades to half
+LODREAD='''min r28.xy, r0, c213
+max r28.xy, r28, c213.zwzw
+min r29.xy, r10, c213
+max r29.xy, r29, c213.zwzw
+texldd r28, r9, s4, r28, r29'''
+LODMARK='''mul r31.x, r23.y, r29.x
+mul r31.x, r31.x, r29.w
+mul r31.x, r31.x, r24.y
+lrp r31.y, r31.x, c214.z, r1.w
+min r1.w, r1.w, r31.y'''
 def lod(): return '''mov r21.x, v4.w
 mov r21.y, v6.w
 frc r21.zw, r21.xxxy
@@ -151,10 +170,22 @@ add r22.y, r22.y, r21.w
 add r24.x, c200.x, -v1.w
 mul r24.x, r24.x, v1.z
 mad_sat r24.y, v0.w, c205.z, c205.w
+mad_sat r29.x, v1.z, c212.x, c212.y
+mov r30.z, c220.w
+cmp r29.x, -r30.z, c215.x, r29.x
+mul r29.y, r24.y, r29.x
+add r24.y, r24.y, -r29.y
+mad r29.y, r29.y, c214.w, c214.y
 add r24.x, r24.x, -r23.y
 mad r24.x, r24.x, r24.y, r23.y
 mad_sat r24.y, -r20.w, c210.w, c210.x
-mul r24.x, r24.x, r24.y
+mad_sat r29.z, -r28.y, c210.w, c210.x
+mad_sat r29.w, v0.w, c212.z, c212.w
+mad r30.x, r29.w, c214.x, c214.y
+min r29.z, r29.z, r30.x
+lrp r30.y, r29.x, r29.z, r24.y
+mul r24.x, r24.x, r30.y
+mul r24.x, r24.x, r29.y
 mad_sat r24.y, v2.y, c211.x, c211.y
 mul r24.x, r24.x, r24.y
 mul r26.xy, r23.x, c203
@@ -188,7 +219,7 @@ HOUSES=[ # shader, the push that creates it, is it a pixel shader, what to do wh
     ('mad oC0.w, c24.x, r0.w, r1.w','mad r26.w, c24.x, r0.w, r1.w\n'+DARK+'add r27.xyz, -r0, c206.w\nmad r0.xyz, r27, r27.w, r0\n'+MARK+'mov oC0.w, r26.w',INSTEAD)]),
   dict(va=0xb0ac58,push=0x516067,ps=0,E=[(None,CDEF,FIRST),('mov o2.zw, r0','mov o2.zw, c250.xxxy',INSTEAD),('mad o4.xy, r1.x, r4, r0.xzzw',COUNT,AFTER),('mov o5.w, c29.y','mov o5.w, -r10.x',INSTEAD),('mov o7.w, c32.z','mov o7.w, -r10.y',INSTEAD)]),
   dict(va=0xb0a1a0,push=0x516098,ps=1,E=[(None,PDEF+'\n'+LDEF,FIRST),('dcl 10005 v1.xy',None,INSTEAD),('dcl 40005 v4.xyz',None,INSTEAD),('dcl 1000a v6.xyz',None,INSTEAD),
-    ('texldd r0, r9, s4, r0, r10','mov r20.w, r0.y',AFTER),('lrp r0.xyz, c9.w, r1, r2',lod(),AFTER)])]
+    ('texldd r0, r9, s4, r0, r10','mov r20.w, r0.y',AFTER),('dsy r10.xy, r1',LODREAD,AFTER),('lrp r0.xyz, c9.w, r1, r2',lod(),AFTER),('min r1.w, r0.w, c3.x',LODMARK,AFTER)])]
 def make():
     out=[]
     for s in HOUSES:

@@ -5,7 +5,7 @@ import sys,os,struct,re
 ROOT=os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0,os.path.join(ROOT,'../../../research/lighting/tools'))
 import d3dbc as D
-OPS=dict(mov=(1,2),add=(2,3),mad=(4,4),mul=(5,3),rcp=(6,2),dp3=(8,3),nrm=(36,2),min=(10,3),max=(11,3),lrp=(18,4),pow=(32,3),texld=(66,3),rsq=(7,2),frc=(19,2),sge=(13,3),log=(15,2),cmp=(88,4),exp=(14,2)); KIND={'r':0,'v':1,'c':2,'o':6,'oC':8,'s':10,'vP':17}
+OPS=dict(texldd=(0x5D,5),mov=(1,2),add=(2,3),mad=(4,4),mul=(5,3),rcp=(6,2),dp3=(8,3),nrm=(36,2),min=(10,3),max=(11,3),lrp=(18,4),pow=(32,3),texld=(66,3),rsq=(7,2),frc=(19,2),sge=(13,3),log=(15,2),cmp=(88,4),exp=(14,2)); KIND={'r':0,'v':1,'c':2,'o':6,'oC':8,'s':10,'vP':17}
 f2u=lambda x:struct.unpack('<I',struct.pack('<f',float(x)))[0]
 def reg(s,src):
     neg=s.startswith('-'); s=s.lstrip('-'); m=re.fullmatch(r'(oC|vP|[rvcso])(\d+)(?:\.([xyzw]+))?',s); assert m,s

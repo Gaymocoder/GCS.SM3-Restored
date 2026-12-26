@@ -20,7 +20,7 @@ static const mod::Module *g_whose; // set by our init()
 #endif
 enum { AFTER, INSTEAD, FIRST };
 struct Edit { uint32_t sum; int len, how; const uint32_t *words; int n; }; // one instruction of the game, known by the sum of its words, and ours
-struct House { uint32_t push, code; int n; uint32_t sum; bool pixel; int edits; Edit e[6]; };
+struct House { uint32_t push, code; int n; uint32_t sum; bool pixel; int edits; Edit e[8]; };
 #include "windows_ps.inc"
 static const int N_HOUSES = sizeof(HOUSES) / sizeof(HOUSES[0]), WORDS = 2560;
 static uint32_t g_code[N_HOUSES][WORDS];
@@ -41,7 +41,7 @@ static uint32_t sum_of(const uint32_t *w, int words)
 // "from": a shader of the game, or the same with foreign words between. False when one of our places is not there exactly once
 static bool build(const House &s, const uint32_t *from, int most, uint32_t *to)
 {
-    int n = 0, seen[6] = {}, i = 1;
+    int n = 0, seen[8] = {}, i = 1;
     bool begun = false;
     to[n++] = from[0];
     while (i < most && from[i] != 0xFFFF)

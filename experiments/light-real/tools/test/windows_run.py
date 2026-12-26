@@ -18,7 +18,7 @@ def run(L,C,V,T,stop=None,R=None): # a pixel: textures give one colour, slopes a
         m=re.match(r'def (c\d+) = (.*)',l)
         if m: C[m[1]]=np.array([float(x) for x in m[2].split()]); continue
         op,rest=l.split(' ',1); sat=rest.startswith('sat '); rest=rest[4:] if sat else rest; a=rest.split(', '); d=a[0]
-        if op.startswith('tex'): v=T[[x for x in a if re.match(r's\d+$',x)][0]]
+        if op.startswith('tex'): v=T[[x for x in a if re.match(r's\d+$',x)][0]]; v=v(a) if callable(v) else v # a texture may answer by the slopes it is asked with
         elif op in ('dsx','dsy'): v=np.zeros(4)
         else:
             s=[src(x) for x in a[1:]]; f={'mov':lambda:s[0],'add':lambda:s[0]+s[1],'mul':lambda:s[0]*s[1],'mad':lambda:s[0]*s[1]+s[2],'max':lambda:np.maximum(*s),'min':lambda:np.minimum(*s),
