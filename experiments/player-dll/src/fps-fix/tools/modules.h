@@ -7,6 +7,7 @@
 #include "mod_retry.h"
 #include "mod_steady.h"
 #include "mod_places.h"
+#include "mod_goblin.h"
 #include "mod_light_all.h"
 #include "mod_light.h"
 #include "mod_windows.h"
@@ -32,6 +33,7 @@ static const Module *const LIST[] = {
     &retry::MODULE, // after alt_tab: calls what stands at its two calls
     &steady::MODULE,
     &places::MODULE,
+    &goblin::MODULE,
     &light::MODULE,
     &reflect::MODULE,
     &windows::MODULE, // after reflect: takes its calls on top of those of reflect, and has to let go of them before it (the last part goes first)

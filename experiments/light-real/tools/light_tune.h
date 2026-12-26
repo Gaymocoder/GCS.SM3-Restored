@@ -4,6 +4,7 @@
 #define __LIGHT_TUNE_H__
 namespace light
 {
+static float g_moonlight = 1; // the light of the night by the phase of the moon, 0.6 to 1, factor (sm3stars.h). 1 = there is no moon
 struct Power // one strength
 {
     float mix;               // how far the colours go to ours, 0..1
@@ -72,7 +73,7 @@ static void outdoors(float *o, const Power &p, float h, float grey, float *glass
         suit[i] = 0;
     if (p.mix > 0)
     {
-        times(sun, (1 + (p.sun - 1) * t.day) * night); // the moon with the other lights, or its shadows drown in them
+        times(sun, (1 + (p.sun - 1) * t.day) * night * (1 + (g_moonlight - 1) * t.night)); // the moon with the other lights, or its shadows drown in them
         // the sun of the release gets more orange from noon on, hours before its sky, and ours made that stronger: walls were orange from 13:12 to 19:07, a quarter of the day. Now it keeps the colour of noon
         toward(sun, 0.210f, 0.185f, 0.142f, (p.mix < 0.8f ? 1.2f * p.mix : 0.96f) * t.day * ramp(h, 12, 14));
         const float warm = p.mix * t.day; // by day the lit walls of 2006 are of warm cream and the shade is cool, a little blue

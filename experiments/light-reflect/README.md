@@ -15,6 +15,7 @@
 | `signs_halo` | `signs halo=0..300` | ореол после заката |
 | `headlights` | `headlights 0..200 through=0/1` | свет фар на дороге и огни машин ночью; `through` — поверх всего, для поиска |
 | `stars` | `stars 0..200` | звёзды ночью |
+| `moon`, `moon_days` | `stars moon=0..200 phase=0..100 days=1..60` | луна с фазами и Венера |
 
 **Откат:** `light_all=0` — байты игры не меняются. Или вернуть `d3d9.dll` и `ini` из сборки `light-real`.
 

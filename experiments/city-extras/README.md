@@ -45,6 +45,7 @@ Each one fails on the build before the review of 26.12.2026.
 `flowvm.py` is the interpreter behind the three `*_flow.py`.
 
 ## DLL
+The goblin is in the players' DLL since 27.12.2026: `../goblin`. What follows is about `photo_upgrade`.
 For the shared players' DLL (`sm3fix` v4): `dll/extras.h` + `dll/mod_extras.h`; add `#include "mod_extras.h"` and `&extras::GOBLIN, &extras::PHOTO,` to `modules.h`, keys `goblin=1`, `photo_upgrade=1`.
 `build/4_dll/` is the same code on v3 (`dll/sm3fix_v3_extras.patch`), for a trial before v4 is ready.
 

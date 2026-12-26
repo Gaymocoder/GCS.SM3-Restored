@@ -27,7 +27,8 @@ static uint32_t g_last;
 static int g_taken;
 static const char *g_error;
 static uint32_t g_before[N_DOMES]; // who was called there before: 0 = the device itself
-static int with_stars(const Dome &d, const uint32_t *w, int n, uint32_t *to, int room) // words, 0 = not as expected
+static int g_moon, g_moon_days = 6; // the moon and Venus: percent, 0 = not even in the shader; how many days of the game from one new moon to the next
+static int with_stars(const Dome &d, const uint32_t *w, int n, uint32_t *to, int room, bool moon) // words, 0 = not as expected
 {
     int at = -1;
     for (int i = 1; i + d.n < n; ++i)
@@ -42,17 +43,23 @@ static int with_stars(const Dome &d, const uint32_t *w, int n, uint32_t *to, int
             at = i;
         }
     }
-    const int defs = sizeof(DEFS) / 4, star = sizeof(STAR) / 4;
-    if (at < 0 || w[0] != 0xFFFF0300 || n + defs + star > room)
+    const int defs = sizeof(DEFS) / 4, star = sizeof(STAR) / 4, moon_defs = moon ? sizeof(MOON_DEFS) / 4 : 0, moon_n = moon ? sizeof(MOON) / 4 : 0;
+    if (at < 0 || w[0] != 0xFFFF0300 || n + defs + star + moon_defs + moon_n > room)
         return 0;
     int o = 0;
     to[o++] = w[0];
     for (int i = 0; i < defs; ++i)
         to[o++] = DEFS[i];
+    for (int i = 0; i < moon_defs; ++i)
+        to[o++] = MOON_DEFS[i];
     for (int i = 1; i < n; ++i)
     {
         for (int j = 0; i == at && j < star; ++j)
+        {
+            for (int k = 0; j == star - MOON_TAIL && k < moon_n; ++k)
+                to[o++] = MOON[k];
             to[o++] = STAR[j];
+        }
         to[o++] = w[i];
     }
     return o;
@@ -72,9 +79,11 @@ static int32_t __attribute__((stdcall)) make_dome(void *dev, const uint32_t *cod
         return r;
     uint32_t bytes = sizeof(was);
     void *ours = 0;
-    if (reflect::method<int32_t(__attribute__((stdcall)) *)(void *, void *, uint32_t *)>(*out, 0x10)(*out, was, &bytes) < 0 || !with_stars(DOMES[i], was, (int)(bytes / 4), room, 2560))
+    if (reflect::method<int32_t(__attribute__((stdcall)) *)(void *, void *, uint32_t *)>(*out, 0x10)(*out, was, &bytes) < 0 || !with_stars(DOMES[i], was, (int)(bytes / 4), room, 2560, g_moon > 0))
         return g_error = "another shader of the sky than expected", r;
-    const int32_t took = make(dev, room, &ours);
+    int32_t took = make(dev, room, &ours);
+    if ((took < 0 || !ours) && g_moon > 0) // the stars are not to be lost with the moon
+        refused::note("sky with the moon", DOMES[i].code, took), g_error = "the shader with the moon was refused, stars only", ours = 0, with_stars(DOMES[i], was, (int)(bytes / 4), room, 2560, false), took = make(dev, room, &ours);
     if (took < 0 || !ours)
         return refused::note("sky with stars", DOMES[i].code, took), g_error = "the shader was refused, the sky stays without stars", r;
     reflect::release(*out);
@@ -177,6 +186,77 @@ static bool picture(void *dev)
     reflect::method<Unlock>(t, 0x50)(t, 0);
     return g_sky = t, true;
 }
+// ---- the moon and Venus
+// The city has no moon of its own: moon_intensity of its light (OUTDOORS 78) is 0 at every hour and moon_color is empty. The light of the night and its shadows come from the "sun", which goes on from
+// the west (19:30, 26 degrees high) over the north-west (midnight, 59) to the east (5:30, 20) and never sets. So the disc stands there, and the shadows agree with it.
+static float g_by_hand = -1;                // the phase for the pilot: 0 new, 0.5 full, 1 new again; -1 = by the day of the game
+static float g_phase, g_way[3], g_venus[2]; // now; Venus: brightness, sine of the height
+static bool g_moon_sent;
+static float wave(float turns) // sine, 1 = a whole turn; there is no library here
+{
+    turns -= (float)(int)turns;
+    turns = turns > 0.5f ? turns - 1 : turns < -0.5f ? turns + 1 : turns;
+    turns = turns > 0.25f ? 0.5f - turns : turns < -0.25f ? -0.5f - turns : turns;
+    const float x = turns * 6.2831853f, q = x * x;
+    return x * (1 - q / 6 * (1 - q / 20 * (1 - q / 42 * (1 - q / 72))));
+}
+// The game counts its days itself, gv_game_days, a float that is kept in its save: at 24:00 the clock (0x543370) takes a day from the seconds and adds one there. So nothing of ours has to be remembered.
+// A whole number = midnight: the full moon is in the middle of its night. Without the counter (or with nonsense in it) every night is full
+static float phase_now(float h)
+{
+    if (g_by_hand >= 0)
+        return g_by_hand;
+    const uint32_t c = rd(0xDEAD88), at = c ? rd(c + 0xF0) : 0, s = c ? rd(c + 0xDC) : 0;
+    const float n = (float)g_moon_days, days = at && fr::there(at, 4) ? reflect::rf(at) : -1;
+    const float day = s < 2 * 86400 ? (float)s / 86400 : h / 24; // the seconds as they are: at 24:00 they may be ahead of the counter for a moment
+    float p = days >= 0 && days < 1e6f ? ((float)((int)days % g_moon_days) + day) / n : 0.5f;
+    p -= (float)(int)p;
+    return p >= 0 && p < 1 ? p : 0.5f;
+}
+static bool way_now(float *to) // where the light of the city comes from now: what 0x824620 has made for this picture (the lists of 0x82FCB7)
+{
+    const uint32_t env = rd(0xF3999C), n = rd(0xF3AB28);
+    const uint32_t rec = env && fr::there(env + 0x78, 4) ? rd(env + 0x78) : 0;
+    for (uint32_t i = 0; rec && i < n && i < 40; ++i)
+        if (rd(0xF3AA88 + 4 * i) == rec)
+        {
+            const uint32_t o = rd(0xF3A930 + 4 * i);
+            if (!o || !fr::there(o + 0x50, 12))
+                return false;
+            const float x = reflect::rf(o + 0x50), y = reflect::rf(o + 0x54), z = reflect::rf(o + 0x58), l = x * x + y * y + z * z;
+            if (!(l > 0.98f && l < 1.02f))
+                return false;
+            to[0] = x, to[1] = y, to[2] = z;
+            return true;
+        }
+    return false;
+}
+static void venus(float h, float *to) // from sunset on, down in the west, gone before 22:00
+{
+    const float y = h > 18 && h < 22 ? wave((22 - h) * 10 / 360) : 0;
+    to[0] = light::ramp(h, 18.7f, 19.4f) * light::ramp(y, 0.02f, 0.14f), to[1] = y;
+}
+static void moon(void *dev, float h, float dark)
+{
+    if (g_moon <= 0)
+        return void(light::g_moonlight = 1);
+    g_phase = phase_now(h);
+    const float side = wave(g_phase), front = -wave(g_phase + 0.25f), lit = 0.5f + 0.5f * front; // front: 1 = full, -1 = new
+    light::g_moonlight = 0.6f + 0.4f * lit;
+    venus(h, g_venus);
+    float m = h < 0 ? 0 : (float)g_moon * 0.01f * (dark < 1.f / 3 ? 3 * dark : 1) * light::ramp(lit, 0.03f, 0.08f);
+    if (m > 0 && !way_now(g_way)) // a picture without a city, or before the first light: the last way, if there is one
+        m = g_way[1] > 0 ? m : 0;
+    m = g_way[1] > 0.03f ? m : 0;
+    const float v = h < 0 ? 0 : (float)(int)(g_venus[0] * (float)g_moon);
+    if (m <= 0 && v < 1 && !g_moon_sent)
+        return; // by day nothing is sent, and the shader leaves at once
+    g_moon_sent = m > 0 || v >= 1;
+    const light::Sky &s = light::g_sky; // the free places in the constants of its sky, SHARED.md; it sends them after this picture, with 0 there
+    const float a[8] = {s.rise[0], s.rise[1], s.rise[2], side, s.top[0], s.top[1], s.top[2], front};
+    const float b[8] = {m > 0 ? g_way[0] : s.sun[0], m > 0 ? g_way[1] : s.sun[1], m > 0 ? g_way[2] : s.sun[2], m, s.warm[0], s.warm[1], s.warm[2], v >= 1 ? v + g_venus[1] : 0};
+    reflect::constants(dev, 206, a, 2), reflect::constants(dev, 218, b, 2);
+}
 static void every_frame(void *dev, float h) // from signs::our_world
 {
     look_up();
@@ -193,6 +273,7 @@ static void every_frame(void *dev, float h) // from signs::our_world
     if (g_shown)
         bind(dev);
     reflect::constants(dev, 223, c, 1);
+    moon(dev, h, dark);
 }
 } // namespace stars
 #endif

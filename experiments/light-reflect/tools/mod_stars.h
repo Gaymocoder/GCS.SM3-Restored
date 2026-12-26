@@ -11,7 +11,9 @@ static bool init()
     const int32_t v = (int32_t)mod::number("stars", 100);
     g_strength = v < 0 ? 0 : v > 200 ? 200 : v;
     g_real = mod::number("stars_sky", 1) != 0, g_limit = -9;
-    if (!g_strength)
+    const int32_t m = (int32_t)mod::number("moon", 100), days = (int32_t)mod::number("moon_days", 6);
+    g_moon = m < 0 ? 0 : m > 200 ? 200 : m, g_moon_days = days < 1 ? 1 : days > 60 ? 60 : days, g_moon_sent = false;
+    if (!g_strength && !g_moon)
         return mod::say("off in sm3fix.ini"), false;
     const reflect::Site &c = signs::WORLD_CALL;
     uint8_t b[6], was[6];
@@ -38,7 +40,7 @@ static bool init()
     signs::g_each = &every_frame;
     return true;
 }
-static void off() { signs::g_each = 0, lost(); }
+static void off() { signs::g_each = 0, light::g_moonlight = 1, lost(); }
 static const mod::Module MODULE = {"stars", false, &init, 0, 0, &lost, &off};
 } // namespace stars
 #endif
