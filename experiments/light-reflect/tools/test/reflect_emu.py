@@ -108,7 +108,7 @@ def frame():
 info=lambda i:T('t_info',i)
 def step(ms=16): e.wd(sym['t_ms'],e.rd(sym['t_ms'])+ms); return frame()
 # ---- off: nothing is drawn, the houses are told so
-T('t_set',0,0,2); root,s=step(); check(e.rd(root+0x2d8)==s and e.rd(0x11098ac)==s and not e.rd(s+0x2d4),'off: only the scene of the game begins'); check(consts[210]==(0,1,1.25,1) and consts[216][0]==0==consts[216][2] and consts[216][1]>1,'off: the numbers of the release'); check(not log,'off: nothing is made')
+T('t_cost',1,100); T('t_set',0,0,2); root,s=step(); check(e.rd(root+0x2d8)==s and e.rd(0x11098ac)==s and not e.rd(s+0x2d4),'off: only the scene of the game begins'); check(consts[210]==(0,1,1.25,1) and consts[216][0]==0==consts[216][2] and consts[216][1]>1,'off: the numbers of the release'); check(not log,'off: nothing is made')
 T('t_sky',100); step(); check(consts[210]==(1,1,1.25,0) and consts[215][:2]==(0,1),'the cheap sky: no cube, all the pane shows is sky'); T('t_sky',0); step(); check(consts[210]==(0,1,1.25,1),'and off again')
 T('t_set',2,100,2); step(); check(cstr(info(6))=='no city yet','the glass of the game is not loaded yet: we wait')
 e.wd(0xDE7D14,pic[0]); e.wd(0xDE7D18,pic[1]); u.mem_write(0xDEA140,b'\1'); e.wd(0x1100A60+24,0)
@@ -135,7 +135,17 @@ check(e.rd(0xDE7D14)==e.rd(0xDE7D18)==T('t_tex'),'now the houses take ours, day 
 for _ in range(60): e.wf(world+0x110,CAM[0]+_*.5,CAM[1],CAM[2]); step()
 check(consts[210]==(1,1,1.25,0),'and then only ours')
 # ---- drawing: before and after the side
-sc=e.rd(root+0x2d8); e.wd(0x1100A60+24,info(7)); u.mem_write(0xCF5048,b'\1'); log.clear(); e.call(T('t_before'),0)
+sc=e.rd(root+0x2d8); e.wd(0x1100A60+24,info(7)); u.mem_write(0xCF5048,b'\1'); log.clear(); clears.clear(); f=info(0); e.call(T('t_before'),0)
+low={}
+for hh in (12,18.5,23): # the street under the horizon
+    for y in (2.5,CAM[1],220):
+        for face in range(6): clears.clear(); T('t_street',face,F(hh),F(float(y))); low[hh,y,face]=list(clears)
+def field(q): return [(a[1],a[3],(c>>24)/255,c&0xFFFFFF) for n,a,fl,c in q]
+check(all(not low[k] for k in low if k[2]==2) and all([x[:2] for x in field(low[k])]==[(0,256)] for k in low if k[2]==3),'the street: nothing above, one field below')
+check(all([x[0] for x in field(low[k])]==[128,136,144,160,192] and field(low[k])[-1][1]==256 and all(p[1]==q[0] and p[2]>=q[2] for p,q in zip(field(low[k]),field(low[k])[1:])) for k in low if k[2] not in (2,3)),'on the sides only below the horizon, without a gap, less air the nearer')
+check(all(x[2]<=.0601 for k in low for x in field(low[k])) and all(n==1 and fl==1 for k in low for n,a,fl,c in low[k]),'never more air than 180 m, only the colour is cleared')
+print('   street 12:00 %06X  18:30 %06X  23:00 %06X, air from the roof %s'%(*[low[h,2.5,0][0][3]&0xFFFFFF for h in (12,18.5,23)],['%.2f'%(4.5*x[2]) for x in field(low[12,220,0])]))
+log.clear(); clears.clear(); u.mem_write(0xCF5048,b'\1'); e.wd(0x1100A60+24,info(7)); e.call(T('t_after'),0); u.mem_write(0xCF5048,b'\1'); e.wd(0x1100A60+24,info(7)); clears.clear(); e.call(T('t_before'),0); check(len(clears)==(0 if f==2 else 1 if f==3 else 5),'before a side is drawn the street is put into it: %d fields on side %d'%(len(clears),f))
 check(('tex',6,0) in log and e.rd(0x1100A60+24)==0 and u.mem_read(0xCF5048,1)==b'\0' and e.rd(0xDE7D14)==pic[0] and consts[210]==(0,0,0,1),'while a side is drawn: our cube is on no stage, the houses take the short shader')
 e.wd(0x1109bd0,alloc(64)); e.wd(0x1109bd8,0); log.clear(); e.call(0x8D3870,T('t_tex'),T('t_depth'),0,3); s0=[l[2] for l in log if l[0]=='rt']; check(len(s0)==1 and face_surf[s0[0]]==3 and ('ds',info(8)) in log and ('release','surf') in log,'the function of the game puts side 3 and our depth on the device, and gives the side back')
 e.call(T('t_after'),0); check(u.mem_read(0xCF5048,1)==b'\1' and e.rd(0xDE7D14)==T('t_tex') and consts[210]==(1,1,1.25,0) and len(consts)>=7,'after it: everything as before'); e.call(T('t_before'),0); e.call(T('t_after'),0); check(info(12)>=1 and info(13)//info(12)==350,'the clock of the card: %d us'%(info(13)//max(1,info(12))))

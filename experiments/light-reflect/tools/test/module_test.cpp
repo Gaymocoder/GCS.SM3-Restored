@@ -5,7 +5,7 @@
 #include "../modules.h"
 static uint32_t g_n_live = 2, g_n_sun = 100;
 static bool same_text(const char *a, const char *b) { for (; *a && *a == *b; ++a, ++b) {} return *a == *b; }
-static uint32_t ini(const char *k, uint32_t o) { return same_text(k, "reflect") ? g_n_live : same_text(k, "reflect_sun") ? g_n_sun : same_text(k, "reflect_sky") ? 0 : o; }
+static uint32_t ini(const char *k, uint32_t o) { return same_text(k, "reflect_houses") ? g_n_live : same_text(k, "reflect_sun") ? g_n_sun : same_text(k, "reflect_sky") ? 0 : o; }
 static void say_l(const char *what, const char *t, uint32_t at) { char b[300]; wsprintfA(b, "%s: %s (0x%X)\n", what, t, at); say("%s", b); }
 static uint8_t g_text[0x642000];
 static bool untouched() { for (uint32_t i = 0; i < sizeof(g_text); ++i) if (g_text[i] != ((const uint8_t *)0x401000)[i]) return say("differs at %x\n", 0x401000 + i), false; return true; }

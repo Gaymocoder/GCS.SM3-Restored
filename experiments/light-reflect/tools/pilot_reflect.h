@@ -42,14 +42,14 @@ static void reflect_start() // with live=0 sun=0 the houses look as in the relea
 static void reflect_lost() { reflect::lost(); } // before a Reset
 static void reflect_command(const Args &a)
 {
-    static const char *const HOW = "reflect [on | off] [live=0..3] [sun=0..300] [sky=0..100] [city=0..300] [test=0..2] [save=1] [far=20..100] [every=1..8]   test=1: the glass is the bare cube, 2: with painted sides; save: the six sides into pilot_cube.bmp; far: percent of the distances; every: a side in each N-th picture. live: side of the cube 128, 256, 512; sun, city: percent. sky: in the panes without the cube. on = live=2 sun=100 sky=100, off = the release";
+    static const char *const HOW = "reflect [on | off] [live=0..3] [sun=0..300] [sky=0..100] [city=0..300] [test=0..2] [save=1] [far=20..100] [every=1..8]   test=1: the glass is the bare cube, 2: with painted sides; save: the six sides into pilot_cube.bmp; far: percent of the distances; every: a side in each N-th picture. live: side of the cube 128, 256, 512; sun, city: percent. sky: in the panes without the cube. on = live=2 sun=100 sky=100 far=60 every=2, off = the release";
     const char *id = a.w[0], *w = a.pos_ >= 3 ? a.w[2] : "";
     if (!g_reflect_ok)
         return result(id, "reflect", "error", g_reflect_why);
     float live = (float)reflect::g_live, sun = (float)reflect::g_sun, city = (float)reflect::g_city, sky = (float)reflect::g_sky, test = (float)reflect::g_test, far_ = (float)reflect::g_far, every = (float)reflect::g_every, save = 0;
     const bool on = ieq(w, "on"), off = ieq(w, "off");
     if (on)
-        live = 2, sun = sky = 100;
+        live = 2, sun = sky = 100, far_ = 60, every = 2;
     if (off)
         live = sun = sky = test = 0;
     if (a.pos_ > 3 || (*w && !on && !off) || !known_opts(a, "live sun sky city test save far every") || !opt_num(a, "test", 0, 2, &test) || !opt_num(a, "save", 0, 1, &save) || !opt_num(a, "far", 20, 100, &far_) || !opt_num(a, "every", 1, 8, &every) || !opt_num(a, "live", 0, 3, &live) || !opt_num(a, "sun", 0, 300, &sun) || !opt_num(a, "city", 0, 300, &city) || !opt_num(a, "sky", 0, 100, &sky))
@@ -57,7 +57,7 @@ static void reflect_command(const Args &a)
     if (!device_ours() && live >= 1) // the cube would keep the device from being reset
         return result(id, "reflect", "refused", "live needs the background mode: nobody tells us about a Reset here");
     if (*w || a.n > a.pos_)
-        reflect::g_clock.us = reflect::g_clock.n = reflect::g_clock.top = reflect::g_cpu_us = reflect::g_cpu_n = 0;
+        reflect::g_clock.us = reflect::g_clock.n = reflect::g_clock.top = reflect::g_cpu_us = reflect::g_cpu_n = reflect::g_pictures = 0;
     reflect::g_live = (int)live, reflect::g_sun = (int)sun, reflect::g_city = (int)city, reflect::g_sky = (int)sky;
     for (int i = 0; i < 6 && ((int)test != reflect::g_test || (int)far_ != reflect::g_far); ++i)
         reflect::g_when[i] = 0; // every side anew
@@ -67,7 +67,7 @@ static void reflect_command(const Args &a)
     Str s;
     s.s("live=").i(reflect::g_live).s(" sun=").i(reflect::g_sun).s(" sky=").i(reflect::g_sky).s(" now=").f(reflect::g_out).s(" waits=\"").s(reflect::g_why).s("\"").s(" ours=").u(reflect::g_count_last.ours).s("/").u(reflect::g_count_last.walls).s(" sides=").i(__builtin_popcount(reflect::g_have)).s(" drawn=").u(reflect::g_drawn);
     s.s(" shaders=").i(reflect::g_taken).s(" last: face=").i(reflect::g_face).s(" houses=").u(reflect::g_houses).s(" meshes=").u(reflect::g_meshes).s(" things=").u(reflect::g_things);
-    s.s(" gpu_us=").i(reflect::g_clock.mean()).s(" gpu_max=").u(reflect::g_clock.top).s(" test=").i(reflect::g_test).s(" far=").i(reflect::g_far).s(" every=").i(reflect::g_every).s(" exposure=").f(reflect::g_exposure).s(" saved=").u(reflect::g_saved).s(reflect::g_save_error).s(" cpu_us=").i(reflect::g_cpu_n ? (int)(reflect::g_cpu_us / reflect::g_cpu_n) : -1).s(" timed=").u(reflect::g_cpu_n);
+    s.s(" gpu_us=").i(reflect::g_clock.mean()).s(" picture_us=").i(reflect::g_clock.n && reflect::g_pictures ? (int)((float)reflect::g_clock.mean() * (float)reflect::g_cpu_n / (float)reflect::g_pictures) : -1).s(" gpu_max=").u(reflect::g_clock.top).s(" test=").i(reflect::g_test).s(" far=").i(reflect::g_far).s(" every=").i(reflect::g_every).s(" exposure=").f(reflect::g_exposure).s(" saved=").u(reflect::g_saved).s(reflect::g_save_error).s(" cpu_us=").i(reflect::g_cpu_n ? (int)(reflect::g_cpu_us / reflect::g_cpu_n) : -1).s(" timed=").u(reflect::g_cpu_n);
     s.s(" list=").u(reflect::g_list_used >> 10).s("/").u(reflect::g_list_size >> 10).s("k skipped=").u(reflect::g_skipped).s(" sun_now=").f(reflect::g_now[24]);
     const reflect::Count &n = reflect::g_count_last;
     s.s(" houses_now=").u(n.houses).s(" shaped=").u(n.shaped).s(" sun_dir=").f(reflect::g_sun_dir[0]).s(",").f(reflect::g_sun_dir[1]).s(",").f(reflect::g_sun_dir[2]);

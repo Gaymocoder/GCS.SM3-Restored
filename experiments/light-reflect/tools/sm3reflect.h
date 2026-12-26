@@ -272,7 +272,8 @@ static bool in_sight(int face, const Vec &eye, const float *p, float radius, flo
     return dot(d, d) < far_too * far_too && z + reach > side && z + reach > high;
 }
 static uint32_t scene_now() { return rd(0x11098AC); }
-static int g_far = 100, g_every = 1; // percent of the distances above; a side in every g_every-th picture. The pilot only, to find out what it costs
+static int g_far = 60, g_every = 2; // percent of the distances above; a side in every g_every-th picture. Measured in the game (run 202) with 100 and 1: 0.6 to 1.2 ms a side; 60 took a sixth off (run 201)
+static uint32_t g_pictures;         // for the owner to read and to clear, with g_cpu_n: how many sides there were in how many pictures
 static int g_test;                   // the pilot only. 1: the glass is the bare cube, 2: the same and the cube is painted, see reflect_probe.h
 static float g_exposure;             // c29.x as the last thing drawn into a side had it
 static void (*g_paint)(void *dev, int face);
@@ -352,6 +353,30 @@ static float g_now[28]; // the constants of this picture
 static uint32_t g_drawn;
 static uint32_t g_cpu_us, g_cpu_n; // sum, for the owner to read and to clear
 static uint32_t g_list_used, g_list_size;
+// Below the horizon the cube is mostly empty: the streets are not among the things we draw. The glass would show the light rim of the sky there, a bright band under
+// the houses. So first of all the lower half gets the colour of a street in the shade; what is drawn afterwards covers it. The upper half stays as it was cleared
+static void street(void *dev, int face, float h, float high) // high: of the eye above the street
+{
+    if (face == 2)
+        return;
+    static const float NOON[3] = {0.19f, 0.20f, 0.24f}, LOW[3] = {0.12f, 0.10f, 0.10f}, NIGHT[3] = {0.05f, 0.045f, 0.055f}; // on the screen, like all in the cube
+    const float day = day_at(h), low = low_sun(h);
+    uint32_t rgb = 0;
+    for (int i = 0; i < 3; ++i)
+        rgb = rgb << 8 | (uint32_t)((NIGHT[i] + (NOON[i] + (LOW[i] - NOON[i]) * low - NIGHT[i]) * day) * 255 + 0.5f);
+    const int s = (int)g_side, half = s / 2;
+    high = high < 2 ? 2 : high;
+    for (int from = face == 3 ? 0 : half, to; from < s; from = to) // rows from the horizon down, each band twice as deep as the one before. Below there is one field
+    {
+        to = face == 3 ? s : from == half ? half + s / 32 : half + 2 * (from - half);
+        // The glass presses a look downwards to a quarter of its angle (c212.z), so what stands here is four times nearer than the angle says. Never more air than on a house 180 m away
+        float far_ = face == 3 ? high : high * (float)half / (float)(4 * (to - half)), a = far_ / 3000;
+        a = a > 0.06f ? 0.06f : a;
+        const int32_t rect[4] = {0, from, s, to};
+        method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, const int32_t *, uint32_t, uint32_t, float, uint32_t)>(dev, 0xAC)(dev, 1, rect, 1, (uint32_t)(a * 255 + 0.5f) << 24 | rgb, 1.f, 0);
+    }
+}
+static float g_high; // of the eye, for the side that is put together
 static void __cdecl before_side(void *)
 {
     void *dev = (void *)(uintptr_t)rd(0x10FFA24);
@@ -366,6 +391,8 @@ static void __cdecl before_side(void *)
     constants(dev, 210, off, 1), constants(dev, 216, none, 1);
     if (g_paint && g_test == 2)
         g_paint(dev, g_face);
+    else
+        street(dev, g_face, hour_now(), g_high);
 }
 static void __cdecl after_side(void *)
 {
@@ -388,7 +415,7 @@ static void side_scene(uint32_t world, int face, const Vec &eye)
 {
     float m[16] __attribute__((aligned(16)));
     typedef void(__cdecl * One)(uint32_t);
-    g_face = face, g_houses = g_meshes = g_things = 0;
+    g_face = face, g_high = eye.y, g_houses = g_meshes = g_things = 0;
     ((One)0x8CF330)(0);
     const uint32_t s = scene_now();
     ((void(__cdecl *)(const char *))0x8CD400)("reflection");
@@ -443,6 +470,7 @@ static void picture()
 {
     if (g_each)
         g_each();
+    ++g_pictures;
     void *dev = (void *)(uintptr_t)rd(0x10FFA24);
     const uint32_t world = rd(0x10D2F20), now = GetTickCount(), ms = now - g_last;
     const float h = hour_now(), step = (float)(ms > 100 ? 100 : ms) * 0.002f;

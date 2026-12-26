@@ -4,6 +4,8 @@
 static uint32_t g_percent = 100;
 static uint32_t ini4(const char *k, uint32_t o) { return same_text(k, "stars") ? g_percent : same_text(k, "signs") || same_text(k, "signs_halo") ? 0 : same_text(k, "light") ? 2 : o; }
 static uint32_t ini6(const char *k, uint32_t o) { return same_text(k, "light") ? 2 : o; }
+static uint32_t g_all;
+static uint32_t ini7(const char *k, uint32_t o) { return same_text(k, "light_all") ? g_all : same_text(k, "example") ? 0 : o; }
 static uint32_t g_codes[8][2560], g_len[8], g_of[8];
 static int g_made, g_no_stars;
 static uint32_t words(const uint32_t *c) { uint32_t n = 0; while (c[n] != 0xFFFF) ++n; return n + 1; }
@@ -67,6 +69,21 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     say("all six parts: %d on, %d patches of %d, %d signs\n", mod::g_n, mod::g_patches, mod::PATCHES, signs_on);
     check(mod::g_n == 6 && signs_on == signs::N_SIGNS && mod::g_patches <= mod::PATCHES, "all six parts of the light at once"), mod::stop();
     check(*(uint8_t *)stars::site(0) == 0xFF && g32(lamps::NODE_AT) == 0x7873D0 && *(uint8_t *)signs::make_site(0) == 0xFF, "and all of it is taken back");
+    // the list of the DLL as it is, with the one key for everything
+    static uint8_t before[0x642000];
+    memcpy(before, (const void *)0x401000, sizeof(before));
+    for (uint32_t key = 0; key < 2; ++key)
+    {
+        g_all = key, mod::g_number = &ini7, mod::start(mod::LIST, mod::LISTED, true);
+        int ours = 0;
+        for (int i = 0; i < mod::g_n; ++i)
+            for (const mod::Module *m : ALL) ours += mod::g_on[i] == m;
+        uint32_t differ = 0;
+        for (uint32_t i = 0; i < sizeof(before); ++i) differ += before[i] != ((const uint8_t *)0x401000)[i];
+        say("light_all=%d: %d parts of the light on, %d bytes changed\n", key, ours, differ);
+        check(mod::LIST[0] == &light_all::MODULE && ours == (key ? 6 : 0) && (key ? differ > 0 : differ == 0), key ? "light_all=1: every part by its own key" : "light_all=0: all of it off, not a byte changed");
+        check(mod::number("fps", 77) == 77, "the other keys are read as before"), mod::stop();
+    }
 #endif
     say("%d checks, %d failed\n", g_checks, g_failed);
     sys(1, g_failed ? 1 : 0);

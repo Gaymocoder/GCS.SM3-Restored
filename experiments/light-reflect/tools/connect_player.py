@@ -3,12 +3,20 @@ import sys,os,shutil,re
 T=sys.argv[1]+'/fps-fix/tools/'; H=os.path.dirname(os.path.abspath(__file__)); m=open(T+'modules.h').read(); i=open(T+'sm3fix.ini',encoding='utf-8',newline='').read()
 PARTS=sys.argv[2:] or ['reflect','signs','lamps','stars']; add=''
 for p in PARTS:
-    if 'mod_%s.h'%p in m or '\n%s='%p in i: sys.exit('refused: %s is there already'%p)
+    if 'mod_%s.h'%p in m or re.search(r'(?m)^%s(_houses)?='%p,i): sys.exit('refused: %s is there already'%p)
     for a,b in (('\nnamespace mod\n','#include "mod_%s.h"\n\nnamespace mod\n'%p),('\n};\nstatic const int LISTED','\n    &%s::MODULE,\n};\nstatic const int LISTED'%p)):
         if m.count(a)!=1: sys.exit('refused: modules.h has changed')
         m=m.replace(a,b)
     add+=open(H+'/%s.ini.add'%p).read()
+# the one key for everything: its part has to be started before all parts of the light, also light-real's, and its lines stand above theirs
+if 'mod_light_all.h' not in m:
+    for a,b in (('\nnamespace mod\n','#include "mod_light_all.h"\n\nnamespace mod\n'),('LIST[] = {\n','LIST[] = {\n    &light_all::MODULE,\n')):
+        if m.count(a)!=1: sys.exit('refused: modules.h has changed')
+        m=m.replace(a,b)
+    top=open(H+'/light_all.ini.add').read(); at=re.search(r'(?m)(^;.*\n)*^light=',i)
+    if at: i=i[:at.start()]+top.replace('\n','\r\n' if '\r\n' in i else '\n')+i[at.start():]
+    else: add=top+add
 nl='\r\n' if '\r\n' in i else '\n'
 open(T+'modules.h','w').write(m); open(T+'sm3fix.ini','w',encoding='utf-8',newline='').write(i.rstrip('\r\n')+nl+add.replace('\n',nl))
-for n in ['sm3reflect.h','reflect_ps.inc','reflect_proofs.inc','sm3signs.h','signs_ps.inc','signs_proofs.inc']+[f%p for p in PARTS for f in ('mod_%s.h','sm3%s.h','%s_ps.inc','%s_proofs.inc') if os.path.exists(H+'/'+f%p)]: shutil.copy(H+'/'+n,T)
+for n in ['mod_light_all.h','sm3reflect.h','reflect_ps.inc','reflect_proofs.inc','sm3signs.h','signs_ps.inc','signs_proofs.inc']+[f%p for p in PARTS for f in ('mod_%s.h','sm3%s.h','%s_ps.inc','%s_proofs.inc') if os.path.exists(H+'/'+f%p)]: shutil.copy(H+'/'+n,T)
 print('connected')
