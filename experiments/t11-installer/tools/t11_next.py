@@ -104,6 +104,7 @@ def main():
     for n in ('README.ru.md', 'README.en.md'):
         with open(os.path.join(R.TOPIC, 'player', n), encoding='utf-8') as f:
             text = f.read()
+        need(not (a.packs or a.set) or not re.search('Миссии и город прежние|Missions and city are the same', text), 'player/%s says that the missions did not change, and the packs are new' % n)
         need(os.path.basename(zp) in text and os.path.basename(exe) in text, 'player/%s names other files than this release has' % n)
 
     with open(os.path.join(R.DATA, 'release_%s.json' % os.path.basename(os.path.abspath(a.base))), encoding='utf-8') as f:
@@ -134,7 +135,7 @@ def main():
     os.makedirs(dist)
     if setdir:
         R.heavy(dist, False, os.path.join(R.HERE, 't11_set_module.py'), '--orig', os.path.join(R.WORK, 'clean_ru'), '--set', setdir, '--version', number, '--out', os.path.join(dist, 'mod'))
-        print('NOTE: the packs are new. README.*.md and the release notes say that missions and city did not change: rewrite that')
+        print('NOTE: the packs are new. See that the release notes do not say that missions and city are the same')
     else:
         shutil.copytree(os.path.join(base, 'mod'), os.path.join(dist, 'mod'))
     R.fps_module(parts['fps'], os.path.join(dist, 'fps'))

@@ -12,16 +12,19 @@ import hashlib
 import json
 import os
 import pty
+import re
 import shutil
 import subprocess
 import sys
+import time
 
 sys.dont_write_bytecode = True
 RESULTS = []
 CACHE = {}
 STATE = '.sm3mod'
 
-# Runs restored.py of a release with something wrong: argv = DIST, JSON {die: [folder part, n]} or {free: [bytes while a mod is in, bytes after]}, arguments
+# Runs restored.py of a release with something wrong: argv = DIST, JSON {die: [folder part, n]} or {free: [bytes while a mod is in, bytes after]} or
+# {room: bytes free at the start, from then on by what lies in the game folder} or {disks: [bytes on the disk of the game, bytes on the other]} or {blind: 1} (nobody says whether the game runs) or {virtual: [[program folders], [AppData/Local folders]]}, arguments
 DRIVER = r'''
 import collections, json, os, sys
 sys.dont_write_bytecode = True
@@ -53,8 +56,67 @@ if 'free' in how:
             on = False
         return U(10 ** 13, 0, how['free'][0 if on else 1])
     T.shutil.disk_usage = usage
+if 'room' in how:
+    U = collections.namedtuple('U', 'total used free')
+    def held():
+        return sum(os.lstat(os.path.join(dp, n)).st_size for dp, _, fn in os.walk(game) for n in fn)
+    start = how['room'] + held()
+    T.shutil.disk_usage = lambda p: U(10 ** 13, 0, start - held())
+if 'disks' in how:
+    U = collections.namedtuple('U', 'total used free')
+    T.device = lambda p: 0 if (p + os.sep).startswith(game + os.sep) else 1
+    T.disk_name = lambda p: 'DC'[T.device(p)] + ':'
+    T.shutil.disk_usage = lambda p: U(10 ** 13, 0, how['disks'][T.device(p)])
+if 'blind' in how:
+    T.running_game = lambda: None
+if 'virtual' in how:
+    R.program_folders, R.local_folders = lambda: how['virtual'][0], lambda: how['virtual'][1]
 sys.argv = ['restored.py'] + args
 sys.exit(R.main())
+'''
+
+# setup_run.py in its folder, with a registry in a file: argv = FOLDER, registry, ProgramData, TALK, arguments
+SETUP = r'''
+import json, os, subprocess, sys, types
+sys.dont_write_bytecode = True
+folder, store, pd = sys.argv[1:4]
+reg = json.load(open(store)) if os.path.exists(store) else {}
+class Key:
+    def __init__(self, k): self.k = k
+    def __enter__(self): return self
+    def __exit__(self, *a): pass
+def open_key(h, k, *a):
+    if k not in reg: raise FileNotFoundError(k)
+    return Key(k)
+def value(k, n):
+    if n not in reg[k.k]: raise FileNotFoundError(n)
+    return reg[k.k][n], 1
+def delete(h, k, *a):
+    if reg.pop(k, None) is None: raise FileNotFoundError(k)
+w = types.ModuleType('winreg')
+w.HKEY_LOCAL_MACHINE = w.KEY_READ = w.KEY_WRITE = w.KEY_WOW64_64KEY = w.REG_SZ = 0
+w.OpenKey, w.QueryValueEx, w.DeleteKeyEx = open_key, value, delete
+w.CreateKeyEx = lambda h, k, *a: (reg.setdefault(k, {}), Key(k))[1]
+w.SetValueEx = lambda k, n, z, t, v: reg[k.k].__setitem__(n, v)
+sys.modules['winreg'] = w
+os.environ['ProgramData'] = pd
+popen = subprocess.Popen
+subprocess.Popen = lambda *a, creationflags=0, **k: popen(*a, **k)
+sys.path.insert(0, folder)
+import setup_run, sm3_t11
+if os.environ.get('SM3_BUSY'):                         # another program holds the settings
+    free = sm3_t11.remove_file
+    def remove_file(p):
+        if p.endswith('sm3fix.ini'): raise PermissionError(13, 'busy', p)
+        free(p)
+    sm3_t11.remove_file = remove_file
+if os.environ.get('SM3_JUNCTION'):                     # Windows: rmdir takes a junction off, whatever it leads to
+    rmdir = os.rmdir
+    os.rmdir = lambda p, *a, **k: os.unlink(p) if os.path.islink(p) else rmdir(p, *a, **k)
+sys.argv = ['setup_run.py'] + sys.argv[4:]
+setup_run.main()
+with open(store, 'w') as f:
+    json.dump(reg, f)
 '''
 
 
@@ -77,7 +139,7 @@ def tree(root, state=False):
             dn.remove(STATE)
         for f in fn:
             p = os.path.join(dp, f)
-            out[os.path.relpath(p, root)] = sha(p)
+            out[os.path.relpath(p, root)] = sha(p) if os.access(p, os.R_OK) else 'unreadable'
     return out
 
 
@@ -141,9 +203,56 @@ class Game:
         return sorted(k for k in set(now) | set(want) if now.get(k) != want.get(k))
 
 
+class Setup:
+    """What Setup.exe and its uninstaller start, on one test game. The codes: setup_run.py."""
+
+    def __init__(self, t, name, **files):
+        self.t, self.n = t, 0
+        self.top = os.path.join(t.work, 'setup_' + name)
+        shutil.rmtree(self.top, ignore_errors=True)
+        self.pd, self.reg = os.path.join(self.top, 'pd'), os.path.join(self.top, 'reg.json')
+        self.new, self.prog = os.path.join(self.top, 'new'), os.path.join(self.top, 'prog')
+        run = os.path.join(t.setup, 'setup_run.py')
+        shutil.copytree(t.dist, self.new, ignore=shutil.ignore_patterns('python'))
+        for d in ('mod', 'fps', 'python'):
+            os.makedirs(os.path.join(self.prog, d))
+        os.makedirs(os.path.join(self.new, 'python'))
+        for n in ('restored.py', 'sm3_t11.py', 't11_formats.py', 'mod/patch.json', 'fps/patch.json'):      # as sm3_setup.nsi leaves them
+            shutil.copyfile(os.path.join(t.dist, n), os.path.join(self.prog, n))
+        for d in (self.new, self.prog):
+            shutil.copyfile(run, os.path.join(d, 'setup_run.py'))
+            os.symlink(sys.executable, os.path.join(d, 'python', 'python.exe'))
+
+    def __call__(self, cmd, game, *words, env=None):
+        self.n += 1
+        self.t.commands += 1
+        talk = os.path.join(self.top, 'talk%d' % self.n)
+        os.makedirs(talk)
+        p = subprocess.run([sys.executable, '-B', '-I', '-c', SETUP, self.prog if cmd == 'remove' else self.new, self.reg, self.pd, talk, cmd, game, *words], capture_output=True, text=True, env=dict(os.environ, **(env or {})))
+
+        def said(n):
+            try:
+                with open(os.path.join(talk, n + '.txt'), encoding='utf-16-le', newline='') as f:
+                    return f.read()
+            except OSError:
+                return ''
+        lines = [said(str(i)) for i in range(1, len(os.listdir(talk)) + 1)]
+        return int(said('end') or 9), said('why'), '\n'.join(x for x in lines if x) + p.stdout + p.stderr
+
+    def state(self):
+        d = os.path.join(self.pd, 'SM3-Restored', 'originals')
+        return [os.path.join(d, x) for x in os.listdir(d)] if os.path.isdir(d) else []
+
+    def clean(self):
+        """No originals, no registry."""
+        with open(self.reg) as f:
+            return not self.state() and not json.load(f)
+
+
 class Tests:
     def __init__(self, a):
         self.dist, self.work, self.commands = os.path.abspath(a.dist), os.path.abspath(a.work), 0
+        self.setup, self.beta = os.path.abspath(a.setup), os.path.abspath(a.beta)
         self.basedir, self.instdir = os.path.join(self.work, 'base'), os.path.join(self.work, 'inst')
         with open(os.path.join(self.dist, 'mod', 'patch.json')) as f:
             self.patch = json.load(f)
@@ -170,7 +279,7 @@ class Tests:
         """A copy of the release with some files changed: {path: bytes}."""
         d = os.path.join(self.work, name)
         shutil.rmtree(d, ignore_errors=True)
-        shutil.copytree(self.dist, d, copy_function=os.link)
+        shutil.copytree(self.dist, d, ignore=shutil.ignore_patterns('python'))      # copies: a test must not be able to write into a release
         for rel, data in put.items():
             p = os.path.join(d, rel)
             os.remove(p)
@@ -271,7 +380,7 @@ class Tests:
         check('.sm3mod deleted: check says so', rc == 1 and '.sm3mod' in out, out)
         rc, out = g.run('install')
         check('.sm3mod deleted: install refuses, touches nothing and says what to do', rc == 1 and not g.differ(self.want) and '.sm3mod' in out and 'поверх' in out and 'не папка игры' not in out, out)
-        rc, out = g.run('remove')
+        rc, out = g.run('remove', '-v')               # without -v it shows the first 40
         left = tree(g.dir)
         check('.sm3mod deleted: remove takes the %d new packs out and names the %d originals that are gone' % (len(self.new), len(self.changed)),
               rc == 1 and not set(left) & set(self.new) and all(r in out for r in self.changed) and 'не установлен.' not in out, out)
@@ -315,7 +424,8 @@ class Tests:
         g.run('fps-on')
         shutil.rmtree(g.path('.sm3mod'))
         with open(g.path(ini), 'rb') as f:
-            text = f.read().replace(b'\nfps=60', b'\nfps=30')
+            text, n = re.subn(rb'(?m)^fps=\d+', b'fps=30', f.read())
+        assert n == 1
         g.put(ini, text)
         rc, out = g.run('fps-on')
         with open(g.path(ini), 'rb') as f:
@@ -372,7 +482,7 @@ class Tests:
         check('no right to write: says so, and how to give the path to a window of the administrator', rc == 1 and 'Нет прав' in out and 'вставьте' in out, out)
         with open(os.path.join(self.dist, 'README.ru.md'), encoding='utf-8') as f:
             t = f.read()
-        check('README.ru.md: another version of the game, not another mod; unpack first', 'На другой мод' not in t and 'распакуйте архив' in t)
+        check('README.ru.md: another version of the game, not another mod; unpack first', 'На другой мод' not in t and re.search('аспакуйте (его|архив)', t))
         shutil.rmtree(top)
 
     def typed(self, args, answer):
@@ -420,6 +530,416 @@ class Tests:
         p.wait()
         check('the lock of a run that is alive: refused', rc == 1 and 'уже работает' in out, out)
 
+        # a power cut or a full disk: the lock is there and says nothing
+        for what, text in (('empty', b''), ('zeroed', bytes(90))):
+            for old in (5, 600):
+                g = Game(self, self.basedir)
+                os.makedirs(g.path('.sm3mod'))
+                with open(g.path('.sm3mod/lock'), 'wb') as f:
+                    f.write(text)
+                os.utime(g.path('.sm3mod/lock'), (time.time() - old,) * 2)
+                rc, out = g.run('fps-on')
+                check('a lock %s, %d s old: %s' % (what, old, 'goes on' if old > 60 else 'refused, somebody may be writing it'), rc == (0 if old > 60 else 1) and (old > 60 or 'уже работает' in out), out)
+        full = ("import os, sys; sys.path.insert(0, sys.argv[1]); import sm3_t11 as T\n"
+                "def no(*a): raise OSError(28, 'No space left on device')\n"
+                "os.write = no\ntry: T.Store(sys.argv[2]).lock()\nexcept OSError as e: print(e.errno, os.path.exists(os.path.join(sys.argv[2], '.sm3mod', 'lock')))")
+        p = subprocess.run([sys.executable, '-B', '-I', '-c', full, self.dist, Game(self, self.basedir).dir], capture_output=True, text=True)
+        check('the disk is full while the lock is written: no lock is left', p.stdout.strip() == '28 False', p.stdout + p.stderr)
+
+    @staticmethod
+    def read(*p):
+        with open(os.path.join(*p), 'rb') as f:
+            return f.read()
+
+    def store(self):
+        """A game in Program Files and the folders of two people, with files of others in them."""
+        ini, names = 'sm3fix.ini', ('sm3fix.ini', 'sm3fix.log', 'sm3fix_previous.log')
+        with open(os.path.join(self.dist, 'fps', 'files', ini), 'rb') as f:
+            text = f.read()
+        old = self.dist_with('dist_old', put={n: self.read(self.beta, n) for n in ('fps/patch.json', 'fps/files/d3d9.dll', 'fps/files/sm3fix.ini')})
+        self.beta_ini = self.read(self.beta, 'fps/files/sm3fix.ini')
+        top = os.path.join(self.work, 'v')
+        pf = os.path.join(top, 'Program Files (x86)')
+        real, near = os.path.join(pf, 'Activision', 'Spider-Man 3'), os.path.join(pf, 'Activision', 'Spider-Man 3 US')
+
+        def edited(t, **kv):
+            for k, v in kv.items():
+                t, n = re.subn(rb'(?m)^(%s=)[^;\r\n]*' % k.encode(), rb'\g<1>' + v, t)
+                assert n == 1, k
+            return t
+
+        def fresh(users=('player', 'admin')):
+            shutil.rmtree(top, ignore_errors=True)
+            shutil.copytree(self.basedir, real, copy_function=os.link)
+            loc = [os.path.join(top, 'Users', u, 'AppData', 'Local') for u in users]
+            foreign = {}
+            for d in loc:
+                v = os.path.join(d, 'VirtualStore', real.lstrip('/'))
+                for p in [os.path.join(v, x) for x in ('settings.cfg', 'sm3fix.ini.old', 'packs/sm3fix.ini')] + [
+                        os.path.join(d, 'VirtualStore', near.lstrip('/'), n) for n in names] + [
+                        os.path.join(d, 'VirtualStore', pf.lstrip('/'), 'Other', n) for n in names] + [os.path.join(d, n) for n in names]:
+                    os.makedirs(os.path.dirname(p), exist_ok=True)
+                    with open(p, 'w') as f:
+                        f.write('[fixes]\nfps=20\n' + p)
+                    foreign[p] = sha(p)
+            return [os.path.join(d, 'VirtualStore', real.lstrip('/')) for d in loc], {'virtual': [[os.path.dirname(os.path.dirname(real))], loc]}, foreign
+
+        def put(path, data, ago=0):
+            with open(path, 'wb') as f:
+                f.write(data)
+            os.utime(path, (time.time() - ago,) * 2)
+
+        def have(p):
+            with open(p, 'rb') as f:
+                return f.read()
+        g = Game(self, self.basedir)
+
+        def whole(foreign):
+            return all(os.path.isfile(p) and sha(p) == x for p, x in foreign.items())
+        return g, ini, names, text, old, real, edited, fresh, put, have, whole
+
+    def part_virtual(self):
+        """The copies Windows makes in VirtualStore: over the DLL and the ini of the first beta, then over the ones of this release."""
+        g, ini, names, text, old, real, edited, fresh, put, have, whole = self.store()
+        was, top = self.beta_ini, os.path.join(self.work, 'v')
+
+        def his(ago=0, at=None, **kv):
+            """What the game of the first beta left in VirtualStore."""
+            put(at, edited(was, **kv), ago)
+        for cmd in ('install', 'fps-on'):
+            v, how, foreign = fresh()
+            g.run('fps-on', dist=old, path=real)
+            put(os.path.join(real, ini), edited(was, fps=b'60', light_black=b'55'))
+            his(500, os.path.join(v[1], ini), fps=b'20')                 # an older one of another person
+            his(5, os.path.join(v[0], ini), fps=b'30', light_black=b'55')
+            put(os.path.join(v[0], names[1]), b'log')
+            rc, out = g.run(cmd, path=real, how=how)
+            check('VirtualStore, an update by %s: the values the game went by are in the real ini, the copies are gone' % cmd,
+                  rc == 0 and have(os.path.join(real, ini)) == edited(text, fps=b'30', light_black=b'55') and b'steady_exact=1' in text and not any(os.path.exists(os.path.join(x, ini)) for x in v), out)
+            check('... %d files of other folders and programs as they were, the log too' % len(foreign), whole(foreign) and os.path.exists(os.path.join(v[0], names[1])))
+            mine = edited(text, fps=b'20', steady_exact=b'0', reset_retry=b'0')
+            put(os.path.join(v[0], ini), mine)
+            rc, out = g.run(cmd, path=real, how=how)
+            check('... the same version again: the copy stays, the game goes on with it', rc == 0 and have(os.path.join(v[0], ini)) == mine, out)
+            rc, out = g.run(cmd, path=real, how=how, dist=self.dist_with('dist_next', put={'fps/patch.json': self.fps_json(version='next')}))
+            check('... the next version: the values of the new keys are carried over too', rc == 0 and have(os.path.join(real, ini)) == mine and not os.path.exists(os.path.join(v[0], ini)), out)
+            put(os.path.join(v[0], ini), mine)
+            rc, out = g.run('fps-off' if cmd == 'fps-on' else 'remove', path=real, how=how)
+            check('... taken out: our copies and logs are gone, the rest is not touched', rc == 0 and not any(os.path.exists(os.path.join(x, n)) for x in v for n in names) and whole(foreign), out)
+
+        v, how, foreign = fresh()
+        g.run('fps-on', dist=old, path=real)
+        his(0, os.path.join(v[0], ini), fps=b'30')
+        bad = self.dist_with('dist_ini', put={'fps/patch.json': self.fps_json(sums={'files/d3d9.dll': '0' * 40})})
+        rc, out = g.run('fps-on', path=real, how=how, dist=bad)
+        check('VirtualStore, an update that is refused: the copy is as it was', rc == 1 and have(os.path.join(v[0], ini)) == edited(was, fps=b'30'), out)
+        n = 0
+        for at in range(9):
+            v, how, foreign = fresh()
+            g.run('fps-on', dist=old, path=real)
+            his(5, os.path.join(v[0], ini), fps=b'30')
+            rc, out = g.run('fps-on', path=real, how=dict(how, die=at))
+            safe = os.path.exists(os.path.join(v[0], ini)) or have(os.path.join(real, ini)) == edited(text, fps=b'30')
+            rc2, out = g.run('fps-on', path=real, how=how)
+            n += safe and rc2 == 0 and have(os.path.join(real, ini)) == edited(text, fps=b'30') and not os.path.exists(os.path.join(v[0], ini)) and whole(foreign)
+            if rc == 0:
+                break
+        check('VirtualStore, the update killed at each of %d steps, then again: never lost' % at, at > 2 and n == at + 1, (n, at))
+
+        v, how, foreign = fresh()
+        his(0, os.path.join(v[0], ini), fps=b'30')
+        rc, out = g.run('fps-on', path=real, how=how)
+        check('VirtualStore, a copy left from an old install: it does not come alive again', rc == 0 and have(os.path.join(real, ini)) == text and not os.path.exists(os.path.join(v[0], ini)) and have(os.path.join(v[0], ini + '.old2')) == edited(was, fps=b'30') and whole(foreign), out)
+        shutil.rmtree(top)
+        v, how, foreign = fresh()
+        his(0, os.path.join(v[0], ini), fps=b'30')
+        g.run('fps-on', dist=old, path=real)
+        how['virtual'][0] = [os.path.join(top, 'Program Files')]              # the name of the folder only begins alike
+        rc, out = g.run('fps-on', path=real, how=how)
+        check('the game is not in Program Files: nothing in VirtualStore is touched', rc == 0 and have(os.path.join(real, ini)) == text and os.path.exists(os.path.join(v[0], ini)) and whole(foreign), out)
+        shutil.rmtree(top)
+
+    def fps_json(self, sums=None, **kv):
+        with open(os.path.join(self.dist, 'fps', 'patch.json')) as f:
+            j = dict(json.load(f), **kv)
+        j['payload_sha1'].update(sums or {})
+        return json.dumps(j).encode()
+
+    def part_review(self):
+        """What the review of 26.12 found; every case fails on the installer before it."""
+        dll = 'd3d9.dll'
+        g, ini, names, text, old, real, edited, fresh, put, have, whole = self.store()
+        was = self.beta_ini
+
+        # 1. the lock of a run that is alive, held by an antivirus for a moment
+        os.makedirs(g.path(STATE))
+        with open(g.path('.sm3mod/lock'), 'w') as f:
+            f.write('{}')
+        os.utime(g.path('.sm3mod/lock'), (time.time() - 600,) * 2)
+        os.chmod(g.path('.sm3mod/lock'), 0)
+        rc, out = g.run('fps-on')
+        check('1 an old lock that cannot be read: refused, the lock stays', rc == 1 and 'уже работает' in out and os.path.exists(g.path('.sm3mod/lock')), out)
+
+        # 2, 6. the game removed before the mod
+        s = Setup(self, 'r')
+        for case in ('busy', 'dll'):
+            g = Game(self, self.basedir)
+            s('install', g.dir, 'fps')
+            with open(g.path('sm3fix.log'), 'w') as f:
+                f.write('log')
+            for rel in self.base:
+                g.drop(rel)
+            if case == 'dll':
+                g.drop(dll)
+            rc, why, out = s('remove', g.dir, '--gone', env={'SM3_BUSY': '1'})
+            check('2 the game is gone, sm3fix.ini busy%s: not "removed", the file is named' % (', d3d9.dll taken before' if case == 'dll' else ''), rc == 1 and ini in why and s.state(), why + out)
+            rc, why, out = s('remove', g.dir, '--gone')
+            check('2 ... once more, not busy: nothing of the mod is left', rc == 0 and not os.path.exists(g.dir) and s.clean(), '%s %s' % (os.path.exists(g.dir) and os.listdir(g.dir), why + out))
+        g = Game(self, self.basedir)
+        s('install', g.dir, 'fps')
+        for rel in self.base:
+            g.drop(rel)
+        g.put('packs/OTHER.PCPACK', b'of another mod')
+        other = os.path.join(s.top, 'other_disk')
+        os.rename(g.path('packs'), other)
+        os.symlink(other, g.path('packs'))
+        rc, why, out = s('remove', g.dir, '--gone', env={'SM3_JUNCTION': '1'})
+        check('6 packs is a junction to another disk with a foreign file: the junction stays', rc == 0 and os.path.islink(g.path('packs')) and os.listdir(other) == ['OTHER.PCPACK'], why + out)
+        shutil.rmtree(s.top)
+
+        # 3
+        with open(os.path.join(self.setup, 'sm3_setup.nsi'), encoding='utf-8-sig') as f:
+            line = [x for x in f if x.startswith('!insertmacro T Failed ')][0]
+        check('3 the window does not say "not installed" while an older version is in', 'не обновлён' in line and 'not updated' in line, line)
+
+        # 4. the originals deleted: this version is in the game, its values are in VirtualStore
+        v, how, foreign = fresh()
+        g = Game(self, self.basedir)
+        g.run('fps-on', path=real, how=how)
+        shutil.rmtree(os.path.join(real, STATE))
+        his = edited(text, fps=b'30', steady_exact=b'0')
+        put(os.path.join(v[0], ini), his)
+        rc, out = g.run('fps-on', path=real, how=how)
+        check('4 no record, the DLL is ours: the values of the copy are in the real ini', rc == 0 and have(os.path.join(real, ini)) == his and not os.path.exists(os.path.join(v[0], ini)) and whole(foreign), out)
+
+        # 5. an update that was refused leaves no old values behind
+        v, how, foreign = fresh()
+        g.run('fps-on', dist=old, path=real)
+        put(os.path.join(real, ini), edited(was, fps=b'60'))
+        first = have(os.path.join(real, dll))
+        put(os.path.join(real, dll), b'another')
+        rc, out = g.run('fps-on', path=real, how=how)
+        put(os.path.join(real, dll), first)
+        put(os.path.join(real, ini), edited(was, light_black=b'55'))
+        rc2, out2 = g.run('fps-on', path=real, how=how)
+        check('5 an update refused, the player sets a key back, the update again: his last word counts', rc == 1 and rc2 == 0 and have(os.path.join(real, ini)) == edited(text, light_black=b'55'), out + out2)
+
+        # 7. somebody made VirtualStore a link to the game folder
+        v, how, foreign = fresh()
+        shutil.rmtree(v[0])
+        os.symlink(real, v[0])
+        g.run('fps-on', dist=old, path=real)
+        put(os.path.join(real, ini), edited(was, fps=b'30'))
+        rc, out = g.run('fps-on', path=real, how=how)
+        check('7 VirtualStore is a link to the game folder: the real ini stays', rc == 0 and os.path.exists(os.path.join(real, ini)) and have(os.path.join(real, ini)) == edited(text, fps=b'30'), out)
+        shutil.rmtree(os.path.join(self.work, 'v'))
+
+    def part_deleted(self):
+        """Setup.exe: the game folder renamed, the originals deleted."""
+        dll, ini = 'd3d9.dll', 'sm3fix.ini'
+        s = Setup(self, 'a')
+        g = Game(self, self.basedir)
+        rc, why, out = s('install', g.dir, 'fps')
+        check('setup: the mod and its graphics', rc == 0 and g.differ(self.want) == [dll, ini] and len(s.state()) == 1, why + out)
+
+        kept, away = s.state()[0], os.path.join(s.top, 'away')
+        os.rename(g.dir, g.dir + '2')
+        rc, why, out = s('remove', g.dir)
+        check('the game folder renamed, remove: asks, touches nothing', rc == 5 and s.state() == [kept], why + out)
+        g.watch = False
+        rc, why, out = s('install', g.dir + '2', 'fps')
+        check('... the setup on the new name: refused, tells to give the name back', rc == 1 and 'прежнее имя' in why and s.state() == [kept], why + out)
+        os.rename(g.dir + '2', g.dir)
+
+        os.rename(kept, away)
+        rc, why, out = s('remove', g.dir)
+        left = tree(g.dir)
+        named = out.count('no original of') + sum(int(x) for x in re.findall(r'\.\.\. (\d+) more', out))      # the window shows the first lines only
+        check('the originals deleted, remove: not "removed", the changed files are named, the record stays',
+              rc == 1 and 'поверх' in why and not set(left) & set(self.new) and 'no original of' in out and named >= len(self.changed) and not s.clean(), why + out)
+        rc, why, out = s('remove', g.dir)
+        check('... once more: still not "removed"', rc == 1 and 'поверх' in why and not s.clean(), why + out)
+        g.reinstall()
+        rc, why, out = s('remove', g.dir)
+        check('... the game installed over it, remove: clean', rc == 0 and not [x for x in g.differ(self.base) if x != ini + '.old'] and s.clean(), '%s %s' % (g.differ(self.base), why + out))
+        g = Game(self, self.basedir)
+        g.watch = False
+        s('install', g.dir, 'fps')
+        shutil.rmtree(s.state()[0])
+        for d in ('mod', 'fps'):
+            os.rename(os.path.join(s.prog, d), os.path.join(s.top, d))
+        rc, why, out = s('remove', g.dir)
+        check('the originals and the lists of the mod deleted, remove: not "removed"', rc == 1 and 'установщик' in why and dll in tree(g.dir), why + out)
+        for d in ('mod', 'fps'):
+            os.rename(os.path.join(s.top, d), os.path.join(s.prog, d))
+
+        shutil.rmtree(s.top)
+
+    def part_gone(self):
+        """Setup.exe: the game removed before the mod."""
+        dll = 'd3d9.dll'
+        s = Setup(self, 'b')                                 # its uninstaller of Windows deletes what it knows: the files of the clean game
+        g = Game(self, self.basedir)
+        g.watch = False
+        s('install', g.dir, 'fps')
+        for rel in self.base:
+            g.drop(rel)
+        g.put('packs/OTHER.PCPACK', b'of another mod')
+        g.put('packs/' + os.path.basename(self.new[0]), b'another mod wrote over ours')
+        rc, why, out = s('remove', g.dir)
+        check('the game removed before the mod, remove: asks, touches nothing', rc == 5 and dll in tree(g.dir) and len(s.state()) == 1, why + out)
+        rc, why, out = s('remove', g.dir, '--gone')
+        check('... yes: only what others wrote is left, no originals, no record', rc == 0 and set(tree(g.dir)) == {'packs/OTHER.PCPACK', self.new[0]} and s.clean(), '%s %s' % (sorted(tree(g.dir))[:5], why + out))
+
+        g = Game(self, self.basedir)
+        s('install', g.dir, 'fps')
+        os.rename(g.path('amalga.toc'), g.path('x'))
+        rc, why, out = s('remove', g.dir)
+        os.remove(g.path('x'))
+        check('only amalga.toc is missing, remove: clean', rc == 0 and not g.differ(self.base) and s.clean(), why + out)
+        shutil.rmtree(s.top)
+
+    def part_antivirus(self):
+        """Setup.exe: an empty lock, files taken out of it."""
+        dll = 'd3d9.dll'
+        s = Setup(self, 'c')
+        lock = {}
+        g = Game(self, self.basedir)
+        s('install', g.dir, 'fps')
+        for old in (5, 600):
+            p = os.path.join(s.state()[0], 'lock')
+            open(p, 'w').close()
+            os.utime(p, (time.time() - old,) * 2)
+            lock[old] = s('remove', g.dir)
+        check('an empty lock after a power cut: refused when new, without a word about keys; after a minute remove goes on', lock[5][0] == 1 and '--' not in lock[5][1] and lock[600][0] == 0 and not g.differ(self.base), lock)
+
+        # an antivirus: the DLL is gone from the unpacked setup
+        os.remove(os.path.join(s.new, 'fps', 'files', dll))
+        for words, code in (('nofps', 0), ('fps', 3)):
+            g = Game(self, self.basedir)
+            rc, why, out = s('install', g.dir, words)
+            check('d3d9.dll taken out of the setup, %s: the missions are in, code %d' % (words, code), rc == code and not g.differ(self.want) and ('антивирус' in why or not code) and 'Переустановите' not in why, why + out)
+            s('remove', g.dir)
+        g = Game(self, self.basedir)
+        os.remove(os.path.join(s.new, 'mod', self.patch['ops'][0]['data']))
+        rc, why, out = s('install', g.dir, 'nofps')
+        check('a file of the missions taken: refused, the antivirus is named', rc == 1 and 'антивирус' in why and not g.differ(self.base), why + out)
+        shutil.rmtree(s.top)
+
+    def part_graphics(self):
+        """Setup.exe: an update without its graphics, a Windows that cannot tell what runs."""
+        dll, ini = 'd3d9.dll', 'sm3fix.ini'
+        s = Setup(self, 'd')                                 # an update whose graphics are refused
+        g = Game(self, self.basedir)
+        s('install', g.dir, 'fps')
+        os.remove(os.path.join(s.new, 'fps', 'patch.json'))
+        with open(os.path.join(s.new, 'fps', 'patch.json'), 'wb') as f:
+            f.write(self.fps_json(version='next'))
+        g.put(dll, b'another d3d9.dll')
+        was = tree(g.dir)
+        rc, why, out = s('install', g.dir, 'fps')
+        check('an update, somebody changed d3d9.dll: asks, nothing is changed', rc == 4 and '--' not in why and tree(g.dir) == was, why + out)
+        rc, why, out = s('graphics', g.dir)
+        check('... only the graphics: the mod is in, asks about them', rc == 7 and '--' not in why and tree(g.dir) == was and g.differ(self.want) == [dll, ini], why + out)
+        rc, why, out = s('graphics', g.dir, '--force')
+        check('... yes: the new graphics', rc == 0 and tree(g.dir)[dll] == sha(os.path.join(self.dist, 'fps', 'files', dll)), why + out)
+
+        for d in (s.new, s.prog):                            # a Windows without tasklist
+            with open(os.path.join(d, 'sm3_t11.py')) as f:
+                text = f.read()
+            os.remove(os.path.join(d, 'sm3_t11.py'))
+            with open(os.path.join(d, 'sm3_t11.py'), 'w') as f:
+                f.write(text + '\nrunning_game = lambda: None\n')
+        for cmd, w in (('install', ['fps']), ('remove', [])):
+            rc, why, out = s(cmd, g.dir, *w)
+            check('nobody says whether the game runs, %s: asks, does not say that it runs' % cmd, rc == 6 and 'Игра запущена' not in why + out and '--' not in why, why + out)
+            g.watch = cmd == 'install'
+            rc, why, out = s(cmd, g.dir, *w, '--closed')
+            check('... it is closed: done', rc == 0, why + out)
+        kept = [n for x in s.state() for n in os.listdir(x)]
+        check('... and clean, only the foreign d3d9.dll is kept', not g.differ(self.base) and kept == ['forced'], (g.differ(self.base), kept))
+        shutil.rmtree(s.top)
+
+    def part_order(self):
+        """The graphics were installed before the missions, a file of them is changed or gone, an update of the missions comes: never the old out and the new refused."""
+        dll = 'd3d9.dll'
+        new = self.dist_with('dist_next', put={'mod/patch.json': json.dumps(dict(self.patch, version='next')).encode()})
+        with open(os.path.join(self.dist, 'fps', 'files', dll), 'rb') as f:
+            good = f.read()
+        for what in ('gone', 'changed'):
+            g = Game(self, self.basedir)
+            g.run('fps-on')
+            g.run('install')
+            whole = tree(g.dir)
+            if what == 'gone':
+                g.drop(dll)
+            else:
+                g.put(dll, b'another d3d9.dll')
+                was = tree(g.dir)
+                rc, out = g.run('install', dist=new)
+                check('d3d9.dll changed, an update of the missions: refused, nothing is changed', rc == 1 and tree(g.dir) == was, out)
+            rc, out = g.run('install', *['--force'] * (what == 'changed'), dist=new)
+            check('d3d9.dll %s, an update of the missions%s: both parts are in' % (what, ' with --force' * (what == 'changed')), rc == 0 and tree(g.dir) == whole and tree(g.dir)[dll] == hashlib.sha1(good).hexdigest(), out)
+            rc, out = g.run('remove')
+            check('... taken out: the originals', rc == 0 and not g.differ(self.base), out)
+        g = Game(self, self.basedir)                          # the missions are not in yet
+        g.run('fps-on')
+        g.drop(dll)
+        rc, out = g.run('install')
+        check('d3d9.dll gone, then the missions for the first time: both parts are in', rc == 0 and tree(g.dir) == whole, out)
+        rc, out = g.run('install')
+        check('... once more: nothing to do', rc == 0 and 'Уже установлено' in out, out)
+
+    def part_words(self):
+        g = Game(self, self.basedir)
+        rc, out = g.run('fps-on', how={'blind': 1})
+        check('nobody says whether the game runs: said so, not "the game is running"', rc == 1 and 'Не удалось узнать' in out and 'Игра запущена' not in out, out)
+        rc, out = g.run('fps-on', '--assume-game-closed', how={'blind': 1})
+        check('... with the key: goes on', rc == 0, out)
+        bad = self.dist_with('dist_nodll', put={'fps/files/d3d9.dll': b'x'})
+        for what in ('damaged', 'missing'):
+            if what == 'missing':
+                os.remove(os.path.join(bad, 'fps', 'files', 'd3d9.dll'))
+            g = Game(self, self.basedir)
+            rc, out = g.run('fps-on', dist=bad)
+            check('d3d9.dll of the download %s, fps-on: refused, not "install the game again"' % what, rc == 1 and 'антивирус' in out and 'Переустановите' not in out, out)
+        g = Game(self, self.basedir)
+        g.run('fps-on')
+        rc, out = g.run('install', dist=bad)
+        check('... install: the missions go in, the graphics that are in stay, code 3', rc == 3 and g.differ(self.want) == ['d3d9.dll', 'sm3fix.ini'], out)
+        g = Game(self, self.basedir)
+        g.watch = False                                      # the original was never here
+        g.put(self.packs[0], b'a pack of a repack')
+        rc, out = g.run('install')
+        check('a repack with a changed pack: told what it may be, nothing written', rc == 1 and 'репак' in out and g.differ(self.base) == [self.packs[0]] and tree(g.dir)[self.packs[0]] == g.foreign[self.packs[0]], out)
+
+    def part_disks(self):
+        """The game on D:, the originals on C:."""
+        new = self.dist_with('dist_next', put={'mod/patch.json': json.dumps(dict(self.patch, version='next')).encode()})
+        st = os.path.join(self.work, 'originals')
+        mb, big = 1 << 20, 1 << 40
+        for d, c, ok, name in ((big, 300 * mb, False, 'C:'), (100 * mb, big, False, 'D:'), (1000 * mb, 2 << 30, True, '')):
+            shutil.rmtree(st, ignore_errors=True)
+            g = Game(self, self.instdir)
+            g.watch = False                                  # the originals are not in the folder this looks into
+            os.rename(g.path(STATE), st)
+            rc, out = g.run('install', '--state=' + st, dist=new, how={'disks': [d, c]})
+            check('an update, %d MB on the disk of the game, %d MB on that of the originals: %s' % (d // mb, c // mb, 'goes in' if ok else 'refused before the old version is out, the disk is named'),
+                  (rc == 0) == ok and not g.differ(self.want) and (ok or 'На диске %s ' % name in out and 'МБ' in out), out)
+            j = json.load(open(os.path.join(st, 'state.json')))
+            check('... the version that is in', any(x.startswith('2') for x in j['applied']) and json.load(open(os.path.join(st, 'journals', j['applied'][0] + '.json')))['patch']['version'] == ('next' if ok else self.patch['version']))
+        shutil.rmtree(st)
+
     def part_state(self):
         g = Game(self, self.instdir)
         p = g.path('.sm3mod/state.json')
@@ -462,8 +982,11 @@ class Tests:
         rc, out = g.run('install', dist=new, how={'free': [1 << 40, 1 << 20]})
         check('the room is gone after the old version is out: says that the mod is out', rc == 1 and not g.differ(self.base) and 'уже снята' in out, out)
         g = Game(self, self.instdir)
-        rc, out = g.run('install', dist=new, how={'free': [2 << 30, 2 << 30]})
-        check('an update with room', rc == 0 and not g.differ(self.want), out)
+        rc, out = g.run('install', dist=new, how={'room': 300 << 20})
+        need = [int(x) for x in re.findall(r'need about (\d+) MB', out)]
+        check('an update without room says how much it takes', rc == 1 and len(need) == 1 and not g.differ(self.want), out)
+        rc, out = g.run('install', dist=new, how={'room': (need or [0])[0] + 2 << 20})
+        check('... with just that much (%s MB) it goes in' % need, rc == 0 and not g.differ(self.want), out)
 
 
 def main():
@@ -472,6 +995,8 @@ def main():
     for n in ('clean', 'dist', 'work'):
         ap.add_argument('--' + n, required=True)
     ap.add_argument('--part', action='append', choices=parts)
+    ap.add_argument('--setup', default=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'setup'), help='another setup_run.py and sm3_setup.nsi')
+    ap.add_argument('--beta', default=os.path.expanduser('~/.cache/claude-tools/sm3-exp/res/t11-installer/release_c/28/SM3-Restored'), help='the first beta, for its DLL and ini')
     a = ap.parse_args()
     a.clean = os.path.abspath(a.clean)
     os.makedirs(a.work)

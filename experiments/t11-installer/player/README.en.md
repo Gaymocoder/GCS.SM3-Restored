@@ -9,7 +9,7 @@ It needs the **Russian PC version** of 2007. On any other version it writes noth
 ## Update the first beta
 
 Do not remove it. Start the new setup and show it the same game folder; if you installed from the archive, run `install` from the new archive. Update the way you installed.
-Missions and city are the same, only the graphics change: the file `d3d9.dll`. Your settings in `sm3fix.ini` stay, new keys are added by themselves. If you had left the new graphics out, clear their box in the setup.
+Both the missions with the city and the graphics (`d3d9.dll`) are renewed. Your settings in `sm3fix.ini` stay, new keys are added by themselves. If you had left the new graphics out, clear their box in the setup.
 
 ## Install and remove
 
@@ -18,11 +18,17 @@ Missions and city are the same, only the graphics change: the file `d3d9.dll`. Y
 the originals are and which file belongs to which is written in the registry: `HKLM\Software\SM3-Restored`. To take out only the new graphics, start the setup again and clear their box. The program is not
 signed, so Windows may show the blue window "Windows protected your PC": "More info", then "Run anyway".
 
+- The setup needs free space: 1 GB on the disk of the game and 2 GB on drive C. About 1 GB on drive C stays in use.
+- If the first install was interrupted, start the setup again: until it is finished, the mod is not in Programs and Features. Do not start the game before that.
+- The setup remembers one game folder, the last one. If you put the mod into two copies, start the setup on the first one again before you remove the mod from it.
+- Do not rename or move the game folder while the mod is in: the originals are filed under its name and place. If you did, change it back. Remove the mod before you remove the game.
+- If an install from the archive was interrupted and you then used the setup, a folder `.sm3mod` may be left in the game folder. If there is no `state.json` in it, it is not needed, delete it.
+
 **Linux, or by hand: the archive `SM3-Restored-1.0.0-beta2.zip`;** the rest of this section is about it.
 
 **Unpack the archive first**, into any folder: a `.bat` does not work from inside the archive.
 
-You need 2.5 GB of free space during the install; about 1 GB stays in use. Close the game first. There is nothing to install: Python for Windows lies in the folder
+The archive needs 2.5 GB of free space during the install; about 1 GB stays in use. Close the game first. There is nothing to install: Python for Windows lies in the folder
 of the mod and does not get into the system. On Linux you need your own Python 3 (tested with 3.13).
 
 | | Windows | Linux |
@@ -70,6 +76,9 @@ after coming back should now end by itself. Not checked on real Windows yet.
 
 It also repairs two things: the space bar that started the scene with the Goblin no longer counts as a wrong button, and the slam after the web is not cut off. And it brings back the camera on
 the wall: on a wall, in photo mode, press the left stick (Enter). Each can be turned off in `sm3fix.ini`; an update keeps your settings. The file also has two cut abilities that are off at first: blows while on a wall (`wall_combat`) and a special move for a combo (`combo_special`).
+
+**Where the log is.** The file `sm3fix.log` in the game folder, with `sm3fix_previous.log`, the start before, beside it. If the game is in `Program Files` and the log is missing there or old: press Win+R, paste `%LOCALAPPDATA%\VirtualStore`,
+Enter, then `Program Files (x86)` and the game folder. There may be a `sm3fix.ini` too: then the game reads that one and not the one beside `game.exe`. An update takes your settings from it and deletes that copy.
 
 If there is a `d3d9.dll` in the game folder already (ReShade, DXVK), this part does not go in and touches nothing.
 

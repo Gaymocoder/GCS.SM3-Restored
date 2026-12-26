@@ -452,7 +452,13 @@ class Store:
                     continue
                 raise Refuse(['lock file %s exists: %s' % (p, why),
                               'if no installer run is active, retry with --break-lock (or delete the file)'])
-            os.write(fd, json.dumps({'pid': os.getpid(), 'start': process_start(os.getpid()), 'host': socket.gethostname(), 'time': now()}).encode())
+            try:
+                os.write(fd, json.dumps({'pid': os.getpid(), 'start': process_start(os.getpid()), 'host': socket.gethostname(), 'time': now()}).encode())
+                os.fsync(fd)
+            except BaseException:                        # a full disk: an empty lock would stop every later run
+                os.close(fd)
+                _drop(p)
+                raise
             os.close(fd)
             return p
         raise Refuse('could not take the lock %s' % p)
@@ -464,6 +470,9 @@ class Store:
                 os.rmdir(os.path.join(self.dir, d))
             except OSError:
                 pass
+
+
+LOCK_WRITTEN = 60                                     # seconds
 
 
 def pid_alive(pid):
@@ -508,9 +517,19 @@ def process_start(pid):
 def lock_stale(p):
     """True if the lock was left by a process that is gone (same host); else a text saying why it is kept."""
     try:
-        d = json.loads(open(p).read())
+        with open(p, 'rb') as f:
+            text = f.read()
+    except OSError:                                      # somebody holds it: that says nothing about its age
+        return 'it cannot be read'
+    try:
+        d = json.loads(text)
         pid, host = int(d['pid']), d.get('host')
-    except (OSError, ValueError, KeyError, TypeError):
+    except (ValueError, KeyError, TypeError):
+        try:                                             # it is written the moment it is made: after a minute it is what a power cut left
+            if abs(time.time() - os.stat(p).st_mtime) > LOCK_WRITTEN:
+                return True
+        except OSError:
+            pass
         return 'its content is unreadable, so the owner is unknown'
     if host != socket.gethostname():
         return 'it was taken on another computer (%s, pid %s), liveness cannot be checked' % (host, pid)
@@ -677,20 +696,37 @@ def refuse_if_running(a):
         raise Refuse('cannot find out on this system whether the game is running: close it and pass --assume-game-closed')
 
 
+def device(d):
+    return os.stat(d).st_dev
+
+
+def disk_name(d):
+    """C: on Windows, the mount point elsewhere."""
+    d = os.path.realpath(d)
+    drive = os.path.splitdrive(d)[0]
+    while not drive and not os.path.ismount(d):
+        d = os.path.dirname(d)
+    return drive or d
+
+
 def check_space(needs):
-    """needs: [(folder, bytes)]. Needs on one disk are added up; folders that do not exist yet count for their parent."""
+    """needs: [(folder, bytes)]. Needs on one disk are added up, a negative one is room that will be given back; folders that do not
+    exist yet count for their parent."""
     per = collections.defaultdict(int)
     where = {}
     for d, n in needs:
         while not os.path.isdir(d):
             d = os.path.dirname(d)
-        dev = os.stat(d).st_dev
+        dev = device(d)
         per[dev] += n
         where[dev] = d
+    lack = []
     for dev, n in per.items():
         free = shutil.disk_usage(where[dev]).free
         if free < n + (16 << 20):
-            raise Refuse('not enough free space at %s: need about %d MB, have %d MB' % (where[dev], (n >> 20) + 16, free >> 20))
+            lack.append('not enough free space on the disk %s: need about %d MB, have %d MB' % (disk_name(where[dev]), (n >> 20) + 16, free >> 20))
+    if lack:
+        raise Refuse(lack)
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -1103,7 +1139,7 @@ def slot_warnings(name, size):
 
 def game_root(p):
     p = os.path.abspath(p)
-    if not os.path.isfile(os.path.join(p, 'amalga.toc')) and not os.path.isfile(os.path.join(p, STATE_DIRNAME, 'state.json')):
+    if not any(os.path.isfile(x) for x in (os.path.join(p, 'amalga.toc'), os.path.join(p, STATE_DIRNAME, 'state.json'), Store(p).state_path)):
         raise Refuse('%s: no amalga.toc here, this is not a game folder' % p)
     return p
 

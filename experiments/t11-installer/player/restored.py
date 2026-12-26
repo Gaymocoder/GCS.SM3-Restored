@@ -21,9 +21,11 @@ import sm3_t11 as T                              # noqa: E402
 
 MOD = os.path.join(HERE, 'mod')
 FPS = os.path.join(HERE, 'fps')
+MODS = (MOD, FPS)
 FPS_INI = 'sm3fix.ini'
 FPS_LOGS = ('sm3fix.log', 'sm3fix_previous.log', 'sm3fix_trace.csv')      # written by the DLL itself while the game runs
 MINE = 'sm3fix.mine'                             # beside the originals during an update: what the player had set
+HALF = 3                                         # besides 0 and 1: the mod is in, but the graphics that were there could not be renewed
 FORCE_HINT = re.compile(r'--force|"?rollback|--profile|--enable')
 # what the installer says -> what it means for a Russian reader (first match for every line without the paths in it, each meaning once)
 RU = [
@@ -36,11 +38,15 @@ RU = [
     (r'^the state file |^journal .* is missing or damaged|the state folder is damaged',
      'Служебные записи мода в .sm3mod повреждены или не читаются. Ничего не изменено, копии оригиналов целы: они в .sm3mod/backup. '
      'Чтобы начать заново: поставьте игру поверх этой папки, затем удалите папку .sm3mod и запустите удаление мода, он уберёт свои файлы.'),
+    (r'cannot find out on this system', 'Не удалось узнать, запущена ли игра. Закройте её и добавьте ключ --assume-game-closed.'),
     (r'game is running', 'Игра запущена. Закройте её и повторите.'),
+    (r'payload .* (is damaged|is missing)$|payload .* is damaged|damaged delta|patch\.json', 'Файл мода пропал или повреждён. Возможно, его убрал антивирус. Распакуйте архив заново, при повторе добавьте папку мода в исключения антивируса.'),
+    (r'WinError 22[56]\b', 'Антивирус не дал записать или прочитать файл мода. Добавьте папку мода и папку игры в его исключения и повторите.'),
+    (r'sha1 on disk differs', 'Только что записанный файл изменился или пропал. Так бывает из-за антивируса: добавьте папку игры в его исключения и повторите.'),
+    (r'not enough free space on the disk (.*?): need about (\d+) MB, have (\d+) MB', 'На диске {0} не хватает места: нужно {1} МБ, свободно {2} МБ.'),
     (r'not enough free space|Errno 28\b|WinError (39|112)\b', 'Не хватает места на диске.'),      # Windows words its errors in its own language
     (r'Permission|locked|denied|Errno 13\b|WinError (5|19|32|33)\b', 'Нет прав на запись, или файл занят другой программой. Закройте её. Если игра лежит в Program Files, запустите этот .bat от имени администратора (правой кнопкой мыши): '
      'перетащить папку на него тогда нельзя, путь к игре вставьте в окно.'),
-    (r'cannot find out on this system', 'Не удалось узнать, запущена ли игра. Закройте её и добавьте ключ --assume-game-closed.'),
     (r'^(ops\[\d+\] file: |already changed without this installer.*)(d3d9\.dll|sm3fix\.ini)',
      'В папке игры уже есть d3d9.dll или sm3fix.ini, поставленные не этим модом (так ставятся, например, ReShade и DXVK). Вместе с ними часть «60 кадров» не встанет. '
      'Ничего не записано.'),
@@ -50,17 +56,33 @@ RU = [
      'Ничего не записано.'),
     (r'changed by another mod or is damaged|neither an original nor content|not a known build|already changed without|was not put there|'
      r'already here but were not|internal check failed',
-     'Файлы игры уже изменены другим модом или повреждены. Верните оригинальные файлы (переустановите игру) и повторите. Ничего не записано.'),
+     'Файлы игры уже изменены другим модом или повреждены. Верните оригинальные файлы (переустановите игру) и повторите. '
+     'Если это репак, файлы могли изменить в нём самом, тогда переустановка не поможет: нужна обычная русская версия. Ничего не записано.'),
     (r'is missing$', 'Не хватает файлов игры. Переустановите игру и повторите.'),
     (r'not the file the installer wrote|files changed:|not as the installer left it', 'Файлы мода изменены или удалены после установки. Чтобы продолжить всё равно, запустите '
      'ту же команду с --force после папки игры, например: install.bat "C:\\Games\\Spider-Man 3" --force. Изменённые файлы сохранятся в .sm3mod/forced.'),
     (r'was rolled back', 'Не получилось. Файлы игры возвращены, какими были.'),
-    (r'payload .* (is damaged|missing)|damaged delta|patch\.json', 'Папка мода повреждена. Распакуйте архив заново.'),
     (r'NOT FINISHED|MIXED', 'Работа не закончена, файлы игры могут быть перемешаны. Не запускайте игру: устраните причину и запустите установку или удаление ещё раз.'),
     (r'backup .*(missing|damaged)|not the recorded originals|not the original recorded',
      'Резервная копия повреждена. Поставьте игру заново поверх этой папки и запустите удаление ещё раз.'),
     (r'lock file|the lock', 'Похоже, установщик уже работает. Если это не так, добавьте ключ --break-lock.'),
     (r'no amalga|not a game|no game\.exe|amalga\.toc not found', 'Это не папка игры: в ней должны быть game.exe, amalga.toc и папка packs.'),
+]
+
+# the same for Setup.exe, looked at first: there is no .bat, no key to add and no .sm3mod
+CHANGED = r'not the file the installer wrote|not the file this patch wrote|files changed:|not as the installer left it'      # --force may go on over these
+RU_SETUP = [
+    (r'the module is in the game, but the state folder',
+     'Мод уже стоит, но копии оригинальных файлов не нашлись. Ничего не изменено. Если папку игры переименовали или перенесли, верните ей прежнее имя и место и повторите. '
+     'Если копии удалены, поставьте игру заново поверх этой папки и запустите установщик ещё раз.'),
+    (r'the new files of the module are out, but the state folder',
+     'Копии оригинальных файлов удалены, вернуть их нечем. Новые файлы мода убраны, изменённые остались. Поставьте игру заново поверх этой папки и удалите мод ещё раз.'),
+    (r'cannot find out on this system', 'Не удалось узнать, запущена ли игра.'),
+    (r'payload .* (is damaged|is missing)$|payload .* is damaged|damaged delta|patch\.json', 'Файл мода пропал или повреждён. Возможно, его убрал антивирус. Разрешите установщик в антивирусе или скачайте его заново и запустите ещё раз.'),
+    (r'WinError 22[56]\b', 'Антивирус не дал записать или прочитать файл мода. Добавьте папку игры в его исключения и запустите установщик ещё раз.'),
+    (r'Permission|locked|denied|Errno 13\b|WinError (5|19|32|33)\b', 'Файл занят другой программой, возможно, антивирусом, или запись в папку запрещена. Закройте программы, которые открыли папку игры, подождите минуту и повторите.'),
+    (CHANGED, 'Файлы мода изменены или удалены после установки.'),
+    (r'lock file|the lock', 'Похоже, установщик уже работает. Дождитесь, пока он закончит. Если другого окна установщика нет, перезагрузите компьютер и повторите.'),
 ]
 
 
@@ -122,7 +144,7 @@ class Say:
             eng = [x for x in eng if 'not a known build' not in x]
         ru = []
         for x in [y for x in eng for y in re.split(r'(?<=was rolled back): ', x)]:      # what happened and why are two messages
-            hit = word(RU, x, self.bare(x))
+            hit = word((RU_SETUP if T.STATE_DIR else []) + RU, x, self.bare(x))
             hit = hit and T.STATE_DIR and hit.replace('.sm3mod', T.STATE_DIR) or hit
             if hit and hit not in ru:
                 ru.append(hit)
@@ -222,6 +244,47 @@ def carry_settings(path, old):
     T.write_atomic(path, text.encode('utf-8', 'surrogateescape'))
 
 
+def program_folders():
+    return [os.environ[x] for x in ('ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432') if os.environ.get(x)] if os.name == 'nt' else []
+
+
+def local_folders():
+    """AppData/Local of everybody on this computer: the installer runs as the administrator, and that may be another person than the player."""
+    if os.name != 'nt':
+        return []
+    import winreg
+    out = [os.environ.get('LOCALAPPDATA') or '']
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r'SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList', 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as k:
+            for i in range(winreg.QueryInfoKey(k)[0]):
+                try:
+                    with winreg.OpenKey(k, winreg.EnumKey(k, i)) as p:
+                        out.append(os.path.join(os.path.expandvars(winreg.QueryValueEx(p, 'ProfileImagePath')[0]), 'AppData', 'Local'))
+                except (OSError, TypeError, ValueError):
+                    pass
+    except OSError:
+        pass
+    return [x for x in out if x]
+
+
+def virtual_folders(game):
+    """game.exe has no manifest, so in Program Files, without the rights of an administrator, Windows sends what it writes to VirtualStore, and from then
+    on the game reads the copy there. The folders that stand for this game folder, and for no other."""
+    out = {}
+    for g in (os.path.abspath(game), os.path.realpath(game)):
+        low = os.path.normcase(g)
+        if any(low.startswith(os.path.normcase(os.path.abspath(p)).rstrip(os.sep) + os.sep) for p in program_folders()):
+            for d in local_folders():
+                v = os.path.join(d, 'VirtualStore', os.path.splitdrive(g)[1].lstrip('\\/'))
+                if os.path.isdir(v) and not os.path.samefile(v, g):          # a link to the game folder is no copy of it
+                    out.setdefault(os.path.normcase(v), v)
+    return list(out.values())
+
+
+def virtual_files(game, names):
+    return [p for v in virtual_folders(game) for p in (os.path.join(v, n) for n in names) if os.path.isfile(p)]
+
+
 def main():
     argv = sys.argv[1:]
     flags = {x for x in argv if x.startswith('-')}
@@ -281,22 +344,27 @@ def main():
         """Refuses while the old version is still there if the new one will not fit after it is out. Counts as sm3_t11 does before an install."""
         j = journal(lambda j: j['patch']['id'] == patch.id)
         was = {f['path']: f['size_before'] or 0 for f in j['files']}
-        need = patch.size() + (16 << 20)
+        store = T.Store(game)
+        kept = store.patch_copy(j['patch']['fingerprint'])
+        here = back = 0                                  # for the disk of the game, for the disk of the originals
         for op in patch.j['ops']:
             if op['op'] == 'delta':
                 path = os.path.join(game, *op['path'].split('/'))
                 old = was[op['path']] if op['path'] in was else os.path.getsize(path) if os.path.isfile(path) else 0
-                need += 2 * op['size'] + (old if op['before'] else 0)
-        free = T.shutil.disk_usage(game).free
-        for f in j['files']:                             # what the old version gives back
+                here += op['size']
+                back += op['size'] + (old if op['before'] else 0)
+        for f in j['files']:                             # what the old version gives back: its files here, its backups there
             path = os.path.join(game, *f['path'].split('/'))
-            free += os.path.getsize(path) if os.path.isfile(path) else 0
-        kept = T.Store(game).patch_copy(j['patch']['fingerprint'])
-        free += sum(os.path.getsize(os.path.join(dp, n)) for dp, _, fn in os.walk(kept) for n in fn)
-        if free < need:
-            say.refuse('not enough free space: need about %d MB more; the installed version was left in place' % ((need - free >> 20) + 1))
+            here += (f['size_before'] or 0) - (os.path.getsize(path) if os.path.isfile(path) else 0)
+            back -= f['size_before'] or 0
+        back += patch.size() - sum(os.path.getsize(os.path.join(dp, n)) for dp, _, fn in os.walk(kept) for n in fn)
+        try:
+            T.check_space([(game, here), (store.dir, back)])
+        except T.Refuse as e:
+            say.refuse(*['%s; the installed version was left in place' % x for x in e.problems])
             say.real('Установленная версия осталась на месте. / The installed version was left in place.')
-        return free >= need
+            return False
+        return True
 
     def drop(path):
         try:
@@ -305,17 +373,61 @@ def main():
             pass
 
     def drop_log():
-        for n in FPS_LOGS:
-            drop(os.path.join(game, n))
+        for p in [os.path.join(game, n) for n in FPS_LOGS] + virtual_files(game, (FPS_INI,) + FPS_LOGS):
+            drop(p)
+
+    def drop_virtual_ini(taken):
+        """As long as a copy is there, the game reads the copy. The one whose values are in the file of the game folder now goes, any other is renamed."""
+        for p in virtual_files(game, (FPS_INI,)):
+            n, old = 1, p + '.old'
+            while os.path.exists(old):
+                n += 1
+                old = '%s.old%d' % (p, n)
+            try:
+                os.remove(p) if p == taken else os.rename(p, old)
+            except OSError:
+                pass
+            if os.path.exists(p):
+                say.real('Удалите этот файл сами, иначе игра будет читать старые настройки: %s / Delete this file by hand, or the game will read the old settings.' % p)
+
+    def players_settings(usual, mine):
+        """What the player has set. The copy in VirtualStore, the newest if there are several, is what the game goes by, unless an unfinished update has taken it already.
+        Returns the values and the copy they are from. usual: the ini as it was put in, empty if there is no version of ours in the game."""
+        now = read_settings(os.path.join(game, FPS_INI))
+        copies = sorted(virtual_files(game, (FPS_INI,)), key=os.path.getmtime)
+        if copies and usual and not (os.path.isfile(mine) and os.path.getmtime(mine) >= os.path.getmtime(copies[-1])):
+            now.update(read_settings(copies[-1]))
+        return copies and usual and copies[-1], dict(read_settings(mine), **{k: v for k, v in now.items() if usual.get(k) != v})
+
+    def mend(patch):
+        """Nothing goes in while a file of the other part is gone or changed, and taking out a part puts right only the parts installed after it. So the other
+        part is renewed first if it was installed before this one, or if this one is not there: otherwise the old version would be out and the new one refused.
+        True: go on."""
+        store = T.Store(game)
+        js = [store.load_journal(x) for x in store.load_state()['applied']]
+        mine = [k for k, j in enumerate(js) if j['patch']['id'] == patch.id]
+        for k, j in enumerate(js):
+            if j['patch']['id'] == patch.id or mine and k > mine[0] or all(s == 'after' for _, s, _ in T.journal_state(store, game, j, js[k + 1:])):
+                continue
+            other = next((p for p in (mod, fps) if p and p.id == j['patch']['id']), None)
+            if not other:
+                say.refuse(*(broken or ['%s is not in this download, and its files in the game were changed' % j['patch']['id']]))
+                return False
+            if put(other, 'SM3-Restored %s' % name if other is mod else '60 fps %s' % other.version) == 1:
+                return False
+            mended.append(other.id)
+        return True
 
     def put(patch, name):
         """Install one part, or replace another version of it. 0 = done, 1 = refused, None = it was there already."""
+        if not mend(patch):
+            return 1
         old = installed(patch.id)
-        ini, mine = {}, os.path.join(T.Store(game).dir, MINE)
+        ini, copy, mine = {}, None, os.path.join(T.Store(game).dir, MINE)
+        ours = not old and any(T.leftovers(game, T.Store(game), [patch])[:2])      # this version is in the game, but nothing is recorded
         if patch.id == fps_id:                           # only what the player changed: a new default must not lose to an old one
-            usual = read_settings(os.path.join(T.Store(game).patch_copy(old[1]), 'files', FPS_INI)) if old else {}
-            ini = {k: v for k, v in read_settings(os.path.join(game, FPS_INI)).items() if usual.get(k) != v}
-            ini = dict(read_settings(mine), **ini)       # an update that was killed halfway left them there
+            usual = read_settings(os.path.join(T.Store(game).patch_copy(old[1]), 'files', FPS_INI)) if old else read_settings(os.path.join(patch.dir, 'files', FPS_INI)) if ours else {}
+            copy, ini = players_settings(usual, mine)          # mine: an update that was killed halfway left them there
         out = False                                      # is an earlier version out already?
         if old and old[1] == patch.fingerprint and '--force' not in flags:
             say.real('Проверяю, всё ли на месте... / Checking what is there...')
@@ -324,6 +436,7 @@ def main():
                 if patch.id != fps_id or not os.path.isfile(mine):
                     return None
                 carry_settings(os.path.join(game, FPS_INI), ini)     # the last update was killed right before this
+                drop_virtual_ini(copy)
                 drop(mine)
                 return 0
             if not untouched_by_others(patch.id):
@@ -333,25 +446,30 @@ def main():
         if old:
             if not room_for(patch):
                 return 1
+            again = os.path.isfile(mine)
             if patch.id == fps_id:                       # it is there = this part was being updated
                 T.write_atomic(mine, ''.join('%s=%s\n' % x for x in sorted(ini.items())).encode('utf-8', 'surrogateescape'))
             say.real('Снимаю прежнюю версию %s... / Taking out version %s...' % (old[0], old[0]))
             if run('remove', game, patch.id, '--salvage', *tail):
+                st = T.Store(game).load_state()
+                if not again and not st.get('tx') and installed(patch.id) == old:
+                    drop(mine)                           # nothing has begun: what the player sets from now on counts, not this
                 return 1
             out = True
-        elif any(T.leftovers(game, T.Store(game), [patch])[:2]):
+        elif ours:
             if run('leftovers', game, patch.dir, '--for-install', *lock):
                 return 1
         say.real('Проверяю файлы и ставлю %s, это займёт пару минут... / Checking the files and installing %s...' % (name, name))
         n = len(say.lines)
         if run('install', game, patch.dir, *lock):
             if out:
-                say.real('Прежняя версия (%s) уже снята, новая не встала: сейчас этой части мода в игре нет, файлы игры оригинальные. / '
-                         'The old version (%s) is out and the new one did not go in: the files are the originals.' % (name, name))
+                say.real('Прежняя версия (%s) уже снята, новая не встала: сейчас этой части мода в игре нет, её файлы оригинальные, остальные части не тронуты. / '
+                         'The old version (%s) is out and the new one did not go in: its files are the originals, the other parts are untouched.' % (name, name))
             return 1
         if ini:
             carry_settings(os.path.join(game, FPS_INI), ini)
         if patch.id == fps_id:
+            drop_virtual_ini(copy)
             drop(mine)
         return None if any('already applied' in x for x in say.lines[n:]) else 0
 
@@ -413,13 +531,21 @@ def main():
             return 1
         if cmd == 'install':
             rc = put(mod, 'SM3-Restored %s' % name)
+            if broken and rc != 1:
+                say.real('Файлы новой графики в этой загрузке пропали или повреждены, возможно, из-за антивируса. / The files of the new graphics are missing or damaged in this download.')
+                if had_fps:
+                    say.refuse(*broken)
+                    return HALF
             done = 'Готово: мод %s установлен. / Done: version %s is installed.' % (name, name)
+            if rc is None and mended:
+                rc = 0
             now = fps and installed(fps_id)
             half = fps and os.path.isfile(os.path.join(T.Store(game).dir, MINE))
             if rc != 1 and (now and now[1] != fps.fingerprint or half):
                 part = put(fps, '60 fps %s' % fps.version)
                 if part == 1:
-                    return 1
+                    say.real('Мод %s установлен, но новая графика не обновилась. / Version %s is installed, but its graphics were not renewed.' % (name, name))
+                    return HALF
                 if rc is None and part == 0:             # the packs are the same, only the DLL is new
                     rc, done = 0, 'Готово: мод обновлён до %s, ваши настройки сохранены. / Done: updated to %s, your settings are kept.' % (name, name)
         else:
@@ -432,16 +558,18 @@ def main():
 
     try:
         T.game_root(game)
-        parts = []
-        for d in (MOD, FPS):                             # a damaged download is found before anything is touched
+        parts, broken, mended = [], [], []
+        for d in MODS:                                   # a damaged download is found before anything is touched
             try:
                 parts.append(T.Patch(d) if os.path.isdir(d) or d == MOD else None)
-            except T.Refuse:
-                if cmd not in ('remove', 'fps-off'):     # these two need only what is kept in the game folder
+                for rel in parts[-1].payload_sha1 if parts[-1] and cmd in ('install', 'fps-on') else ():
+                    parts[-1].payload(rel, os.path.basename(d))
+            except (T.Refuse, OSError) as e:             # OSError: an antivirus holds the file
+                if cmd == 'install' and d == FPS:        # the missions do not need the graphics
+                    broken = e.problems if isinstance(e, T.Refuse) else ['%s: %s' % (type(e).__name__, e)]
+                elif cmd not in ('remove', 'fps-off'):   # these two need only what is kept in the game folder
                     raise
-                parts.append(None)
-            for rel in parts[-1].payload_sha1 if parts[-1] and cmd in ('install', 'fps-on') else ():
-                parts[-1].payload(rel, os.path.basename(d))
+                parts[MODS.index(d):] = [None]
         mod, fps = parts
         there = journal(lambda j: any(f['path'] == FPS_INI for f in j['files']))
         fps_id = fps.id if fps else there['patch']['id'] if there else None

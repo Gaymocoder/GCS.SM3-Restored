@@ -50,7 +50,7 @@ LangString ${name} ${LANG_ENGLISH} "${en}"
 LangString ${name} ${LANG_RUSSIAN} "${ru}"
 !macroend
 !insertmacro T WelcomeTitle "${NAME} ${VER}" "${NAME} ${VER}"
-!insertmacro T WelcomeText "This puts the cut missions, places and scenes back into the game.$\r$\n$\r$\nOnly for the Russian PC version of 2007. On any other version nothing is changed.$\r$\n$\r$\nThe original files are kept, and the mod can be taken out at any time in Programs and Features. 2.5 GB of free space is needed. Close the game first." "Установщик вернёт в игру вырезанные миссии, места и сцены.$\r$\n$\r$\nТолько для русской версии для ПК 2007 года. На любой другой он ничего не изменит.$\r$\n$\r$\nОригинальные файлы сохранятся, и мод можно убрать в любой момент через «Программы и компоненты». Нужно 2,5 ГБ свободного места. Перед установкой закройте игру."
+!insertmacro T WelcomeText "This puts the cut missions, places and scenes back into the game.$\r$\n$\r$\nOnly for the Russian PC version of 2007. On any other version nothing is changed.$\r$\n$\r$\nThe original files are kept, and the mod can be taken out at any time in Programs and Features. Free space: 1 GB on the disk of the game and 2 GB on drive C. Close the game first." "Установщик вернёт в игру вырезанные миссии, места и сцены.$\r$\n$\r$\nТолько для русской версии для ПК 2007 года. На любой другой он ничего не изменит.$\r$\n$\r$\nОригинальные файлы сохранятся, и мод можно убрать в любой момент через «Программы и компоненты». Нужно свободное место: 1 ГБ на диске игры и 2 ГБ на диске C. Перед установкой закройте игру."
 !insertmacro T DirText "Choose the folder of the game: the one with game.exe and the folder packs." "Выберите папку игры: в ней лежат game.exe и папка packs."
 !insertmacro T DirBox "Game folder" "Папка игры"
 !insertmacro T NoGame "There is no game in this folder: game.exe, amalga.toc or the folder packs is missing." "В этой папке нет игры: не хватает game.exe, amalga.toc или папки packs."
@@ -61,14 +61,15 @@ LangString ${name} ${LANG_RUSSIAN} "${ru}"
 !insertmacro T DescFps "New light, lit windows, stars, headlights, no limit of 30 frames. The original picture can be switched on in the menu of the game." "Новый свет, окна, звёзды, фары, без лимита в 30 кадров. Оригинальную картинку можно вернуть в меню игры."
 !insertmacro T Unpacking "Unpacking..." "Распаковываю..."
 !insertmacro T Dead "The installer stopped unexpectedly. An antivirus may have stopped it. Start it once more: it will finish the work or take it back." "Установщик внезапно остановился. Возможно, его остановил антивирус. Запустите ещё раз: он закончит работу или вернёт всё назад."
-!insertmacro T Failed "The mod was not installed." "Мод не установлен."
+!insertmacro T Failed "The mod was not installed or not updated." "Мод не установлен или не обновлён."
 !insertmacro T HalfDone "The mod is installed, but the new graphics are not." "Мод установлен, но новая графика не встала."
 !insertmacro T FinishTitle "The mod is installed" "Мод установлен"
 !insertmacro T FinishText "Done. Start the game as usual: new icons appear in the city as the story goes on." "Готово. Запускайте игру как обычно: новые значки появятся в городе по ходу истории."
 !insertmacro T FinishReadme "Show what is in the mod" "Показать, что есть в моде"
 !insertmacro T Changed "Some files of the game were changed after the mod was installed. Go on? The originals come back, the changed files are kept aside." "Некоторые файлы игры изменились после установки мода. Продолжить? Вернутся оригиналы, а изменённые файлы сохранятся отдельно."
-!insertmacro T Gone "The game folder was not found. If its disk is not connected, connect it and try again.$\r$\n$\r$\nForget the mod and delete the kept original files?" "Папка игры не найдена. Если она на отключённом диске, подключите его и повторите.$\r$\n$\r$\nЗабыть о моде и удалить сохранённые оригинальные файлы?"
-!insertmacro T UnFailed "The mod was not removed. Nothing is lost: the originals are kept, try again." "Мод не удалён. Ничего не потеряно: оригиналы сохранены, попробуйте ещё раз."
+!insertmacro T Gone "There is no game where it was.$\r$\n$\r$\nIf the folder was renamed or moved, answer No, give it back its name and place and try again: the kept originals are the only ones. If its disk is not connected, answer No and connect it.$\r$\n$\r$\nWas the game itself removed? Then Yes deletes what is left of the mod and the kept original files." "На прежнем месте игры нет.$\r$\n$\r$\nЕсли папку переименовали или перенесли, нажмите «Нет», верните ей прежнее имя и место и повторите: других копий оригинальных файлов нет. Если она на отключённом диске, нажмите «Нет» и подключите его.$\r$\n$\r$\nЕсли удалили саму игру, нажмите «Да»: остатки мода и сохранённые оригинальные файлы будут удалены."
+!insertmacro T Closed "Windows does not say whether the game is running. Is it closed for certain?" "Windows не отвечает, запущена ли игра. Она точно закрыта?"
+!insertmacro T UnFailed "The mod is still in the game, or a part of it is." "Мод или его часть ещё в игре."
 !insertmacro T NoRecord "Where the game is was not recorded. Start the setup once more, then remove the mod." "Не записано, где лежит игра. Запустите установщик ещё раз, затем удалите мод."
 
 ; $R0 = the folder of the engine, $R1 = the rest of the line for setup_run.py. Shows its lines as they come. $Code: its result, 9 = it died.
@@ -273,10 +274,24 @@ Section "-work"
     StrCpy $R1 'install "$INSTDIR" nofps'
   ${EndIf}
   Call Engine
+  ${If} $Code == 6
+    MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "$(Closed)" /SD IDNO IDNO refused
+    StrCpy $R1 '$R1 --closed'
+    Call Engine
+  ${EndIf}
   ${If} $Code == 4
     MessageBox MB_YESNO|MB_ICONQUESTION "$(Changed)" /SD IDNO IDNO refused
     StrCpy $R1 '$R1 --force'
     Call Engine
+  ${EndIf}
+  ${If} $Code == 7            ; the mod is in, only its graphics are left
+    StrCpy $Code 3
+    MessageBox MB_YESNO|MB_ICONQUESTION "$(Changed)" /SD IDNO IDNO refused
+    StrCpy $R1 'graphics "$INSTDIR" --closed --force'
+    Call Engine
+    ${If} $Code != 0
+      StrCpy $Code 3
+    ${EndIf}
   ${EndIf}
  refused:
   ${If} $Code != 0
@@ -300,6 +315,10 @@ Section "-work"
   ${Else}
     File "/oname=README.txt" "${DIST}/README.en.md"
   ${EndIf}
+  SetOutPath "$Prog\mod"     ; the lists of the files of the mod: they are known by them if the originals are deleted
+  File "${DIST}/mod/patch.json"
+  SetOutPath "$Prog\fps"
+  File "${DIST}/fps/patch.json"
   SetOutPath "$Prog\python"
   File /r "${DIST}/python/*"
   SetOutPath "$TEMP"
@@ -333,9 +352,14 @@ Section "Uninstall"
   StrCpy $R0 "$Prog"
   StrCpy $R1 'remove "$R4"'
   Call un.Engine
+  ${If} $Code == 6
+    MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "$(Closed)" /SD IDNO IDNO refused
+    StrCpy $R1 '$R1 --closed'
+    Call un.Engine
+  ${EndIf}
   ${If} $Code == 4
     MessageBox MB_YESNO|MB_ICONQUESTION "$(Changed)" /SD IDNO IDNO refused
-    StrCpy $R1 'remove "$R4" --force'
+    StrCpy $R1 '$R1 --force'
     Call un.Engine
   ${ElseIf} $Code == 5
     MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "$(Gone)" /SD IDNO IDNO refused
@@ -359,6 +383,10 @@ Section "Uninstall"
     Sleep 200
     IntOp $0 $0 + 1
   ${LoopUntil} $0 == 50
+  Delete "$Prog\mod\patch.json"
+  RMDir "$Prog\mod"
+  Delete "$Prog\fps\patch.json"
+  RMDir "$Prog\fps"
   Delete "$Prog\restored.py"
   Delete "$Prog\sm3_t11.py"
   Delete "$Prog\t11_formats.py"
