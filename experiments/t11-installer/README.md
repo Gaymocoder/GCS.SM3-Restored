@@ -14,9 +14,10 @@ packs (RU retail, US ISO).
 ```
 python3 tools/sm3_t11.py modules  DIST
 python3 tools/sm3_t11.py install  GAME DIST [--enable ID] [--dry-run] [--break-lock]
-python3 tools/sm3_t11.py remove   GAME ID [ID ...] [--force] [--break-lock]
-python3 tools/sm3_t11.py uninstall GAME [--force] [--break-lock]
-python3 tools/sm3_t11.py recover  GAME [--break-lock]
+python3 tools/sm3_t11.py remove   GAME ID [ID ...] [--force] [--salvage] [--break-lock]
+python3 tools/sm3_t11.py uninstall GAME [--force] [--salvage] [--break-lock]
+python3 tools/sm3_t11.py recover  GAME [--salvage] [--break-lock]
+python3 tools/sm3_t11.py leftovers GAME DIST [DIST ...] [--for-install] [--break-lock]
 python3 tools/sm3_t11.py detect   GAME [--modules DIST]
 python3 tools/sm3_t11.py status   GAME
 python3 tools/sm3_t11.py check    GAME [--full]
@@ -38,7 +39,13 @@ folder (default `GAME/.sm3mod`). Exit code 0 = fine, 1 = refused / problems foun
   if a remaining module builds on a removed one. **uninstall** removes all of them and deletes the state folder.
 - **recover** — after a crash, kill or power loss: finishes a removal that was already decided, takes back an unfinished install.
   `remove` and `uninstall` do this by themselves first; `apply` and `rollback` tell you to run it.
-- `--force` of `remove` / `uninstall` goes on over files changed after the install and keeps those in `.sm3mod/forced/`.
+- `--salvage` (26.12.2026; `player/restored.py` always passes it): what an interrupted run left does not become a dead end if a file is missing or foreign by now.
+  Every original with a whole backup comes back, a foreign file is first copied to `.sm3mod/forced/` (an earlier copy there is never overwritten), each such file is
+  named. If a backup is unusable the other files still come back, the exit code is 1 and journal and backups stay, so the same command works after the game was installed over the folder.
+- `--force` of `remove` / `uninstall` goes on over files changed after the install and keeps those in `.sm3mod/forced/`. It is not needed (26.12.2026) for a file that is
+  gone or is the original again: there is nothing to lose. `--force` includes `--salvage`.
+- **leftovers** — the state folder was deleted: takes out the files of these modules that the game does not have itself, recognised by sha1 only, and names the changed files
+  whose originals are gone. `--for-install`: touches nothing if there are such files. Settings the player edited are renamed to `*.old`.
 - Every command that writes refuses while a `Game.exe` process runs (Linux and Wine: `/proc`; Windows: `tasklist`). On a system where
   this cannot be found out it refuses unless the global option `--assume-game-closed` is given.
 - **detect** — which build this is. Anchors: sha1 of `game.exe` (the installer never changes it), then `amalga.toc`
@@ -151,7 +158,7 @@ over the line and has to be merged with it when it is built.
 `state.json` (profile, applied journal ids in order, sha1 of every original file the modules touch: backups that do not lead back to
 them are neither restored nor purged), `journals/<id>.json` (patch id/version/fingerprint, per file:
 path, sha1 and size before/after, backup path), `backup/<id>/<relative path>` (originals), `forced/` (files overwritten
-by `--force`), `patches/<sha1 of patch.json>/` (copies of installed patches, needed by `remove`), `tx/` (only during `remove`), `lock` (exists only while the installer runs; JSON with pid, host, time).
+by `--force` or `--salvage`), `patches/<sha1 of patch.json>/` (copies of installed patches, needed by `remove`), `tx/` (only during `remove`), `lock` (exists only while the installer runs; JSON with pid, start of the process, host, time).
 
 ### Recovery after a crash, kill or power loss
 
@@ -166,7 +173,7 @@ by `--force`), `patches/<sha1 of patch.json>/` (copies of installed patches, nee
 - A stale `lock` no longer blocks anything: if it names this computer and a pid that is not running, it is removed
   automatically (also on Windows, via `OpenProcess`). A lock of a live process, of another computer (a game folder on a
   network share) or with unreadable content is refused with the reason; if you know no installer is running, pass
-  `--break-lock` (or delete `.sm3mod/lock`). A reused pid can make a stale lock look alive: use `--break-lock` then.
+  `--break-lock` (or delete `.sm3mod/lock`). A number that belongs to another process by now is recognised by the time that process began.
 
 Names are checked for Windows too: `:` (drive `C:foo`, stream `x:stream`), `* ? " < > |`, control characters, trailing
 dot or space are refused in `file` paths, pack names and patch ids, besides absolute paths, backslashes and `..`.

@@ -6,40 +6,40 @@
   "set": "a2cc656fad10c6903d131aca54e4fd124c634225",
   "parts.json": "c002930b1483d6abc54a2467583753407dbd5b13",
   "tools": {
-   "sm3_t11.py": "4df250dc06d229e8ee7670207b2d911fa9756f78",
+   "sm3_t11.py": "cdee8e4ada0c290bf7f8417d6f4ef32c401c8a24",
    "t11_formats.py": "b09fe49b4e8f957ee29ae1c3babf58a05c118a9f",
    "t11_set_module.py": "9a79e493849d6239023c20b3e7e5335bc2a4a9d8",
-   "t11_release.py": "fe1693eb32426adc53315cb37b3112177cb23322"
+   "t11_release.py": "cb125640a756f989efd063abae4e892c6cfe6c19"
   },
   "player": {
-   "README.en.md": "da65d8eaf2db5a5566f74344c8d494a019774d30",
-   "README.ru.md": "8bfd531970d3648c1da7546fc03d8b9da7c9146e",
-   "fps-off.bat": "14614187f8bc711f617c912a9430cc5ec9bf1e98",
+   "README.en.md": "70719f15f366da6fbe3b5b69c1008daeac8bf769",
+   "README.ru.md": "eb5402ddae9189cca0582944384abc2a4c4d908e",
+   "fps-off.bat": "98c9413ce3d65efcdd17a20650b9a149685bc2cd",
    "fps-off.sh": "416f1b7fb571c76d14917f17bad0931ba82c550c",
-   "fps-on.bat": "80662e908a249be0cfdaa1a09f57defed27d5bfc",
+   "fps-on.bat": "127e1e9cf586cf4a3470b058dd851757fcbf20ca",
    "fps-on.sh": "2613f6e469449bb02732d2af61c9d65d03bc0417",
-   "install.bat": "df9c64bd38e8abec45e86e948c102da51d80d7b8",
+   "install.bat": "9071e1df6556f7d0a17f19eef612db9f4b8e1e54",
    "install.sh": "a392641bf3f155e4d98bc19580a54a51df1f553d",
-   "remove.bat": "8606ddb67e58fc2da0c8b2a088039d24b33abaf1",
+   "remove.bat": "8a2a881be03561cbd12bad0199ed1e00890d421c",
    "remove.sh": "a63fe775d56e6b4c57169cb35030722952dde899",
-   "restored.py": "31354ff9cefc59952931e244e0fba6ba915c1ac8"
+   "restored.py": "824ecf25ba8fbf90419a01f56eb1e846658c1be0"
   }
  },
  "zip": {
-  "size": 62365331,
-  "sha1": "6e0b15a073e14f023637ca88bbf4a81746ee18e1"
+  "size": 62373229,
+  "sha1": "1ae331c68bc0e01b2dd23d1148da92af54e6a458"
  },
  "files": {
-  "README.en.md": "da65d8eaf2db5a5566f74344c8d494a019774d30",
-  "README.ru.md": "8bfd531970d3648c1da7546fc03d8b9da7c9146e",
-  "fps-off.bat": "14614187f8bc711f617c912a9430cc5ec9bf1e98",
+  "README.en.md": "70719f15f366da6fbe3b5b69c1008daeac8bf769",
+  "README.ru.md": "eb5402ddae9189cca0582944384abc2a4c4d908e",
+  "fps-off.bat": "98c9413ce3d65efcdd17a20650b9a149685bc2cd",
   "fps-off.sh": "416f1b7fb571c76d14917f17bad0931ba82c550c",
-  "fps-on.bat": "80662e908a249be0cfdaa1a09f57defed27d5bfc",
+  "fps-on.bat": "127e1e9cf586cf4a3470b058dd851757fcbf20ca",
   "fps-on.sh": "2613f6e469449bb02732d2af61c9d65d03bc0417",
   "fps/files/d3d9.dll": "2c64b5c36e98449c4ea78f5da99e3e226c7ad7a6",
   "fps/files/sm3fix.ini": "513dfe4eb91dbbabca321f03b58398e8b77b5815",
   "fps/patch.json": "e5a20e19f2dc1e4c6d64b552f41586088ce23368",
-  "install.bat": "df9c64bd38e8abec45e86e948c102da51d80d7b8",
+  "install.bat": "9071e1df6556f7d0a17f19eef612db9f4b8e1e54",
   "install.sh": "a392641bf3f155e4d98bc19580a54a51df1f553d",
   "mod/delta/BANK_ROBBERY_2_GOLD_RUSH.sm3d": "b1f2b17766b77925e7e76a15f7bb778da3d6a13e",
   "mod/delta/BANK_ROBBERY_5_HIDEOUT.sm3d": "3a35d282ca1bd3f13b2efbd095e2952aec82876d",
@@ -166,10 +166,10 @@
   "python/vcruntime140.dll": "1098f2a834146995df7a91c78f72f210d8d2d12d",
   "python/vcruntime140_1.dll": "b7b4b6e7045caccc0f790e3395e1f514d01f6b2f",
   "python/winsound.pyd": "af414545645b38ad37b3a76594a31c0d001cd59d",
-  "remove.bat": "8606ddb67e58fc2da0c8b2a088039d24b33abaf1",
+  "remove.bat": "8a2a881be03561cbd12bad0199ed1e00890d421c",
   "remove.sh": "a63fe775d56e6b4c57169cb35030722952dde899",
-  "restored.py": "31354ff9cefc59952931e244e0fba6ba915c1ac8",
-  "sm3_t11.py": "4df250dc06d229e8ee7670207b2d911fa9756f78",
+  "restored.py": "824ecf25ba8fbf90419a01f56eb1e846658c1be0",
+  "sm3_t11.py": "cdee8e4ada0c290bf7f8417d6f4ef32c401c8a24",
   "t11_formats.py": "b09fe49b4e8f957ee29ae1c3babf58a05c118a9f"
  }
 }
