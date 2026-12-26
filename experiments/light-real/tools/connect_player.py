@@ -7,5 +7,5 @@ for a,b in (('\nnamespace mod\n','#include "mod_light.h"\n#include "mod_windows.
     m=m.replace(a,b)
 nl='\r\n' if '\r\n' in i else '\n'
 open(T+'modules.h','w').write(m); open(T+'sm3fix.ini','w',encoding='utf-8',newline='').write(i.rstrip('\r\n')+nl+(open(H+'/sm3fix.ini.add').read()+open(H+'/windows.ini.add').read()).replace('\n',nl))
-for n in ('sm3light.h','light_tune.h','light_ps.inc','light_proofs.inc','mod_light.h','sm3windows.h','windows_ps.inc','mod_windows.h'): shutil.copy(H+'/'+n,T)
+for n in ('refused.h','sm3light.h','light_tune.h','light_ps.inc','light_proofs.inc','mod_light.h','sm3windows.h','windows_ps.inc','mod_windows.h'): shutil.copy(H+'/'+n,T)
 print('connected')

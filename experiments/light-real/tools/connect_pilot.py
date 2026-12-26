@@ -22,5 +22,5 @@ for f,e in EDITS.items():
         s=s.replace(a,b)
     new[f]=s
 for f,s in new.items(): open(f,'w',encoding='utf-8').write(s)
-for n in ('sm3light.h','light_tune.h','light_ps.inc','light_proofs.inc','pilot_light.h','sm3windows.h','windows_ps.inc','pilot_windows.h'): shutil.copy(os.path.join(H,n),P)
+for n in ('refused.h','sm3light.h','light_tune.h','light_ps.inc','light_proofs.inc','pilot_light.h','sm3windows.h','windows_ps.inc','pilot_windows.h'): shutil.copy(os.path.join(H,n),P)
 print('connected')

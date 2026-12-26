@@ -50,8 +50,10 @@ static int32_t __attribute__((stdcall)) make_sign(void *dev, const uint32_t *cod
         if (SIGNS[i].code == (uint32_t)(uintptr_t)code && reflect::splice(SIGNS[i], room))
         {
             *out = 0;
-            if (make(dev, room, out) >= 0 && *out)
+            const int32_t r = make(dev, room, out);
+            if (r >= 0 && *out)
                 return ++g_taken, 0;
+            refused::note("sign", SIGNS[i].code, r);
             ++g_refused, g_error = "a shader was refused, the game's own is used";
             *out = 0;
         }
@@ -145,8 +147,14 @@ static bool shaders(void *dev)
         return false;
     static const uint32_t *const CODE[N_PS] = {PS_BRIGHT, PS_BLUR, PS_LAST, PS_ADD, PS_WINDOWS, PS_TMASK, PS_TMIX, PS_VIEW};
     for (int i = 0; i < N_PS; ++i)
-        if ((i < WINDOWS || (i == WINDOWS ? g_windows > 0 : i == VIEW ? g_view : g_tight)) && !g_ps[i] && (reflect::method<int32_t(__attribute__((stdcall)) *)(void *, const uint32_t *, void **)>(dev, 0x1A8)(dev, CODE[i], &g_ps[i]) < 0 || !g_ps[i]))
+        if ((i < WINDOWS || (i == WINDOWS ? g_windows > 0 : i == VIEW ? g_view : g_tight)) && !g_ps[i])
+        {
+            const int32_t r = reflect::method<int32_t(__attribute__((stdcall)) *)(void *, const uint32_t *, void **)>(dev, 0x1A8)(dev, CODE[i], &g_ps[i]);
+            if (r >= 0 && g_ps[i])
+                continue;
+            refused::note("halo, pass", (uint32_t)i, r);
             return g_ps[i] = 0, g_no_ps = true, g_error = "a shader of the halo was refused", false;
+        }
     return true;
 }
 struct Targets { uint32_t scene, quarter, quarter2, small; };

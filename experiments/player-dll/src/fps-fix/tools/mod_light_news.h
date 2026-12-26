@@ -14,6 +14,7 @@ namespace light_news
 {
 static const int FIRST = 600, AGAIN = 1800; // steps, 30 a second
 static int g_left, g_said;                 // steps in the city until the next line may be written; the time of the day in the last one, -1 = none yet
+static int g_told;                         // of refused::g_list
 static bool on(const mod::Module *m)
 {
     for (int i = 0; i < mod::g_n; ++i)
@@ -43,6 +44,12 @@ static void step(float)
     for (const char *w : wrong)
         if (w)
             mod::say(w);
+    for (; g_told < refused::g_n && g_told < refused::MOST; ++g_told) // each once: which shader, and what the system answered
+    {
+        const refused::Shader &s = refused::g_list[g_told];
+        wsprintfA(t, "refused: %s %X, error %08X", s.what, s.at, (uint32_t)s.error);
+        mod::say(t);
+    }
 }
 static const mod::Module MODULE = {"light_news", false, &init, &step, 0, 0, 0};
 } // namespace light_news

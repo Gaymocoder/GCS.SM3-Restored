@@ -26,6 +26,7 @@ wait
 else
 ( run dll bash "$F" $S/dll dll; run diary bash "$F" $S/diary diary; run wall_combat wall; run alttab bash "$F" $S/alttab mon alttab; run question bash "$F" $S/question mon question ) & # three at a time; addresses reads the log of parts, glass_and_windows the output of light
 ( run parts parts; run addresses addresses; run wall_camera wallcam; run steady_houses steady; run combo env BASE="$B" bash "$X/combat-extras/tools/test/run_combo_test.sh" $S/combo
+  run shaders env LIGHT="$X/light-real" bash "$X/light-reflect/tools/test/run_shader_test.sh" "$B" $S/shaders
   run light_modules env LIGHT="$X/light-real" bash "$X/light-reflect/tools/test/run_module_test.sh" "$B" $S/light_modules ) &
 ( run light bash "$X/light-real/tools/test/run_light_tests.sh" "$B" $S/light
   run glass_and_windows env PYTHONPATH="$X/light-real/tools:$PYTHONPATH" python3 "$X/light-reflect/tools/test/both_check.py" $S/light/windows.bin "$X/light-real/tools" ) &

@@ -6,6 +6,7 @@
 #include <windows.h>
 #include <stdint.h>
 #include "framerate.h"
+#include "refused.h"
 #if __has_include("sm3reflect.h")
 #include "sm3reflect.h" // light-reflect works in the same shaders: ours go into what it has made, SHARED.md
 #define WINDOWS_AND_GLASS 1
@@ -104,8 +105,12 @@ static int32_t make(void *dev, const uint32_t *code, void **out, int method_at, 
             int most;
             const uint32_t *from = base(i, &most);
             *out = 0;
-            if (g_part > 0 && build(HOUSES[i], from, most, g_code[i]) && own(dev, g_code[i], out) >= 0 && *out)
+            const bool built = g_part > 0 && build(HOUSES[i], from, most, g_code[i]);
+            const int32_t r = built ? own(dev, g_code[i], out) : 0;
+            if (built && r >= 0 && *out)
                 return ++g_taken, 0;
+            if (g_part > 0)
+                refused::note(built ? "houses with windows" : "houses with windows, not put together", HOUSES[i].code, r);
             *out = 0;
             if (g_part > 0)
                 ++g_refused, g_error = "a shader of the houses was refused, it stays as it was";

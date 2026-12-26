@@ -132,6 +132,8 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     int lines[4];
     for (int k = 0; k < 4; ++k)
     {
+        if (k == 3)
+            refused::note("houses with windows", 0xAD87D0, (int32_t)0x8876086C), refused::note("houses with windows", 0xAD87D0, (int32_t)0x8876086C);
         g_news = said[k], w32(clock + 0xDC, HOUR[k] * 3600);
         mod::g_now = &light_news::MODULE;
         for (int i = 0; i < STEPS[k]; ++i)
@@ -139,7 +141,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
         say("%s\n", said[k]), lines[k] = g_news_n;
     }
     mod::g_now = 0, g_news = 0;
-    check(said[0][0] == 'd' && !said[1][0] && said[2][0] == 'n' && said[3][0] == 'm' && lines[0] == 1 && lines[1] == 1 && lines[2] == 2 && lines[3] == 3, "a line after 20 seconds, then one when the time of the day is another and a minute has passed"), w32(0x10D2F20, had_world), w32(0xDEAD88, had_clock);
+    check(said[0][0] == 'd' && !said[1][0] && said[2][0] == 'n' && same_text(said[3], "refused: houses with windows AD87D0, error 8876086C") && lines[0] == 1 && lines[1] == 1 && lines[2] == 2 && lines[3] == 4, "a line after 20 seconds, then one when the time of the day is another and a minute has passed; a refused shader once, with its address and the answer"), w32(0x10D2F20, had_world), w32(0xDEAD88, had_clock);
     mod::stop();
     check(!differ(g_core) && differ(g_released), "off again: only the fixes of the DLL itself are left");
 

@@ -70,8 +70,9 @@ static int32_t __attribute__((stdcall)) make_dome(void *dev, const uint32_t *cod
     void *ours = 0;
     if (reflect::method<int32_t(__attribute__((stdcall)) *)(void *, void *, uint32_t *)>(*out, 0x10)(*out, was, &bytes) < 0 || !with_stars(DOMES[i], was, (int)(bytes / 4), room, 2560))
         return g_error = "another shader of the sky than expected", r;
-    if (make(dev, room, &ours) < 0 || !ours)
-        return g_error = "the shader was refused, the sky stays without stars", r;
+    const int32_t took = make(dev, room, &ours);
+    if (took < 0 || !ours)
+        return refused::note("sky with stars", DOMES[i].code, took), g_error = "the shader was refused, the sky stays without stars", r;
     reflect::release(*out);
     *out = ours;
     return ++g_taken, r;

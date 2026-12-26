@@ -10,6 +10,7 @@
 #include <windows.h>
 #include <stdint.h>
 #include "framerate.h"
+#include "refused.h"
 namespace reflect
 {
 #ifdef __GCS_MODULE_H__ // in the players' DLL a function that the game calls says whose it is, see mod::Here in module.h
@@ -76,8 +77,10 @@ static int32_t __attribute__((stdcall)) make_glass(void *dev, const uint32_t *co
             static uint32_t alone[WORDS]; // we are called only when light-real's windows do not make this shader: then nobody gives the pixel the number of its room
             for (int k = 0; k < WORDS; ++k)
                 alone[k] = g_code[i][k] == 0x90FF0008 ? 0xA0FF00D6 : g_code[i][k]; // v8.w -> c214.w
-            if (make(dev, alone, out) >= 0 && *out)
+            const int32_t r = make(dev, alone, out);
+            if (r >= 0 && *out)
                 return ++g_taken, g_made_ps = GLASS[i].code == 0xAD87D0 ? (uint32_t)(uintptr_t)*out : g_made_ps, 0;
+            refused::note("houses with glass", GLASS[i].code, r);
             ++g_refused, g_error = "a shader of the houses was refused, the game's own is used";
             *out = 0;
         }

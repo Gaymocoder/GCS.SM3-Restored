@@ -5,7 +5,7 @@ HERE=os.path.dirname(os.path.abspath(__file__)); W=os.path.abspath(sys.argv[1]);
 sys.path.insert(0,HERE+'/../../../light-real/tools'); from emu import *
 h=open(HERE+'/../sm3reflect.h').read().replace('#include <windows.h>\n','').replace('#include "framerate.h"\n',''); open(W+'/sm3reflect_test.h','w').write(h); open(W+'/reflect_watch_test.h','w').write(''.join(l for l in open(HERE+'/../reflect_probe.h').read().splitlines(1)+open(HERE+'/../reflect_watch.h').read().splitlines(1) if not l.startswith('#include')))
 BASE=0x40000000
-subprocess.check_call(['clang++','-m32','-std=c++17','-O2','-Wall','-Wextra','-Wno-unused-function','-Wno-unused-variable','-ffreestanding','-fno-exceptions','-fno-rtti','-fno-stack-protector','-fno-threadsafe-statics','-fno-pie','-msse2','-mstackrealign','-nostdlib','-static','-Wl,-Ttext-segment=%#x'%BASE,'-I'+W,'-I'+HERE+'/..',HERE+'/reflect_emu.cpp','-o',W+'/reflect_emu'])
+subprocess.check_call(['clang++','-m32','-std=c++17','-O2','-Wall','-Wextra','-Wno-unused-function','-Wno-unused-variable','-ffreestanding','-fno-exceptions','-fno-rtti','-fno-stack-protector','-fno-threadsafe-statics','-fno-pie','-msse2','-mstackrealign','-nostdlib','-static','-Wl,-Ttext-segment=%#x'%BASE,'-I'+W,'-I'+HERE+'/..','-I'+HERE+'/../../../light-real/tools',HERE+'/reflect_emu.cpp','-o',W+'/reflect_emu'])
 sym={l.split()[2]:int(l.split()[0],16) for l in subprocess.check_output(['nm',W+'/reflect_emu'],text=True).splitlines() if len(l.split())==3}
 e=Emu(); u=e.u; el=open(W+'/reflect_emu','rb').read(); u.mem_map(BASE,0x500000); u.mem_map(0,0x1000)
 phoff=struct.unpack_from('<I',el,28)[0]

@@ -47,14 +47,19 @@ static bool ready(void *dev)
     typedef int32_t(__attribute__((stdcall)) * Make)(void *, const uint32_t *, void **);
     if (g_no_way)
         return false;
+    int32_t r[3] = {0, 0, 0};
     if (!g_vs)
-        reflect::method<Make>(dev, 0x16C)(dev, VS, &g_vs);
+        r[0] = reflect::method<Make>(dev, 0x16C)(dev, VS, &g_vs);
     if (!g_ps)
-        reflect::method<Make>(dev, 0x1A8)(dev, PS_LAMP, &g_ps);
+        r[1] = reflect::method<Make>(dev, 0x1A8)(dev, PS_LAMP, &g_ps);
     if (!g_ps2)
-        reflect::method<Make>(dev, 0x1A8)(dev, PS_LIGHT, &g_ps2);
+        r[2] = reflect::method<Make>(dev, 0x1A8)(dev, PS_LIGHT, &g_ps2);
     if (!g_block)
         reflect::method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, void **)>(dev, 0xEC)(dev, 1, &g_block);
+    void *const made[3] = {g_vs, g_ps, g_ps2};
+    for (uint32_t i = 0; i < 3; ++i)
+        if (!made[i])
+            refused::note("headlights, shader", i, r[i]);
     if (!g_vs || !g_ps || !g_ps2 || !g_block)
         return g_no_way = true, g_error = "a shader or the state block was refused", false;
     if (!g_picture && !g_no_picture && !picture(dev)) // then the glass stays dark, the rest works

@@ -14,6 +14,7 @@
 #include <stdint.h>
 #include "menu_flag.h" // smoke over the city, on or off: a line of the pause menu
 #include "framerate.h"
+#include "refused.h"
 #include "light_tune.h"
 namespace light
 {
@@ -145,8 +146,10 @@ static int32_t __attribute__((stdcall)) make_suit(void *dev, const uint32_t *cod
         if (SUITS[i].code == (uint32_t)(uintptr_t)code && g_suit_code[i][0])
         {
             *out = 0;
-            if (make(dev, g_suit_code[i], out) >= 0 && *out)
+            const int32_t r = make(dev, g_suit_code[i], out);
+            if (r >= 0 && *out)
                 return ++(i < OF_SUIT ? g_suits : g_skies), 0;
+            refused::note("suit or sky", SUITS[i].code, r);
             g_suits_said |= 1u << i;
             g_error = "a shader of the suit or of the sky was refused, the game's own is used";
             *out = 0;
@@ -257,8 +260,11 @@ static bool shaders(void *dev)
         return false;
     static const uint32_t *const CODE[N_PS] = {PS_COPY, PS_GLOW1, PS_GLOW2, PS_GLOW3, PS_GREY, PS_LAMPS, PS_GLOW4, PS_LAMPS5, PS_GLOW5};
     for (int i = 0; i < N_PS; ++i)
-        if (!g_ps[i] && (method<int32_t(__attribute__((stdcall)) *)(void *, const uint32_t *, void **)>(dev, 0x1A8)(dev, CODE[i], &g_ps[i]) < 0 || !g_ps[i]))
-            return g_ps[i] = 0, g_no_ps = true, g_error = "a shader of the glow was refused", false;
+    {
+        const int32_t r = g_ps[i] ? 0 : method<int32_t(__attribute__((stdcall)) *)(void *, const uint32_t *, void **)>(dev, 0x1A8)(dev, CODE[i], &g_ps[i]);
+        if (r < 0 || !g_ps[i])
+            return refused::note("glow, pass", (uint32_t)i, r), g_ps[i] = 0, g_no_ps = true, g_error = "a shader of the glow was refused", false;
+    }
     return true;
 }
 // Every pass gets half a pixel of its own target, see ps3.py: without it each of them moves the picture to the right and down
