@@ -182,9 +182,11 @@ static void every_frame(void *dev, float h) // from signs::our_world
     look_up();
     // the sky itself decides, not the clock: none while it is orange or bright blue, first the few bright ones, all when nothing of the day is left
     const float dark = h < 0 ? 0 : light::sky_dark(h), seen = dark * 5 < 1 ? dark * 5 : 1, limit = g_limit - 4 * (1 - dark) * (1 - dark);
-    // a star as bright as the faintest is not there, one four magnitudes brighter is whole; at the horizon three magnitudes less are seen
+    // a star as bright as the faintest is not there, one two magnitudes brighter has 3/4 of its light, four brighter all; at the horizon three magnitudes less are seen
     const float bright = (5.2f - limit) / 6.66f;
-    float c[4] = {0.8f * (float)g_strength * 0.01f * seen, bright > 0.02f ? bright : 0.02f, 0.45f, 1.6f};
+    // where few are seen those few are dim as well: 0.4 in a street, whole from a limit of 3 on (a roof at 190 m)
+    const float open = g_limit > 0 ? (g_limit < 3 ? 0.4f + 0.2f * g_limit : 1) : 0.4f;
+    float c[4] = {open * (float)g_strength * 0.01f * seen, bright > 0.02f ? bright : 0.02f, 0.45f, 1.7f};
     if (c[0] > 0 && !picture(dev))
         c[0] = 0;
     g_shown = c[0] > 0;
