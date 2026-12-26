@@ -45,7 +45,7 @@ an overlay after the other two; its `handle_start_up()` is line for line the one
 
 ## Check without the game
 
-`tools/test/run_combo_test.sh SCRATCH`: 2983 checks against the mapped `game.exe`, 0 failed. The choice and the reset of attacks are the game's code; the pad, the
+`tools/test/run_combo_test.sh SCRATCH`: 3816 checks against the mapped `game.exe`, 0 failed. The choice and the reset of attacks are the game's code; the pad, the
 enemies and the clock are toys, so it does not show that the ALS plays the move. The two numbers of the game (combo on the screen, +0x360; collected for a super
 attack, +0x36C) are set apart; the first version of the module, which read the second one, fails 20 of the checks.
 

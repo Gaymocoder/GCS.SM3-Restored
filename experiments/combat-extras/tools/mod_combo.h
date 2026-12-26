@@ -11,9 +11,11 @@
 //
 // The game keeps two numbers. +0x360 is the combo on the screen: it runs down when the time of the combo is over, and the ALS gets it as COMBAT_COMBO_COUNT.
 // +0x36C is what has been collected for a super attack: it stays until one is made. The steps go by the first one, as in the prototype.
+// A super attack empties only the second one (0x54DC20 -> 0x55B870). The first one is put to 0 here, or the same long combo would give one special after another.
 //
 // How: the command of the super attack is "pressed" for one step of the world, so the game itself chooses the enemies, waits for the moment when the
-// current blow may be left, and sets both numbers to 0. The ALS asks for a full meter (COMBAT_COMBO_NORM == 1): it is told so while our move waits.
+// current blow may be left, and empties the meter. The ALS asks for a full meter (COMBAT_COMBO_NORM == 1): it is told so while our move waits. Only the ALS:
+// the same function feeds the meter on the screen, which must not light up. The prototype of 01.03.2006 has COMBAT_COMBO_COUNT and no COMBAT_COMBO_NORM.
 #ifndef __GCS_MOD_COMBO_H__
 #define __GCS_MOD_COMBO_H__
 #include "module.h"
@@ -24,15 +26,18 @@ namespace combo
 static const uintptr_t VT = 0xA6C9F4;                              // the player's interface of the hero in the red suit
 static const uintptr_t SLOT_CHOOSE = VT + 0x1C0, SLOT_NORM = VT + 0x258; // void choose(float dt), float combo_norm()
 static const uintptr_t CHOOSE = 0x5645C0, NORM = 0x566020, RESET = 0x5648A0, COUNT = 0x5664E0;
+static const uintptr_t FOR_ALS = 0x5616E8, FOR_ALS_BACK = 0x5616F2; // the call of combo_norm() whose answer goes to the ALS, and where it returns to
 static const uint8_t CHOOSE_IS[] = {0x83, 0xEC, 0x08, 0x53, 0x56, 0x8B, 0xF1, 0xBB, 0x09, 0x00, 0x00, 0x00, 0x39, 0x9E, 0xD8, 0x01, 0x00, 0x00};
 static const uint8_t NORM_IS[] = {0x51, 0xF3, 0x0F, 0x2A, 0x89, 0x74, 0x03, 0x00, 0x00, 0xF3, 0x0F, 0x2A, 0x81, 0x6C, 0x03, 0x00, 0x00};
 static const uint8_t RESET_IS[] = {0x53, 0x55, 0x56, 0x8B, 0xD9, 0xBD, 0x16, 0x00, 0x00, 0x00, 0x57, 0x8D, 0xB3, 0xA4, 0x02, 0x00, 0x00};
 static const uint8_t COUNT_IS[] = {0xF3, 0x0F, 0x10, 0x81, 0x60, 0x03, 0x00, 0x00, 0xF3, 0x0F, 0x58, 0x05, 0x94, 0x5C, 0xA5, 0x00, 0xF3, 0x0F, 0x2C, 0xC0, 0xC3};
+static const uint8_t FOR_ALS_IS[] = {0x8B, 0x06, 0x8B, 0xCE, 0xFF, 0x90, 0x58, 0x02, 0x00, 0x00, 0xD9, 0x5C, 0x24, 0x44};
 static const mod::Proof PROOFS[] = {
     {CHOOSE, CHOOSE_IS, sizeof(CHOOSE_IS), "the choice of an attack"},
     {NORM, NORM_IS, sizeof(NORM_IS), "the part of the combo meter that is full"},
     {RESET, RESET_IS, sizeof(RESET_IS), "the reset of the attacks"},
     {COUNT, COUNT_IS, sizeof(COUNT_IS), "the combo on the screen"},
+    {FOR_ALS, FOR_ALS_IS, sizeof(FOR_ALS_IS), "the combo meter for the ALS"},
 };
 
 typedef void(__attribute__((thiscall)) * choose_t)(uint32_t self, float dt);
@@ -54,7 +59,7 @@ struct State
     int meter;      // what had been collected for a super attack when it was asked for
 };
 static State g;
-static int g_test;       // combo_special_count: for a test, while a combo runs, as if it had so many hits
+static int g_test;       // combo_special_count: for a test, while a combo runs, as if it had at least so many hits (1 changes nothing: players switch it on too)
 static uint32_t g_lines; // in the log
 
 static inline volatile uint32_t &u32(uint32_t a) { return *(volatile uint32_t *)(uintptr_t)a; }
@@ -114,7 +119,7 @@ static void __attribute__((fastcall)) our_choose(uint32_t self, void *, float dt
 {
     mod::Here here(g_whose);
     const uint32_t pad = u32(self + 0x418);
-    const int real = ((count_t)COUNT)(self), hits = real > 0 && g_test > 0 ? g_test : real, meter = (int)u32(self + 0x36C);
+    const int real = ((count_t)COUNT)(self), hits = real > 0 && g_test > real ? g_test : real, meter = (int)u32(self + 0x36C);
     if (g.move) // still on its way? The game forgets a press that has waited too long (time at +8 below 0); a super attack takes what has been collected
     {
         const uint32_t a = attack(self, g.move);
@@ -123,6 +128,8 @@ static void __attribute__((fastcall)) our_choose(uint32_t self, void *, float dt
         {
             line(done ? "done" : late ? "dropped, the combo is over" : "taken or forgotten by the game", real, g.move);
             g.move = 0;
+            if (done) // the counter starts again; what belongs to it (+0x370, +0x388) the game clears itself when it sees 0 (0x5616AB)
+                u32(self + 0x360) = 0;
             if (late)
                 ((reset_t)RESET)(self, 1);
         }
@@ -145,7 +152,9 @@ static void __attribute__((fastcall)) our_choose(uint32_t self, void *, float dt
             choose(self, dt, ~(1u << move), 1u << move);
             if ((int)u32(self + 0x2FC) == move)
             {
-                g.move = move, g.left = PATIENCE, g.meter = meter;
+                if (meter < 1) // a super attack has just emptied it: one point, or nobody would see that ours has emptied it too
+                    u32(self + 0x36C) = 1;
+                g.move = move, g.left = PATIENCE, g.meter = meter < 1 ? 1 : meter;
                 return line("special", hits, move);
             }
         }
@@ -167,7 +176,12 @@ static void __attribute__((fastcall)) our_choose(uint32_t self, void *, float dt
     }
     ((choose_t)CHOOSE)(self, dt);
 }
-static float __attribute__((fastcall)) our_norm(uint32_t self, void *) { mod::Here here(g_whose); return g.move ? 1.0f : ((norm_t)NORM)(self); }
+static float __attribute__((fastcall)) our_norm(uint32_t self, void *)
+{
+    const bool als = (uintptr_t)__builtin_return_address(0) == FOR_ALS_BACK;
+    mod::Here here(g_whose);
+    return g.move && als ? 1.0f : ((norm_t)NORM)(self);
+}
 
 static bool init()
 {

@@ -77,6 +77,19 @@ static int step(uint32_t now)
     return (int)g32(g_iface + 0x2FC);
 }
 static float norm() { return ((float(__attribute__((thiscall)) *)(uint32_t))(uintptr_t)g32(0xA6C9F4 + 0x258))(g_iface); }
+// The same number for the ALS: the game's own call at 0x5616E8 runs, a "ret" stands right behind it while it does
+static float norm_als()
+{
+    volatile uint8_t &after = *(volatile uint8_t *)(uintptr_t)0x5616F2;
+    const uint8_t was = after;
+    float r;
+    after = 0xC3;
+    __asm__ volatile("call *%1" : "=t"(r) : "r"(0x5616E8), "S"(g_iface) : "eax", "ecx", "edx", "memory", "cc");
+    after = was;
+    return r;
+}
+// a super attack begins: the game's own function empties the meter (0x54DC20, slot +0x244), the counter on the screen stays
+static void super_begins() { w32(g_iface + 0x36C, 0); }
 // The game keeps two numbers: +0x360, the combo on the screen (a float, runs down when the time of the combo is over), and +0x36C, what has been
 // collected for a super attack (stays until one is made). now: the first one, meter: the second one.
 static void both(float now, int meter) { wfl(g_iface + 0x360, now), w32(g_iface + 0x36C, (uint32_t)meter); }
@@ -141,7 +154,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     {
         both((float)s.hits, 60);
         check(PLAY(P_YB) == (s.move ? 1u << s.move : r_yb), "a full meter does not change the step");
-        both((float)s.hits, s.hits ? 1 : 0);
+        rest(), both((float)s.hits, s.hits ? 1 : 0); // rest first: a meter that falls while a move waits means that the move has begun
         check(PLAY(P_YB) == (s.move ? 1u << s.move : r_yb), "neither does an empty one");
     }
     both(0, 20);
@@ -149,8 +162,8 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     rest(), check(step(Y) == 1, "the combo is over: Y does not wait for B");
     both(20, 20), rest(), check(step(Y) != 1, "while it runs, Y waits for B");
     // it runs out while our move waits for the end of a blow
-    both(3, 20), rest(), step(Y | B), check(combo::g.move == 18 && norm() == 1.0f, "asked for in time");
-    both(0, 20), step(0), check(!combo::g.move && norm() == 0.5f && g32(g_iface + 0x2FC) == 0x16, "the combo has run out: the move is dropped");
+    both(3, 20), rest(), step(Y | B), check(combo::g.move == 18 && norm_als() == 1.0f, "asked for in time");
+    both(0, 20), step(0), check(!combo::g.move && norm_als() == 0.5f && g32(g_iface + 0x2FC) == 0x16, "the combo has run out: the move is dropped");
     g_talk = false;
     hits(20);
     check(PLAY(P_Y) == r_y && PLAY(P_B) == r_b && PLAY(P_X) == r_x && PLAY(P_RBX) == r_rbx && PLAY(P_TAP) == r_y, "single buttons and RB as before");
@@ -158,14 +171,18 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     check(PLAY(P_RBYB) == ((1u << 16 | 1u << 19) & PLAY(P_RBYB)), "RB held: no special");
     check(!(PLAY(P_LONG) & 0xF0000), "a long Y and then B is no special");
     // the meter is said to be full only while the attack waits
-    rest(), check(norm() == 0.5f, "half full");
-    step(Y | B), check(norm() == 1.0f, "full while it waits");
-    step(0), check(norm() == 1.0f, "still");
-    hits(0), step(0), check(norm() == 0.0f, "done: both numbers have gone to 0");
+    rest(), check(norm_als() == 0.5f && norm() == 0.5f, "half full");
+    step(Y | B), check(norm_als() == 1.0f && norm() == 0.5f, "full for the ALS while it waits, and only for it: the meter on the screen does not light up");
+    step(0), check(norm_als() == 1.0f && norm() == 0.5f, "still");
+    check(((int(__attribute__((thiscall)) *)(uint32_t))0x5664E0)(g_iface) == 20, "the counter is not touched before the move has begun");
+    super_begins(), step(0), check(norm_als() == 0.0f && !combo::g.move && !g32(g_iface + 0x360), "it has begun: the counter on the screen starts again");
+    check(!(PLAY(P_YB) & 0xF0000), "no second special from the same combo");
+    both(8, 0), rest(), step(Y | B), check(combo::g.move == 18 && norm_als() == 1.0f && norm() < 0.03f, "the meter was empty");
+    super_begins(), step(0), check(!combo::g.move && !g32(g_iface + 0x360), "that is seen as well");
     hits(20), rest(), step(Y | B);
     for (int i = 0; i < 20; ++i)
         step(0);
-    check(norm() == 0.5f && !combo::g.move, "nobody has taken it: forgotten");
+    check(norm_als() == 0.5f && !combo::g.move && g32(g_iface + 0x360), "nobody has taken it: forgotten, the counter stays");
     // not possible: the buttons keep their meaning
     hits(3), g_air = 1;
     check(!(PLAY(P_YB) & 0xF0000) && PLAY(P_YB) != 0, "in the air: no launcher, but the usual attack");
@@ -179,6 +196,10 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     g_count_key = 12, mod::start(L, 1, true);
     both(1, 1), check(PLAY(P_YB) == 1u << 16, "combo_special_count: 12 hits");
     both(0, 20), check(PLAY(P_YB) == r_yb, "combo_special_count: not without a combo");
+    both(20, 20), check(PLAY(P_YB) == 1u << 19, "combo_special_count: never fewer than there are");
+    mod::stop(), g_count_key = 1, mod::start(L, 1, true); // the video of 26.12.2026: a player had put 1 here too, and every special was the launcher
+    for (const auto &s : S)
+        hits(s.hits), check(PLAY(P_YB) == (s.move ? 1u << s.move : r_yb), "combo_special_count=1 changes nothing");
     g_count_key = 0, mod::stop();
     *(uint8_t *)0x5645C3 ^= 1;
     mod::start(L, 1, true);
