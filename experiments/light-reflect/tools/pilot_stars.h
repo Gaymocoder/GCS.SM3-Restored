@@ -32,18 +32,20 @@ static void stars_command(const Args &a)
     const char *id = a.w[0], *w = a.pos_ >= 3 ? a.w[2] : "";
     if (*g_stars_why)
         return result(id, "stars", "error", g_stars_why);
-    float n = (float)stars::g_strength, real = stars::g_real, fixed = stars::g_fixed, moon = (float)stars::g_moon, days = (float)stars::g_moon_days, phase = stars::g_by_hand * 100;
+    float n = (float)stars::g_strength, real = stars::g_real, fixed = stars::g_fixed, moon = (float)stars::g_moon, days = (float)stars::g_moon_days, phase = stars::g_by_hand * 100, shift = stars::g_shift * 100, hold = stars::g_hold_new;
     if (ieq(w, "on") || ieq(w, "off"))
         n = ieq(w, "on") ? 100 : 0, real = ieq(w, "on") ? 1.f : real;
     else if (*w && (!parse_num(w, &n) || !(n >= 0 && n <= 200)))
         n = -1;
-    if (a.pos_ > 3 || !known_opts(a, "sky limit moon phase days") || !opt_num(a, "moon", 0, 200, &moon) || !opt_num(a, "phase", -100, 100, &phase) || !opt_num(a, "days", 1, 60, &days) || !opt_num(a, "sky", 0, 1, &real) || !opt_num(a, "limit", -9, 6, &fixed) || n < 0)
-        return result(id, "stars", "refused", "stars [on | off | 0..200] [sky=0|1] [limit=-9..6] [moon=0..200] [phase=0..100 | -1] [days=1..60]   percent; moon: the moon and Venus; phase: 0 new, 25 half (right side), 50 full, 75 half (left side), -1 = by the day of the game; sky=1: hardly a star over the streets, more from the roofs; limit: the faintest star to be seen, in magnitudes: 0.5 in a street, 4.6 on the Empire State Building; -9 = by the place");
+    if (a.pos_ > 3 || !known_opts(a, "sky limit moon phase days shift new") || !opt_num(a, "moon", 0, 200, &moon) || !opt_num(a, "phase", -100, 100, &phase) || !opt_num(a, "days", 1, 60, &days) || !opt_num(a, "shift", 0, 100, &shift) || !opt_num(a, "new", 0, 1, &hold) || !opt_num(a, "sky", 0, 1, &real) || !opt_num(a, "limit", -9, 6, &fixed) || n < 0)
+        return result(id, "stars", "refused", "stars [on | off | 0..200] [sky=0|1] [limit=-9..6] [moon=0..200] [phase=0..100 | -1] [days=1..60] [shift=0..100] [new=0|1]   percent; moon: the moon and Venus; phase: 0 new, 25 half (right side), 50 full, 75 half (left side), -1 = by the time played; shift: added to that; new=1: a new moon every night; sky=1: hardly a star over the streets, more from the roofs; limit: the faintest star to be seen, in magnitudes: 0.5 in a street, 4.6 on the Empire State Building; -9 = by the place");
     stars::g_strength = (int)n, stars::g_real = real > 0.5f, stars::g_fixed = fixed;
     stars::g_moon = (int)moon, stars::g_moon_days = (int)days, stars::g_by_hand = phase < 0 ? -1.f : phase * 0.01f;
+    if (shift != stars::g_shift * 100 || (hold > 0.5f) != stars::g_hold_new)
+        stars::g_shift = shift * 0.01f, stars::g_hold_new = hold > 0.5f, stars::moon_again();
     Str s;
     s.i(stars::g_strength).s(" shaders=").i(stars::g_taken).s(" of 2 sky=").i(stars::g_real).s(" picture=").i(stars::g_sky != 0).s(" limit=").f(stars::g_limit).s(stars::g_fixed > -9 ? " by hand" : " by the place");
-    s.s(" moon=").i(stars::g_moon).s(" phase=").f(stars::g_phase * 100).s(stars::g_by_hand >= 0 ? " by hand" : " by the day").s(" at=").f(stars::g_way[0]).s(",").f(stars::g_way[1]).s(",").f(stars::g_way[2]).s(" venus=").f(stars::g_venus[0]);
+    s.s(" moon=").i(stars::g_moon).s(" phase=").f(stars::g_phase * 100).s(stars::g_by_hand >= 0 ? " by hand" : " by the time played").s(" shift=").f(stars::g_shift * 100).s(" new=").i(stars::g_hold_new).s(" at=").f(stars::g_way[0]).s(",").f(stars::g_way[1]).s(",").f(stars::g_way[2]).s(" venus=").f(stars::g_venus[0]);
     if (stars::g_error)
         s.s(" ERROR ").s(stars::g_error);
     result(id, "stars", "done", s.b);

@@ -27,8 +27,26 @@ static uint32_t g_last;
 static int g_taken;
 static const char *g_error;
 static uint32_t g_before[N_DOMES]; // who was called there before: 0 = the device itself
-static int g_moon, g_moon_days = 6; // the moon and Venus: percent, 0 = not even in the shader; how many days of the game from one new moon to the next
-static int with_stars(const Dome &d, const uint32_t *w, int n, uint32_t *to, int room, bool moon) // words, 0 = not as expected
+static int g_moon, g_moon_days = 6; // the moon and Venus: percent, 0 = not even in the shader; how many whole days of the game from one new moon to the next
+static char g_wrong[96]; // g_error with the number of the dome, the length of its shader and what was not as expected
+static void wrong(int dome, int n, const char *what)
+{
+    int o = 0;
+    const auto text = [&](const char *t) { while (*t && o < 95) g_wrong[o++] = *t++; };
+    const auto number = [&](int v) { char b[12]; int k = 11; b[k] = 0; do b[--k] = (char)('0' + v % 10), v /= 10; while (v > 0 && k); text(b + k); };
+    text("dome "), number(dome), text(", "), number(n < 0 ? 0 : n), text(" words: "), text(what), g_wrong[o] = 0, g_error = g_wrong;
+}
+// The words up to the end of the shader, 0 = it has none. DXVK does not say how long it is when it copies one (it leaves the size of our buffer there), and what lies behind the end is not of this shader
+static int length(const uint32_t *w, int n)
+{
+    for (int i = 1; i < n; i += 1 + (int)((w[i] & 0xFFFF) == 0xFFFE ? w[i] >> 16 & 0x7FFF : w[i] >> 24 & 15))
+        if (w[i] == 0xFFFF)
+            return i + 1;
+    return 0;
+}
+static int g_room = 3072; // words for a shader with everything of ours, not more than "room" of make_dome has
+static const char *g_not; // why with_stars() gave 0
+static int with_stars(const Dome &d, const uint32_t *w, int n, uint32_t *to, bool moon) // words, 0 = not as expected
 {
     int at = -1;
     for (int i = 1; i + d.n < n; ++i)
@@ -39,13 +57,15 @@ static int with_stars(const Dome &d, const uint32_t *w, int n, uint32_t *to, int
         if (k == d.n)
         {
             if (at >= 0)
-                return 0;
+                return g_not = "its last line is there twice", 0;
             at = i;
         }
     }
     const int defs = sizeof(DEFS) / 4, star = sizeof(STAR) / 4, moon_defs = moon ? sizeof(MOON_DEFS) / 4 : 0, moon_n = moon ? sizeof(MOON) / 4 : 0;
-    if (at < 0 || w[0] != 0xFFFF0300 || n + defs + star + moon_defs + moon_n > room)
-        return 0;
+    if (w[0] != 0xFFFF0300 || at < 0)
+        return g_not = at < 0 ? "its last line is not there" : "not ps_3_0", 0;
+    if (n + defs + star + moon_defs + moon_n > g_room)
+        return g_not = moon ? "no room for the moon" : "no room for the stars", 0;
     int o = 0;
     to[o++] = w[0];
     for (int i = 0; i < defs; ++i)
@@ -68,7 +88,7 @@ static int32_t __attribute__((stdcall)) make_dome(void *dev, const uint32_t *cod
 {
     STARS_HERE;
     typedef int32_t(__attribute__((stdcall)) * Make)(void *, const uint32_t *, void **);
-    static uint32_t was[2048], room[2560];
+    static uint32_t was[2048], room[3072];
     const Make make = (Make)(*(void ***)dev)[0x1A8 / 4];
     int i = 0;
     while (i < N_DOMES && DOMES[i].code != (uint32_t)(uintptr_t)code)
@@ -77,15 +97,26 @@ static int32_t __attribute__((stdcall)) make_dome(void *dev, const uint32_t *cod
     const int32_t r = before(dev, code, out);
     if (r < 0 || i == N_DOMES || !*out)
         return r;
-    uint32_t bytes = sizeof(was);
+    typedef int32_t(__attribute__((stdcall)) * Code)(void *, void *, uint32_t *);
+    const Code get = reflect::method<Code>(*out, 0x10);
+    uint32_t bytes = 0;
     void *ours = 0;
-    if (reflect::method<int32_t(__attribute__((stdcall)) *)(void *, void *, uint32_t *)>(*out, 0x10)(*out, was, &bytes) < 0 || !with_stars(DOMES[i], was, (int)(bytes / 4), room, 2560, g_moon > 0))
-        return g_error = "another shader of the sky than expected", r;
-    int32_t took = make(dev, room, &ours);
-    if ((took < 0 || !ours) && g_moon > 0) // the stars are not to be lost with the moon
-        refused::note("sky with the moon", DOMES[i].code, took), g_error = "the shader with the moon was refused, stars only", ours = 0, with_stars(DOMES[i], was, (int)(bytes / 4), room, 2560, false), took = make(dev, room, &ours);
-    if (took < 0 || !ours)
-        return refused::note("sky with stars", DOMES[i].code, took), g_error = "the shader was refused, the sky stays without stars", r;
+    const int32_t asked = get(*out, 0, &bytes);
+    int n = (int)(bytes / 4);
+    if (asked < 0 || bytes > sizeof(was) || get(*out, was, &bytes) < 0)
+        return wrong(i, n, bytes > sizeof(was) ? "longer than our buffer" : "its code was not given"), r;
+    if (const int end = length(was, n))
+        n = end;
+    else
+        return wrong(i, n, "it has no end"), r;
+    int32_t took = -1;
+    for (int moon = g_moon > 0; moon >= 0 && !ours; --moon) // the stars are never lost with the moon
+        if (!with_stars(DOMES[i], was, n, room, moon))
+            wrong(i, n, g_not);
+        else if ((took = make(dev, room, &ours)) < 0 || !ours)
+            ours = 0, refused::note(moon ? "sky with the moon" : "sky with stars", DOMES[i].code, took), wrong(i, n, moon ? "refused with the moon, stars only" : "refused, the sky stays without stars");
+    if (!ours)
+        return r;
     reflect::release(*out);
     *out = ours;
     return ++g_taken, r;
@@ -189,7 +220,7 @@ static bool picture(void *dev)
 // ---- the moon and Venus
 // The city has no moon of its own: moon_intensity of its light (OUTDOORS 78) is 0 at every hour and moon_color is empty. The light of the night and its shadows come from the "sun", which goes on from
 // the west (19:30, 26 degrees high) over the north-west (midnight, 59) to the east (5:30, 20) and never sets. So the disc stands there, and the shadows agree with it.
-static float g_by_hand = -1;                // the phase for the pilot: 0 new, 0.5 full, 1 new again; -1 = by the day of the game
+static float g_by_hand = -1;                // the phase for the pilot: 0 new, 0.5 full, 1 new again; -1 = by the time played
 static float g_phase, g_way[3], g_venus[2]; // now; Venus: brightness, sine of the height
 static bool g_moon_sent;
 static float wave(float turns) // sine, 1 = a whole turn; there is no library here
@@ -200,18 +231,43 @@ static float wave(float turns) // sine, 1 = a whole turn; there is no library he
     const float x = turns * 6.2831853f, q = x * x;
     return x * (1 - q / 6 * (1 - q / 20 * (1 - q / 42 * (1 - q / 72))));
 }
-// The game counts its days itself, gv_game_days, a float that is kept in its save: at 24:00 the clock (0x543370) takes a day from the seconds and adds one there. So nothing of ours has to be remembered.
-// A whole number = midnight: the full moon is in the middle of its night. Without the counter (or with nonsense in it) every night is full
+// The phase goes by the time that was really played: [0xDEAD88]+0xD0, whole seconds, the game's own copy of gv_real_world_timer of its save (0x541F80 reads it there at each load, 0x5730D0 adds one and
+// writes it back; not in the pause menu). Not by gv_game_days: missions turn the clock forward (game_time_advance) and each load puts it to 15:00, a "day" of a real save is seven minutes long.
+// A circle is moon_days whole days of the game at the speed of its clock: 6 * 86400 / 10 s = 14.4 hours.
+// What is seen changes by day only: from 9:00 to 16:00, or when the clock was turned over a noon. All night it stands, whatever happens to the counter
+static float g_shift;           // 0..1, added to the phase: where the circle begins. Heard at the next day, or at once after moon_again()
+static bool g_hold_new;         // true = every night has a new moon, until it is taken back; heard in the same way
+static float g_held = -1;       // the phase of this night, -1 = to be asked again
+static float g_turn;            // keeps the phase where it is when the speed of the clock or moon_days change; 0 again with another save
+static void moon_again() { g_held = -1; }
+static float part(float turns) { return turns -= (float)(int)turns, turns < 0 ? turns + 1 : turns; }
+static float phase_wanted()
+{
+    static uint32_t last;
+    static float length; // of a circle, seconds; 0 = not known yet
+    const uint32_t c = rd(0xDEAD88), speed = c ? rd(c + 0xE8) : 0, t = c && rd(c + 0xD4) ? rd(c + 0xD0) : ~0u;
+    if (t > 100000000) // no counter yet, or nonsense in it (a number that is none becomes 0x80000000 there)
+        return g_hold_new ? 0 : 0.5f;
+    const float now = (float)g_moon_days * 86400 / (float)(speed >= 1 && speed <= 1000 ? speed : 10);
+    if (t < last || t - last > 3600 || length <= 0)
+        g_turn = 0;
+    else if (now != length)
+        g_turn = part(g_turn + part((float)t / length) - part((float)t / now));
+    last = t, length = now;
+    return g_hold_new ? 0 : part(part((float)t / now) + g_turn + (g_shift >= 0 && g_shift <= 1 ? g_shift : 0));
+}
 static float phase_now(float h)
 {
-    if (g_by_hand >= 0)
-        return g_by_hand;
-    const uint32_t c = rd(0xDEAD88), at = c ? rd(c + 0xF0) : 0, s = c ? rd(c + 0xDC) : 0;
-    const float n = (float)g_moon_days, days = at && fr::there(at, 4) ? reflect::rf(at) : -1;
-    const float day = s < 2 * 86400 ? (float)s / 86400 : h / 24; // the seconds as they are: at 24:00 they may be ahead of the counter for a moment
-    float p = days >= 0 && days < 1e6f ? ((float)((int)days % g_moon_days) + day) / n : 0.5f;
-    p -= (float)(int)p;
-    return p >= 0 && p < 1 ? p : 0.5f;
+    static float before = -1; // the hour of the last picture
+    const float want = phase_wanted();
+    if (h >= 0)
+    {
+        const float on = h >= before ? h - before : h - before + 24, noon = before < 12 ? 12 - before : 36 - before; // hours since then, hours that were left to a noon
+        if (g_held < 0 || (h >= 9 && h < 16) || (before >= 0 && on >= noon && on < 23.5f)) // almost a day "forward" is a small step back
+            g_held = want;
+        before = h;
+    }
+    return g_by_hand >= 0 ? g_by_hand : g_held >= 0 ? g_held : want;
 }
 static bool way_now(float *to) // where the light of the city comes from now: what 0x824620 has made for this picture (the lists of 0x82FCB7)
 {

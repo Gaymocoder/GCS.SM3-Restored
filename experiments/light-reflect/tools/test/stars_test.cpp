@@ -7,7 +7,7 @@ static uint32_t ini6(const char *k, uint32_t o) { return same_text(k, "light") ?
 static uint32_t g_all;
 static uint32_t ini7(const char *k, uint32_t o) { return same_text(k, "light_all") ? g_all : same_text(k, "example") || same_text(k, "wall_camera") || same_text(k, "menu_smoke") ? 0 : o; }
 static uint32_t g_codes[8][2560], g_len[8], g_of[8];
-static int g_made, g_no_stars;
+static int g_made, g_no_stars, g_no_moon, g_dxvk;
 static uint32_t g_sky_px[65536], g_sky_vt[24], g_no_sky, g_skies, g_txs[16];
 static int32_t W d_sky(void *, uint32_t w, uint32_t h, uint32_t levels, uint32_t, uint32_t format, uint32_t pool, uint32_t *o, void *) { if (g_no_sky || w != 256 || h != 256 || levels != 1 || format != 21 || pool != 1) return *o = 0, -1; *o = thing(0), ((Obj *)*o)->vt = g_sky_vt, ++g_skies; return 0; }
 static int32_t W o_sky(void *, uint32_t, uint32_t *r, void *, uint32_t) { r[0] = 1024, r[1] = (uint32_t)g_sky_px; return 0; }
@@ -17,6 +17,7 @@ static uint32_t words(const uint32_t *c) { uint32_t n = 0; while (c[n] != 0xFFFF
 static int32_t W d_make2(void *, const uint32_t *c, uint32_t *o)
 {
     const uint32_t n = words(c);
+    for (uint32_t i = 0; g_no_moon && i < n; ++i) if (c[i] == stars::MOON_DEFS[1] && c[i - 1] == stars::MOON_DEFS[0]) return -1;
     if (g_made == 8 || n > 2560 || (g_no_stars && g_made % 2)) return -1;
     memcpy(g_codes[g_made], c, n * 4), g_len[g_made] = n, *o = thing(0), g_of[g_made++] = *o;
     return 0;
@@ -24,7 +25,9 @@ static int32_t W d_make2(void *, const uint32_t *c, uint32_t *o)
 static int32_t W o_code(void *o, void *to, uint32_t *bytes)
 {
     for (int i = 0; i < g_made; ++i)
-        if (g_of[i] == (uint32_t)o) { if (*bytes < g_len[i] * 4) return -1; memcpy(to, g_codes[i], *bytes = g_len[i] * 4); return 0; }
+        if (g_of[i] == (uint32_t)o && !to) return *bytes = g_len[i] * 4, 0;
+        else if (g_of[i] == (uint32_t)o && g_dxvk) return memcpy(to, g_codes[i], *bytes < g_len[i] * 4 ? *bytes : g_len[i] * 4), 0; // as D3D9Shader::GetFunction of DXVK: not a word about the size
+        else if (g_of[i] == (uint32_t)o) { if (*bytes < g_len[i] * 4) return -1; memcpy(to, g_codes[i], *bytes = g_len[i] * 4); return 0; }
     return -1;
 }
 static uint32_t made_by_game(int i) // the call of the game, whoever is there now
@@ -61,6 +64,12 @@ extern "C" __attribute__((used)) void real_main(long *sp)
         for (; a < plain_n[i] && b < g_len[2 * i + 1]; ++b) if (p[a] == q[b] && !(b >= 1 + sizeof(stars::DEFS) / 4 && b < 1 + sizeof(stars::DEFS) / 4 + sizeof(stars::MOON_DEFS) / 4)) ++a, ++same;
         check(same == plain_n[i], "everything of the shader without the moon is still there, in its order");
     }
+    static uint32_t whole[2][2560]; memcpy(whole[0], g_codes[1], sizeof(whole[0])), memcpy(whole[1], g_codes[3], sizeof(whole[1]));
+    const auto domes = [&](const char *what, uint32_t more) { for (int i = 0; i < 2; ++i) { g_made = 0, made_by_game(i); check(g_made == 2 && g_len[1] == g_len[0] + more, what); } };
+    g_dxvk = 1, stars::g_error = 0; for (int k = 0; k < 2; ++k) for (int i = 0; i < 2; ++i) g_made = 0, made_by_game(i), check(g_made == 2 && !memcmp_(g_codes[1], whole[i], g_len[1] * 4), "DXVK: the same shader, word by word, after a longer one too");
+    check(!stars::g_error, "and no error");
+    stars::g_room = 477 + STAR_WORDS + 9, domes("no room for the moon: the stars alone", STAR_WORDS), say("the error: %s\n", stars::g_error), check(same_text(stars::g_error, "dome 1, 242 words: no room for the moon"), "the error says which dome, how long and why"), stars::g_room = 3072;
+    g_no_moon = 1, domes("the moon is refused: the stars alone", STAR_WORDS), g_no_moon = 0, stars::g_error = 0, refused::g_n = 0;
     mod::stop(), check(*(uint8_t *)stars::site(0) == 0xFF && !signs::g_each, "off: the bytes of the game are back");
     mod::start(TWO, 3, true), g_made = 0;
     check(*(uint8_t *)stars::site(0) == 0xE8 && stars::g_before[0], "light was there before");
@@ -90,21 +99,43 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     say("faintest star: street %d, Times Square %d, roof of 222 m %d, Empire State %d (hundredths of a magnitude)\n", (int)(stars::faintest(1881, 2, 11) * 100), (int)(stars::faintest(440, 2, -150) * 100), (int)(stars::faintest(158, 222, -64) * 100), (int)(stars::faintest(657, 370, 75) * 100));
     check(stars::faintest(1881, 2, 11) < 1 && stars::faintest(440, 2, -150) < 0 && stars::faintest(657, 370, 75) > 4.5f && stars::faintest(657, 370, 75) > stars::faintest(158, 222, -64) + 0.8f && stars::faintest(0, 1e30f, 0) < 5 && stars::faintest(__builtin_nanf(""), 0, 0) < 6, "the higher the more stars, most from the Empire State Building");
     check(hour(12) == 0 && hour(23) > 0.39f && hour(-1) == 0 && hour(19.2f) == 0 && hour(19.9f) > 0 && hour(21.3f) == hour(23) && hour(18) == 0, "none by day and in an orange sky, slowly in the blue evening");
-    // the moon: the day is gv_game_days of the game, the way is what 0x824620 has made for this picture
-    const uintptr_t days = alloc(4), env = alloc(0x100), rec = alloc(0x200), out = alloc(0x100);
-    const auto at = [&](float d, float h) { union { float f; uint32_t u; } v = {d}; w32(days, v.u), w32(clock + 0xDC, (uint32_t)(h * 3600)), w32(clock + 0xF0, days); return hour(h), g_c[218][3]; };
+    // the moon: the phase is by the seconds played, the way is what 0x824620 has made for this picture
+    const uintptr_t timer = alloc(4), env = alloc(0x100), rec = alloc(0x200), out = alloc(0x100);
+    const auto played = [&](uint32_t s) { w32(clock + 0xD0, s); };
+    const auto at = [&](float d, float h) { played((uint32_t)(d * 8640)), hour(12); return hour(h), g_c[218][3]; }; // d: whole days of the game played, seen by day, then the hour
+    w32(clock + 0xD4, timer), w32(clock + 0xE8, 10);
     const auto way = [&](float x, float y, float z) { union { float f; uint32_t u; } v[3] = {{x}, {y}, {z}}; for (int i = 0; i < 3; ++i) w32(out + 0x50 + 4 * i, v[i].u); };
     const auto near = [](float a, float b, float d = 0.002f) { return a - b < d && b - a < d; };
     check(at(3, 0) == 0, "no light of the city yet: no moon"), w32(0xF3999C, env), w32(env + 0x78, rec), w32(0xF3AA88, 5), w32(0xF3AA8C, rec), w32(0xF3A930, 0), w32(0xF3A934, out), way(-.421f, .859f, -.292f);
     check(at(3, 0) == 0, "the light is not in the lists: no moon"), w32(0xF3AB28, 2);
-    check(near(at(3, 0), 1) && near(g_c[207][3], 1) && near(g_c[206][3], 0) && near(g_c[218][0], -.421f) && near(g_c[218][1], .859f) && near(g_c[218][2], -.292f) && light::g_moonlight > .999f, "midnight of the third day: full, where the light comes from");
-    check(at(0, 0) == 0 && near(light::g_moonlight, .6f) && at(6, 1) == 0 && at(5, 23.5f) == 0 && at(120, 2) == 0, "new moon every sixth night: no disc, the light at 60 percent");
+    check(near(at(3, 0), 1) && near(g_c[207][3], 1) && near(g_c[206][3], 0) && near(g_c[218][0], -.421f) && near(g_c[218][1], .859f) && near(g_c[218][2], -.292f) && light::g_moonlight > .999f, "three days played: full, where the light comes from");
+    check(at(0, 0) == 0 && near(light::g_moonlight, .6f) && at(6, 1) == 0 && at(120, 2) == 0, "new moon every sixth night: no disc, the light at 60 percent");
     check(at(1, 0) > .9f && near(g_c[206][3], .866f) && near(g_c[207][3], -.5f) && at(5, 0) > .9f && near(g_c[206][3], -.866f), "the first night a sickle on the right, the fifth on the left");
-    at(2, 23.999f); const float eve = stars::g_phase; w32(clock + 0xDC, 86400), hour(0); const float turn = stars::g_phase; at(3, 0.001f);
-    check(near(eve, turn) && near(turn, stars::g_phase), "no jump at midnight, the second before the counter goes on included");
-    static const float BAD[] = {-1.f, 1e30f, __builtin_nanf(""), __builtin_inff()};
-    for (const float d : BAD) check(near(at(d, 23), 1) && stars::g_phase == .5f, "nonsense in the counter: full");
-    w32(clock + 0xF0, 0), hour(23), check(stars::g_phase == .5f && near(g_c[218][3], 1), "no counter: full"), w32(clock + 0xF0, 0x7FFF0000), hour(23), check(stars::g_phase == .5f, "a counter that cannot be read: full");
+    // what a mission does: the clock forward, over midnight and over whole days, and the counter of days with it
+    at(2, 18.5f); const float eve = stars::g_phase; const uintptr_t days = alloc(4); w32(clock + 0xF0, days);
+    hour(22), check(stars::g_phase == eve, "the clock forward: the same phase"), hour(0), hour(4), check(stars::g_phase == eve, "over midnight: the same");
+    for (int i = 0; i < 40; ++i) w32(days, 0x42F60000 + i * 0x20000), hour(20), hour(11), hour(23), hour(2);
+    check(stars::g_phase == eve, "forty days more by missions and not a second played: the same phase");
+    // a night stands still, the day takes what was played
+    at(2, 20); for (int i = 0; i < 4000; i += 10) played(17280 + i), hour(20 + (float)i / 1000);
+    check(stars::g_phase == eve, "4000 seconds of a night: it stands"), hour(5), check(stars::g_phase == eve, "until the morning"), hour(9.5f), check(near(stars::g_phase, 21270.f / 51840), "by day it goes on");
+    at(2, 20), played(20000), hour(21), check(stars::g_phase == eve, "forward within the night: it stands"), hour(20.99f), check(stars::g_phase == eve, "a small step back: it stands"), hour(20), check(near(stars::g_phase, 20000.f / 51840), "from one night to the next: a day has passed");
+    // a load: other seconds, 15:00
+    at(2, 23), played(49938), hour(15), hour(20), check(near(stars::g_phase, 49938.f / 51840), "a load: the phase of that save"), played(300), hour(15), hour(20), check(near(stars::g_phase, 300.f / 51840) && g_c[218][3] == 0, "a load of a younger one: its own");
+    at(2, 23), played(100), hour(23), check(stars::g_phase == eve, "other seconds in the middle of a night: seen only after the day");
+    // the speed of the clock
+    at(2, 12), w32(clock + 0xE8, 20), hour(12), hour(23), check(near(stars::g_phase, eve), "the clock twice as fast: no jump"), played(17280 + 2160), hour(12), check(near(stars::g_phase, eve + 1.f / 12), "and from there twice as fast");
+    played(4320), hour(15), check(near(stars::g_phase, 1.f / 6), "after a load by the new speed alone"), w32(clock + 0xE8, 0), hour(12), w32(clock + 0xE8, 0x7FFFFFFF), hour(12), check(near(stars::g_phase, 1.f / 6), "nonsense for the speed: ten, without a jump"), w32(clock + 0xE8, 10), hour(12), played(0), hour(12);
+    // nothing in it, nonsense in it
+    check(stars::g_phase == 0 && at(0, 23) == 0, "a new game: a new moon");
+    static const uint32_t BAD[] = {0x80000000, 0xFFFFFFFF, 0x7FC00000, 100000001};
+    for (const uint32_t d : BAD) played(d), hour(12), hour(23), check(near(g_c[218][3], 1) && stars::g_phase == .5f, "nonsense in the counter: full");
+    at(1, 23), played(BAD[0]), hour(23), check(near(stars::g_phase, 1.f / 6), "it breaks at night: the night stays as it is");
+    at(1, 23), w32(clock + 0xD4, 0), hour(12), hour(23), check(stars::g_phase == .5f, "no counter: full"), w32(0xDEAD88, 0), hour(12), hour(23), check(stars::g_phase == .5f, "no clock at all: full"), w32(0xDEAD88, clock), w32(clock + 0xD4, timer);
+    // for the night without light
+    at(1, 23), stars::g_shift = .5f, hour(23), check(near(stars::g_phase, 1.f / 6), "the shift waits for the day"), hour(12), check(near(stars::g_phase, 4.f / 6), "then it counts");
+    stars::g_hold_new = true, hour(23), check(g_c[218][3] > .9f, "holding a new moon waits as well"), stars::moon_again(), hour(23), check(g_c[218][3] == 0 && near(light::g_moonlight, .6f), "or at once"), at(3, 23), check(g_c[218][3] == 0, "and it stays new");
+    played(BAD[0]), hour(12), check(stars::g_phase == 0, "without a counter too"), stars::g_hold_new = false, stars::g_shift = __builtin_nanf(""), check(at(3, 23) > .9f && near(stars::g_phase, .5f), "taken back, and nonsense for the shift is no shift"), stars::g_shift = 0;
     way(__builtin_nanf(""), 0, 0), at(3, 23), check(near(g_c[218][0], -.421f), "nonsense for the way: the last good one"), way(-.421f, .859f, -.292f);
     for (int i = 206; i < 220; ++i) g_c[i][3] = -7;
     at(3, 21), at(3, 12), check(g_c[218][3] == 0 && g_c[219][3] == 0, "at noon it is taken back"), g_c[218][3] = -7, hour(13), hour(-1), check(g_c[218][3] == -7, "and nothing more is sent by day");
@@ -148,6 +179,14 @@ extern "C" __attribute__((used)) void real_main(long *sp)
         say("light_all=%d: %d parts of the light on, %d bytes changed\n", key, ours, differ);
         for (int i = 0; i < mod::g_patches; ++i)
             fr::poke(mod::g_patch[i].va, mod::g_patch[i].ours, mod::g_patch[i].len);
+        if (key) // the shaders of the sky through all parts in the order of the DLL, on DXVK and on Windows
+            for (g_dxvk = 0; g_dxvk < 2; ++g_dxvk)
+                for (int i = 0; i < 2; ++i)
+                {
+                    g_made = 0, stars::g_error = 0, made_by_game(i);
+                    say("dome %d through the whole DLL: %d words, with ours %d, error %s\n", i, g_len[0], g_len[1], stars::g_error ? stars::g_error : "none");
+                    check(g_made == 2 && !stars::g_error && g_len[1] == g_len[0] + STAR_WORDS + MOON_WORDS, "the whole DLL: the moon and the stars are in the sky");
+                }
         check(mod::LIST[0] == &light_all::MODULE && ours == (key ? 6 : 0) && (key ? differ > 0 : differ == 0), key ? "light_all=1: every part by its own key" : "light_all=0: all of it off, not a byte changed");
         check(mod::number("fps", 77) == 77, "the other keys are read as before"), mod::stop();
     }
