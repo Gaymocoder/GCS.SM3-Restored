@@ -135,11 +135,12 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     while (!t_ph[0xAA] && n < 80)
         go(0), ++n;
     check(t_shots == 1 && !t_wrong_view && n < 8, "one picture, from the right place");
-    go(0);
-    check(*(float *)(t_cam + 0x258) < -1000.0f && t_mgr[0x64] == 0 && !(t_cam[0x16] & 0x40) && *(float *)(t_cam + 0xC8) == 1.0f, "the view is back");
+    go(0), go(0);
+    check(*(float *)(t_cam + 0x258) == -1000.0f, "the review shows what the camera on the wall sees");
     check(t_ph[0xBA] && t_ph[0xAA], "the review is on");
     go(0x40), check(t_shots == 1, "no second picture while it is on");
     t_mgr[0x40] = 1, t_ph[0xAA] = 0, go(0), go(0);
+    check(*(float *)(t_cam + 0x258) < -1000.0f && t_mgr[0x64] == 0 && !(t_cam[0x16] & 0x40) && *(float *)(t_cam + 0xC8) == 1.0f, "the view is back");
     check(t_mgr[0x40] == 1, "a stop of the world that somebody else has asked for stays");
     t_mgr[0x40] = 0;
     // Enter closes the pause menu and is still held
@@ -153,8 +154,12 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     check(t_back == 1 && !t_ph[0xBA], "taken back beside it");
     go(0), go(0x40), check(t_shots == 1, "no camera, no picture");
     // the automatic return, and a picture that the game refuses
-    g_photo = true, t_ph[0x9C] = 1, memcpy(t_cm, t_hm, 64), go(0), go(0x40), go(0);
-    check(t_ph[0xBA] && !g_photo, "placed again");
+    g_photo = true, t_ph[0x9C] = 1, memcpy(t_cm, t_hm, 64), go(0);
+    g_key[0x0D] = true, go(0); // Enter, which the layout of photo mode does not know
+    check(t_ph[0xBA] && !g_photo, "placed again, with Enter alone");
+    go(0), go(0x40), go(0x40); // the layout of the city knows it again, and it is still down
+    check(!wallcam::s.shot && t_shots == 1, "the same press takes no picture");
+    g_key[0x0D] = false, go(0);
     *(uint8_t *)0x6ED570 = 0xC3, go(0x40);
     for (n = 0; n < 70; ++n)
         go(0);

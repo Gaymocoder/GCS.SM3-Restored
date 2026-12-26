@@ -20,13 +20,14 @@ namespace wallcam
 {
 
 typedef uint32_t u32;
-static const uintptr_t VA_GAME = 0xE8A9DC, VA_WORLD = 0x10D2F20, VA_CAMERAS = 0xDEAA1C, VA_INPUT = 0x10E7200;
+static const uintptr_t VA_GAME = 0xE8A9DC, VA_WORLD = 0x10D2F20, VA_CAMERAS = 0xDEAA1C, VA_INPUT = 0x10E7200, VA_XINPUT = 0x11545A8;
 static const uintptr_t VA_SITE = 0x71A8AB, VA_UPDATE = 0x715FA0;                             // the call of photo::update(dt), once per step
 static const uintptr_t VA_ALLOWED = 0x69DA10, VA_SHOOT = 0x6ED570, VA_RETRIEVE = 0x6B7580;   // thiscall, the photo object
 static const uintptr_t VA_SWITCH = 0x7E26B0, VA_ZOOM = 0x7E3A30, VA_POSE = 0x73B150, VA_MOVED = 0x73D0C0;
 static const uintptr_t VA_SOUND = 0x8BB570, VA_BANK = 0x10FD4A0, VA_PLACE_SOUND = 0x10FD6C4; // set by the game, never played by it
 static const uintptr_t VA_PART = 0x413FE0, VA_RETURN = 0x434070, VA_NATIVE = 0x434780, VA_NATIVE_SLOT = 0xA469E8;
-static const uint32_t INTERFACE = 0xB; // the player interface among the parts of the hero
+static const uint32_t PHOTO_WAY = 12, INTERFACE = 0xB; // the player interface among the parts of the hero
+static const int ENTER = 0x0D; // VK_RETURN
 static const uint16_t L3 = 0x40, PHOTO = 0x2; // XInput: left stick click, d-pad down
 static const float PRIORITY = -1000.0f, REACH = 5.0f, WALL = 0.7f; // PRIORITY: the one photo mode itself uses
 static const int SETTLE = 3, GIVE_UP = 15; // steps. A scene that begins during a shot gets no camera of its own, so not long
@@ -53,8 +54,10 @@ struct State
     bool have;          // m is good
     bool crawls;        // the hero was on a wall when photo mode began
     uint16_t held;      // buttons of the last step
+    bool let_go;        // L3 has placed the camera and is still down
     u32 when;           // time of the last step
     int shot;           // 0, or steps since the shutter from afar
+    bool taken;         // and the game has taken it: the review is on
     uint8_t cameras64;  // [cameras+0x64] before the shot
 };
 static State s;
@@ -68,6 +71,35 @@ static void close(u32 iface) // photo mode ends, as 0x716173 does it. The game f
 {
     const bool yes = true;
     ((close_t)(uintptr_t)w(w(iface) + 0x4C0))(iface, &yes);
+}
+// In photo mode the game works with another layout of the keys (seen in a run: Enter, 1, Q, E and R give nothing there), so L3 never came. Enter
+// and the click of the left stick are read here directly while photo mode is on.
+typedef DWORD(__attribute__((stdcall)) *xinput_t)(DWORD user, void *state);
+static bool g_pad[4];
+static u32 g_pads_when;
+static bool click()
+{
+    DWORD owner = 0;
+    const HWND front = GetForegroundWindow();
+    if (!front || !GetWindowThreadProcessId(front, &owner) || owner != GetCurrentProcessId())
+        return false;
+    if (GetAsyncKeyState(ENTER) & 0x8000)
+        return true;
+    const xinput_t get = (xinput_t)(uintptr_t)w(VA_XINPUT);
+    const u32 now = GetTickCount();
+    const bool all = now - g_pads_when > 3000; // asking for a pad that is not there is slow in Windows
+    if (all)
+        g_pads_when = now;
+    bool r = false;
+    for (DWORD i = 0; get && i < 4; ++i)
+        if (g_pad[i] || all)
+        {
+            struct { DWORD packet; uint16_t buttons; uint8_t rest[10]; } state;
+            memset(&state, 0, sizeof(state));
+            g_pad[i] = !get(i, &state);
+            r |= g_pad[i] && (state.buttons & L3);
+        }
+    return r;
 }
 static uint16_t buttons() // all pads and the keyboard, as the game has joined them
 {
@@ -114,7 +146,7 @@ static void place(u32 ph, u32 cam, u32 iface)
 {
     memcpy(s.m, (const void *)(uintptr_t)w(cam + 0x10), sizeof(s.m));
     s.zoom = f(cam + 0xC8) > 0.0f ? f(cam + 0xC8) : 1.0f;
-    s.have = true;
+    s.have = s.let_go = true;
     b(ph + 0xBA) = 1; // from here on the game leaves the pose of this camera alone
     ((sound_t)VA_SOUND)(w(VA_BANK), w(VA_PLACE_SOUND));
     close(iface);
@@ -125,12 +157,16 @@ static void think(u32 ph)
     const u32 world = w(VA_WORLD), cameras = w(VA_CAMERAS), hero = world ? w(world + 0x214) : 0, cam = world ? w(world + 0x54) : 0;
     const u32 clock = GetTickCount();
     const bool gap = clock - s.when > PAUSE; // the game does not come here while it is paused: a key that closed the menu is no press
-    const uint16_t now = buttons(), pressed = gap ? 0 : now & (uint16_t)~s.held;
+    const bool mode = b(ph + 0x9C) != 0;
+    const bool direct = (mode || s.let_go) && click();
+    const uint16_t now = buttons() | (direct ? L3 : 0);
+    s.let_go = s.let_go && (now & L3); // the press that left the camera there is not a second one: the layouts change under it
+    const uint16_t pressed = gap ? 0 : now & (uint16_t)~s.held & (uint16_t)~(s.let_go ? L3 : 0);
     s.held = now, s.when = clock;
     if (!hero || !cam || !cameras || !w(hero + 0x10) || !w(hero + 0x1C) || !w(cam + 0x10))
         return drop(cameras, cam);
     const float *at = (const float *)(uintptr_t)(w(hero + 0x10)); // the matrix: 16 floats, up = 4..6, place = 12..14
-    const bool mode = b(ph + 0x9C) != 0, idle = !b(ph + 0xAA) && !b(ph + 0xA8) && !w(ph + 0xA4);
+    const bool idle = !b(ph + 0xAA) && !b(ph + 0xA8) && !w(ph + 0xA4);
     const u32 iface = ((part_t)VA_PART)(w(hero + 0x1C), INTERFACE);
     if (!iface)
         return drop(cameras, cam);
@@ -142,7 +178,8 @@ static void think(u32 ph)
         if (!mode)
         {
             const u32 way = w(iface + 0x1D8);
-            s.crawls = (way == 2 || way == 7) && at[5] < WALL && at[5] > -WALL;
+            if (way != PHOTO_WAY) // the hero is there a step before photo mode is
+                s.crawls = (way == 2 || way == 7) && at[5] < WALL && at[5] > -WALL;
         }
         else if ((pressed & L3) && s.crawls && idle)
             place(ph, cam, iface);
@@ -155,17 +192,20 @@ static void think(u32 ph)
     if (s.shot)
     {
         ++s.shot;
-        const bool taken = b(ph + 0xAA) != 0;
-        if (taken || s.shot > GIVE_UP)
+        const bool review = b(ph + 0xAA) != 0; // the picture is on the screen: it is drawn from the camera of the moment, so that one has to stay
+        if (review && !s.taken)
+            s.taken = true, note("picture from afar taken");
+        if (s.taken ? !review : s.shot > GIVE_UP)
         {
             look(cameras, cam, false);
             s.shot = 0;
-            note(taken ? "picture from afar taken" : "picture from afar: the game did not take it");
+            if (!s.taken)
+                note("picture from afar: the game did not take it");
         }
         else
         {
             ((pose_t)VA_POSE)(cam, s.m), ((do_t)VA_MOVED)(cam);
-            if (s.shot > SETTLE && !b(ph + 0xA8) && !b(ph + 0xB9)) // the renderer has the new view, and the subjects were looked for in it
+            if (!s.taken && s.shot > SETTLE && !b(ph + 0xA8) && !b(ph + 0xB9)) // the renderer has the new view, and the subjects were looked for in it
                 ((do_t)VA_SHOOT)(ph);
         }
         return;
@@ -179,7 +219,7 @@ static void think(u32 ph)
         note(b(ph + 0xBA) ? "not taken back now" : d < REACH * REACH ? "taken back" : "too far away, taken back");
     }
     else if ((pressed & L3) && b(ph + 0xB8) && ((ask_t)VA_ALLOWED)(ph))
-        look(cameras, cam, true), ((pose_t)VA_POSE)(cam, s.m), ((do_t)VA_MOVED)(cam), s.shot = 1;
+        look(cameras, cam, true), ((pose_t)VA_POSE)(cam, s.m), ((do_t)VA_MOVED)(cam), s.shot = 1, s.taken = false;
 }
 static const mod::Module *g_whose;
 static void __attribute__((fastcall)) update(u32 ph, int, float dt)
