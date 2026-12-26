@@ -208,8 +208,14 @@ def main():
     data = int(L.L[ob[0]].split('data=')[1].split()[0]); assert data % 4 == 0
     extra = None
     if again:       # where the variables of the doors begin: free() starts with writing its own; replace() compares every function, a wrong place shows there
-        s, = [i for i, l in enumerate(L.L) if l.startswith('.func ') and '#%08x' % sh(P + 'free()') in l.split()[:3]]; at = next(int(re.search(r', (\d+)\)', l)[1]) for l in L.L[s:s + 9] if 'POP' in l); names = [n for n, z in VARS]; extra, data = data, at - sum(z for n, z in VARS[:names.index('free')])
-    B, end, V = code(data, rooms, dress(L), beat, extra); PARMS.update({BEAT: 0} if beat else {})
+        s, = [i for i, l in enumerate(L.L) if l.startswith('.func ') and '#%08x' % sh(P + 'free()') in l.split()[:3]]; at = next(int(re.search(r', (\d+)\)', l)[1]) for l in L.L[s:s + 9] if 'POP' in l); names = [n for n, z in VARS]; first = at - sum(z for n, z in VARS[:names.index('free')])
+        # the sets up to 28 count `dk` and `mi` out of the size of the object though the doors write there: NEW goes behind both
+        last = first + sum(z for n, z in VARS); extra, data = max(data, last), first; mine = {'#%08x' % sh(n) for n in PARMS}; f = None
+        for l in L.L[ob[0]:]:       # so somebody who came later may have got their places
+            if l.startswith('.func '): f = l.split()[2]
+            elif l.startswith('.object ') and OBJ not in l: break
+            m = re.search(r'sdr\(%s, (\d+)\)' % OBJ, l); assert not (m and first <= int(m[1]) < last and f not in mine and f not in PARMS), '%s uses a variable of the doors: %s' % (f, l.strip())
+    B, end, V = code(data, rooms, dress(L), beat, extra); size = dict(VARS + NEW); at = sorted((V[n], V[n] + size[n]) for n in V); assert all(x[1] <= y[0] for x, y in zip(at, at[1:])) and at[-1][1] == end, 'variables overlap'; print('variables %d..%d, new from %d' % (at[0][0], end, V[NEW[0][0]])); PARMS.update({BEAT: 0} if beat else {})
     s, e = L.func_span('distance2d(vector3d,vector3d)'); assert 'parms=24' in L.L[s] and [x.split()[-1] for x in L.L[e - 2:e]] == ['sp(-52)', '-48'], L.L[e - 2:e]
     ret = {n: (p, 0) for n, p in PARMS.items()}; ret['enable_controller(num)'] = (4, 0); ret['distance2d(vector3d,vector3d)'] = (24, 4)
     for n, b in B.items(): print('   stack balanced: %-26s %d states' % (n, sx_stack.walk([l for l in N.for_walker(b) if not l.startswith('KIL')], PARMS[n], ret, bounded=1 if n.endswith(('look()', 'map()')) else 0)))
