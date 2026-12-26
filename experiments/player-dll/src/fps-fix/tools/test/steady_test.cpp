@@ -181,7 +181,8 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     g_exact = 1, g_late = 1, mod::start(ONE, 1, true), check(mod::g_n == 1 && mod::g_patches == 4, "both"), mod::stop();
     check(!mod::g_patches && fr::same(steady::TREE_CALLS, was, 15), "and off again: as released");
     *(volatile uint8_t *)(steady::TREE_CALLS + 7) ^= 1;
-    mod::start(ONE, 1, true), check(!mod::g_n && !mod::g_patches, "another exe: not touched"), mod::stop();
+    mod::start(ONE, 1, true), check(mod::g_n == 1 && mod::g_patches == 3 && !fr::same(steady::TREE_CALLS, was, 15), "a foreign byte in the tree: steady_houses goes on alone"), mod::stop();
+    g_late = 0, mod::start(ONE, 1, true), check(!mod::g_n && !mod::g_patches, "and steady_exact alone is off"), mod::stop(), g_late = 1;
     *(volatile uint8_t *)(steady::TREE_CALLS + 7) ^= 1;
 
     if (sp[0] > 2)

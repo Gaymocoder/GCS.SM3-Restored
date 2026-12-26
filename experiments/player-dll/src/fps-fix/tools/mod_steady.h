@@ -69,17 +69,24 @@ static void __cdecl exact_grid() // instead of the three calls at TREE_CALLS
 }
 static bool exact()
 {
-    uint8_t ours[sizeof(TREE)] = {0, 0, 0, 0, 0, 0x0F, 0x1F, 0x80, 0, 0, 0, 0, 0x0F, 0x1F, 0}; // the call and two long nops
+    uint8_t ours[sizeof(TREE)] = {0, 0, 0, 0, 0, 0x0F, 0x1F, 0x44, 0, 0, 0x0F, 0x1F, 0x44, 0, 0}; // the call and two long nops
     fr::jump(ours, 0xE8, TREE_CALLS, (uintptr_t)&exact_grid, 5);
     return mod::patch(TREE_CALLS, TREE, ours, sizeof(TREE));
 }
 static bool init()
 {
-    const bool late = mod::number("steady_houses", 1) == 1, grid = mod::number("steady_exact", 0) == 1;
+    const bool late = mod::number("steady_houses", 1) == 1;
+    bool grid = mod::number("steady_exact", 0) == 1;
     if (!late && !grid)
         return mod::say("off in sm3fix.ini"), false;
-    if (!mod::proven(PROOFS, sizeof(PROOFS) / sizeof(PROOFS[0])) || (grid && !exact()))
+    if (!mod::proven(PROOFS, sizeof(PROOFS) / sizeof(PROOFS[0])))
         return false;
+    if (grid && !exact()) // the reason is in the log already. The other way does not need it
+    {
+        if (!late)
+            return false;
+        grid = false;
+    }
     if (late && !(mod::call(HOUSES_CALL, HIDDEN, (const void *)&to_be_seen) && mod::call(THINGS_CALL, HIDDEN, (const void *)&to_be_seen) && mod::call(BODY_CALL, BODY, (const void *)&steady_body_hidden)))
         return false;
     return mod::say(!grid ? "hidden after half a second" : late ? "exact walls, hidden after half a second" : "exact walls"), true;
