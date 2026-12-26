@@ -40,6 +40,6 @@ open(src+'/sm3hook.cpp', 'w').write(t)
 env = dict(os.environ, PATH=os.path.expanduser('~/.cache/claude-tools/llvm-mingw/bin')+':'+os.environ['PATH'])
 flags = '-std=c++17 -O2 -Wall -Wextra -Wno-unused-function -Wno-unused-variable -fno-exceptions -fno-rtti -fno-builtin -fno-stack-protector -fno-threadsafe-statics -ffreestanding -msse2 -mstackrealign'.split()
 subprocess.run(['i686-w64-mingw32-clang++', *flags, '-DSM3_VARIANT="d3d9-class%s"' % ('-pilot' if pilot else ''), *(['-DSM3_PILOT', '-I'+P] if pilot else []), '-shared', '-o', out+'/d3d9.dll', src+'/sm3hook.cpp', '-nostdlib', '-lkernel32', '-luser32',
-                '-Wl,--entry,DllMain@12', '-Wl,--no-insert-timestamp', '-Wl,--kill-at', '-s'], env=env, check=True)
+                '-Wl,--entry,DllMain@12', '-Wl,--no-insert-timestamp', '-Wl,--kill-at', '-s', T7+'/d3d9.def'], env=env, check=True)
 ini = open(T7+'/sm3hook.ini').read(); ini = re.sub(r'(?m)^instance=.*$', 'instance=CRIME_SPREE_1_JAIL_BREAK_INSTANCE\n; class of a street mission (its script name); leave empty for every other mission\nclass=crime_spree_1_jail_break', ini, count=1)
 open(out+'/sm3hook.ini', 'w').write(ini + (open(P+'/pilot_section.ini').read() if pilot else '')); print('built', out)

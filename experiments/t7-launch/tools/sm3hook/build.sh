@@ -21,6 +21,7 @@ if [ "$PROXY" = bink ]; then
     KILL=""   # the original exports are literally named _BinkOpen@8: --kill-at would strip the @8
 else
     NAME=d3d9.dll
+    LINKX="$HERE/d3d9.def"   # numbers of the exports as in Windows, see there
 fi
 i686-w64-mingw32-clang++ -std=c++17 -O2 -Wall -Wextra -Wno-unused-function -Wno-unused-variable \
     -fno-exceptions -fno-rtti -fno-builtin -fno-stack-protector -ffreestanding -msse2 -mstackrealign \

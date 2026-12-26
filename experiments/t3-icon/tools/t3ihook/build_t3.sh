@@ -10,6 +10,6 @@ OUT=$1
 mkdir -p "$OUT"
 i686-w64-mingw32-clang++ -std=c++17 -O2 -Wall -Wextra -Wno-unused-function -Wno-unused-variable \
     -fno-exceptions -fno-rtti -fno-builtin -fno-stack-protector -ffreestanding -msse2 -mstackrealign \
-    -DSM3_VARIANT=\"d3d9-t3icon\" -shared -o "$OUT/d3d9.dll" "$HERE/sm3hook_t3.cpp" \
+    -DSM3_VARIANT=\"d3d9-t3icon\" -shared -o "$OUT/d3d9.dll" "$HERE/sm3hook_t3.cpp" "$HERE/../../../t7-launch/tools/sm3hook/d3d9.def" \
     -nostdlib -lkernel32 -luser32 -Wl,--entry,DllMain@12 -Wl,--kill-at -s
 echo "built $OUT/d3d9.dll"

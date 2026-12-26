@@ -17,7 +17,7 @@ PARTS = [p for p in 'bcda' if p in os.environ.get('PARTS', 'abcd').lower()]
 VARIANT = 'd3d9-pilot-v6%s-bg19' % ''.join(sorted(PARTS))   # bg_run.py looks for it
 FLAGS = ('-std=c++17 -O2 -Wall -Wextra -Wno-unused-function -Wno-unused-variable -fno-exceptions -fno-rtti -fno-builtin '
          '-fno-stack-protector -fno-threadsafe-statics -fno-strict-aliasing -ffreestanding -msse2 -mstackrealign -DSM3_PILOT -shared').split()
-LINK = '-nostdlib -lkernel32 -luser32 -Wl,--entry,DllMain@12 -Wl,--no-insert-timestamp -Wl,--kill-at -s'.split()
+LINK = '-nostdlib -lkernel32 -luser32 -Wl,--entry,DllMain@12 -Wl,--no-insert-timestamp -Wl,--kill-at -s'.split() + [os.path.join(T7, 'd3d9.def')]   # numbers of the exports as in Windows, see there
 
 PATCH = {
  'sm3hook.cpp': [

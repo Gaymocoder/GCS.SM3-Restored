@@ -30,4 +30,6 @@ else:
             'PSGPSampleTexture', 'D3DPERF_BeginEvent', 'D3DPERF_EndEvent', 'D3DPERF_GetStatus', 'D3DPERF_QueryRepeatFrame', 'D3DPERF_SetMarker',
             'D3DPERF_SetOptions', 'D3DPERF_SetRegion', 'DebugSetLevel', 'DebugSetMute', 'Direct3D9EnableMaximizedWindowedModeShim']
     chk(set(want) == set(ex), 'd3d9 proxy exports the 17 names of the real DLL, undecorated (game.exe imports Direct3DCreate9)')
+    nums = {int(m[1]): m[2] for m in re.finditer(r'^\s+(\d+)\s+(?:0x[0-9a-f]+\s+)?(\S+)\s*$', txt.split('Export Table:')[1].split('\n\n')[0], re.M)}
+    chk(min(nums) >= 24 and nums.get(37) == 'Direct3DCreate9' and nums.get(26) == 'PSGPSampleTexture', 'numbers as in Windows, nothing below 24: AcLayers.dll calls number 17 in the mode "Windows XP" (d3d9.def)')
 sys.exit(1 if bad else 0)
