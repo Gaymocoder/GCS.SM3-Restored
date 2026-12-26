@@ -2,7 +2,7 @@
 import sys, os, re, struct, hashlib
 sys.dont_write_bytecode = True; E = os.path.expanduser('~/.cache/claude-tools/sm3-exp/res/'); sys.path.insert(0, E + 'empty-box/tools')
 import fix_marks as FM; B = FM.B; import toc_patch
-A, N = E + 'map-places/build_set3', E + 'sewer-way/build'; rd = lambda d, f: open(d + '/' + f, 'rb').read(); names, slf = B.sxasm.load_names(), B.sxasm.Slf()
+A, N = E + 'map-places/build_set3', E + '' + (sys.argv[1] if len(sys.argv) > 1 else 'sewer-way/build'); rd = lambda d, f: open(d + '/' + f, 'rb').read(); names, slf = B.sxasm.load_names(), B.sxasm.Slf()
 P = sorted(f for f in os.listdir(A) if f.endswith('.PCPACK')); assert P == sorted(f for f in os.listdir(N) if f.endswith('.PCPACK'))
 print('changed packs:', [f for f in P if rd(A, f) != rd(N, f)]); T = toc_patch.TOC(rd(N, 'amalga.toc'))
 for f in P: assert struct.unpack_from('<I', T.find(f[:-7])[0], 0x24)[0] == os.path.getsize(N + '/' + f), f

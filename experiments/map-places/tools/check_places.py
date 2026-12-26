@@ -65,7 +65,7 @@ def main():
     d = open(sys.argv[1] + '/MEGACITY.PCPACK', 'rb').read(); st = [s.decode('cp1251') for s in MT.table(open(sys.argv[1] + '/GLOBALTEXT_RUSSIAN.PCPACK', 'rb').read())[1]['strs']]; row = lambda i: st[int(i) + MT.CODE_ROWS]; bad = []; tag = lambda n: '#%08x' % N.sh(P + n)
     names, slf = B.sxasm.load_names(), B.sxasm.Slf(); T = {}
     for s in ('MEGACITY', '_megacity'): _, h, o, z = B.sxasm.find_script(d, s); T[s] = B.sxasm.disassemble(d[o:o + z], names, slf, False)
-    H = B.all_headers(T['_megacity']); L = T['MEGACITY'].split('\n'); poi, told, ent, trk, hero = [], {}, {}, {}, [0.0, 1.0, 0.0]
+    H = B.all_headers(T['_megacity']); L = T['MEGACITY'].split('\n'); poi, told, ent, trk, hero = [], {}, {}, {}, [0.0, 1.0, 0.0]; black, opened = [0.0], []
 
     def native(m, f, before):
         n = N.words(f[0:], before) // 4; a = m.st[len(m.st) - n:]; del m.st[len(m.st) - n:]; g = f.split('::')[1].split('(')[0]
@@ -79,6 +79,9 @@ def main():
         elif g == 'set_rel_position': ent['pos'] = a[1:]
         elif g in ('set_poi_icon', 'set_poi_show_distance_info', 'set_poi_active', 'set_mini_map_active'): trk[g] = a[1]
         elif g == 'destroy_entity_tracker': trk.clear()
+        elif g == 'is_blackscreen': m.st.append(black[0])
+        elif g == 'to_string_hash': m.st.append(a[0])
+        elif g == 'unlock_district': opened.append(a[0])
         else: raise SystemExit('a native the checker does not know: ' + f)
     J = json.load(open(sys.argv[1] + '/places.json')); V = J['variables']; m = Machine(L, native); m.call(tag('points()'))
     others = sum('add_zoom_map_poi' in l for l in L); others == 1 or bad.append('add_zoom_map_poi stands in %d places' % others)
@@ -99,9 +102,15 @@ def main():
         if not beacon: bad.append(w + ': beacon')
         if on != want: bad.append('%s: on the map %s' % (w, on))
         if re.search('МИССИ|ЗАЩИТА КОЛЛЕКЦИИ|ПОЛУЧИТЕ ДОСТУП', row(p['title']) + row(p.get('line') or p['title'])): bad.append(w + ': wrong words')
+    # the factory: (x, z, why, black screen) of one step after the other -> is it unlocked in this step
+    m.var[V['open']] = 0.0; m.var.update({V['last'] + 4 * k: 0.0 for k in range(3)})
+    for what, x, z, why, dark, want in (('far', 1090, -400, 0, 0, 0), ('comes near', 1090, -640, 0, 0, 1), ('stays', 1095, -650, 0, 0, 0), ('in a fight', 1095, -660, 5, 0, 0), ('leaves', 1090, -600, 0, 0, 0), ('comes back in a fight', 1090, -700, 5, 0, 1), ('mission', 1090, -700, 3, 0, 0),
+                                        ('after the mission', 1090, -700, 0, 0, 1), ('street event', 1090, -700, 4, 0, 0), ('after it', 1090, -700, 0, 0, 1), ('jump from side to side', 1090, -840, 0, 0, 1), ('stays', 1090, -840, 0, 0, 0), ('black screen', 1090, -840, 0, 1, 0), ('after it', 1090, -840, 0, 0, 1),
+                                        ('jumps away', 0, 0, 0, 0, 0), ('mission far away', 0, 0, 3, 0, 0), ('jumps here', 1090, -785, 0, 0, 1), ('photo', 1090, -785, 1, 0, 0), ('after it', 1090, -785, 0, 0, 1), ('stays', 1090, -785, 0, 0, 0)):
+        opened.clear(); black[0] = float(dark); m.var.update({V['h']: float(x), V['h'] + 4: 1.0, V['h'] + 8: float(z), V['why']: float(why)}); m.call(tag('factory()')); ok = len(opened) == (2 if want else 0) and len(set(opened)) == len(opened); print('factory: %-24s %s%s' % (what, 'unlocked' if opened else '-', '' if ok else '  BAD')); ok or bad.append('factory, %s: %s' % (what, opened))
     start = [l for l in L if 'BST' in l and (tag('marks()') in l or tag('hint()') in l)]; len(start) == 2 or bad.append('the two threads are not started')
     # variables: nobody else touches ours, and the object is as long as the code thinks
-    size = {k: 12 if k in ('pos', 'h') else 4 for k in V}; mine = {tag(re.sub('^' + P, '', x)) for x in [P + k for k in ('at(num)', 'points()', 'show()', 'free()', 'near()', 'on()', 'off()', 'marks()', 'hint()')]}; f, top, clash = None, 0, []
+    size = {k: 12 if k in ('pos', 'h', 'last') else 4 for k in V}; mine = {tag(re.sub('^' + P, '', x)) for x in [P + k for k in ('at(num)', 'points()', 'show()', 'free()', 'near()', 'on()', 'off()', 'marks()', 'hint()', 'factory()')]}; f, top, clash = None, 0, []
     for l in L:
         if l.startswith('.func '): f = l.split()[2]
         q = re.search(r'\b\w+(\.\d+)? +sdr\(_megacity, (\d+)\)', l)
