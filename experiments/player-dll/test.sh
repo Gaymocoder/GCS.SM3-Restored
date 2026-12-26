@@ -13,6 +13,7 @@ cc() { clang++ -m32 -std=c++17 -O1 -g -Wall -Wextra -Wno-unused-function -Wno-un
 parts() { cc parts_test && "$W/parts_test" "$GAME_EXE" "$T/sm3fix.ini" "$V6" "$W/"; }
 addresses() { (ulimit -v 3000000; python3 "$HERE/check_addresses.py" "$O/logs/parts.log" "$B" "$O/addresses.md"); }
 wallcam() { mkdir -p "$W/wc"; cc wallcam_test && "$W/wallcam_test" "$GAME_EXE" "$W/wc/"; }
+steady() { cc steady_test && "$W/steady_test" "$GAME_EXE"; }
 wall() { (ulimit -v 3000000; python3 "$X/mech-hidden/dll/test/check_wall.py" "$GAME_EXE"); }
 S=$W/s
 if [ "$2" = long ]; then
@@ -24,7 +25,7 @@ if [ "$2" = long ]; then
 wait
 else
 ( run dll bash "$F" $S/dll dll; run wall_combat wall; run alttab bash "$F" $S/alttab mon alttab; run question bash "$F" $S/question mon question ) & # three at a time; addresses reads the log of parts, glass_and_windows the output of light
-( run parts parts; run addresses addresses; run wall_camera wallcam; run combo env BASE="$B" bash "$X/combat-extras/tools/test/run_combo_test.sh" $S/combo
+( run parts parts; run addresses addresses; run wall_camera wallcam; run steady_houses steady; run combo env BASE="$B" bash "$X/combat-extras/tools/test/run_combo_test.sh" $S/combo
   run light_modules env LIGHT="$X/light-real" bash "$X/light-reflect/tools/test/run_module_test.sh" "$B" $S/light_modules ) &
 ( run light bash "$X/light-real/tools/test/run_light_tests.sh" "$B" $S/light
   run glass_and_windows env PYTHONPATH="$X/light-real/tools:$PYTHONPATH" python3 "$X/light-reflect/tools/test/both_check.py" $S/light/windows.bin "$X/light-real/tools" ) &
