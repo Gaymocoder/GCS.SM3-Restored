@@ -10,6 +10,17 @@ static void QueryPerformanceCounter(LARGE_INTEGER *t) { t->QuadPart = (long long
 static void QueryPerformanceFrequency(LARGE_INTEGER *f) { f->QuadPart = 1000000; }
 extern "C" __attribute__((used)) void *memset(void *d, int v, size_t n) { for (size_t i = 0; i < n; ++i) ((volatile uint8_t *)d)[i] = (uint8_t)v; return d; }
 extern "C" __attribute__((used)) void *memcpy(void *d, const void *s, size_t n) { for (size_t i = 0; i < n; ++i) ((volatile uint8_t *)d)[i] = ((const uint8_t *)s)[i]; return d; }
+// files: what is written stays in memory for the script
+typedef void *HANDLE; typedef uint32_t DWORD;
+#define INVALID_HANDLE_VALUE ((HANDLE)(intptr_t)-1)
+#define GENERIC_WRITE 0
+#define CREATE_ALWAYS 0
+#define FILE_ATTRIBUTE_NORMAL 0
+static uint8_t t_file[3 << 20];
+static uint32_t t_file_n;
+static HANDLE CreateFileA(const char *, int, int, void *, int, int, void *) { t_file_n = 0; return (HANDLE)1; }
+static int WriteFile(HANDLE, const void *p, DWORD n, DWORD *done, void *) { for (DWORD i = 0; i < n; ++i) t_file[t_file_n++] = ((const uint8_t *)p)[i]; return *done = n, 1; }
+static void CloseHandle(HANDLE) {}
 #define __GCS_FRAMERATE_H__
 #define __SM3FIX_FRAMERATE_H__
 namespace fr
@@ -28,6 +39,10 @@ extern "C" __attribute__((used)) uint32_t t_before() { return (uint32_t)(uintptr
 extern "C" __attribute__((used)) uint32_t t_after() { return (uint32_t)(uintptr_t)&after_side; }
 extern "C" __attribute__((used)) uint32_t t_tex() { return (uint32_t)(uintptr_t)&g_cube_tex; }
 extern "C" __attribute__((used)) uint32_t t_depth() { return (uint32_t)(uintptr_t)&g_depth_tex; }
+extern "C" __attribute__((used)) void t_probe(int test) { g_test = test, g_paint = &paint, g_every = 1, g_far = 100; }
+extern "C" __attribute__((used)) int t_save() { g_save = true, probe(); return *g_save_error ? 0 : (int)t_file_n; }
+extern "C" __attribute__((used)) int t_file_at() { return (int)(uintptr_t)t_file; }
+extern "C" __attribute__((used)) void t_cost(int every, int far_) { g_every = every, g_far = far_; }
 extern "C" __attribute__((used)) void t_lost() { lost(); }
 extern "C" __attribute__((used)) void t_view(int face, const Vec *at, float *m) { view_of(face, *at, m); }
 extern "C" __attribute__((used)) int t_sight(int face, const Vec *eye, const float *p, float r, float far_) { return in_sight(face, *eye, p, r, far_); }

@@ -3,11 +3,11 @@
 import sys,os,struct,subprocess,re,math
 HERE=os.path.dirname(os.path.abspath(__file__)); W=os.path.abspath(sys.argv[1]); os.makedirs(W,exist_ok=True)
 sys.path.insert(0,HERE+'/../../../light-real/tools'); from emu import *
-h=open(HERE+'/../sm3reflect.h').read().replace('#include <windows.h>\n','').replace('#include "framerate.h"\n',''); open(W+'/sm3reflect_test.h','w').write(h); open(W+'/reflect_watch_test.h','w').write(open(HERE+'/../reflect_watch.h').read().replace('#include "sm3reflect.h"\n',''))
+h=open(HERE+'/../sm3reflect.h').read().replace('#include <windows.h>\n','').replace('#include "framerate.h"\n',''); open(W+'/sm3reflect_test.h','w').write(h); open(W+'/reflect_watch_test.h','w').write(''.join(l for l in open(HERE+'/../reflect_probe.h').read().splitlines(1)+open(HERE+'/../reflect_watch.h').read().splitlines(1) if not l.startswith('#include')))
 BASE=0x40000000
 subprocess.check_call(['clang++','-m32','-std=c++17','-O2','-Wall','-Wextra','-Wno-unused-function','-Wno-unused-variable','-ffreestanding','-fno-exceptions','-fno-rtti','-fno-stack-protector','-fno-threadsafe-statics','-fno-pie','-msse2','-mstackrealign','-nostdlib','-static','-Wl,-Ttext-segment=%#x'%BASE,'-I'+W,'-I'+HERE+'/..',HERE+'/reflect_emu.cpp','-o',W+'/reflect_emu'])
 sym={l.split()[2]:int(l.split()[0],16) for l in subprocess.check_output(['nm',W+'/reflect_emu'],text=True).splitlines() if len(l.split())==3}
-e=Emu(); u=e.u; el=open(W+'/reflect_emu','rb').read(); u.mem_map(BASE,0x100000); u.mem_map(0,0x1000)
+e=Emu(); u=e.u; el=open(W+'/reflect_emu','rb').read(); u.mem_map(BASE,0x500000); u.mem_map(0,0x1000)
 phoff=struct.unpack_from('<I',el,28)[0]
 for i in range(struct.unpack_from('<H',el,44)[0]):
     t,off,va,_,fs,ms=struct.unpack_from('<6I',el,phoff+32*i)
@@ -62,6 +62,11 @@ def mkq(o,t,out): e.wd(out,obj('q%d'%t,{8:REL,0x18:ISS,0x1c:GD})); return 0
 made=[]
 D={0x64:toy('CreateCubeTexture',8,mkcube),0x74:toy('CreateDepthStencilSurface',9,mk('depth',{8:REL},7)),0x104:toy('SetTexture',3,lambda o,s,t:log.append(('tex',s,t)) or 0),0x1B4:toy('SetPixelShaderConstantF',4,setc),0x1D8:toy('CreateQuery',3,mkq),
  0x94:toy('SetRenderTarget',3,lambda o,i,s:log.append(('rt',i,s)) or 0),0x9C:toy('SetDepthStencilSurface',2,lambda o,s:log.append(('ds',s)) or 0),0x1A8:toy('CreatePixelShader',3,lambda o,c,out:(made.append(c),e.wd(out,0x77),0)[2])}
+clears=[]; SIDE_PIX=alloc(256*256*4); u.mem_write(SIDE_PIX,struct.pack('<I',0x0A302010)*65536)
+def lockrect(o,out,r,fl): e.wd(out,1024,SIDE_PIX); return 0
+D.update({0xAC:toy('Clear',7,lambda o,n,r,fl,c,z,s:clears.append((n,struct.unpack('<4i',u.mem_read(r,16)) if r else 0,fl,c)) or 0),0x80:toy('GetRenderTargetData',3,lambda o,a,b:log.append(('copy',face_surf[a])) or 0),
+ 0x90:toy('CreateOffscreenPlainSurface',7,lambda o,w,h,fm,pool,out,x:(log.append(('plain',w,h,fm,pool)),e.wd(out,obj('mem',{8:REL,0x34:toy('LockRect',4,lockrect),0x38:toy('UnlockRect',1,lambda o:log.append(('unlock',)) or 0)})),0)[2]),
+ 0x1B8:toy('GetPixelShaderConstantF',4,lambda o,at,p,n:e.wf(p,-1.5,0,0,0) or 0)})
 for off,f in D.items(): e.wd(dvt+off,f)
 e.wd(0x10FFA24,dev)
 # ---- the matrices against the rule of Direct3D for cubes
@@ -134,6 +139,21 @@ sc=e.rd(root+0x2d8); e.wd(0x1100A60+24,info(7)); u.mem_write(0xCF5048,b'\1'); lo
 check(('tex',6,0) in log and e.rd(0x1100A60+24)==0 and u.mem_read(0xCF5048,1)==b'\0' and e.rd(0xDE7D14)==pic[0] and consts[210]==(0,0,0,1),'while a side is drawn: our cube is on no stage, the houses take the short shader')
 e.wd(0x1109bd0,alloc(64)); e.wd(0x1109bd8,0); log.clear(); e.call(0x8D3870,T('t_tex'),T('t_depth'),0,3); s0=[l[2] for l in log if l[0]=='rt']; check(len(s0)==1 and face_surf[s0[0]]==3 and ('ds',info(8)) in log and ('release','surf') in log,'the function of the game puts side 3 and our depth on the device, and gives the side back')
 e.call(T('t_after'),0); check(u.mem_read(0xCF5048,1)==b'\1' and e.rd(0xDE7D14)==T('t_tex') and consts[210]==(1,1,1.25,0) and len(consts)>=7,'after it: everything as before'); e.call(T('t_before'),0); e.call(T('t_after'),0); check(info(12)>=1 and info(13)//info(12)==350,'the clock of the card: %d us'%(info(13)//max(1,info(12))))
+# ---- the pilot looks into it
+log.clear(); n=T('t_save') # longer than one call of the emulator may be: go on until it has returned
+for _ in range(60):
+    if u.reg_read(UC_X86_REG_EIP)==e.stub: break
+    u.emu_start(u.reg_read(UC_X86_REG_EIP),e.stub,count=2000000); n=u.reg_read(UC_X86_REG_EAX)
+bmp=bytes(u.mem_read(T('t_file_at'),n)) if n else b''; open(W+'/cube.bmp','wb').write(bmp)
+check(n==54+6*256*3*512 and bmp[:2]==b'BM' and struct.unpack_from('<IIIIii',bmp,2)==(n,0,54,40,1536,-512) and bmp[54:57]==b'\x10\x20\x30' and bmp[54+1536*3*256]==40,'the six sides in a picture, below them the distance')
+check([l[1] for l in log if l[0]=='copy']==[0,1,2,3,4,5] and log.count(('unlock',))==6 and log.count(('release','surf'))==6 and log.count(('release','mem'))==6 and ('release','TWICE') not in log,'and all is given back')
+T('t_probe',1); step(); c=consts; check(c[210]==(1,1,1.25,0) and c[211][3]==0 and c[212][0]==0 and c[212][2:]==(-1,1) and c[213][2:]==(0,1) and c[215][:2]==(0,0) and c[215][3]==0 and c[216][0]==c[216][2]==0,'the glass is the bare cube')
+T('t_probe',2); clears.clear(); drawn.clear(); e.wf(world+0x110,CAM[0]+99,CAM[1],CAM[2]); r,s=step(); check(s!=e.rd(r+0x2d8) and info(1)==info(2)==info(3)==0 and not drawn,'painted sides: nothing of the city'); e.call(T('t_before'),0)
+check([q[1] for q in clears]==[(0,0,256,128),(0,128,256,256),(214,0,256,42)] and all(q[0]==1 and q[2]==1 for q in clears),'three fields on a side'); e.call(T('t_after'),0); T('t_probe',0)
+T('t_cost',3,100); k=0
+for q in range(30): e.wf(world+0x110,CAM[0]+100+q,CAM[1],CAM[2]); r,s=step(); k+=s!=e.rd(r+0x2d8)
+check(k==10,'every third picture draws a side: %d of 30'%k); T('t_cost',1,100); e.wf(world+0x110,*CAM)
+for q in range(12): step()
 # ---- places without
 cell[0]=room; r,s=step(); check(cstr(info(6))=='room' and e.rd(r+0x2d8)==s,'in a room no side is drawn'); cell[0]=here
 u.mem_write(flags+0x8840,b'\1'); r,s=step(); check(cstr(info(6))=='spider sense' and e.rd(r+0x2d8)==s,'spider sense: none'); u.mem_write(flags+0x8840,b'\0')

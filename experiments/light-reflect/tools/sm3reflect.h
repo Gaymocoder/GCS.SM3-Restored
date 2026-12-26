@@ -116,7 +116,7 @@ struct Clock // what something costs the card: two time stamps, the answer is ta
 {
     void *q[4];
     bool asked, open, none;
-    uint32_t us, n; // sums, for the owner to read and to clear
+    uint32_t us, n, top; // sums and the largest, for the owner to read and to clear
     void begin(void *dev)
     {
         static const int TYPE[4] = {10, 10, 11, 12};
@@ -134,7 +134,7 @@ struct Clock // what something costs the card: two time stamps, the answer is ta
             asked = false;
             const double hz = (double)(uint32_t)f + 4294967296.0 * (double)(uint32_t)(f >> 32), d = (double)(uint32_t)(t[1] - t[0]) * 1e6 / (hz > 1 ? hz : 1);
             if (!bad && t[1] > t[0] && d < 100000)
-                us += (uint32_t)(d + 0.5), ++n;
+                us += (uint32_t)(d + 0.5), ++n, top = d > top ? (uint32_t)(d + 0.5) : top;
         }
         issue(q[2], 2), issue(q[3], 1), issue(q[0], 1);
         open = true;
@@ -243,6 +243,12 @@ static void glass(float h, float out, float *c) // seven constants, c210..c216
             q[i] *= MOST[k] / m;
     }
 }
+static void bare(float *c) // what the cube has where the mirror looks, whole: no parallax, no lean of the panes, no edge law, no sky of ours, no haze, no sun
+{
+    static const float P[][2] = {{1, 1}, {7, 0}, {8, 0}, {10, -1}, {11, 1}, {14, 0}, {15, 1}, {20, 0}, {21, 0}, {23, 0}, {24, 0}, {26, 0}};
+    for (const auto &p : P)
+        c[(int)p[0]] = p[1];
+}
 static void constants(void *dev, uint32_t at, const float *v, uint32_t n) { method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, const float *, uint32_t)>(dev, 0x1B4)(dev, at, v, n); }
 
 // ---- one side of the cube
@@ -266,6 +272,10 @@ static bool in_sight(int face, const Vec &eye, const float *p, float radius, flo
     return dot(d, d) < far_too * far_too && z + reach > side && z + reach > high;
 }
 static uint32_t scene_now() { return rd(0x11098AC); }
+static int g_far = 100, g_every = 1; // percent of the distances above; a side in every g_every-th picture. The pilot only, to find out what it costs
+static int g_test;                   // the pilot only. 1: the glass is the bare cube, 2: the same and the cube is painted, see reflect_probe.h
+static float g_exposure;             // c29.x as the last thing drawn into a side had it
+static void (*g_paint)(void *dev, int face);
 static int g_face;                              // the side of the scene that is being put together
 static uint32_t g_houses, g_meshes, g_things;   // in the last side
 static bool usable(uint32_t region) { return !(rd(region + 0x94) & 0x80) && (((uint32_t(__attribute__((thiscall)) *)(uint32_t))0x7E5810)(region) & 0xFF); }
@@ -286,7 +296,7 @@ static void houses(uint32_t world, int face, const Vec &eye)
         const uint32_t house = rd(rd(region + 0xC8) + 0x10) + rd(p);
         const uint8_t *size = (const uint8_t *)(uintptr_t)(house + 8);
         const float a = size[0] * 1.25f, b = size[1] * 1.25f, c = size[2] * 2.5f;
-        if (!in_sight(face, eye, (const float *)(uintptr_t)(house + 0x48), a + b + c, FAR_HOUSE))
+        if (!in_sight(face, eye, (const float *)(uintptr_t)(house + 0x48), a + b + c, FAR_HOUSE * (float)g_far * 0.01f))
             continue;
         volatile uint32_t *fade = (volatile uint32_t *)(uintptr_t)(house + 0x3C);
         const uint32_t was = *fade; // the game moves it with every call: twice in a picture would be twice as fast
@@ -305,7 +315,7 @@ static void meshes(uint32_t world, int face, const Vec &eye)
     for (uint32_t p = list(world, 0xB8, &n), e = p + 16 * n; p < e && k < ROOM_FOR; p += 16) // key, mesh, material, cell. In world coordinates
     {
         const uint32_t mesh = rd(p + 4), region = rd(p + 12);
-        if (!mesh || !region || !in_sight(face, eye, (const float *)(uintptr_t)(mesh + 0x20), rf(mesh + 0x2C), FAR_MESH) || (rd(region + 0x94) & 0x80))
+        if (!mesh || !region || !in_sight(face, eye, (const float *)(uintptr_t)(mesh + 0x20), rf(mesh + 0x2C), FAR_MESH * (float)g_far * 0.01f) || (rd(region + 0x94) & 0x80))
             continue;
         for (int i = 0; i < 4; ++i)
             g_picked[4 * k + i] = rd(p + 4 * i);
@@ -325,7 +335,7 @@ static void things(uint32_t world, int face, const Vec &eye) // signs, tanks on 
         if (!mesh || rf(mesh + 0x2C) < 4.f)
             continue;
         const float *at = (const float *)(uintptr_t)(p + 16), *c = (const float *)(uintptr_t)(mesh + 0x20), middle[3] = {at[0] + c[0], at[1] + c[1], at[2] + c[2]};
-        if (!in_sight(face, eye, middle, c[3], FAR_THING))
+        if (!in_sight(face, eye, middle, c[3], FAR_THING * (float)g_far * 0.01f))
             continue;
         for (int i = 0; i < 8; ++i)
             g_picked[8 * k + i] = rd(p + 4 * i);
@@ -354,6 +364,8 @@ static void __cdecl before_side(void *)
     *(volatile uint8_t *)0xCF5048 = 0; // the houses in the cube take the short shader, which has no reflections
     const float off[8] = {0, 0, 0, 1, 0, 0, 0, 0}, none[4] = {0, 1, 0, 1};
     constants(dev, 210, off, 1), constants(dev, 216, none, 1);
+    if (g_paint && g_test == 2)
+        g_paint(dev, g_face);
 }
 static void __cdecl after_side(void *)
 {
@@ -361,6 +373,12 @@ static void __cdecl after_side(void *)
     if (!dev)
         return;
     *(volatile uint8_t *)0xCF5048 = g_detail_was;
+    if (g_paint)
+    {
+        float c[4] = {0, 0, 0, 0};
+        method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, float *, uint32_t)>(dev, 0x1B8)(dev, 29, c, 1);
+        g_exposure = c[0];
+    }
     pictures(g_out > 0);
     constants(dev, 210, g_now, 7);
     g_clock.end();
@@ -385,9 +403,8 @@ static void side_scene(uint32_t world, int face, const Vec &eye)
     ((void(__cdecl *)(const float *))0x8CE440)(m);
     *(volatile uint32_t *)(uintptr_t)(s + 0x2E4) = (uint32_t)(uintptr_t)&before_side, *(volatile uint32_t *)(uintptr_t)(s + 0x2E8) = 0;
     *(volatile uint32_t *)(uintptr_t)(s + 0x2EC) = (uint32_t)(uintptr_t)&after_side, *(volatile uint32_t *)(uintptr_t)(s + 0x2F0) = 0;
-    houses(world, face, eye);
-    meshes(world, face, eye);
-    things(world, face, eye);
+    if (g_test != 2)
+        houses(world, face, eye), meshes(world, face, eye), things(world, face, eye);
     ((void(__cdecl *)())0x8CD3B0)();
 }
 
@@ -452,7 +469,8 @@ static void picture()
     else
     {
         g_why = "";
-        if (now - g_side_at >= 6 || g_have != 63)
+        static int waited;
+        if (g_have != 63 || (++waited >= g_every && now - g_side_at >= 6 && !(waited = 0)))
             face = next_side(eye, now);
     }
     const float want = g_live > 0 && g_made && g_have == 63 ? 1.f : 0.f;
@@ -460,6 +478,8 @@ static void picture()
     if (g_live <= 0 && g_out <= 0 && g_made)
         lost();
     glass(h < 0 ? 12 : h, g_out, g_now);
+    if (g_test)
+        bare(g_now);
     if (h < 0)
         g_now[24] = g_now[26] = 0;
     pictures(g_out > 0);

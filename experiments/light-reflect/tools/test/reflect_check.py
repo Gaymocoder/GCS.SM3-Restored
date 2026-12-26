@@ -95,4 +95,14 @@ bad+=mean['straight on, 20 down','noon']>.45 or mean['78 degrees aside','noon']<
 world.pane=0; o=[]
 for upd in (off,NOON): C,V,tx=world(1,1); C.update(upd); o.append(run(new,C,V,tx)[:3])
 print('the wall: %.3f -> %.3f'%(o[0][0],o[1][0])); bad+=abs(o[1][0]-o[0][0])>.03
+# the test modes of the pilot: the bare cube is asked exactly where the mirror looks, and comes back as the colour it has
+worst=0; far_=0
+for q in range(60):
+    rnd=random.Random(q); world.pane=1; world.v3=[rnd.uniform(-90,90),rnd.uniform(-60,60),-rnd.uniform(10,90)]; C,V,tx=world(1,1); V[2]=[0,0,-1,0]; asked=[0]; col=[rnd.uniform(.1,.9) for _ in range(3)]
+    def tex(st,co): 
+        if st!=6: return tx(st,co)
+        asked[0]=norm(co[:3]); return col+[0]
+    C.update(off); dark=run(new,C,V,tex)[:3]; C.update({210:[1,1,1.25,0],211:[1,1,1,0],212:[0,1/60,-1,1],213:[1,.004,0,1],215:[0,0,11.3,0],216:[0,160,0,9]}); got=run(new,C,V,tex)[:3]
+    n=[0,0,-1]; v=norm(world.v3); m=[2*sum(a*b for a,b in zip(v,n))*n[i]-v[i] for i in range(3)]; worst=max(worst,max(abs(x-y) for x,y in zip(asked[0],m))); far_=max(far_,max(abs(g-c) for g,c in zip(got,col)))
+print('bare cube: off the mirror by %.3f at most, off the colour by %.2f'%(worst,far_)); bad+=worst>.02
 print('ALL OK' if not bad else 'WRONG'); sys.exit(bad)

@@ -3,6 +3,7 @@
 #ifndef __REFLECT_WATCH_H__
 #define __REFLECT_WATCH_H__
 #include "sm3reflect.h"
+#include "reflect_probe.h"
 namespace reflect
 {
 struct Count { uint32_t houses, walls, ours, shaped; }; // boxes, their sides, sides with our shader, houses of another shape with our shader
@@ -67,7 +68,7 @@ static void __cdecl our_shaped(uint32_t vs, uint32_t ps)
         see(), g_count.shaped += ours_inside(ps);
     ((void(__cdecl *)(uint32_t, uint32_t))0x487CC0)(vs, ps);
 }
-static void next_picture() { g_count_last = g_count, g_count = Count(), g_seen_view = false; }
+static void next_picture() { probe(), g_count_last = g_count, g_count = Count(), g_seen_view = false; }
 static bool project(const float *m, const float *eye, const float *d, float *xy) // where a direction is in the picture, 0..1 from the left and from the top
 {
     float p[4];
