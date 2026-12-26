@@ -3,7 +3,7 @@
  "version": "28",
  "inputs": {
   "clean_ru.sha1": "28c00076b5157634edfeec5f7f62e04ed04c20cb",
-  "set": "e4e139cffa3838b2a6d5548b7a45b1e71c15d2e7",
+  "set": "b94e2c5405356fccb16e38e56181b37ca04db77c",
   "parts.json": "dcee3d07e4e26042c2c6be82ef43bacb2c5e9ed2",
   "tools": {
    "sm3_t11.py": "cdee8e4ada0c290bf7f8417d6f4ef32c401c8a24",
@@ -26,8 +26,8 @@
   }
  },
  "zip": {
-  "size": 73829883,
-  "sha1": "db5f153d4bfcf07bbfcff137ff0da52f2a319039"
+  "size": 73842092,
+  "sha1": "d62f004f61b3961418700b64ebf0e9c91fc8519e"
  },
  "files": {
   "README.en.md": "52663f9528aef9dd29dea8976ad3f1a1683057e9",
@@ -70,7 +70,7 @@
   "mod/delta/GANG_PAN_ASIAN_05.sm3d": "97a3260c0582c696481e2c403176a34b44e69345",
   "mod/delta/GANG_PAN_ASIAN_07.sm3d": "0954642dc3b7d663227edacc07cd729a3189137f",
   "mod/delta/GANG_PAN_ASIAN_08.sm3d": "204969ca3242bc637c781ee625a6b653555518a9",
-  "mod/delta/GLOBALTEXT_RUSSIAN.sm3d": "21c1bf164c4f9d1c953ec8387f65a518e0552bae",
+  "mod/delta/GLOBALTEXT_RUSSIAN.sm3d": "a2b67febcafab4123682d7c6449a3d6eba1cd1cb",
   "mod/delta/H16.sm3d": "5b140d667a2dfab3eff4b75f0d1b1f4dfe0d2851",
   "mod/delta/H16I01.sm3d": "5218efc3b50925bb217c26aaa830aea6ebcd8d89",
   "mod/delta/ITEM_GUN.sm3d": "4a2e6f91e4a67d1ecda347716f43a997f8226a2a",
@@ -170,7 +170,7 @@
   "mod/delta/VOLUNTARY_8_SELF_DEFENSE.sm3d": "f5a716da9594a3e4e8324dd3b1cab9a4995d3869",
   "mod/delta/VOLUNTARY_9_COLLECTIBLE.sm3d": "ca7bdc5fc6b133d28d5cb9461e575adbbe33bd6d",
   "mod/delta/amalga.toc.sm3d": "38c44f7513a036cfce8ca7a02e4f46b6e56e08db",
-  "mod/patch.json": "3149cdbc8d29a7267d65bb9ff19d3c10f68728f7",
+  "mod/patch.json": "af2792d9d1750a4e79af797c4050be14a977e9cb",
   "python/LICENSE.txt": "d00267421153ce8a4df7affe5a7af4791871b237",
   "python/_asyncio.pyd": "5b36e2796ebd91db0a6e13813db5c3cad44e7cee",
   "python/_bz2.pyd": "cd09fa551f2e654dc267f3d249cf04a1b4da098c",

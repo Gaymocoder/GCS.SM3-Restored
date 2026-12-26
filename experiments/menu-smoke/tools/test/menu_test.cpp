@@ -53,14 +53,14 @@ static void line(const char *what, const char *text, uint32_t)
     if (n < 7000)
         wsprintfA(g_log_text + n, "%s: %s\n", what, text);
 }
-static u32 g_key_menu = 1, g_key_smoke = 1;
+static u32 g_key_menu = 1, g_key_smoke = 1, g_key_light = 1;
 static bool eq(const char *a, const char *b)
 {
     for (; *a && *a == *b; ++a, ++b)
         ;
     return *a == *b;
 }
-static uint32_t ini(const char *k, uint32_t otherwise) { return eq(k, "menu_smoke") ? g_key_menu : eq(k, "smoke") ? g_key_smoke : otherwise; }
+static uint32_t ini(const char *k, uint32_t otherwise) { return eq(k, "menu_smoke") ? g_key_menu : eq(k, "smoke") ? g_key_smoke : eq(k, "light_all") ? g_key_light : otherwise; }
 static bool has_text(const char *s)
 {
     for (const char *a = g_log_text; *a; ++a)
@@ -148,7 +148,7 @@ static void row(int n) { at(0x2E0) = (u32)n; }
 static int row() { return (int)at(0x2E0); }
 static void press(uintptr_t f) { call3(f, at(0x2DC), at(0x2E0)); } // the common entries: 0x6F8C30 A and click, 0x6F8C90 right, 0x700540 left
 static const uintptr_t K_A = 0x6F8C30, K_RIGHT = 0x6F8C90, K_LEFT = 0x700540;
-static const char *const V_ON = "\xC2\xCA\xCB   ", *const V_OFF = "\xC2\xDB\xCA\xCB   ";
+static const char *const V_ON = "RESURRECTION   ", *const V_OFF = "\xC1\xC5\xC7" " " "\xC4\xDB\xCC\xC0" "   ", *const V_OLD = "\xCE\xD0\xC8\xC3\xC8\xCD\xC0\xCB" "   ", *const N_NOW = "\xC3\xD0\xC0\xD4\xC8\xCA\xC0", *const N_LATER = "\xC3\xD0\xC0\xD4\xC8\xCA\xC0" " (" "\xCF\xC5\xD0\xC5\xC7\xC0\xCF\xD3\xD1\xCA" ")";
 
 // ---- the file
 static uint8_t f_a[70000], f_b[70000];
@@ -282,7 +282,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     const auto texts_silent = [&](bool on) { on ? *(uint8_t *)0x6A5690 = 0xC3 : *(uint8_t *)0x6A5690 = texts_was[0]; }; // for the pages that need more toys than they are worth
 
     open_page(), picture();
-    check(eq(t_name[8].text, "\xC4\xDB\xCC \xCD\xC0\xC4 \xC3\xCE\xD0\xCE\xC4\xCE\xCC") && eq(t_value[8].text, V_ON), "the ninth line has its name and says ON");
+    check(eq(t_name[8].text, N_NOW) && eq(t_value[8].text, V_ON), "the ninth line has its name and says RESURRECTION");
     bool eight = true;
     for (int i = 0; i < 8; ++i)
     {
@@ -337,7 +337,8 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     for (int k = 0; k < 3; ++k)
     {
         row(8), press(KEYS[k]), picture();
-        const bool one = eq(t_value[8].text, V_OFF) && t_panel[0x658] == 1 && menu::smoke();
+        bool one = eq(t_value[8].text, k == 2 ? V_OLD : V_OFF) && t_panel[0x658] == 1 && menu::smoke() && eq(t_name[8].text, k == 2 ? N_LATER : N_NOW);
+        press(KEYS[k]), picture(), one = one && eq(t_value[8].text, k == 2 ? V_OFF : V_OLD) && t_panel[0x658] == 1;
         press(KEYS[k]), picture();
         check(one && eq(t_value[8].text, V_ON) && !t_panel[0x658], HOW[k]);
     }
@@ -357,7 +358,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     // together with the vertical sync
     open_page();
     const bool sync = t_panel[0x6D8];
-    row(8), press(K_A), row(3), press(K_A);
+    row(8), press(K_LEFT), row(3), press(K_A);
     check(t_panel[0x6D8] != sync && t_panel[0x658], "the vertical sync beside it works");
     t_resets = 0, row(10), press(K_A); // the screen is made anew and the game asks "keep this picture?"
     check(t_resets == 1 && t_asked == 1 && !menu::smoke(), "\"apply\" with a new screen: ours waits for the answer too");
@@ -366,10 +367,22 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     check(menu::smoke() && bytes_are(f_a, n, "[fixes]\r\nsmoke=1\r\n", 18), "kept after a change of the screen: applied as well");
     row(3), press(K_LEFT);
     check(t_panel[0x658] == 1, "a change of another line alone can be applied");
-    row(8), press(K_A), press(K_A);
+    row(8), press(K_A), press(K_LEFT);
     check(t_panel[0x658] == 1, "and stays so when ours goes there and back");
     g_file_writes = 0, call1(target(0x6CF26D));
     check(!g_file_writes, "the file is left alone when ours has not changed");
+    // the original picture: written down, and the line says that the game has to be started again
+    spill("sm3fix.ini", "[fixes]\r\nlight_all=1\r\nsmoke=0\r\n", 31), menu::set_smoke(false), open_page(), row(8), press(K_A), row(10), press(K_A), picture();
+    n = slurp("sm3fix.ini", f_a);
+    check(menu::smoke() && bytes_are(f_a, n, "[fixes]\r\nlight_all=0\r\nsmoke=1\r\n", 31) && eq(t_value[8].text, V_OLD) && eq(t_name[8].text, N_LATER), "ORIGINAL: light_all=0, the game's own smoke, the name asks for a new start");
+    open_page(), picture();
+    check(eq(t_value[8].text, V_OLD) && !t_panel[0x658] && eq(t_name[8].text, N_LATER), "opened again: still so");
+    menu::g_running_original = true, open_page(), picture();
+    check(eq(t_value[8].text, V_OLD) && eq(t_name[8].text, N_NOW), "after a new start nothing is asked");
+    row(8), press(K_A), picture();
+    check(eq(t_value[8].text, V_ON) && eq(t_name[8].text, N_LATER), "back to RESURRECTION: a new start again");
+    row(10), press(K_A), picture(), n = slurp("sm3fix.ini", f_a), menu::g_running_original = false;
+    check(bytes_are(f_a, n, "[fixes]\r\nlight_all=1\r\nsmoke=1\r\n", 31), "and light_all=1 in the file");
     // no right to write
     g_readonly = true, open_page(), row(8), press(K_A), row(10), press(K_A), picture();
     check(!menu::smoke() && has_text("can not be opened") && eq(t_value[8].text, V_OFF), "the file is closed to us: the choice holds, a line in the log");
