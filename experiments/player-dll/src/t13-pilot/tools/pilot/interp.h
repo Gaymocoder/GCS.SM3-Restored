@@ -119,6 +119,7 @@ struct State
     uint32_t ctx, cam[2], cam_h[2]; // the camera and its handle
     float cam_m[2][16];
     bool cam_moves;
+    bool scene;          // a cutscene ran in the last step
     int movers, saved;   // saved: matrices of ours are in the game now
     uint32_t cam_saved;
     int shadows;
@@ -264,6 +265,15 @@ static void upright(float *m) // the camera: axis 2 stays, the two others are ma
 #define CHECK_HEADS(stage) true
 #endif
 
+static bool scene() { return ((playing_t)VA_PLAYING)(((player_t)VA_PLAYER)()) != 0; } // what on_update asks at 0x5460FB
+static bool cutscene() // and it is not one of the background (+0x25, darts in a bar), in which the player goes on playing: 0x883870. The diary reads the same bytes
+{
+    if (!scene())
+        return false;
+    const uint32_t s = *(const uint32_t *)((player_t)VA_PLAYER)();
+    return !there(s, 0x28) || !*(volatile uint8_t *)(uintptr_t)(s + 0x25);
+}
+
 // ---- the places after a step
 static uint32_t camera_of(uintptr_t ctx) // 0x80841C: [[ctx+0x50]+0x218] when that is the same, so always this one
 {
@@ -282,6 +292,9 @@ static void note(uintptr_t ctx)
         ++g.have;
     g.ctx = ctx, g.cam[c] = cam;
     g.cam_moves = false;
+    const bool playing = cutscene(), in_scene = playing || g.scene; // the step that ends a scene brings the camera back
+    bool cut = false;
+    g.scene = playing;
 #ifdef INTERP_CHECK
     ++check::k.notes;
 #endif
@@ -292,10 +305,11 @@ static void note(uintptr_t ctx)
         if (g.have == 2 && g.cam[p] == cam && g.cam_h[p] == g.cam_h[c])
         {
             g.cam_moves = !jumped(g.cam_m[p], g.cam_m[c], CAM_TURN);
-            g.cuts += !g.cam_moves;
+            cut = !g.cam_moves;
         }
-        else if (g.have == 2)
-            ++g.cuts;
+        else
+            cut = g.have == 2;
+        g.cuts += cut;
     }
     else
         g.cam[c] = 0;
@@ -373,6 +387,10 @@ static void note(uintptr_t ctx)
         if (m.bones)
             bones += s.bone_n;
     }
+    // A cut of a scene: the new camera is there at once and the scene has moved its people in the same step, so they are drawn where it has put them, not on the
+    // way there. In play such a camera is a fast mouse: the world goes on as smoothly as ever
+    if (cut && in_scene)
+        g.movers = 0, bones = 0;
     if ((uint32_t)g.movers > g.moved_max)
         g.moved_max = (uint32_t)g.movers;
     if (bones > g.bones_max)
@@ -990,7 +1008,6 @@ static void more_frames(uintptr_t ctx) // of the last step, until the next one i
     }
 }
 // ---- a machine that can not keep up
-static bool scene() { return ((playing_t)VA_PLAYING)(((player_t)VA_PLAYER)()) != 0; }
 static void costs(uint32_t now) // of the picture that has just been sent by the game's own flip
 {
     if (g.step_now && g.flipped)
