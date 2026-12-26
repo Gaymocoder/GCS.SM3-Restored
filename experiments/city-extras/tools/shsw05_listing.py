@@ -15,7 +15,7 @@ DOORS = ['[1926.6394, -28.367155, -65.94864]', '[1926.2721, -28.367155, -42.5]',
 GUNS = ['[1926.6707, -28.384945, -65.94864]', '[1912.0, -43.8, -69.0]', '[1880.0, -43.8, -69.0]', '[1935.0, -43.8, -69.0]']      # ours: 2, 3 and 4 start on the platform, where they can always be reached (run 145h: two of the last ones stayed on another level).  The original has the stairs: the southern ones lead to a platform that is not there.  The western stairs have no floor in the collision of the PC (holes): these two start on the gallery beside them
 POSTS = ['[1870.9644, -43.80478, -66.44143]', '[1908.2698, -43.804783, -66.13339]', '[1940.0, -43.8, -66.0]', '[1890.0, -43.8, -66.2]']      # ours: 3 and 4.  The southern platform is not there on the PC, both stand on the northern one
 CHARGES = ['[1934.5339, -25.422829, -54.09445]', '[1921.6821, -24.296879, -61.078606]', '[1921.6821, -24.296879, -47.13892]']; BLASTS = ['[1928.84, -29.619804, -65.93404]', '[1904.4213, -29.384604, -69.42807]']
-# fields of the object: 0 entities, 4 their eu_default_enemy, 8 count, 12 rail id, 16 car, 20 door triggers, 36 charge triggers, 48 the train has come, 52 the triggers are set, 56 the train has been called, 60 seconds since the street is empty while the station is not there, 64 how many of them end the event
+# fields of the object: 0 entities, 4 their eu_default_enemy, 8 count, 12 rail id, 16 car, 20 door triggers, 36 charge triggers, 48 the train has come, 52 the triggers are set, 56 the train has been called, 60 and 64 see keep_in_reach()
 SM, SO = lambda n: 'sdr(%s, %d)' % (M, n), lambda f: 'lsig_sfr(%s, %s)' % (O, f)
 def el(self, i): return '+PSH sp(%d)\nPAE_L sp(%d)\nPSH popo(0)\n' % (self, i)          # entity i; i is read after self is pushed
 def const(self, i): return '+PSH sp(%d)\nMOD_A4_4 %d.0\nPSH popo(0)\n' % (self, i)
@@ -34,7 +34,7 @@ rewrite(O, 'sh_cop_shootout()', '''
     DC 24
     PSH sp(-8)
     POP popo(4)
-''' + ''.join('PSH_NUM 0.0\nPOP_IM pair(-8, %d)\n' % k for k in (8, 48, 52, 56, 60)) + 'PSH_NUM 20.0\nPOP_IM pair(-8, 64)\n' + 'PSH gv(2308, 0)\nPOP_IM pair(-8, 16)\nRETS -4')
+''' + ''.join('PSH_NUM 0.0\nPOP_IM pair(-8, %d)\n' % k for k in (8, 48, 52, 56, 60)) + 'PSH_NUM 0.0\nPOP_IM pair(-8, 64)\n' + 'PSH gv(2308, 0)\nPOP_IM pair(-8, 16)\nRETS -4')
 
 # one group: the original set_entities(); the wish to be seen and the radio channel are its last two numbers
 add(O, 'place(num,vector3d,num,num,num)', '''
@@ -232,20 +232,33 @@ rewrite(O, '#fad3d9ef', '+PSH_IM pair(-4, 16)\n+BSL entity::is_valid()\nBF @Lend
         + '@Lend:\n+PSH_IM pair(-4, 52)\nBF @Lnone\n' + ''.join('+PSH_IM pair(-4, %d)\n+BSL global::destroy_trigger(trigger)\n' % k for k in range(20, 48, 4)) + '@Lnone:\nRETS -4')
 
 f = M + '(num)'; b = body(M, f); tail = b[b.index('@L0162:'):]; assert 1 <= tail.count('terminate_script') <= 2
+# Nobody may be left where the hero cannot find him: who has fallen under the city (run 145k: y -112), is more than 150 m from the station or stays in the street while the hero is below
+# comes to the hero's surroundings, one every 2 s: hero in the hall - to the platform, on the platform - to the hall, in the street - to the entrance.  If the last one of all keeps falling,
+# 15 times, the release's own show_score() ends the event with what has been done.  Fields: 60 seconds since the last look, 64 falls of the last one          # ours
+heroy = lambda y, no: HERO + '+BSL vector3d::y()\nLT_K %s\nBF @%s\n' % (y, no)
+bring = lambda at: el(-20, -20) + 'PSH_NL %s\n+BSL entity::set_rel_position(vector3d)\nRETS -20\n' % at
+off = lambda get: get + 'PSH_NL %s\n+BSR sfr(%s, distance2d(vector3d,vector3d))\nGT_K 150.0\n' % (MID, M)
+add(O, 'keep_in_reach()', '+PSH_IM pair(-4, 60)\nPSH_NUM 0.5\nADD\nPOP_IM pair(-8, 60)\n+PSH_IM pair(-4, 60)\nLT_K 2.0\nBF @Lgo\nRETS -4\n@Lgo:\n+PSH_NUM 0.0\nPOP_IM pair(-8, 60)\n'
+    + off(HERO) + 'BF @Lhere\nRETS -4\n@Lhere:\n' + heroy(-20.0, 'Lscan') + '+PSH_IM pair(-4, 52)\nBF @Lend\n@Lscan:\n+PSH_NUM 0.0\n@Lnext:\n+PSH sp(-4)\nPSH_IM pair(-12, 8)\nLT\nBF @Ldone\n' + alive(el(-8, -8), 'Lskip')
+    + el(-8, -8) + '+BSL entity::get_abs_position()\n+PSH sp(-8)\nLT_K -60.0\nBF @Lhigh\n+PSH %s\nPSH_IM pair(-4, 16)\nPSH_IM pair(-28, 8)\nPSH_NUM 1.0\nSUB\nLT\nBF @Llast\nSPA -4\nBRA @Lmove\n@Llast:\nSPA -4\n' % SM(68)
+    + '+PSH_IM pair(-20, 64)\nINC\nPOP_IM pair(-24, 64)\n+PSH_IM pair(-20, 64)\nGT_K 15.0\nBF @Lmove\n' + STAGE(0) + '+PSH %s\n+BSR sfr(goal_tracker, show_score())\nRETS -20\n@Lhigh:\n' % SM(68)
+    + off('+PSH.12 sp(-12)\n') + 'BF @Lnear\nBRA @Lmove\n@Lnear:\n' + heroy(-20.0, 'Lok') + '+PSH sp(-8)\nGT_K -12.0\nBF @Lok\n@Lmove:\n' + heroy(-20.0, 'Lstreet') + heroy(-36.0, 'Lplat') + bring(MID) + '@Lplat:\n' + bring(POSTS[3]) + '@Lstreet:\n' + bring(KEY)
+    + '@Lok:\nSPA -12\n@Lskip:\nINC_L sp(-4)\n+BRA @Lnext\n@Ldone:\nRETS -8\n@Lend:\nRETS -4', 4)
+
 # A start from an icon comes with a black screen that the script has to lift, as crime_spree_3_drive_by does.      # ours
 # Then watch(): the release ends such an event only when every enemy is down or 300 m away.  It also ends when the hero dies, stays away from the entrance for 60 s,
-# stays in the street for 300 s without going down, or after 600 s.  Lost when the train was never called; else show_score() of the release decides as it does for enemies left behind.     # ours
+# Lost when the train was never called; else show_score() of the release decides as it does for enemies left behind.     # ours
 far = lambda at, d: HERO + 'PSH_NL %s\n+BSR sfr(%s, distance2d(vector3d,vector3d))\nGT_K %s\n' % (at, M, d)
 tick = lambda d: 'PSH sp(-%d)\nPSH_NUM 0.5\nADD\nPOP sp(-%d)\n' % (d, d + 4)
 OVER = lambda d, most: '+PSH sp(-%d)\nGT_K %s\nBF @Lstill%d\nBRA @Lenough\n@Lstill%d:\n' % (d, most, d, d)
 SPLIT = '+PSH_NUM 0.0\nPOP sp(-%d)\n'
 # seconds: -12 all, -8 in the street, -4 away
-add(M, 'watch()', '+PSH_NL [0.0, 0.0, 0.0]\n@Lplay:\n+PSH gv(44, 0)\nEQ_K 1.0\nBF @Lend\n' + wait(0.5) + '+BSL global::hero()\n+BSL entity::is_alive()\nBF @Ldead\n+PSH %s\n+BSR sfr(%s, station())\n' % (SM(128), O) + '+' + tick(12) + HERO + '+BSL vector3d::y()\nGT_K -5.0\nBF @Lunder\n'
+add(M, 'watch()', '+PSH_NL [0.0, 0.0, 0.0]\n@Lplay:\n+PSH gv(44, 0)\nEQ_K 1.0\nBF @Lend\n' + wait(0.5) + '+BSL global::hero()\n+BSL entity::is_alive()\nBF @Ldead\n+PSH %s\n+BSR sfr(%s, station())\n+PSH %s\n+BSR sfr(%s, keep_in_reach())\n' % (SM(128), O, SM(128), O) + '+' + tick(12) + HERO + '+BSL vector3d::y()\nGT_K -5.0\nBF @Lunder\n'
     + far(KEY, 40.0) + 'BF @Lhere\n+' + tick(4) + 'BRA @Lcheck\n@Lhere:\n' + SPLIT % 8 + '+' + tick(8) + 'BRA @Lcheck\n'
     + '@Lunder:\n' + far(MID, 120.0) + 'BF @Lstation\n+' + tick(4) + 'BRA @Lcheck\n@Lstation:\n' + SPLIT % 8 + SPLIT % 12 + HERO + '+BSL vector3d::y()\nLT_K -36.0\nBF @Lcheck\n'
     # down on the platform by a way without a door of the original: the train is called all the same
     + '+PSH %s\nPSH_IM pair(-4, 56)\nBF @Lcall\nBRA @Lcheck2\n@Lcall:\n+PSH_IM pair(-4, 52)\nBF @Lcheck2\n+PSH %s\nPSH_NUM 0.0\nPSH sp(-12)\nBTH sfr(%s, train_arrives(num))\nSPA -4\n@Lcheck2:\nSPA -4\n@Lcheck:\n' % (SM(128), 'sp(-4)', O)
-    + OVER(12, 600.0) + OVER(8, 300.0) + OVER(4, 60.0) + 'BRA @Lplay\n@Lenough:\n+PSH %s\nPSH_IM pair(-4, 56)\nBF @Lleft\nSPA -4\n' % SM(128) + STAGE(0) + '+PSH %s\n+BSR sfr(goal_tracker, show_score())\n+PSH gv(44, 0)\nEQ_K 1.0\nBF @Lend\nBRA @Ldead\n@Lleft:\nSPA -4\n@Ldead:\n+PSH_NUM 3.0\nPOP gv(44, 0)\n@Lend:\nSPA -12\nRET' % SM(68), 0)
+    + OVER(4, 60.0) + 'BRA @Lplay\n@Lenough:\n+PSH %s\nPSH_IM pair(-4, 56)\nBF @Lleft\nSPA -4\n' % SM(128) + STAGE(0) + '+PSH %s\n+BSR sfr(goal_tracker, show_score())\n+PSH gv(44, 0)\nEQ_K 1.0\nBF @Lend\nBRA @Ldead\n@Lleft:\nSPA -4\n@Ldead:\n+PSH_NUM 3.0\nPOP gv(44, 0)\n@Lend:\nSPA -12\nRET' % SM(68), 0)
 T, n = re.subn(r'^(\.func new watch\(\) parms=0 flags=)0x8', r'\g<1>0x9', T, flags=re.M); assert n == 1          # a function of the main object
 rewrite(M, f, fmt('+BSR sfr(%(M)s, initialize_shenanigan())\n+BSL global::is_blackscreen()\nBF @Llit\n+PSH_NUM 0.5\n+BSL global::blackscreen_off(num)\n+PSH_NUM 0.5\n+BSL global::delay(num)\n@Llit:\n+PSH_NL %(K)s\nPOP.12 %(pos)s\n+PSH_NUM 1.0\nPOP %(ok)s\n'
     '+PSH_STR "data\\\\items\\\\nullo"\n+BSL global::create_entity(str)\n+PSH sp(-4)\nPSH_NUM 0.0\n+BSL entity::set_visible(num)\n+PSH sp(-4)\nPSH_NL %(S)s\n+BSL entity::set_rel_position(vector3d)\n+PSH sp(-4)\n+BSR sfr(%(M)s, set_shen_tracker(entity))\n+PSH_NUM 1.0\nPOP gv(756, 0)\n'
