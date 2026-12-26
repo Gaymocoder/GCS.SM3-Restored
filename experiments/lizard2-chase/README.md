@@ -19,7 +19,24 @@ in the laboratory (`MB05_LzrdIntro`) straight to the sewer grate, 300 m to the e
 - `STORY_LIZARD_2_CH_LIZARD`: two parameters, `scripted_jump_target` and `scripted_jump_speed`; both are 0 unless the chase sets them.
 - He leaps at 20 m/s x 0.7 / 1.0 / 1.4 by the distance to the hero (over 60 m / between / under 25 m), waits up to 2.5 s when the hero is over 45 m behind.
 - Lost: over 125 m for three seconds, or not within 40 m of the grate in twenty seconds. The mission then starts again from the scene.
-- A leap that does not arrive in 5 s is ordered again, after three times he is put on the point.
+- A leap that does not arrive in its time plus 2.5 s is ordered again, after the second time he is put on the point.
+- On a roof or a street he rests 1.2 s, on a wall he goes on at once: he slides down (run 272).
+
+## Run 272 (quick, 150 s) and what it changed
+
+He did leave: points 0-21 of the first route in 118 s (track of the Lizard in the log of the pilot). But he stood on the ground for
+
+- **He walked off the roofs.** A class without `update_movement(cpu_combat_movement,num,num[])` is walked by the engine to its target.
+  `ch_lizard_ai_behavior` has the function now, with `stop_movement()`, as `ch_lizard_stage1` does. It stands at its place in the order of
+  hashes: the engine searches the functions of a class by halves (`0x90EE70`).
+- **His orders waited until he saw the hero** (inferred from the track: four of the five stops ended as the hero came into view).
+  `force_target` = the hero, as this mission sets it for the small lizards.
+- Points 12 and 14 of the first route are gone (one step back; a leap that broke off).
+
+## Where he is
+
+`hp` of the Lizard (`BC84B537`) in the log of the pilot is 600 + 10 x point + n: n = 0, 1 the order was given for the first, second time; 3 put on the
+point; 5 is there; 6 waits at the grate. `hp=725` = he is on point 12. The last point is 27.
 
 ## Files
 

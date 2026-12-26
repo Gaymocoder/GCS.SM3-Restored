@@ -285,6 +285,13 @@ extern "C" BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID)
     dir[n] = 0;
     copy(g_logpath, MAX_PATH, dir), copy(g_logpath + n, 16, L"sm3fix.log");
     copy(g_inipath, MAX_PATH, dir), copy(g_inipath + n, 16, L"sm3fix.ini");
+    WIN32_FILE_ATTRIBUTE_DATA was; // the log of the game before is kept: players start the game again and only then look for it. A few lines are the starter's, not the game's
+    if (GetFileAttributesExW(g_logpath, GetFileExInfoStandard, &was) && was.nFileSizeLow > 300)
+    {
+        WCHAR before[MAX_PATH];
+        copy(before, MAX_PATH, dir), copy(before + n, 24, L"sm3fix_previous.log");
+        MoveFileExW(g_logpath, before, MOVEFILE_REPLACE_EXISTING);
+    }
     g_log = CreateFileW(g_logpath, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     logf("sm3fix 7.2 loaded");
     return TRUE;

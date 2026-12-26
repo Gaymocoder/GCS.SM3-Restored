@@ -13,7 +13,7 @@ dist = lambda a, b: sum((x - y) ** 2 for x, y in zip(a, b)) ** .5
 
 def chase(speed, stuck=lambda i: False, stop=None):
     """speed of the hero, m/s; stuck(i): the i-th order to leap is not carried out; stop: the hero stands still after that second"""
-    w = World('STORY_LIZARD_2', OBJ, {'sound_event_wait(entity,str)'}); w.orders = 0; w.said = []; w.far = 0; w.end = None; w.fly = None; w.puts = 0; n0 = w.native
+    w = World('STORY_LIZARD_2', OBJ, {'sound_event_wait(entity,str)'}); w.orders = 0; w.said = []; w.far = 0; w.end = None; w.fly = None; w.puts = 0; w.marks = []; w.forced = 0; n0 = w.native
     def native(c, f, a):
         if f == 'set_ai_param_vector3d' and a[1] == 'scripted_jump_target':
             if any(a[2:]):
@@ -22,6 +22,8 @@ def chase(speed, stuck=lambda i: False, stop=None):
             return []
         if f == 'set_ai_param_float': a[0].ai[a[1]] = a[2]; return []
         if f == 'set_rel_position' and a[0].kind == 'ch_lizard': w.puts += 1
+        if f == 'set_ifc_num' and a[1] == 'HIT_POINTS': w.marks.append(int(a[2] - 600)); return []
+        if f == 'set_inode_param_entity': assert a[1:3] == ['combat_target', 'force_target'] and a[3] is w.hero; w.forced = 1; return []
         if f == 'is_pack_pushed': return [float(a[0].upper() in w.__dict__.get('up', set()))]
         if f == 'terminate_script': w.end = ('lost', w.g(384), a[0]); w.th = []; return []
         if f in ('load_voice_pack', 'unload_mission_voice_pack', 'blackscreen_on', 'blackscreen_off'): w.say(f, *a); return []
@@ -42,6 +44,9 @@ def chase(speed, stuck=lambda i: False, stop=None):
 def show(name, w, want):
     global bad
     left = [t[0][1] for t in w.th if t[0][1].startswith('lc_')]; alive = [e for e in w.ents if e.valid and e.kind in ('ch_lizard', 'nullo')]; e = []
+    if not w.forced: e.append('no force_target')
+    if not all(0 <= m < 300 for m in w.marks): e.append(('marks', w.marks))
+    if want == 'end' and sorted({m // 10 for m in w.marks if m % 10 in (3, 5)} - {0}) != list(range(1, len(ROUTE))) : e.append(('points missed', w.marks))
     if want == 'end':
         if w.end: e.append(w.end)
         if left or alive or w.trackers or w.dead_use or w.up: e.append(('left', left, alive, w.trackers, w.dead_use[:2], w.up))
@@ -57,6 +62,6 @@ show('the hero never moves', chase(30, stop=.1), 'lost')
 show('the hero stops after 30 s', chase(30, stop=30), 'lost')
 show('every third order is not carried out', chase(30, lambda i: i % 3 == 0), 'end')
 show('the Lizard never leaps', chase(30, lambda i: True), 'end')
-show('the hero stops 15 s before the grate', chase(30, stop=50), 'lost')
+show('the hero stops 15 s before the grate', chase(30, stop=37), 'lost')
 if '-v' in ARGS: print(chase(30).said)
 print('RESULT:', 'BAD' if bad else 'all passed'); sys.exit(bool(bad))

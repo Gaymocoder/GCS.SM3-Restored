@@ -29,6 +29,9 @@ static bool starts(const WCHAR *s, const char *tail) // FOLDER + tail?
             return true;
 }
 static void *W f_CreateFileW(const WCHAR *n, uint32_t, uint32_t, void *, uint32_t, uint32_t, void *) { return starts(n, "sm3fix.log") ? ++g_opened, (void *)5 : (void *)-1; }
+static int g_moved;
+static int W f_GetFileAttributesExW(const WCHAR *n, int, uint32_t *d) { return d[7] = 0, d[8] = 5000, starts(n, "sm3fix.log"); }
+static int W f_MoveFileExW(const WCHAR *a, const WCHAR *b, uint32_t how) { return g_moved += starts(a, "sm3fix.log") && starts(b, "sm3fix_previous.log") && how == 1 && !g_opened, 1; }
 static void *W f_CreateFileA(const char *, uint32_t, uint32_t, void *, uint32_t, uint32_t, void *) { return (void *)-1; } // the name has question marks in it
 static uint32_t W f_GetModuleFileNameW(void *, WCHAR *o, uint32_t) { int n = 0; for (; FOLDER[n]; ++n) o[n] = FOLDER[n]; for (const char *t = "d3d9.dll"; *t;) o[n++] = (WCHAR)*t++; return o[n] = 0, (uint32_t)n; }
 static uint32_t W f_GetModuleFileNameA(void *, char *o, uint32_t) { cstrcpy(o, 30, "C:\\???\\d3d9.dll"); return 15; }
@@ -68,7 +71,7 @@ static int W f_counter(long long *q) { return *q = 1000, 1; }
 static void W f_Sleep(uint32_t) {}
 static void *find(const char *n)
 {
-    static const struct { const char *n; void *f; } F[] = {{"CreateFileW", (void *)&f_CreateFileW}, {"CreateFileA", (void *)&f_CreateFileA}, {"GetModuleFileNameW", (void *)&f_GetModuleFileNameW}, {"GetModuleFileNameA", (void *)&f_GetModuleFileNameA},
+    static const struct { const char *n; void *f; } F[] = {{"CreateFileW", (void *)&f_CreateFileW}, {"GetFileAttributesExW", (void *)&f_GetFileAttributesExW}, {"MoveFileExW", (void *)&f_MoveFileExW}, {"CreateFileA", (void *)&f_CreateFileA}, {"GetModuleFileNameW", (void *)&f_GetModuleFileNameW}, {"GetModuleFileNameA", (void *)&f_GetModuleFileNameA},
         {"GetPrivateProfileStringW", (void *)&f_GetPrivateProfileStringW}, {"GetPrivateProfileIntW", (void *)&f_GetPrivateProfileIntW}, {"GetPrivateProfileIntA", (void *)&f_GetPrivateProfileIntA}, {"WriteFile", (void *)&f_WriteFile}, {"GetSystemDirectoryW", (void *)&f_GetSystemDirectoryW},
         {"GetSystemDirectoryA", (void *)&f_GetSystemDirectoryA}, {"LoadLibraryW", (void *)&f_LoadLibraryW}, {"GetFileAttributesW", (void *)&f_GetFileAttributesW}, {"LoadLibraryA", (void *)&f_LoadLibraryA}, {"GetProcAddress", (void *)&f_GetProcAddress}, {"GetModuleHandleA", (void *)&f_GetModuleHandle},
         {"DisableThreadLibraryCalls", (void *)&f_one}, {"GetTickCount", (void *)&f_zero}, {"GetLastError", (void *)&f_zero}, {"GetCurrentProcess", (void *)&f_zero}, {"QueryPerformanceCounter", (void *)&f_counter},
@@ -128,7 +131,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     w32(0x400000, sp[0] > 2 ? 0 : 0x5A4D), w32(0x40003C, 0x100), w32(0x400108, 0x46D2EBDD), w32(0x400150, 0xDF8000);
     g_tdev_vt[8] = g_td3d_vt[8] = (void *)&t_mode, g_tdev_vt[16] = (void *)&t_reset, g_td3d_vt[16] = (void *)&t_create;
     load(av[1]);
-    check(g_opened == 1 && has(g_log_text, "sm3fix 7.2 loaded"), "the log is written in a folder with foreign letters");
+    check(g_moved == 1, "the log of the game before is kept"), check(g_opened == 1 && has(g_log_text, "sm3fix 7.2 loaded"), "the log is written in a folder with foreign letters");
     if (!exported("Direct3DCreate9Ex") || !exported("Direct3DCreate9"))
         say("no exports\n"), sys(1, 1);
     int32_t off = 1;

@@ -3,35 +3,42 @@
     build.py [ROUTE.json]
 main   MB05_LzrdIntro -> chase -> the released start at the grate
 quick  the same without the scene (only for a run: the mission by command with checkpoint 0)"""
-import json, os, shutil, sys
+import json, os, re, shutil, sys
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE + '/../../story-kingpin-rest/tools')
 import kit                                                                 # noqa: E402
-from chuck import Chuck, num                                               # noqa: E402
+from chuck import Chuck, num, sh                                               # noqa: E402
 kit.HERE = HERE; kit.ME = kit.EXP + '/res/lizard2-chase'; kit.SET27 = kit.EXP + '/all_v28'
 MIS, LIZ, OBJ, AI = 'STORY_LIZARD_2', 'STORY_LIZARD_2_CH_LIZARD', '_story_lizard_2', 'ch_lizard_ai_behavior'
 HERO = (-2350.0, 5.2, -556.0)                                              # open plaza by the laboratory, floor 4.0, nothing between him and the Lizard
 
 SRC = '''
-def lc_leap(i: num):                               # one leap; stuck three times: put on the point
+def lc_mark(n: num):                               # readable from outside: hit points 600 + 10 x point + n (the log of the pilot prints them)
+    D[LZ].set_ifc_num("HIT_POINTS", n + 600)       # n: 0, 1 = order given for the first, second time; 3 = put on the point; 5 = is there; 6 = waits at the grate
+
+def lc_leap(i: num):                               # one leap; not there after the second order: put on the point
     p: vec
     d = 0
     t = 0
     n = 0
     p = lc_point(i)
-    while n < 3:
+    while n < 2:
         d = distance3d(hero().get_abs_position(), D[LZ].get_abs_position())
         t = 1.0
         if d < 25: t = 1.4
         if d > 60: t = 0.7
+        lc_mark(i * 10 + n)
         D[LZ].set_ai_param_float("scripted_jump_speed", t)
         D[LZ].set_ai_param_vector3d("scripted_jump_target", p)
-        t = 0
-        while t < 5:
-            if distance3d(D[LZ].get_abs_position(), p) < 3: return
-            t += get_time_inc()
+        t = distance3d(D[LZ].get_abs_position(), p) / (t * 20) + 2.5
+        while t > 0:
+            if distance3d(D[LZ].get_abs_position(), p) < 3:
+                lc_mark(i * 10 + 5)
+                return
+            t -= get_time_inc()
             WF()
         n += 1
+    lc_mark(i * 10 + 3)
     D[LZ].set_ai_param_vector3d("scripted_jump_target", V(0, 0, 0))
     D[LZ].set_rel_position(p)
 
@@ -86,6 +93,7 @@ def lc_chase():
     v = lc_point(0) - hero().get_abs_position()
     hero().set_xz_facing(v)
     D[LZ].set_xz_facing(v)
+    D[LZ].set_inode_param_entity("combat_target", "force_target", hero())      # else his orders wait until he sees the hero (run 272)
     D[NU] = create_entity("nullo")
     D[NU].set_parent(D[LZ])
     D[NU].set_visible(0)
@@ -101,12 +109,14 @@ def lc_chase():
     while i < COUNT:
         lc_leap(i)
         t = 0
+        if lc_wall(i) == 1: t = 9                  # he slides down a wall: on at once
         while t < 2.5 and distance3d(hero().get_abs_position(), D[LZ].get_abs_position()) > 45:
             t += get_time_inc()
             WF()
-        delay(0.8)
+        if t < 9: delay(1.2)
         i += 1
     t = 0
+    lc_mark(i * 10 + 6)
     while distance3d(hero().get_abs_position(), D[LZ].get_abs_position()) > 40:      # by the grate: twenty seconds to come
         t += get_time_inc()
         if t > 20: lc_fail()
@@ -167,12 +177,18 @@ FRAME = '''    PSH_IM         pair(-16, 128)
     PSH_NL         [0.0, 0.0, 0.0]
    +BSL            entity::set_ai_param_vector3d(str,vector3d)
 @lc_end:'''.split('\n')
+# his feet: a class without this function is walked by the engine to the hero, off the roof (run 272); in the chase he stands where he landed
+MOVE = '''.func new #ba1bb395 short=0x6c99accd parms=16 flags=0x8
+   +PSH            sp(-12)
+   +BSL            cpu_combat_movement::stop_movement()
+    RETS           -16'''.split('\n')
 
 
 def mission(route, quick):
-    c = Chuck(kit.listing(MIS), OBJ, ret={'lc_point(num)': 12}); o = c.data(12)
+    c = Chuck(kit.listing(MIS), OBJ, ret={'lc_point(num)': 12, 'lc_wall(num)': 4}); o = c.data(12)
     pts = 'def lc_point(i: num) -> vec:\n' + ''.join('    if i == %d: return V(%s)\n' % (i, ', '.join(num(v) for v in r['p'])) for i, r in enumerate(route)) + '    return V(%s)\n' % ', '.join(num(v) for v in route[-1]['p'])
     s = SRC.replace('D[LZ]', 'D[%d]' % o).replace('D[NU]', 'D[%d]' % (o + 4)).replace('D[TR]', 'D[%d]' % (o + 8)).replace('V(HERO)', 'V(%s, %s, %s)' % HERO).replace('COUNT', str(len(route)))
+    pts += '\ndef lc_wall(i: num) -> num:\n' + ''.join('    if i == %d: return 1\n' % i for i, r in enumerate(route) if abs(r['n'][1]) < 0.7) + '    return 0\n'
     c.add(pts + s); M = '_story_lizard_2(num)'
     pop = ['PSH_STR "story_lizard_2_MB05_LzrdIntro"', 'BSL global::pop_pack(str)']
     if quick:
@@ -184,9 +200,25 @@ def mission(route, quick):
     return c
 
 
+def key(line):
+    n = re.match(r'\.func \S+ (.+?) (?:short|parms|eparms)=', line)[1]; return int(n[1:], 16) if n[0] == '#' else sh(n)
+
+
+def sorted_in(c, block):
+    """a new function of a class (flag 8) at its place: the engine finds the functions of a class by binary search over the hashes (0x90EE70), the
+    constructor and the destructor stand first"""
+    L, a, b = c.span(); F = [i for i in range(a, b) if L[i].startswith('.func')]; assert int(re.search(r' flags=(0x\w+)', L[a])[1], 16) & 8
+    i = next(i for i in F[2:] if key(L[i]) > key(block[0])); L[i:i] = block; n = 0
+    for j in range(a, b + len(block)):
+        if L[j].startswith('.func'): L[j] = re.sub(r'^\.func \S+', '.func %d' % n, L[j]); n += 1
+    K = [key(L[j]) for j in range(a, b + len(block)) if L[j].startswith('.func')]; assert K[2:] == sorted(K[2:]) and len(set(K)) == len(K), 'order'
+    return '\n'.join(L)
+
+
 def lizard():
     c = Chuck(kit.listing(LIZ, 'CH_LIZARD'), AI); c.insert('ch_lizard_ai_behavior(entity)', CTOR, before='RETS -8')
-    c.insert('#bf3644fa', FRAME, after='BSR sfr(base_ai_behavior, #bf3644fa)'); return c
+    c.insert('#bf3644fa', FRAME, after='BSR sfr(base_ai_behavior, #bf3644fa)')
+    c.text = sorted_in(c, MOVE); return c
 
 
 if __name__ == '__main__':
