@@ -144,6 +144,7 @@ class VM:
     def start(s, mode, hard):
         s.g[28 + 12] = float(mode); s.g[28 + 16] = float(hard); w = Sprite('window'); s.sprites = []; s.window = w; s.count = 0; s.signals = []; s.game = s.make('lockpick_minigame', [w]); return s.count
 
+    def opened(s): return s.g[28 + 36]
     def frame(s): s.count = 0; s.call('lockpick_minigame', 'frame_advance(num)', [s.game, STEP]); return s.count
 
 
@@ -173,8 +174,11 @@ def main():
                     for t in range(90):
                         vm.stick = [(0, 0)] + [(vm.rnd.uniform(-1, 1), vm.rnd.uniform(-1, 1)) for _ in range(3)] if t % 15 == 0 else vm.stick; move.append(vm.frame())
                     deep = max(deep, vm.deep)
-                    o[256] = o[248]; vm.frame(); assert vm.signals == [0x175d1614], vm.signals
-                    vm.frame(); assert len(vm.signals) == 1, 'signal twice'
+                    o[256] = o[248]; assert not vm.opened(); vm.frame(); assert vm.opened() == 1 and not vm.signals, 'the lock did not say it is open'
+                    vm.g[28 + 36] = 0.0; vm.frame(); assert not vm.opened(), 'open twice'
+                    b = [q for q in vm.sprites if q.name == 'mech_beat']; seen = []
+                    for t in range(30): vm.frame(); seen.append(b[0].v)
+                    assert len(b) == 1 and 12 <= sum(seen) <= 18, 'the square does not blink'
                     vm.call('lockpick_minigame', 1, [vm.game])
                 except Exception as e: bad += 1; print('FAIL mode %d difficulty %d seed %d: %s: %s' % (mode, hard, sd, type(e).__name__, e))
             if cost: print('mode %d difficulty %d: %d locks, pins %s-%s, corridors %s-%s, build %d-%d thousand instructions in one frame, a frame of play up to %d, stack up to %d bytes' % (mode, hard, len(cost), min(pins), max(pins), min(ways), max(ways), min(cost) // 1000, max(cost) // 1000, max(move or [0]), deep * 4))

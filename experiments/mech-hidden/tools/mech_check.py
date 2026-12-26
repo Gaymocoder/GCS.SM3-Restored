@@ -10,6 +10,14 @@ from stack_check import FIX, conflicts, funcs, named                    # noqa: 
 work, out, w = sys.argv[1:4]; new = 'mech_' + w
 # the shared check counts PSH obj(X) as "one word more"; it also takes the arguments of the constructor (0x90D2E0). Here: for our classes with arguments
 CTOR = {o: (int(n) - 4) // 4 for o, n in re.findall(r'^\.object (mech_\w+) .*\n\.func 0 \1\([^)]+\) parms=(\d+)', L.rd('%s/%s.back.sxa' % (work, new)).decode(), re.M)}
+def order():
+    """a class with flag 8 is searched by halves for the hash of a name (0x90EE70): its functions behind the constructor and the destructor must stand in that order"""
+    hv = lambda n: int(n[1:], 16) if n[0] == '#' else L.sh(n); bad = []; n = 0
+    for o in re.split(r'^(?=\.object )', L.rd('%s/%s.back.sxa' % (work, new)).decode(), flags=re.M)[1:]:
+        m = re.match(r'\.object (\S+) .*?ctor=(-?\d+) dtor=(-?\d+) .*?flags=(0x\w+)', o); fs = [hv(x) for x in re.findall(r'^\.func \d+ (\S+)', o, re.M)]
+        if int(m[4], 16) & 8: n += 1; fs = [x for i, x in enumerate(fs) if i not in (int(m[2]), int(m[3]))]; bad += [m[1]] * (fs != sorted(fs))
+    print('functions in the order of the hash: %d classes%s' % (n, ', BAD ' + ' '.join(bad) if bad else '')); return bad
+UNSORTED = order()
 SS, Corpus, made = stack_check.SS, stack_check.SS.Corpus, []
 def corpus(sc):
     c = Corpus(sc); order = [x.split()[1] for x in L.rd('%s/%s.back.sxa' % (work, new)).decode().split('\n') if x.startswith('.object')]
@@ -33,4 +41,4 @@ b = L.rd('%s/%s.PCPACK' % (out, new.upper())); rr = L.recs(b); h = L.sh(new); sx
 L.listing(work, 'wall', L.TPL, 'WALLSPRINTING_TUTORIAL'); L.t1('asm', work + '/wall.sxa', '-o', work + '/wall.sx'); bad = {}
 for n, f in (('wall', work + '/wall'), (new, work + '/' + new + '.back')):
     OURS[0] = n == new; _, corp, q, unknown = conflicts(L.rd(f + '.sx'), nets); F = funcs(f + '.sxa'); N = named(F, corp); bad[n] = {k[1]: q[i] for i in q for k in N[i]}; print('%s: %d functions, conflicts %s, natives without a known stack effect: %s' % (n, len(F), sorted(bad[n]), sorted(unknown)))
-more = {k: v for k, v in bad[new].items() if k not in bad['wall']}; print('constructors with arguments:', CTOR, '; places:', len(made)); print('RESULT:', 'BAD %s' % more if more else 'no new stack conflicts'); sys.exit(bool(more))
+more = {k: v for k, v in bad[new].items() if k not in bad['wall']}; print('constructors with arguments:', CTOR, '; places:', len(made)); print('RESULT:', 'BAD %s %s' % (more, UNSORTED) if more or UNSORTED else 'no new stack conflicts'); sys.exit(bool(more or UNSORTED))

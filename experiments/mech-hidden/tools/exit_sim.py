@@ -23,7 +23,7 @@ def listing():
 
 
 class VM(S.VM):
-    def __init__(s, F, cut, y_at, free): super().__init__(F, 1); s.cut, s.y_at, s.free, s.waits, s.log, s.car = cut, y_at, free, 0, [], False; s.h = dict(HERO); s.dying = False
+    def __init__(s, F, cut, y_at, free): super().__init__(F, 1); s.cut, s.y_at, s.free, s.waits, s.log, s.car = cut, y_at, free, 0, [], False; s.key = None; s.over = False; s.destroyed = 0; s.h = dict(HERO); s.dying = False
     def operand(s, a): return ('sdr', {'clv(10, 47)': 1 << 20, 'clv(6, 46)': 1 << 21}[a]) if a.startswith('clv') else super().operand(a)
 
     def native(s, n, st):
@@ -33,7 +33,7 @@ class VM(S.VM):
         if f == 'wait':
             assert not s.dying, 'a destructor must not wait'; s.waits += 1
             if s.waits == s.cut: raise Cut
-            if kind == 'lockpick' and s.waits == s.y_at: s.g[28 + 20] = 1.0               # the last lock is open
+            if kind == 'lockpick' and s.waits == s.y_at and s.key is None: s.g[28 + 20] = 1.0               # the last lock is open
         elif f == 'hero': r = ['HERO']
         elif f == 'set_visible' and me: h['visible'] = a[0]
         elif f == 'enable_collisions' and me: h['collisions'] = 1.0
@@ -51,7 +51,7 @@ class VM(S.VM):
         elif f == 'destroy_entity': assert a == ['CAR'] and s.car; s.car = False
         elif f == 'is_valid': r = [float(this == ['CAR'] and s.car)]
         elif f == 'los_check': s.log.append('ray'); assert not s.dying; r = [float(s.free)]
-        elif f == 'was_button_triggered': r = [float(s.waits >= s.y_at)]
+        elif f == 'was_button_triggered': r = [float(s.waits >= s.y_at and s.key in (None, a[0]))]
         elif f == 'get_abs_position': r = [0.0, 0.0, 0.0] if not me else [100.0 * (s.waits > s.y_at + 5), 0.0, 0.0]
         elif f == 'get_z_facing': r = [0.0, 0.0, 1.0]
         elif f == 'length': r = [sum(x * x for x in this) ** .5]
@@ -62,7 +62,8 @@ class VM(S.VM):
         elif f == 'operator_multiply': r = [x * a[0] for x in this]
         elif f in 'xyz': r = [this['xyz'.index(f)]]
         elif f == 'get_time_inc': r = [1 / 30]
-        elif f == 'abandon_script': raise Cut
+        elif f == 'destroy_minigame': s.destroyed += 1
+        elif f == 'abandon_script': s.over = True; raise Cut
         elif f in GIVES: r = [1.0] if f == 'place_vehicle' else [0.0] * GIVES[f]
         if r: st += r
 
@@ -85,6 +86,12 @@ def main():
                 mid = dict(v.h); changed += mid != HERO; v.dying = True; v.call(G, 1, []); n += 1; left = {k: x for k, x in v.h.items() if x != HERO[k]}
                 if left or v.car: bad += 1; print('cut at wait %d: left over %s car %s' % (cut, left, v.car)) if bad < 3 else None
                 v.call(G, 1, []); assert v.h == HERO or left, 'the second run is not idle'; ways.add(tuple(sorted(k for k in mid if mid[k] != HERO[k])))
+    if kind == 'lockpick':                                                            # the player's own way out: one key, the body must finish alone, without the destructor
+        for key in (2.0, 4.0):
+            v = VM(F, 10 ** 9, 20, 1); v.key = key
+            try: v.call(G, '%s(num)' % G, [0.0])
+            except Cut: pass
+            ok = v.over and v.h == HERO and v.destroyed == 1; bad += not ok; print('key %d: the mission %s, %d waits, locks destroyed %d, hero %s' % (key, 'ends' if v.over else 'GOES ON', v.waits, v.destroyed, 'free' if v.h == HERO else 'HELD'))
     print('%s: %d ends from outside, in %d of them the hero was changed: %s' % (kind, n, changed, sorted(ways, key=len)[-1])); print('RESULT:', 'BAD %d' % bad if bad else 'ok'); return bool(bad or not changed)
 
 

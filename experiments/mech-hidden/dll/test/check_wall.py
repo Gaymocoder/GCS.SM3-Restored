@@ -24,7 +24,7 @@ r4 = lambda va: struct.unpack_from('<I', d, off(va))[0]
 md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_32)
 text = open(os.path.join(HERE, '..', 'wall_combat.h')).read()
 rows = re.findall(r'\{(0x[0-9A-F]+), (\d), \{([^}]*)\}, \{([^}]*)\}, "([^"]*)"\}', text)
-say(len(rows) == 4, '%d edits' % len(rows))
+say(len(rows) == 6, '%d edits' % len(rows))
 edits = []
 for va, n, was, ours, what in rows:
     va, n = int(va, 16), int(n)
@@ -41,8 +41,13 @@ say([x.mnemonic for x in i[:9]] == ['push', 'mov', 'push', 'call', 'test', 'je',
     i[6].op_str == 'dword ptr [esi + 0x1d8], 2' and any(x.mnemonic == 'ret' and x.op_str == '4' for x in i), '6523C0 asks 5F9F60, then "mode == 2", ret 4')
 code = [e for e in edits if e[0] < 0xA00000]
 want = {0x65272A: ('je', 0x6527BA), 0x6628C9: ('jne', 0x662CE4), 0x5F4AED: ('jne', 0x5F4B18)}
+bits = {0x673309: ('or dword ptr [eax], 8', 'or dword ptr [eax], 0x48'), 0x6733B2: ('and dword ptr [eax], 0xfffffff7', 'and dword ptr [eax], 0xffffffb7')}
 for va, n, was, ours, what in code:
     x = next(md.disasm(was, va))
+    if va in bits:
+        y = next(md.disasm(ours, va)); s = lambda i: i.mnemonic + ' ' + i.op_str
+        say(x.size == y.size == n and (s(x), s(y)) == bits[va], '%06X: %s -> %s' % (va, s(x), s(y)))
+        continue
     say(x.size == n and (x.mnemonic, int(x.op_str, 16)) == want[va], '%06X is one instruction: %s %s' % (va, x.mnemonic, x.op_str))
 # all relative jumps of .text into the inside of an edit (byte by byte, so false hits are possible, a miss is not)
 n, vs, v, rs, ro = secs[0]
@@ -65,5 +70,9 @@ say(named(0xA64FC4) == '.?AVplr_loco_crawl_state@@' and r4(0xA64FC4 + 0x28) == 0
 say(at(0x605E94, 'call dword ptr [edx + 0x28]') and at(0x605EC2, 'call dword ptr [edx + 0x24]'), 'the switch of states: first the end, then the start')
 say(at(0x67328C, 'call dword ptr [edi + 0xd0]') and at(0x5FF581, 'mov dword ptr [eax + 0x1d4], edx') and at(0x5FF587, 'mov dword ptr [eax + 0x1d8], ecx'), 'the start keeps the old mode in +1D4')
 say(at(0x6732CF, 'cmp dword ptr [edi + 0x1d4], 2') and at(0x6732D6, 'jne 0x67335d') and at(0x673309, 'or dword ptr [eax], 8'), 'old mode 2 (crawl): bit 8 is set again')
+say(r4(0xA64574 + 0x28) == 0x673370 and at(0x6733AF, 'add eax, 0x2c'), 'plr_combat_state: end 673370 drops bit 8 of the same word')
+say(at(0x6765B6, 'or dword ptr [eax + 0x2c], 0x40') and at(0x676A62, 'and dword ptr [eax], 0xffffffbf'), 'the crawl holds bit 0x40 too')
+say(at(0x783E1C, 'test al, 8') and at(0x783E20, 'test al, 0x40') and at(0x783E4E, 'call 0x7828b0') and at(0x7828E7, 'or dword ptr [esi + 0x2c], 2'), 'both bits: he stands, no probe')
+say(at(0x5F4941, 'cmp byte ptr [esi + 0x1f4], 0') and at(0x5F494F, 'cmp byte ptr [esi + 0x1f4], 0') and at(0x5F4C11, 'mov byte ptr [esi + 0x1f4], al'), 'the step compares "stands" with the start')
 print('RESULT:', 'BAD' if bad else 'OK')
 sys.exit(bool(bad))
