@@ -33,6 +33,8 @@ edit "$T/sm3fix.ini"; cp "$NEW/SM3-Restored/fps/files/sm3fix.ini" want.ini; edit
 ok "the new setup" "$(ins "$E2")" 0; ok "packs, the new DLL" "$(sums new) $(f1 "$T/d3d9.dll")" "$both $D2"
 ok "ini: his values, the new key, the new text" "$(f1 "$T/sm3fix.ini") $(grep -c '^steady_houses=1' "$T/sm3fix.ini")" "$(f1 want.ini) 1"
 after=$(cd "$PF/ProgramData/SM3-Restored" && find . -path '*/backup/*' -type f ! -name '*.json' -print0 | sort -z | xargs -0 sha1sum | cut -c1-40 | sort -u)
+miss=$(for k in $(grep -ao '^[a-z_0-9]*=' "$NEW/SM3-Restored/fps/files/sm3fix.ini" | sort -u); do grep -q "^$k" "$T/sm3fix.ini" || echo "$k"; done)
+ok "ini: every key of the new release ($(comm -13 <(grep -ao '^[a-z_0-9]*=' "$OLD/SM3-Restored/fps/files/sm3fix.ini" | sort -u) <(grep -ao '^[a-z_0-9]*=' "$T/sm3fix.ini" | sort -u) | tr -d '\n'))" "$miss" ""
 ok "every original kept by the first beta is still kept" "$(comm -23 <(echo "$before") <(echo "$after") | wc -l) $([ -n "$before" ] && echo some)" "0 some"
 ok "registry: version, release, game" "$(val "$UN" DisplayVersion)|$(val SM3-Restored Release)|$(val SM3-Restored GamePath | grep -ao 'Spider-Man 3$')" "$REL|$REL|Spider-Man 3"; echo "      parts: $(val SM3-Restored Version)"
 n=0; m=0; while IFS= read -r l; do n=$((n + 1)); p=${l##*REG_SZ    }; case $p in '('*) ;; *) q=$(echo "$p" | tr '\\' / | sed "s|^C:|$PF|"); [ -f "$q" ] || m=$((m + 1)) ;; esac; done < <($WN reg query 'HKLM\Software\SM3-Restored\Files' /reg:64 2>/dev/null | tr -d '\r' | LC_ALL=C grep -a REG_SZ)
@@ -71,5 +73,8 @@ cp -r "$NEW/SM3-Restored" nodll; rm nodll/fps/files/d3d9.dll; bash "$HERE/build.
 ok "with the graphics: the missions are in, code 3" "$(ins "$W/nodll.exe") $(sums new)" "3 []"; ok "it can be removed" "$(here)" "still in the list"; gone "uninstall"; aim; ok "without them: code 0" "$(ins "$W/nodll.exe" /NOFPS) $(sums new)" "0 []"; gone "uninstall"
 fi; if run 10; then echo "== 10 Windows does not say what runs"; aim; K="$PF/windows/system32/tasklist.exe"; mv "$K" keep.exe; echo no > "$K"
 ok "silent: the answer is no, code 6, nothing written" "$(ins "$E2") $(sums clean) $(ls -A "$T" | grep -c sm3)" "6 [] 0"; mv -f keep.exe "$K"; ok "with it" "$(ins "$E2")" 0; echo no > "$K.no"; mv "$K" keep.exe; mv "$K.no" "$K"; uns; ok "the uninstaller: not called removed" "$(here)" "still in the list"; mv -f keep.exe "$K"; gone "uninstall"
+fi; if run 11; then echo "== 11 the new setup on a clean game"; aim
+ok "the new setup" "$(ins "$E2")" 0; ok "packs, DLL, the ini as it is in the release" "$(sums new) $(f1 "$T/d3d9.dll") $(f1 "$T/sm3fix.ini")" "$both $D2 $(f1 "$NEW/SM3-Restored/fps/files/sm3fix.ini")"
+ok "version" "$(val "$UN" DisplayVersion)" "$REL"; gone "uninstall"
 fi
 [ $bad = 0 ] && echo "ALL PASS" || echo "SOMETHING FAILED"; exit $bad
