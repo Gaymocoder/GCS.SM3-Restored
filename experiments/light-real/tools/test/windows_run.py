@@ -52,17 +52,17 @@ if __name__=='__main__':
         if not s['ps']: continue
         worst=dark=0; keep=[]
         for t in range(300):
-            C,V,T=scene(rng); a=run(own,C,V,T)['oC0']; x=run(new,C,V,T)['oC0']; worst=max(worst,np.abs(a-x).max()); C['c220']=np.array([2.4,.2,1.6,1]); C['c221']=np.array([.5,.95,.45,.45])
+            C,V,T=scene(rng); a=run(own,C,V,T)['oC0']; x=run(new,C,V,T)['oC0']; worst=max(worst,np.abs(a-x).max()); C['c220']=np.array([1.9,.14,1.2,1]); C['c221']=np.array([.5,.6,.30,.45])
             V['v4']=np.zeros(4); dark=max(dark,np.abs(run(own,C,V,T)['oC0']-run(new,C,V,T)['oC0']).max())
         check(worst<1e-9 and dark<1e-9,'%s: numbers 0 differ from the game by %.0e, a dark window by %.0e'%(name,worst,dark))
         R='r2' if s['va']==0xad87d0 else 'r3'; L=[l for l in text(b[i*SIZE:(i+1)*SIZE])]; at=L.index('mad r0, r1.x, r0, '+R); part=[l for l in L if l.startswith('def c2')]+L[at+1:at+1+len(W.room(R).splitlines())]
         tint=[]
         for q in np.linspace(0,1,2001)[:-1]:
-            r=run(part,{'c220':np.array([2.4,.2,1.6,1]),'c221':np.array([.5,.95,.45,.45])},{'v8':np.array([0,0,0,q]),'v3':np.array([30.,0,0,0])},{},R={R:np.array([.5,.5,.5,1]),'r0':np.array([0,0,0,1.])})['r25'][:3]; tint.append(r)
-        t=np.array(tint); w=t[:,2]/t[:,0]; print('     rooms: warm %.0f %%, neutral %.0f %%, cool %.0f %%; on the screen, middle grey room: darkest %.2f, middle %.2f, brightest %.2f'%(100*(w<.55).mean(),100*((w>=.55)&(w<1)).mean(),100*(w>=1).mean(),*[1-2**(-2*np.percentile(t.max(1),p)) for p in (1,50,99)]))
-        check((w<.55).mean()>.5 and .08<(w>=1).mean()<.2,name+': most are warm, some cool')
-        f=lambda d:run(part,{'c220':np.array([2.4,.2,1.6,1]),'c221':np.array([.5,.95,.45,.45])},{'v8':np.array([0,0,0,.3]),'v3':np.array([d,0,0,0.])},{},R={R:np.array([.5,.5,.5,1]),'r0':np.array([0,0,0,1.])})['r25'][0]
-        check(f(20)==f(50) and abs(f(900)/f(20)-2.6)<1e-6,name+': far windows give 2.6 times the light')
+            r=run(part,{'c220':np.array([1.9,.14,1.2,1]),'c221':np.array([.5,.6,.30,.45])},{'v8':np.array([0,0,0,q]),'v3':np.array([30.,0,0,0])},{},R={R:np.array([.5,.5,.5,1]),'r0':np.array([0,0,0,1.])})['r25'][:3]; tint.append(r)
+        t=np.array(tint); w=t[:,2]/t[:,0]; print('     rooms: amber %.0f %%, yellow %.0f %%, blue %.0f %%; on the screen, middle grey room: darkest %.2f, middle %.2f, brightest %.2f'%(100*(w<.4).mean(),100*((w>=.4)&(w<1)).mean(),100*(w>=1).mean(),*[1-2**(-2*np.percentile(t.max(1),p)) for p in (1,50,99)]))
+        check((w<.4).mean()>.33 and (w<.6).mean()>.88 and .05<(w>=1).mean()<.1,name+': two of five amber, few blue')
+        f=lambda d:run(part,{'c220':np.array([1.9,.14,1.2,1]),'c221':np.array([.5,.6,.30,.45])},{'v8':np.array([0,0,0,.3]),'v3':np.array([d,0,0,0.])},{},R={R:np.array([.5,.5,.5,1]),'r0':np.array([0,0,0,1.])})['r25'][0]
+        check(f(20)==f(140) and abs(f(900)/f(20)-2.2)<1e-6,name+': far windows give 2.2 times the light')
     for i,(s,reg) in enumerate(zip(W.HOUSES[:2],('r1.x','r2.x'))):
         part=W.house(reg).splitlines(); defs=['def %s = %s'%(l.split(',')[0].split()[1],' '.join(x.strip() for x in l.split(',')[1:])) for l in W.VDEF.splitlines()]; rng=np.random.default_rng(1)
         for lamp in (0.,.08,.42,.5):

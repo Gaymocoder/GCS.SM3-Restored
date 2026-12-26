@@ -21,11 +21,13 @@ mad r8.y, r8.z, r8.w, r8.y
 mul %s, %s, r8.y'''%(room,room)
 VDEF='def c200, 12.9898, 7.233, 0.86, 0\ndef c201, 0.9, 0.75, 0.54, 0'
 # --- its light. r0.w = how much of the lit room is seen past wall and glass, the share of the game itself. c220 = strength of the picture, light everywhere in the
-# room, more for far houses, all together; c221 = darkest room, brightest - darkest, how much of its colour the picture keeps. c220.w = 0: the release
-PDEF='''def c200, 1, 0.75, 0.44, 0.0025
-def c201, 1, 0.90, 0.72, -0.15
-def c202, 0.72, 0.87, 1, -0.87
-def c203, 11, 37, 5, -2.9
+# room, more for far houses, all together; c221 = darkest room, brightest - darkest, how much of its colour the picture keeps. c220.w = 0: the release.
+# The white light the game gives the picture goes (r0.xyz), or it would wash the colour out. Two of five rooms are amber, half soft yellow, one of twelve blue;
+# one of twelve is much brighter than the rest
+PDEF='''def c200, 1, 0.70, 0.34, 0.002
+def c201, 1, 0.84, 0.54, -0.3
+def c202, 0.42, 0.72, 1, -0.92
+def c203, 11, 37, 8, -3.36
 def c204, 0.3, 0.59, 0.11, 0'''
 def room(R): return '''mul r26.xy, v8.w, c203
 frc r26.xy, r26
@@ -34,7 +36,10 @@ mov r25.xyz, c200
 lrp r27.xyz, r26.z, c201, r25
 add r26.w, r26.x, c202.w
 cmp r25.xyz, r26.w, c202, r27
+add r27.w, r26.y, c202.w
+mul_sat r27.w, r27.w, c203.x
 mad r26.y, r26.y, c221.y, c221.x
+add r26.y, r26.y, r27.w
 mul r25.xyz, r25, r26.y
 dp3 r26.x, %s, c204
 add r27.xyz, %s, -r26.x
@@ -43,6 +48,8 @@ mul r27.xyz, r27, c220.x
 add r27.xyz, r27, c220.y
 mul r25.xyz, r25, r27
 mul r26.x, r0.w, c220.w
+mov_sat r26.z, r26.x
+mad r0.xyz, -%s, r26.z, r0
 dp3 r26.y, v3, v3
 rsq r26.y, r26.y
 rcp r26.y, r26.y
@@ -50,7 +57,7 @@ mov r26.z, c201.w
 mad_sat r26.y, r26.y, c200.w, r26.z
 mul r26.y, r26.y, c220.z
 mad r26.x, r26.x, r26.y, r26.x
-mul r25.xyz, r25, r26.x'''%(R,R)
+mul r25.xyz, r25, r26.x'''%(R,R,R)
 AFTER,INSTEAD,FIRST=0,1,2
 WIDE='dcl 1000a v8.xyz'
 HOUSES=[ # shader, the push that creates it, is it a pixel shader, what to do where. After the fog as well: lamps are seen through haze

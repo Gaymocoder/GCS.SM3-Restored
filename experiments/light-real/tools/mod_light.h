@@ -38,7 +38,7 @@ static bool init()
     {
         uint8_t b[6];
         make_ours(i, b);
-        if (!suit_code(i) || !mod::patch(make_site(i), MAKE_WAS, b, 6))
+        if (!suit_code(i) || !mod::patch(make_site(i), make_was(i), b, 6))
             mod::say("suit or sky stay as they are: another shader than expected", SUITS[i].code), g_suit_code[i][0] = 0;
     }
     return true;

@@ -106,7 +106,7 @@ static void heaven(const Power &p, float h, float grey, const float *sun, Sky *s
     const Hours t = hours(h);
     static const float DAY[5][4] = {{1.05f, 1.05f, 0.65f, 0}, {0.50f, 0.86f, 2.05f, 0}, {0.24f, 0.47f, 0.09f, 0.22f}, {1.04f, 1.06f, 1.10f, -0.90f}, {0.25f, 0.20f, 0.08f, 0}};  // blue above, white only low, a few light clouds instead of the grey lid
     static const float GOLD[5][4] = {{1.45f, 0.95f, 0.38f, 0}, {1.25f, 0.70f, 0.52f, 0}, {0.15f, 0.295f, 0.055f, 0.68f}, {1.06f, 0.88f, 0.69f, -0.35f}, {1.00f, 1.00f, 0.55f, 0}}; // gold low, warmer, darker and more rose above
-    static const float NIGHT[5][4] = {{0.135f, 0.105f, 0.075f, 0}, {0.095f, 0.100f, 0.115f, 0}, {0.30f, 0.59f, 0.11f, 0}, {0.98f, 0.97f, 0.95f, -1.20f}, {0, 0, 0, 0}};       // even and dark, a little warm low; no clouds, the stars are behind them
+    static const float NIGHT[5][4] = {{0.045f, 0.062f, 0.110f, 0}, {0.048f, 0.064f, 0.118f, 0}, {0.30f, 0.59f, 0.11f, 0}, {0.98f, 0.97f, 0.95f, -1.20f}, {0, 0, 0, 0}};       // even and dark blue, a little lighter low; no clouds, the stars are behind them
     const float day = t.day, night = t.night, all = t.gold + day + night;
     s->mix = p.mix * all, s->half = 0.5f, s->spare[0] = s->spare[1] = 0;
     float *const to[5] = {s->rise, s->top, s->weight, s->tint, s->warm};
@@ -119,7 +119,7 @@ static void heaven(const Power &p, float h, float grey, const float *sun, Sky *s
         s->tint[3] = -0.97f / s->mix;
     s->sun[3] = 0;
     // by day the bright sky and pavement lay over dark walls and over the suit like milk: only the brightest glows. At night windows, lamps and signs do
-    *glow = 1 - 0.65f * t.day - 0.55f * p.mix * t.gold + 0.40f * t.night;
+    *glow = 1 - 0.65f * t.day - 0.55f * p.mix * t.gold + 2.7f * t.night; // a halo that is seen; its near part does not grow with it, glow_pass()
     *cut = p.cut + (0.85f - p.cut) * t.day - 0.15f * p.mix * t.night;
     if (grey > 0)
         pale(s->rise, 0.6f * grey), pale(s->top, 0.6f * grey), pale(s->tint, 0.6f * grey), pale(s->warm, 0.6f * grey);
@@ -135,18 +135,18 @@ static void fog(float *e, const Power &p, float h, float grey)
         {
             toward(c, 0.62f, 0.72f, 0.88f, p.mix * t.day);
             toward(c, 0.80f, 0.52f, 0.31f, p.mix * t.gold);
-            toward(c, 0.125f, 0.120f, 0.125f, p.mix * t.night); // the haze must not be lighter than the sky behind it
+            toward(c, 0.070f, 0.095f, 0.170f, (p.mix < 0.8f ? 1.25f * p.mix : 1) * t.night); // the haze must not be lighter than the sky behind it
         }
         // haze[3]: how much of a far house the haze may hide, .6 to .7 in the release. e[0xA3] is not a strength: it chooses between the two fogs
         haze[3] *= 1 + (p.thin - 1) * t.day + (p.gold - 1) * t.gold;
-        e[0xA1] *= 1 - 0.62f * p.mix * t.gold - 0.65f * p.mix * t.day; // it still begins 100 m away: the street and the roof he stands on stay clear
-        e[0xA2] *= 1 - 0.50f * p.mix * t.gold - 0.50f * p.mix * t.day; // far houses go into the colour of the sky, that is what tells near from far then
+        e[0xA1] *= 1 - 0.62f * p.mix * t.gold - 0.65f * p.mix * t.day - 0.35f * p.mix * t.night; // it still begins 100 m away: the street and the roof he stands on stay clear
+        e[0xA2] *= 1 - 0.50f * p.mix * t.gold - 0.50f * p.mix * t.day - 0.60f * p.mix * t.night; // far houses go into the colour of the sky, that is what tells near from far then
     }
     if (grey > 0)
         for (float *c = low; c <= haze; c += 4)
             pale(c, 0.75f * grey), times(c, 1 - 0.10f * grey);
 }
-// Smoke of chimneys and steam at night, c222: how much darker what has no colour gets, and how much of that a bit of colour takes back
-static void smoke(const Power &p, float h, float *c) { c[0] = 0.68f * p.mix * hours(h).night, c[1] = 2.5f * (c[0] > 0), c[2] = c[3] = 0; }
+// Smoke of chimneys and steam at night, c222: how much darker what has no colour gets, how much of that a bit of colour takes back, the same for its thickness, blue
+static void smoke(const Power &p, float h, float *c) { c[0] = 0.96f * p.mix * hours(h).night, c[1] = 2.5f * (c[0] > 0), c[2] = 1.0f * (c[0] > 0), c[3] = 0.6f * (c[0] > 0); }
 } // namespace light
 #endif

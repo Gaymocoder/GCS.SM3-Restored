@@ -136,7 +136,7 @@ static float slope(float x, float a, float b) { x = (x - a) / (b - a), x = x < 0
 static void numbers(float h, int part, float *c)
 {
     const float late = slope(h, 18.2f, 20.6f) + 1 - slope(h, 4.0f, 6.0f);
-    const float v[8] = {2.4f, 0.20f, 1.6f, (float)part * 0.01f * (0.6f + 0.4f * (late > 1 ? 1 : late)), 0.5f, 0.95f, 0.45f, 0.45f}; // see PDEF of ps_windows.py; the last: how much of it the fog may take
+    const float v[8] = {1.9f, 0.14f, 1.2f, (float)part * 0.01f * (0.6f + 0.4f * (late > 1 ? 1 : late)), 0.5f, 0.6f, 0.30f, 0.45f}; // see PDEF of ps_windows.py; the last: how much of it the fog may take
     for (int i = 0; i < 8; ++i)
         c[i] = part > 0 ? v[i] : 0;
 }

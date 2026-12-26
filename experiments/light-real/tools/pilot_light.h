@@ -24,7 +24,7 @@ static void light_start() // with strength 0 every hook passes through and the e
         if (!light::suit_code(i))
             return (void)(g_light_why = "shader of suit or sky"), logf("pilot: MISMATCH in the shader 0x%X: \"light\" is off", (unsigned)light::SUITS[i].code);
     for (int i = 0; i < light::N_SUITS; ++i)
-        if (!fr::same(light::make_site(i), light::MAKE_WAS, 6))
+        if (!fr::same(light::make_site(i), light::make_was(i), 6))
             return (void)(g_light_why = "the call that makes a shader"), logf("pilot: MISMATCH at 0x%X: \"light\" is off", (unsigned)light::make_site(i));
     for (int i = 0; i < light::N_SUITS; ++i)
     {

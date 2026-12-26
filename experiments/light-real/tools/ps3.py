@@ -100,17 +100,28 @@ mov oC0.xyz, r1''',True),('mul oC0.w, r0.w, v0.w','''mul r1.x, r0.w, v0.w
 mul r1.y, r1.x, c205.x
 mad r1.x, r1.y, c209.w, r1.x
 mov oC0.w, r1.x''',True)]),
-  # Smoke of chimneys and steam: its colour is painted for the day, so at night it stands before the houses like milk. What has no colour of its own gets darker
-  # by c222.x, less by c222.y for each bit of colour: fire and sparks stay. our_particles() of sm3light.h sets it for each draw, 0 for everything that is added.
-  dict(va=0xac5ae0,push=0x524de2,I=[('mul oC0, r0, v1','''mul r0, r0, v1
+  # Smoke of chimneys, steam and the mist that follows the camera high over the city (fx_player_cam_hn): their colour is painted for the day, so at night they stand
+  # before the houses and the sky like milk. What has no colour of its own gets darker by c222.x, less by c222.y for each bit of colour (fire and sparks stay), and
+  # of that a part c222.z goes from its thickness and a part c222.w comes back as blue. Only from 10 m on, all of it from 35: the dust of a fight stays white.
+  # The vertex shader hands over the distance. our_particles() of sm3light.h sets c222 for each draw, 0 for everything that is added
+  dict(va=0xac5ae0,push=0x524de2,I=[('dcl 5 v0.xy',None,True),('mul oC0, r0, v1','''mul r0, r0, v1
 max r1.x, r0.x, r0.y
 max r1.x, r1.x, r0.z
 min r1.y, r0.x, r0.y
 min r1.y, r1.y, r0.z
 add r1.y, r1.x, -r1.y
 mad_sat r1.y, -r1.y, c222.y, c222.x
+mad_sat r1.z, v0.z, c202.x, c202.y
+mul r1.y, r1.y, r1.z
 mad r0.xyz, -r0, r1.y, r0
-mov oC0, r0''',True)])]   # True: ours instead of the line, oC0 is written once
+mul r1.z, r1.y, c222.w
+mad r0.z, r0.z, r1.z, r0.z
+mul r1.z, r1.y, c222.z
+mad r0.w, -r0.w, r1.z, r0.w
+mov oC0, r0''',True)]),
+  dict(va=0xac5940,push=0x524db1,I=[('dcl 5 o1.xy',None,True),('add o0, r0, c35','''add r0, r0, c35
+mov o0, r0
+mov o1.z, r0.w''',True)])]   # True: ours instead of the line, oC0 is written once
 # Direct3D 9: pixel i of a target is drawn with uv = i / size, which is the corner of a texel, not its middle, and the vertex shader and the rectangle of
 # the game add nothing. So each pass begins with half a pixel of ITS OWN target, c3.xy (c1.xy in GLOW3).
 COPY='''dcl_uv v0.xy
@@ -118,11 +129,9 @@ dcl_2d s0
 add r5.xy, v0, c3
 texld r0, r5, s0
 mov oC0, r0'''
-# c2.z = 1 at night: what glows is told by the light before the exposure, as the picture has it at its end (light = -log2(1-c)/2), by the brightest colour.
-# So a window (1.4 and more) stands out from a wall under a street lamp (0.8), which on the screen is nearly as bright, and it keeps its colour
 GLOW1='''dcl_uv v0.xy
 dcl_2d s0
-def c1, 0.25, 1, 0.004, -0.5
+def c1, 0.25, 0, 0, 0
 add r5.xy, v0, c3
 add r0.xy, r5, c0
 texld r0, r0, s0
@@ -136,16 +145,60 @@ add r1.xy, r5, -c0.zwzw
 texld r1, r1, s0
 add r0, r0, r1
 mul r0, r0, c1.x
-mad_sat r1, r0, c2.x, c2.y
-max r2.x, r0.x, r0.y
-max r2.x, r2.x, r0.z
+mad_sat r0, r0, c2.x, c2.y
+mov oC0, r0'''
+# The first pass at night: each of the four reads is judged alone, before anything is averaged, or a small window drowns in its wall. What glows is told by the light
+# before the exposure, as the picture has it at its end (light = -log2(1-c)/2), by the brightest colour: a window (0.8 and more) stands out from a wall under a street
+# lamp (0.3 to 0.5), and it keeps its colour. c2 = steepness and beginning, c2.z = how much night, c2.w = 1 - that
+LAMPS='''dcl_uv v0.xy
+dcl_2d s0
+def c1, 0.25, 1, 0.004, -0.5
+add r5.xy, v0, c3
+add r1.xy, r5, c0
+texld r1, r1, s0
+max r2.x, r1.x, r1.y
+max r2.x, r2.x, r1.z
 add r2.y, -r2.x, c1.y
 max r2.y, r2.y, c1.z
 log r2.y, r2.y
 mul r2.y, r2.y, c1.w
-mad_sat r2.x, r2.y, c3.z, c3.w
-mad r0, r0, r2.x, -r1
-mad r0, r0, c2.z, r1
+mad_sat r2.x, r2.y, c2.x, c2.y
+mad r2.x, r2.x, c2.z, c2.w
+mul r0, r1, r2.x
+add r1.xy, r5, c0.zwzw
+texld r1, r1, s0
+max r2.x, r1.x, r1.y
+max r2.x, r2.x, r1.z
+add r2.y, -r2.x, c1.y
+max r2.y, r2.y, c1.z
+log r2.y, r2.y
+mul r2.y, r2.y, c1.w
+mad_sat r2.x, r2.y, c2.x, c2.y
+mad r2.x, r2.x, c2.z, c2.w
+mad r0, r1, r2.x, r0
+add r1.xy, r5, -c0
+texld r1, r1, s0
+max r2.x, r1.x, r1.y
+max r2.x, r2.x, r1.z
+add r2.y, -r2.x, c1.y
+max r2.y, r2.y, c1.z
+log r2.y, r2.y
+mul r2.y, r2.y, c1.w
+mad_sat r2.x, r2.y, c2.x, c2.y
+mad r2.x, r2.x, c2.z, c2.w
+mad r0, r1, r2.x, r0
+add r1.xy, r5, -c0.zwzw
+texld r1, r1, s0
+max r2.x, r1.x, r1.y
+max r2.x, r2.x, r1.z
+add r2.y, -r2.x, c1.y
+max r2.y, r2.y, c1.z
+log r2.y, r2.y
+mul r2.y, r2.y, c1.w
+mad_sat r2.x, r2.y, c2.x, c2.y
+mad r2.x, r2.x, c2.z, c2.w
+mad r0, r1, r2.x, r0
+mul r0, r0, c1.x
 mov oC0, r0'''
 # nine texels in five reads between two texels
 GLOW2='''dcl_uv v0.xy
@@ -207,17 +260,18 @@ mov oC0, r0'''
 def make():
     sh=[]
     for s in SUIT+SKY:
-        L,n=lines(s['va']); o=D.v2f(s['va']); assert D.d[D.v2f(s['push']):D.v2f(s['push'])+5]==b'\x68'+struct.pack('<I',s['va']),hex(s['push'])
+        L,n=lines(s['va']); o=D.v2f(s['va']); assert D.d[D.v2f(s['push']):D.v2f(s['push'])+5]==b'\x68'+struct.pack('<I',s['va']),hex(s['push']); own=struct.unpack_from('<%dI'%n,D.d,o)
         I=[]
         text=[t for _,t in L]
         for find,add,*instead in s['I']:
-            assert text.count(find)==1,(hex(s['va']),find,text.count(find)); k=text.index(find); after=L[k+1][0] if k+1<len(L) else n-1; I.append((L[k][0],asm(add),after-L[k][0]) if instead else (after,asm(add),0))
-        for r in ('r23','r24','r25','r26','r27') if s in SUIT else ('r4','r5') if s['va'] not in (0xb0e470,0xac5ae0) else ('r2',) if s['va']==0xb0e470 else ('r1',): assert not any(re.search(r'\b%s\b'%r,t) for t in text),r
+            assert text.count(find)==1,(hex(s['va']),find,text.count(find)); k=text.index(find); after=L[k+1][0] if k+1<len(L) else n-1; new=asm(add) if add is not None else [*own[L[k][0]:L[k][0]+2],own[L[k][0]+2]|0x40000]; I.append((L[k][0],new,after-L[k][0]) if instead else (after,new,0)) # None: a declaration that gets its third part too
+        for r in ('r23','r24','r25','r26','r27') if s in SUIT else ('r4','r5') if s['va'] not in (0xb0e470,0xac5ae0,0xac5940) else ('r2',) if s['va']==0xb0e470 else ('r1',) if s['va']==0xac5ae0 else (): assert not any(re.search(r'\b%s\b'%r,t) for t in text),r
+        if s['va']==0xac5ae0: I.insert(0,(L[0][0],asm('def c202, 0.04, -0.4, 0, 0'),0))
         if s in SUIT: I.insert(0,(L[0][0],asm('def c202, 0.5, 0, 0, 0'),0))
         assert [i[0] for i in I]==sorted(i[0] for i in I)
         assert len(I)<=8 and n+sum(len(i[1]) for i in I)<2048,'SUIT_WORDS and Splice of sm3light.h are too small'
         sh.append(dict(va=s['va'],push=s['push'],n=n,sum=fnv(D.d[o:o+4*n]),I=I))
-    return sh,{k:asm(v,True) for k,v in (('COPY',COPY),('GLOW1',GLOW1),('GLOW2',GLOW2),('GLOW3',GLOW3),('GREY',GREY))}
+    return sh,{k:asm(v,True) for k,v in (('COPY',COPY),('GLOW1',GLOW1),('GLOW2',GLOW2),('GLOW3',GLOW3),('GREY',GREY),('LAMPS',LAMPS))}
 def arr(w): return ', '.join('0x%08X'%x for x in w)
 if __name__=='__main__':
     sh,P=make(); o=['// Generated by Claude (Opus 5.6), 25.12.2026, by ps3.py. Do not edit. Our words only, no byte of the game.']

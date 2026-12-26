@@ -145,11 +145,11 @@ extern "C" __attribute__((used)) void real_main(long *sp)
 #endif
     };
     mod::start(ALL, 2 + GLASS_TOO, true);
-    check(mod::g_n == 2 + GLASS_TOO && mod::g_patches == 12 + 3 * GLASS_TOO, "on: five calls, three shaders of the suit, three of the sky, one of the smoke");
+    check(mod::g_n == 2 + GLASS_TOO && mod::g_patches == 13 + 3 * GLASS_TOO, "on: five calls, three shaders of the suit, three of the sky, two of the smoke");
     toy_device();
     // the windows: the calls are taken in the first step
     mod::step(0.033f);
-    check(mod::g_patches == 16 + 3 * GLASS_TOO, "windows: four calls that make the shaders of the houses");
+    check(mod::g_patches == 17 + 3 * GLASS_TOO, "windows: four calls that make the shaders of the houses");
     for (int i = 0; i < windows::N_HOUSES; ++i)
     {
         const windows::House &p = windows::HOUSES[i];
@@ -169,7 +169,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
         const light::Splice &p = light::SUITS[i];
         const uint32_t *c = light::g_suit_code[i];
         int extra = 0; for (const auto &a : p.add) extra += a.n - a.skip;
-        check(c[0] == 0xFFFF0300 && c[p.n + extra - 1] == 0xFFFF && g32(p.push + 1) == p.code, "our shader, from its head to its end; the push of the game is its own");
+        check(c[0] == *(const uint32_t *)(uintptr_t)p.code && c[p.n + extra - 1] == 0xFFFF && g32(p.push + 1) == p.code, "our shader, from its head to its end; the push of the game is its own");
         const auto make = (int32_t(W *)(void *, const uint32_t *, uint32_t *))target_of(p.push + 6);
         const uint32_t *const own = (const uint32_t *)(uintptr_t)p.code;
         uint32_t out = 5; int &made = i < light::OF_SUIT ? light::g_suits : light::g_skies; const int was = made;
@@ -178,7 +178,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
         check(make(g_devo, own, &out) == 0 && out && g_code == own && made == was + 1 && light::g_error, "refused: the game gets its own, and we know"); g_refused = 0;
         g_refuse = 1; check(make(g_devo, own, &out) < 0 && !out, "both refused: the answer of the system"); g_refuse = 0;
         light::g_error = 0;
-        static uint32_t other = 0xFFFF0300; check(make(g_devo, &other, &out) == 0 && g_code == &other, "any other code passes");
+        static uint32_t other; other = c[0]; check(make(g_devo, &other, &out) == 0 && g_code == &other, "any other code passes");
     }
     light::g_suits_said = 0;
     g_games = g_alive;
@@ -206,7 +206,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
         static uint32_t looks[0x5C0 / 4], thing[0xC8 / 4]; static float m[2][16], r[32]; thing[0xC4 / 4] = (uint32_t)(uintptr_t)looks;
         const auto cloud = [&](uint32_t blend) { looks[0x5B4 / 4] = blend; for (int k = 0; k < 4; ++k) g_c[222][k] = 9; light::our_particles(r, (uint32_t)(uintptr_t)thing, m[0]); return g_c[222][0]; };
         check(cloud(2) == 0, "noon: smoke stays"); hour(23), eval(g_city, g_out, o, e);
-        check(cloud(2) > 0.5f && cloud(2) < 0.6f && g_c[222][1] == 2.5f && cloud(3) == 0 && cloud(0) == 0 && g_c[222][1] == 0, "23:00: smoke gets darker, light does not");
+        check(cloud(2) > 0.7f && cloud(2) < 0.8f && g_c[222][1] == 2.5f && g_c[222][2] == 1 && cloud(3) == 0 && cloud(0) == 0 && g_c[222][1] == 0, "23:00: smoke gets darker, light does not");
         const float out = light::g_out; light::g_out = 0; check(cloud(2) == 0, "in a room it stays"); light::g_out = out;
     }
     hour(18.5f), eval(g_city, g_out, o, e);
@@ -231,6 +231,11 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     check(g_rn == 11 && g_r[10].target == 0x1100 && g_r[10].tex0 == 0x400 && g_r[10].tex1 == 0x200 && g_r[10].blend && g_r[10].src == 2 && g_r[10].dst == 4, "four of the game, seven of ours, the last is added");
     for (int i = 4; i < g_rn; ++i) check(g_r[i].target != g_r[i].tex0 + 0x1000, "ours draw nothing into itself (the blur of the game does)");
     check(!g_rs[27] && g_c[200][0] > 0.09f && g_c[200][0] < 0.11f && g_c[201][3] == 4 && g_c[201][0] == 1 && g_c[201][2] == light::POWER[2].relief && g_c[205][0] > 0.79f && g_c[205][0] < 0.81f && g_c[205][1] == 0.5f && g_c[219][0] > 0.24f && g_c[219][0] < 0.26f && g_c[210][0] == 0 && g_c[211][0] == 0 && light::g_cut > 0.84f && g_c[209][2] > g_c[209][0] && g_c[203][0] == light::g_suit[0] && g_c[204][2] == light::g_suit[5], "blending off again; the suit has its numbers");
+    // the first pass of the glow: by day it only makes the picture small, at night it cuts
+    check(g_r[4].ps == (uint32_t)(uintptr_t)light::g_ps[light::GLOW1] && g_r[4].c[8] == 1 && g_r[4].c[9] == 0 && g_r[5].c[9] < -1, "noon: first small, then the threshold");
+    hour(23), eval(g_city, g_out, o, e), post(1, o, e, g_out);
+    check(g_r[4].ps == (uint32_t)(uintptr_t)light::g_ps[light::LAMPS] && g_r[4].c[8] > 1.4f && g_r[4].c[9] < -0.7f && g_r[4].c[10] == 1 && g_r[4].c[11] == 0 && g_r[5].ps == (uint32_t)(uintptr_t)light::g_ps[light::GLOW1] && g_r[5].c[8] == 1 && g_r[5].c[9] == 0, "23:00: first the threshold, then small");
+    hour(12), eval(g_city, g_out, o, e), post(1, o, e, g_out);
     // the black suit
     const uintptr_t world = alloc(0x400), hero = alloc(0x100), parts = alloc(0x40), list = alloc(0x40), pi = alloc(0x40);
     w32(0x10D2F20, world), w32(world + 0x214, hero), w32(hero + 0x1C, parts), w32(parts + 0x28, 0x805), w32(parts + 8, list), w32(list + 8, pi), w32(pi, 0xA6C9F4);

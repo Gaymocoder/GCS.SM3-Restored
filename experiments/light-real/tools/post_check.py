@@ -49,7 +49,7 @@ def align(path,inc):
         ok=max(abs(x),abs(y))<.5; bad+=not ok; print('%s: %+.2f to the right, %+.2f down, in points of 1280x720 %s'%(name,x,y,'ok' if ok else 'FAIL: beside its lamp'))
     return 1 if bad else 0
 POWER=[(0,0,.8),(.32,.15,.68),(.52,.22,.62),(.75,.30,.57)]; GREY=[0,.35,.55,.70]; W=480
-def glow(P,im,p):
+def glow(P,im,p,day=False):
     far,near,cut=POWER[p]; h,w=im.shape[:2]; k=1/(1-cut); cc=(k,-cut*k,0,0); q4=(h//4,w//4); hq=(.5/q4[1],.5/q4[0],0,0); hs=(.5/160,.5/120,0,0)
     q=run(P['GLOW1'],q4,[im],{0:(1/w,1/h,1/w,-1/h),2:(1,0,0,0),3:hq}); a=run(P['GLOW1'],(120,160),[q],{0:(1/320,1/240,1/320,-1/240),2:cc,3:hs})
     for r in (1.,2.6):

@@ -23,7 +23,7 @@ struct Splice { uint32_t push, code; int n; uint32_t sum; Insert add[8]; };
 static Sky g_sky;
 static float g_glow = 1, g_cut = 0.62f, g_night, g_smoke[4]; // g_night: the glow keeps the colour of a lamp instead of cutting each colour by itself
 static float g_suit[8]; // light_tune.h, for_suit: what the light of this moment is changed by on the suit
-static const int N_SUITS = sizeof(SUITS) / sizeof(SUITS[0]), OF_SUIT = 3; // three of the suit, then dome by day, dome by night, clouds, smoke
+static const int N_SUITS = sizeof(SUITS) / sizeof(SUITS[0]), OF_SUIT = 3; // three of the suit, then dome by day, dome by night, clouds, smoke and its vertices
 
 static Power g_p;                   // the strength in use
 static bool g_on;                   // false: everything passes through as in the release
@@ -36,7 +36,7 @@ static bool g_black, g_force_black; // the hero wears the black suit; for tests
 static bool g_nobody = true;        // there was no hero the last time we looked
 static uint32_t g_lit, g_fogged, g_glows, g_greys, g_last, g_pictures;
 static const char *g_error;
-enum { COPY, GLOW1, GLOW2, GLOW3, GREY, N_PS };
+enum { COPY, GLOW1, GLOW2, GLOW3, GREY, LAMPS, N_PS };
 static void *g_ps[N_PS];
 static const int SUIT_WORDS = 2048; // the longest has 1543
 static uint32_t g_suit_code[N_SUITS][SUIT_WORDS];
@@ -125,7 +125,8 @@ static uint32_t g_suits_said;  // bit i: number i was refused
 static int32_t __attribute__((stdcall)) make_suit(void *dev, const uint32_t *code, void **out)
 {
     typedef int32_t(__attribute__((stdcall)) * Make)(void *, const uint32_t *, void **);
-    const Make make = (Make)(*(void ***)dev)[0x1A8 / 4];
+    const bool vertex = *code == 0xFFFE0300;
+    const Make make = (Make)(*(void ***)dev)[(vertex ? 0x16C : 0x1A8) / 4];
     for (int i = 0; i < N_SUITS; ++i)
         if (SUITS[i].code == (uint32_t)(uintptr_t)code && g_suit_code[i][0])
         {
@@ -138,7 +139,8 @@ static int32_t __attribute__((stdcall)) make_suit(void *dev, const uint32_t *cod
         }
     return make(dev, code, out);
 }
-static const uint8_t MAKE_WAS[6] = {0xFF, 0x91, 0xA8, 0x01, 0x00, 0x00}; // call [ecx+0x1A8], 6 bytes behind the push of the code
+static const uint8_t MAKE_WAS[6] = {0xFF, 0x91, 0xA8, 0x01, 0x00, 0x00}, MAKE_VERTEX[6] = {0xFF, 0x91, 0x6C, 0x01, 0x00, 0x00}; // call [ecx+0x1A8], 6 bytes behind the push of the code
+static const uint8_t *make_was(int i) { return rd(SUITS[i].code) == 0xFFFE0300 ? MAKE_VERTEX : MAKE_WAS; }
 static uint32_t make_site(int i) { return SUITS[i].push + 6; }
 static void make_ours(int i, uint8_t *b) { fr::jump(b, 0xE8, make_site(i), (uintptr_t)&make_suit, 6); }
 
@@ -170,7 +172,7 @@ static void *__cdecl our_particles(void *out, uint32_t what, const void *m)
     void *dev = (void *)(uintptr_t)rd(0x10FFA24);
     const uint32_t looks = rd(what + 0xC4);
     const bool covers = g_on && g_out > 0 && g_smoke[0] > 0 && looks && rd(looks + 0x5B4) == 2;
-    const float c[4] = {covers ? g_smoke[0] * g_out : 0, covers ? g_smoke[1] : 0, 0, 0};
+    const float c[4] = {covers ? g_smoke[0] * g_out : 0, covers ? g_smoke[1] : 0, covers ? g_smoke[2] : 0, covers ? g_smoke[3] : 0};
     if (dev)
         constants(dev, 222, c, 1);
     g_smokes += covers;
@@ -200,7 +202,7 @@ static void draw(void *dev, uint32_t target, uint32_t ps)
 static void opaque() { ((void(__cdecl *)())0x471070)(); }
 static bool shaders(void *dev)
 {
-    static const uint32_t *const CODE[N_PS] = {PS_COPY, PS_GLOW1, PS_GLOW2, PS_GLOW3, PS_GREY};
+    static const uint32_t *const CODE[N_PS] = {PS_COPY, PS_GLOW1, PS_GLOW2, PS_GLOW3, PS_GREY, PS_LAMPS};
     for (int i = 0; i < N_PS; ++i)
         if (!g_ps[i] && (method<int32_t(__attribute__((stdcall)) *)(void *, const uint32_t *, void **)>(dev, 0x1A8)(dev, CODE[i], &g_ps[i]) < 0 || !g_ps[i]))
             return g_ps[i] = 0, g_error = "a shader was refused", false;
@@ -222,13 +224,15 @@ static void grey_pass(void *dev, uint32_t scene, uint32_t full)
 }
 static void glow_pass(void *dev, uint32_t scene, uint32_t quarter, uint32_t quarter2, uint32_t small)
 {
-    const float px = *(volatile float *)0xE92B28, py = *(volatile float *)0xE92BA4, k = 1 / (1 - g_cut), w = 0.5f / 160, h = 0.5f / 120;
-    const float first[16] = {px, py, px, -py, 0, 0, 0, 0, 1, 0, 0, 0, px * 2, py * 2, 0, 0}; // half a pixel of the quarter is two points
-    const float second[16] = {w, h, w, -h, 0, 0, 0, 0, k, -g_cut * k, g_night, 0, w, h, 1 / 1.1f, -0.6f / 1.1f}; // at night: from light 0.6, whole at 1.7
+    const float px = *(volatile float *)0xE92B28, py = *(volatile float *)0xE92BA4, n = g_night, cut = 1 / (1 - g_cut), w = 0.5f / 160, h = 0.5f / 120;
+    // by day one threshold for the averaged picture; at night the first pass has cut already (LAMPS of ps3.py, from light 0.5 on, whole at 1.2)
+    const float k = cut + (1 - cut) * n, from = -g_cut * cut * (1 - n);
+    const float first[16] = {px, py, px, -py, 0, 0, 0, 0, n > 0 ? 1 / 0.7f : 1, n > 0 ? -0.5f / 0.7f : 0, n, 1 - n, px * 2, py * 2, 0, 0}; // half a pixel of the quarter is two points
+    const float second[16] = {w, h, w, -h, 0, 0, 0, 0, k, from, 0, 0, w, h, 0, 0};
     opaque();
     input(0, scene, true);
     constants(dev, 0, first, 4);
-    draw(dev, quarter, (uint32_t)(uintptr_t)g_ps[GLOW1]);
+    draw(dev, quarter, (uint32_t)(uintptr_t)g_ps[n > 0 ? LAMPS : GLOW1]);
     input(0, quarter, true);
     constants(dev, 0, second, 4);
     draw(dev, small, (uint32_t)(uintptr_t)g_ps[GLOW1]);
@@ -244,7 +248,7 @@ static void glow_pass(void *dev, uint32_t scene, uint32_t quarter, uint32_t quar
         constants(dev, 0, b, 4);
         draw(dev, small, (uint32_t)(uintptr_t)g_ps[GLOW2]);
     }
-    const float last[16] = {w, h, w, -h, px * 0.5f, py * 0.5f, 0, 0, k, -g_cut * k, 0, 0, g_out * g_show * g_glow * g_p.glow * 0.25f, g_out * g_show * g_glow * g_p.near_glow, 0, 0};
+    const float last[16] = {w, h, w, -h, px * 0.5f, py * 0.5f, 0, 0, k, from, 0, 0, g_out * g_show * g_glow * g_p.glow * 0.25f, g_out * g_show * g_glow * g_p.near_glow * (1 - 0.7f * n), 0, 0};
     input(0, small, true);
     input(1, quarter, true);
     constants(dev, 0, last, 4);
