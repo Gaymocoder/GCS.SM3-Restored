@@ -255,6 +255,48 @@ static bool is_smoke(const char *name)
     }
     return false;
 }
+// The sheets of mist that fly with the camera (fx_player_cam_*) lie before everything: at night and in flight they, not the haze by distance, make the picture a mush.
+// Their colour is worked out in 0x987860 while the effect is drawn: +0x20..0x2C of the painter of each emitter (effect +0x50 the list, +0x56 how many, emitter +0xF0),
+// times others, goes as c5 to the vertex shader 0xC7EEB0, whose alpha is c5.w * that of the particle. So +0x2C is lowered for the time of the call and put back
+// after it: the painter belongs to the pack, others share it. Eight kinds of painters go through 0x987860, all are drawn from 0x9864C0..0x988400
+static float g_sheets = 0.5f; // what is left of them at night and in flight, factor; key haze_sheets
+static uint32_t g_thinned;
+static float sheets_now() { return g_on && g_out > 0 ? 1 + (g_sheets - 1) * (g_night > g_fly ? g_night : g_fly) * g_out : 1; }
+struct Thin
+{
+    volatile float *at[8];
+    float was[8];
+    int n;
+    Thin(uint32_t effect, const char *name) : n(0)
+    {
+        const float k = sheets_now();
+        if (k >= 1 || !name)
+            return;
+        for (int i = 0; SMOKE[0][i]; ++i)
+            if (name[i] != SMOKE[0][i])
+                return;
+        const uint32_t list = rd(effect + 0x50);
+        const int many = *(volatile int16_t *)(uintptr_t)(effect + 0x56);
+        for (int i = 0; list && i < many && n < 8; ++i)
+        {
+            const uint32_t emitter = rd(list + 4 * i), painter = emitter ? rd(emitter + 0xF0) : 0, draws = painter ? rd(rd(painter) + 4) : 0;
+            if (draws < 0x9864C0 || draws >= 0x988400)
+                continue;
+            volatile float *const alpha = (volatile float *)(uintptr_t)(painter + 0x2C);
+            bool twice = !(*alpha > 0 && *alpha <= 16);
+            for (int j = 0; j < n; ++j)
+                twice |= at[j] == alpha; // two emitters may share one
+            if (!twice)
+                at[n] = alpha, was[n] = *alpha, *alpha = was[n] * k, ++n;
+        }
+        g_thinned += n > 0;
+    }
+    ~Thin()
+    {
+        while (n--)
+            *at[n] = was[n];
+    }
+};
 static void __attribute__((thiscall)) our_effect(uint32_t effect, uint32_t a, uint32_t list, uint32_t c)
 {
     LIGHT_HERE;
@@ -262,6 +304,7 @@ static void __attribute__((thiscall)) our_effect(uint32_t effect, uint32_t a, ui
     ++g_effects;
     if (name && ((!menu::smoke() && is_smoke(name)) || (g_effect_asked && g_effect_asked(effect, name))))
         return (void)++g_hidden;
+    const Thin thin(effect, name);
     ((void(__attribute__((thiscall)) *)(uint32_t, uint32_t, uint32_t, uint32_t))0x9833A0)(effect, a, list, c);
 }
 static void shader(void *dev, uint32_t cache, int method_at, uint32_t s)

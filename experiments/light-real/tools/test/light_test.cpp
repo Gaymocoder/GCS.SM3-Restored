@@ -243,7 +243,26 @@ extern "C" __attribute__((used)) void real_main(long *sp)
             check(!hidden("fx_player_cam_hn") && !hidden("fx_smoke_manhole"), "smoke on: all of it is drawn"); menu::set_smoke(false);
             check(hidden("fx_player_cam_hn") && hidden("fx_player_cam_ld") && hidden("fx_smk_chimneya") && hidden("fx_smk_streetgrateb") && hidden("fx_smoke_manhole") && hidden("fx_smk_steamfunnel"), "off: mist, chimneys, grates, manholes go");
             check(!hidden("fx_player_dust_g") && !hidden("fx_explo_fuel_10m") && !hidden("fx_smk_slingshot") && !hidden("fx_steam_burst_a") && !hidden("fx_goblin_haze") && !hidden("fx_player_cam") && !hidden(""), "dust, fire, missions stay");
-            menu::set_smoke(true); check(!hidden("fx_player_cam_hn"), "and back"); fr::poke(0x9833A0, was, 3);
+            menu::set_smoke(true); check(!hidden("fx_player_cam_hn"), "and back");
+            { // thinner sheets: what the painter holds while the effect is drawn, and after it. In place of the drawing: the alpha of the painter goes to effect +0x60
+                static uint32_t kind[2] = {0, 0x9864C0}, other[2] = {0, 0x984310}, painter[3][0x40 / 4], emitter[4][0x100 / 4], list[5];
+                const uint8_t look[] = {0x8B, 0x41, 0x50, 0x8B, 0x00, 0x8B, 0x80, 0xF0, 0, 0, 0, 0x8B, 0x40, 0x2C, 0x89, 0x41, 0x60, 0xC2, 0x0C, 0}; uint8_t old[sizeof(look)];
+                for (unsigned k = 0; k < sizeof(look); ++k) old[k] = ((const uint8_t *)0x9833A0)[k];
+                fr::poke(0x9833A0, look, sizeof(look));
+                float *const alpha[3] = {(float *)&painter[0][0x2C / 4], (float *)&painter[1][0x2C / 4], (float *)&painter[2][0x2C / 4]};
+                for (int k = 0; k < 3; ++k) painter[k][0] = (uint32_t)(uintptr_t)(k == 1 ? other : kind), *alpha[k] = 0.8f;
+                for (int k = 0; k < 4; ++k) emitter[k][0xF0 / 4] = (uint32_t)(uintptr_t)painter[k == 3 ? 0 : k], list[k] = (uint32_t)(uintptr_t)emitter[k]; // the fourth shares the first painter, the fifth place is empty
+                effect[0x50 / 4] = (uint32_t)(uintptr_t)list, effect[0x54 / 4] = 5u << 16;
+                const auto seen = [&](const char *name) { hidden(name); return *(float *)&effect[0x60 / 4]; };
+                const auto whole = [&] { return *alpha[0] == 0.8f && *alpha[1] == 0.8f && *alpha[2] == 0.8f; };
+                const float fly = light::g_fly; light::g_fly = 0;
+                check(seen("fx_player_cam_hn") == 0.4f && whole(), "23:00: the sheets are half as thick while they are drawn, once for a shared painter, and whole again");
+                check(seen("fx_smk_chimneya") == 0.8f && seen("fx_player_dust_g") == 0.8f, "other smoke stays"); painter[0][0] = (uint32_t)(uintptr_t)other; check(seen("fx_player_cam_hn") == 0.8f, "an unknown painter is left alone"); painter[0][0] = (uint32_t)(uintptr_t)kind;
+                light::g_sheets = 1; check(seen("fx_player_cam_hn") == 0.8f, "haze_sheets=100: as the game has them"); light::g_sheets = 0; check(seen("fx_player_cam_hn") == 0 && whole(), "0: not seen"); light::g_sheets = 0.5f;
+                hour(12), eval(g_city, g_out, o, e); check(seen("fx_player_cam_hn") == 0.8f, "noon in the street: whole"); light::g_fly = 1; check(seen("fx_player_cam_hn") == 0.4f && whole(), "noon in flight: half");
+                light::g_fly = fly; hour(23), eval(g_city, g_out, o, e); effect[0x50 / 4] = effect[0x54 / 4] = 0; fr::poke(0x9833A0, old, sizeof(old));
+            }
+            fr::poke(0x9833A0, was, 3);
         }
         hour(12), eval(g_city, g_out, o, e); check(cloud(2) == 0, "noon again"); hour(23), eval(g_city, g_out, o, e);
         const float out = light::g_out; light::g_out = 0; check(cloud(2) == 0, "in a room it stays"); light::g_out = out;
