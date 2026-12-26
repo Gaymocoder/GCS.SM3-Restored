@@ -3,6 +3,7 @@
 #ifndef __GCS_MODULES_H__
 #define __GCS_MODULES_H__
 #include "mod_example.h"
+#include "mod_alttab.h"
 #include "mod_light_all.h"
 #include "mod_light.h"
 #include "mod_windows.h"
@@ -21,6 +22,7 @@ namespace mod
 static const Module *const LIST[] = {
     &light_all::MODULE, // the first: light_all=0 has to be known before the parts of the light ask for their keys
     &example::MODULE,
+    &alttab::MODULE,
     &light::MODULE,
     &reflect::MODULE,
     &windows::MODULE, // after reflect: takes its calls on top of those of reflect, and has to let go of them before it (the last part goes first)
