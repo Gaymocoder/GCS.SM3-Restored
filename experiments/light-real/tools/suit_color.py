@@ -7,11 +7,14 @@ import sys,os,argparse
 import numpy as np
 from PIL import Image,ImageDraw
 BOX={'bugle_a':((632,423,651,447),(632,332,646,354)),'roof_a':((642,436,654,452),(628,330,644,336)),'square_a':((637,428,657,450),(632,330,646,345)),'street_a':((631,440,646,465),(630,330,642,336))}
+ROAD=((560,455,615,475),(690,455,745,475)) # the ground on both sides of him
+# Sharp shadows move their edge: he may stand in the sun here and in the shade in the release. Then the two suits cannot be compared, and the ground tells
+def ground(im): return float(np.mean([mean(im,b)@(.3,.59,.11) for b in ROAD]))
 def mean(im,b): a=np.asarray(im.crop(b),float).reshape(-1,3)/255; return np.median(a,0) # a hand in the box does not count
 def look(c): m=max(c.max(),1e-6); return (m-c.min())/m,(c[2]-(c[0]+c[1])/2)/m,(c[0]-(c[1]+c[2])/2)/m,float(c@(.3,.59,.11))
 if __name__=='__main__':
     p=argparse.ArgumentParser(); p.add_argument('dir'); p.add_argument('prefix',nargs='?',default='light_red_'); p.add_argument('--need',type=float,default=.70); p.add_argument('--power',type=int,default=2); p.add_argument('--hour',default='1830'); p.add_argument('--draw'); a=p.parse_args()
-    bad=0; seen=0; tiles=[]
+    bad=0; seen=0; other=0; tiles=[]
     print('view hour power | legs R G B      light  sat  blue | blue, part of release | head R G B      red, part of release')
     for v,(leg,head) in BOX.items():
         for h in ('1200','1830','2300'):
@@ -20,14 +23,14 @@ if __name__=='__main__':
                 f=os.path.join(a.dir,'%s%s_%s_%d.jpg'%(a.prefix,v,h,k))
                 if not os.path.exists(f): continue
                 im=Image.open(f).convert('RGB'); assert im.size==(1280,720),f; l,r=mean(im,leg),mean(im,head); s,b,_,y=look(l); q=look(r)[2]
-                if k==0: base=(b,q)
+                if k==0: base=(b,q,ground(im))
                 if base is None: continue
-                kb,kr=b/base[0],q/base[1]; judged=k==a.power and h==a.hour; low=judged and min(kb,kr)<a.need; bad+=low; seen+=judged
-                print('%-8s %s %d | %s  %.2f  %.2f %5.2f | %5.0f %% | %s  %4.0f %%%s'%(v,h,k,'%.2f %.2f %.2f'%tuple(l),y,s,b,100*kb,'%.2f %.2f %.2f'%tuple(r),100*kr,'  TOO LITTLE' if low else ''))
+                kb,kr=b/base[0] if base[0]>.08 else 1.,q/base[1]; g=ground(im)/max(base[2],.01); sun=not 1/1.5<g<1.5; judged=k==a.power and h==a.hour and not sun; other+=k==a.power and h==a.hour and sun; low=judged and min(kb,kr)<a.need; bad+=low; seen+=judged
+                print('%-8s %s %d | %s  %.2f  %.2f %5.2f | %5.0f %% | %s  %4.0f %%%s'%(v,h,k,'%.2f %.2f %.2f'%tuple(l),y,s,b,100*kb,'%.2f %.2f %.2f'%tuple(r),100*kr,'  TOO LITTLE' if low else '  ground x%.2f: other light, not judged'%g if sun else '  no blue in the release' if base[0]<=.08 else ''))
                 if a.draw: d=ImageDraw.Draw(im); d.rectangle(leg,outline=(0,255,0)); d.rectangle(head,outline=(0,255,255)); tiles.append(im.crop((540,310,760,560)))
     if a.draw:
         s=Image.new('RGB',(220*8,250*((len(tiles)+7)//8)))
         for i,t in enumerate(tiles): s.paste(t,(220*(i%8),250*(i//8)))
         s.save(a.draw,quality=90)
-    if not seen: print('no pictures of power %d at %s'%(a.power,a.hour)); sys.exit(2)
+    if not seen: print('no pictures to judge of power %d at %s, %d in other light'%(a.power,a.hour,other)); sys.exit(2)
     print('power %d at %s: %d of %d views keep %.0f %% of the colour'%(a.power,a.hour,seen-bad,seen,100*a.need)); sys.exit(1 if bad else 0)

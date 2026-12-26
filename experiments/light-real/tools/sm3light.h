@@ -21,9 +21,9 @@ struct Splice { uint32_t push, code; int n; uint32_t sum; Insert add[8]; };
 #include "light_ps.inc"
 #include "light_proofs.inc"
 static Sky g_sky;
-static float g_glow = 1, g_cut = 0.62f;
+static float g_glow = 1, g_cut = 0.62f, g_night, g_smoke[4]; // g_night: the glow keeps the colour of a lamp instead of cutting each colour by itself
 static float g_suit[8]; // light_tune.h, for_suit: what the light of this moment is changed by on the suit
-static const int N_SUITS = sizeof(SUITS) / sizeof(SUITS[0]), OF_SUIT = 3; // three of the suit, then dome by day, dome by night, clouds
+static const int N_SUITS = sizeof(SUITS) / sizeof(SUITS[0]), OF_SUIT = 3; // three of the suit, then dome by day, dome by night, clouds, smoke
 
 static Power g_p;                   // the strength in use
 static bool g_on;                   // false: everything passes through as in the release
@@ -68,6 +68,8 @@ static void __attribute__((fastcall)) our_outdoors(uint32_t rec, int, float *o)
     float *const sky = (float *)0xDE87E0, *const horizon = (float *)0xDE8280, was[2] = {o[0x24], o[0x28]};
     float glass[8];
     heaven(g_p, h, g_grey, o + 0x14, &g_sky, &g_glow, &g_cut);
+    smoke(g_p, h, g_smoke);
+    g_night = hours(h).night;
     const bool ours = sky[0] == was[0] && horizon[0] == was[1]; // 0x472C10 keeps them only when they are bright enough
     outdoors(o, g_p, h, g_grey, glass, g_suit);
     if (ours)
@@ -156,7 +158,23 @@ static void suit_constants(void *dev) // registers the game does not know. It is
     constants(dev, 200, c, 5);
     Sky s = g_sky;
     s.mix *= k;
-    constants(dev, 205, &s.mix, 7);
+    constants(dev, 205, &s.mix, 5);
+    constants(dev, 218, s.sun, 2); // SHARED.md: 210..217 belong to light-reflect
+}
+// Before every cloud of particles: 0x46C610 multiplies its matrices, "what" is the thing to draw. Only smoke that covers (blending 2 of the game,
+// SRCALPHA INVSRCALPHA) gets darker at night; what is added to the picture, like fire and light, stays
+static uint32_t g_smokes;
+static void *__cdecl our_particles(void *out, uint32_t what, const void *m)
+{
+    void *const r = ((void *(__cdecl *)(void *, uint32_t, const void *))0x46C610)(out, what, m);
+    void *dev = (void *)(uintptr_t)rd(0x10FFA24);
+    const uint32_t looks = rd(what + 0xC4);
+    const bool covers = g_on && g_out > 0 && g_smoke[0] > 0 && looks && rd(looks + 0x5B4) == 2;
+    const float c[4] = {covers ? g_smoke[0] * g_out : 0, covers ? g_smoke[1] : 0, 0, 0};
+    if (dev)
+        constants(dev, 222, c, 1);
+    g_smokes += covers;
+    return r;
 }
 static void shader(void *dev, uint32_t cache, int method_at, uint32_t s)
 {
@@ -206,7 +224,7 @@ static void glow_pass(void *dev, uint32_t scene, uint32_t quarter, uint32_t quar
 {
     const float px = *(volatile float *)0xE92B28, py = *(volatile float *)0xE92BA4, k = 1 / (1 - g_cut), w = 0.5f / 160, h = 0.5f / 120;
     const float first[16] = {px, py, px, -py, 0, 0, 0, 0, 1, 0, 0, 0, px * 2, py * 2, 0, 0}; // half a pixel of the quarter is two points
-    const float second[16] = {w, h, w, -h, 0, 0, 0, 0, k, -g_cut * k, 0, 0, w, h, 0, 0};
+    const float second[16] = {w, h, w, -h, 0, 0, 0, 0, k, -g_cut * k, g_night, 0, w, h, 0, 0};
     opaque();
     input(0, scene, true);
     constants(dev, 0, first, 4);
@@ -415,7 +433,8 @@ static void __cdecl our_post()
 
 // ---- for the owner: what to compare first, which calls and which pushes to change
 struct Site { uint32_t at, from; const void *to; };
-static const Site CALLS[] = {{0x82FCA5, 0x82E4C0, (const void *)&our_env}, {0x82FD13, 0x824620, (const void *)&our_outdoors}, {0x79858A, 0x799E70, (const void *)&our_post}};
+static const Site CALLS[] = {{0x82FCA5, 0x82E4C0, (const void *)&our_env}, {0x82FD13, 0x824620, (const void *)&our_outdoors}, {0x79858A, 0x799E70, (const void *)&our_post}, {0x526C69, 0x46C610, (const void *)&our_particles}};
+static const int N_CALLS = sizeof(CALLS) / sizeof(CALLS[0]);
 static const Site ROOM_CALL = {0x80BEFA, 0x7E9BA0, (const void *)&our_frame};
 static void strength(int n) { g_p = POWER[n < 0 ? 0 : n > 3 ? 3 : n], g_on = n > 0; }
 } // namespace light

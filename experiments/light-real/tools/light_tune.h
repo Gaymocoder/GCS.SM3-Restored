@@ -20,9 +20,9 @@ struct Power // one strength
 };
 static const Power POWER[4] = {
     {0.00f, 0.30f, 1.00f, 1.00f, 1.0f, 1.00f, 1.0f, 1.00f, 0.00f, 0.00f, 0.00f, 0.0f, 0.0f, 0.00f, 0.00f, 0.80f},
-    {0.50f, 0.12f, 1.04f, 0.88f, 1.2f, 0.85f, 1.1f, 1.04f, 0.12f, 0.16f, 0.15f, 0.3f, 0.2f, 0.32f, 0.15f, 0.68f},
-    {0.80f, 0.06f, 1.06f, 0.75f, 1.4f, 0.75f, 1.2f, 1.08f, 0.22f, 0.30f, 0.30f, 0.6f, 0.4f, 0.52f, 0.22f, 0.62f},
-    {1.00f, 0.04f, 1.10f, 0.65f, 1.7f, 0.65f, 1.3f, 1.12f, 0.35f, 0.45f, 0.50f, 0.8f, 0.55f, 0.75f, 0.30f, 0.57f},
+    {0.50f, 0.12f, 1.08f, 0.98f, 1.2f, 1.05f, 1.1f, 1.04f, 0.12f, 0.16f, 0.15f, 0.3f, 0.2f, 0.32f, 0.15f, 0.68f},
+    {0.80f, 0.06f, 1.14f, 0.96f, 1.4f, 1.10f, 1.2f, 1.08f, 0.22f, 0.30f, 0.30f, 0.6f, 0.4f, 0.52f, 0.22f, 0.62f},
+    {1.00f, 0.04f, 1.20f, 0.90f, 1.7f, 1.15f, 1.3f, 1.12f, 0.35f, 0.45f, 0.50f, 0.8f, 0.55f, 0.75f, 0.30f, 0.57f},
 };
 static float ramp(float x, float a, float b)
 {
@@ -69,14 +69,15 @@ static void outdoors(float *o, const Power &p, float h, float grey, float *glass
     if (p.mix > 0)
     {
         times(sun, (1 + (p.sun - 1) * t.day) * night); // the moon with the other lights, or its shadows drown in them
-        const float warm = p.mix * t.day; // by day the lit walls of 2006 are warmer, not brighter, and the shade is deeper
-        sun[0] *= 1 + 0.04f * warm, sun[1] *= 1 - 0.02f * warm, sun[2] *= 1 - 0.10f * warm;
+        const float warm = p.mix * t.day; // by day the lit walls of 2006 are of warm cream and the shade is cool, a little blue
+        sun[0] *= 1 + 0.10f * warm, sun[1] *= 1 - 0.01f * warm, sun[2] *= 1 - 0.24f * warm;
+        fill[0] *= 1 - 0.12f * warm, fill[1] *= 1 + 0.02f * warm, fill[2] *= 1 + 0.20f * warm;
         times(fill, (1 + (p.fill - 1) * t.day) * (1 - 0.42f * p.mix * t.night)); // their night is dark and has no colour, only lamps and windows are bright
         pale(fill, 0.5f * p.mix * t.night);
         // the shots of 2006: a gold sky, dark shade, a clear step between the two sides of a house. The sun stands 23 degrees high: a wall takes up to
         // 0.9 of it, the ground 0.4, so what the sun gains and the fill loses leaves the ground nearly as it was and parts the walls
         toward(sun, 0.295f, 0.186f, 0.096f, gold);
-        toward(fill, 0.070f, 0.056f, 0.054f, gold);
+        toward(fill, 0.092f, 0.074f, 0.070f, gold); // build 4 had .070: the lower streets against the sun were black
         toward(horizon, 1.30f, 0.78f, 0.42f, gold);
         times(street, night);
         // at night the disc keeps its size: in the streets only the upper part of a wide moon looks over the houses, a narrow one is hidden and nobody has a shadow
@@ -94,7 +95,7 @@ static void outdoors(float *o, const Power &p, float h, float grey, float *glass
     for (int i = 0; i < 3; ++i)
         glass[i] = sky[i] * p.glass, glass[4 + i] = horizon[i] * p.glass;
 }
-struct Sky // c205..c211 of ps3.py, SKY. weight[3]: brightness every cloud gets; tint[3]: how solid the clouds are, factor - 1; sun: the way to it
+struct Sky // c205..c209, c218, c219 of ps3.py, SKY. weight[3]: brightness every cloud gets; tint[3]: how solid the clouds are, factor - 1; sun: the way to it
 {
     float mix, half, spare[2], rise[4], top[4], weight[4], tint[4], sun[4], warm[4];
 };
@@ -103,10 +104,10 @@ struct Sky // c205..c211 of ps3.py, SKY. weight[3]: brightness every cloud gets;
 static void heaven(const Power &p, float h, float grey, const float *sun, Sky *s, float *glow, float *cut)
 {
     const Hours t = hours(h);
-    static const float DAY[5][4] = {{0.72f, 0.82f, 0.76f, 0}, {0.76f, 1.06f, 2.30f, 0}, {0.30f, 0.59f, 0.11f, 0}, {0.96f, 1.00f, 1.05f, -0.15f}, {0.30f, 0.25f, 0.10f, 0}};  // blue as in the release, white only low
+    static const float DAY[5][4] = {{1.05f, 1.05f, 0.65f, 0}, {0.50f, 0.86f, 2.05f, 0}, {0.24f, 0.47f, 0.09f, 0.22f}, {1.04f, 1.06f, 1.10f, -0.90f}, {0.25f, 0.20f, 0.08f, 0}};  // blue above, white only low, a few light clouds instead of the grey lid
     static const float GOLD[5][4] = {{1.45f, 0.95f, 0.38f, 0}, {1.25f, 0.70f, 0.52f, 0}, {0.15f, 0.295f, 0.055f, 0.68f}, {1.06f, 0.88f, 0.69f, -0.35f}, {1.00f, 1.00f, 0.55f, 0}}; // gold low, warmer, darker and more rose above
-    static const float NIGHT[5][4] = {{0.15f, 0.13f, 0.11f, 0}, {0.11f, 0.11f, 0.115f, 0}, {0.30f, 0.59f, 0.11f, 0}, {0.98f, 0.97f, 0.95f, -0.15f}, {0, 0, 0, 0}};             // dark grey, the houses stand out against it
-    const float day = 0.8f * t.day, night = 0.8f * t.night, all = t.gold + day + night;
+    static const float NIGHT[5][4] = {{0.135f, 0.105f, 0.075f, 0}, {0.095f, 0.100f, 0.115f, 0}, {0.30f, 0.59f, 0.11f, 0}, {0.98f, 0.97f, 0.95f, -1.20f}, {0, 0, 0, 0}};       // even and dark, a little warm low; no clouds, the stars are behind them
+    const float day = t.day, night = t.night, all = t.gold + day + night;
     s->mix = p.mix * all, s->half = 0.5f, s->spare[0] = s->spare[1] = 0;
     float *const to[5] = {s->rise, s->top, s->weight, s->tint, s->warm};
     for (int k = 0; k < 5; ++k)
@@ -114,6 +115,8 @@ static void heaven(const Power &p, float h, float grey, const float *sun, Sky *s
             to[k][i] = (DAY[k][i] * day + GOLD[k][i] * t.gold + NIGHT[k][i] * night) / all;
     for (int i = 0; i < 3; ++i)
         s->sun[i] = sun[i];
+    if (s->mix * s->tint[3] < -0.97f) // a cloud can be gone, not less than that
+        s->tint[3] = -0.97f / s->mix;
     s->sun[3] = 0;
     // by day the bright sky and pavement lay over dark walls and over the suit like milk: only the brightest glows. At night windows, lamps and signs do
     *glow = 1 - 0.65f * t.day - 0.55f * p.mix * t.gold + 0.25f * t.night;
@@ -130,18 +133,20 @@ static void fog(float *e, const Power &p, float h, float grey)
     {
         for (float *c = low; c <= haze; c += 4)
         {
-            toward(c, 0.74f, 0.77f, 0.80f, 0.6f * p.mix * t.day);
+            toward(c, 0.62f, 0.72f, 0.88f, p.mix * t.day);
             toward(c, 0.80f, 0.52f, 0.31f, p.mix * t.gold);
-            toward(c, 0.21f, 0.20f, 0.19f, 0.7f * p.mix * t.night);
+            toward(c, 0.125f, 0.120f, 0.125f, p.mix * t.night); // the haze must not be lighter than the sky behind it
         }
         // haze[3]: how much of a far house the haze may hide, .6 to .7 in the release. e[0xA3] is not a strength: it chooses between the two fogs
         haze[3] *= 1 + (p.thin - 1) * t.day + (p.gold - 1) * t.gold;
-        e[0xA1] *= 1 - 0.55f * p.mix * t.gold;  // it still begins 100 m away: the street and the roof he stands on stay clear
-        e[0xA2] *= 1 - 0.35f * p.mix * t.gold;  // far houses go into the colour of the sky, that is what tells near from far then
+        e[0xA1] *= 1 - 0.62f * p.mix * t.gold - 0.65f * p.mix * t.day; // it still begins 100 m away: the street and the roof he stands on stay clear
+        e[0xA2] *= 1 - 0.50f * p.mix * t.gold - 0.50f * p.mix * t.day; // far houses go into the colour of the sky, that is what tells near from far then
     }
     if (grey > 0)
         for (float *c = low; c <= haze; c += 4)
             pale(c, 0.75f * grey), times(c, 1 - 0.10f * grey);
 }
+// Smoke of chimneys and steam at night, c222: how much darker what has no colour gets, and how much of that a bit of colour takes back
+static void smoke(const Power &p, float h, float *c) { c[0] = 0.68f * p.mix * hours(h).night, c[1] = 2.5f * (c[0] > 0), c[2] = c[3] = 0; }
 } // namespace light
 #endif

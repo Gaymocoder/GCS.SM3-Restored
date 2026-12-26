@@ -68,8 +68,8 @@ if __name__=='__main__':
     d=tempfile.mkdtemp(dir=os.environ.get('TMPDIR')); open(d+'/s.cpp','w').write('#include "light_tune.h"\nextern "C" void sky(int p,float h,const float*d,float*s,float*g){light::heaven(light::POWER[p],h,0,d,(light::Sky*)s,g,g+1);}')
     subprocess.check_call(['clang++','-shared','-fPIC','-O1','-I',os.path.join(H,'..'),'-o',d+'/s.so',d+'/s.cpp']); LS=ctypes.CDLL(d+'/s.so'); P=lambda a:a.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
     def numbers(h,p=2):
-        o,_,_=light(0,h); s=np.zeros(28,np.float32); g=np.zeros(2,np.float32); u=o[0x14:0x17].copy(); LS.sky(p,ctypes.c_float(h),P(u),P(s),P(g)); return {205+k:s[4*k:4*k+4].astype(float) for k in range(7)},u.astype(float),g
-    Z={i:np.zeros(4) for i in range(205,212)}
+        o,_,_=light(0,h); s=np.zeros(28,np.float32); g=np.zeros(2,np.float32); u=o[0x14:0x17].copy(); LS.sky(p,ctypes.c_float(h),P(u),P(s),P(g)); return {(205,206,207,208,209,218,219)[k]:s[4*k:4*k+4].astype(float) for k in range(7)},u.astype(float),g
+    Z={i:np.zeros(4) for i in (205,206,207,208,209,218,219,222)}
     REL={12.:((1.02,1.22,1.54),(1.34,1.43,1.59)),18.5:((.19,.16,.32),(.73,.58,.62)),23.:((.02,.02,.045),(.15,.15,.17))} # the dome of the release as light, zenith and horizon, read off run 181 and 182
     for i,s in enumerate(SKY,len(SUIT)):
         new=text(b[i*8192:(i+1)*8192]); own=D.dis(D.v2f(s['va']))[1]; worst=0
@@ -77,6 +77,9 @@ if __name__=='__main__':
             C={'c%d'%j:rng.uniform(.1,1,4) for j in range(20)}; C['c1']=np.full(4,-2.); C['c2']=np.zeros(4) if s['va']==0xa9afa8 else C['c2']; V={'v0':rng.uniform(-1,1,4),'v1':rng.uniform(0,1,4),'v2':rng.uniform(0,1,4),'v3':rng.uniform(0,1,4),'vP0':rng.uniform(0,900,4)}; T={'s0':rng.uniform(0,1,4)}
             worst=max(worst,np.abs(run(new,put(C,Z),V,T)-run(own,C,V,T)).max())
         print(hex(s['va']),'all numbers 0: differs from the game by %.1e'%worst); assert worst<1e-9
+        if s['va']==0xac5ae0: # smoke is grey, fire is not
+            for what,c in (('smoke',(.5,.48,.45,.4)),('fire',(.9,.45,.1,.4))): V['v1']=np.array(c); T['s0']=np.ones(4); r=run(new,put(C,{222:(.544,2.5,0,0)}),V,T); print('   night',what,c,'->',np.round(r,2)); assert r[3]==c[3] and (r[0]<.35 if what=='smoke' else abs(r[0]-c[0])<1e-9)
+            continue
         for hour,(zen,hor) in REL.items():
             N,u,g=numbers(hour); f=u*[1,0,1]/np.hypot(u[0],u[2])
             if s['va']==0xb0e470:
@@ -86,12 +89,12 @@ if __name__=='__main__':
                 for a in (0.,.09,.17,.34,.5,.77,1.):
                     w=max(1-a,0)**2; rel=np.array(zen)*(1-w**1.5)+np.array(hor)*w**1.5; r=[]
                     for sign in (-1,0,1):
-                        side=np.array([f[2],0,-f[0]]); e=(f*sign if sign else side); v=e*(1-a*a)**.5+np.array([0,a,0]); k=(v@u*.5+.5)**2*(1-a); c=N[207][:3]+N[206][:3]*w+N[211][:3]*k; c=rel+(c-rel)*N[205][0]; r.append('%.2f %.2f %.2f'%tuple(1-2**(-2*c)))
+                        side=np.array([f[2],0,-f[0]]); e=(f*sign if sign else side); v=e*(1-a*a)**.5+np.array([0,a,0]); k=(v@u*.5+.5)**2*(1-a); c=N[207][:3]+N[206][:3]*w+N[219][:3]*k; c=rel+(c-rel)*N[205][0]; r.append('%.2f %.2f %.2f'%tuple(1-2**(-2*c)))
                     if s['va']==0xa9afa8: print('   %4.1f dome, sine of the height %.2f: from the sun %s | beside %s | to the sun %s'%(hour,a,*r))
     # the same formula against the shader itself, over a dome of the release that is known: one number for c0 and full cover
     for i,s in enumerate(SKY[:2],len(SUIT)):
         N,u,g=numbers(18.5); new=text(b[i*8192:(i+1)*8192]); worst=0; full={**N,205:(1,.5,0,0)}
         for t in range(200):
             v=rng.normal(size=3); v/=np.linalg.norm(v); v[1]=abs(v[1]); C={'c%d'%j:rng.uniform(.1,1,4) for j in range(20)}; C['c1']=np.full(4,-2.); C['c2']=np.zeros(4) if s['va']==0xa9afa8 else C['c2']; V={'v0':np.array([*v*7.,1]),'vP0':np.zeros(4)}; T={'s0':np.full(4,.5)}
-            C['c4']=np.zeros(4) if s['va']==0xa9afa8 else C['c4']; w=(1-v[1]); c=N[207][:3]+N[206][:3]*w**2+N[211][:3]*(v@u*.5+.5)**2*w; got=run(new,put(C,full),V,T)[:3]; worst=max(worst,np.abs(got-np.clip(1-2**(-2*c),0,1)).max())
+            C['c4']=np.zeros(4) if s['va']==0xa9afa8 else C['c4']; w=(1-v[1]); c=N[207][:3]+N[206][:3]*w**2+N[219][:3]*(v@u*.5+.5)**2*w; got=run(new,put(C,full),V,T)[:3]; worst=max(worst,np.abs(got-np.clip(1-2**(-2*c),0,1)).max())
         print(hex(s['va']),'our dome: the shader against the formula %.1e'%worst); assert worst<2e-3

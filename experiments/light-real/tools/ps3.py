@@ -5,10 +5,10 @@ import sys,os,struct,re
 ROOT=os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0,os.path.join(ROOT,'../../../research/lighting/tools'))
 import d3dbc as D
-OPS=dict(mov=(1,2),add=(2,3),mad=(4,4),mul=(5,3),rcp=(6,2),dp3=(8,3),nrm=(36,2),min=(10,3),max=(11,3),lrp=(18,4),pow=(32,3),texld=(66,3)); KIND={'r':0,'v':1,'c':2,'oC':8,'s':10}
+OPS=dict(mov=(1,2),add=(2,3),mad=(4,4),mul=(5,3),rcp=(6,2),dp3=(8,3),nrm=(36,2),min=(10,3),max=(11,3),lrp=(18,4),pow=(32,3),texld=(66,3),rsq=(7,2),frc=(19,2),sge=(13,3)); KIND={'r':0,'v':1,'c':2,'o':6,'oC':8,'s':10}
 f2u=lambda x:struct.unpack('<I',struct.pack('<f',float(x)))[0]
 def reg(s,src):
-    neg=s.startswith('-'); s=s.lstrip('-'); m=re.fullmatch(r'(oC|[rvcs])(\d+)(?:\.([xyzw]+))?',s); assert m,s
+    neg=s.startswith('-'); s=s.lstrip('-'); m=re.fullmatch(r'(oC|[rvcso])(\d+)(?:\.([xyzw]+))?',s); assert m,s
     k,n,sw=KIND[m[1]],int(m[2]),m[3]; v=0x80000000|n|((k&7)<<28)|((k>>3)<<11)
     if src:
         sw=sw or 'xyzw'; sw+=sw[-1]*(4-len(sw)); return v|sum('xyzw'.index(c)<<(16+2*i) for i,c in enumerate(sw))|(1<<24 if neg else 0)
@@ -76,15 +76,15 @@ SUIT=[ # shader, the push that creates it, after which line to insert what. The 
 ]
 # The sky. At sunset the release has a violet dome and violet clouds over a gold city: in the shots of 2006 the whole sky is gold, bright at the horizon, and it
 # is what the light seems to come from, light and yellow low and under the sun, darker and rose above. c205.x = how far to ours, .y = 0.5; our dome, as light
-# before the exposure = c207 + c206 (1-height)^2 + c211 (1-height) s^2, s = 0..1 from away from the sun (c210) to it. Clouds: c208 = weights of their own
+# before the exposure = c207 + c206 (1-height)^2 + c219 (1-height) s^2, s = 0..1 from away from the sun (c218) to it. Clouds: c208 = weights of their own
 # brightness and one for all, c209 = the colour and how much less solid they are. All 0 = as it was. 1-height is in r0.w for one line, so it is kept in r4.x.
 def dome(r): return [('mad r0.w, v0.y, -r0.w, %s.x'%r[0],'mov_sat r4.x, r0.w'),('lrp r0.xyz, r1.w, c0, %s'%r[1],'''mul r4.y, r4.x, r4.x
 nrm r5.xyz, v0
-dp3 r4.z, r5, c210
+dp3 r4.z, r5, c218
 mad_sat r4.z, r4.z, c205.y, c205.y
 mul r4.z, r4.z, r4.z
 mul r4.z, r4.z, r4.x
-mul r5.xyz, r4.z, c211
+mul r5.xyz, r4.z, c219
 mad r5.xyz, r4.y, c206, r5
 add r5.xyz, r5, c207
 add r5.xyz, r5, -r0
@@ -99,7 +99,18 @@ mad r1.xyz, r2, c205.x, r1
 mov oC0.xyz, r1''',True),('mul oC0.w, r0.w, v0.w','''mul r1.x, r0.w, v0.w
 mul r1.y, r1.x, c205.x
 mad r1.x, r1.y, c209.w, r1.x
-mov oC0.w, r1.x''',True)])]   # True: ours instead of the line, oC0 is written once
+mov oC0.w, r1.x''',True)]),
+  # Smoke of chimneys and steam: its colour is painted for the day, so at night it stands before the houses like milk. What has no colour of its own gets darker
+  # by c222.x, less by c222.y for each bit of colour: fire and sparks stay. our_particles() of sm3light.h sets it for each draw, 0 for everything that is added.
+  dict(va=0xac5ae0,push=0x524de2,I=[('mul oC0, r0, v1','''mul r0, r0, v1
+max r1.x, r0.x, r0.y
+max r1.x, r1.x, r0.z
+min r1.y, r0.x, r0.y
+min r1.y, r1.y, r0.z
+add r1.y, r1.x, -r1.y
+mad_sat r1.y, -r1.y, c222.y, c222.x
+mad r0.xyz, -r0, r1.y, r0
+mov oC0, r0''',True)])]   # True: ours instead of the line, oC0 is written once
 # Direct3D 9: pixel i of a target is drawn with uv = i / size, which is the corner of a texel, not its middle, and the vertex shader and the rectangle of
 # the game add nothing. So each pass begins with half a pixel of ITS OWN target, c3.xy (c1.xy in GLOW3).
 COPY='''dcl_uv v0.xy
@@ -123,7 +134,12 @@ add r1.xy, r5, -c0.zwzw
 texld r1, r1, s0
 add r0, r0, r1
 mul r0, r0, c1.x
-mad_sat r0, r0, c2.x, c2.y
+mad_sat r1, r0, c2.x, c2.y
+max r2.x, r0.x, r0.y
+max r2.x, r2.x, r0.z
+mad_sat r2.x, r2.x, c2.x, c2.y
+mad r0, r0, r2.x, -r1
+mad r0, r0, c2.z, r1
 mov oC0, r0'''
 # nine texels in five reads between two texels
 GLOW2='''dcl_uv v0.xy
@@ -190,7 +206,7 @@ def make():
         text=[t for _,t in L]
         for find,add,*instead in s['I']:
             assert text.count(find)==1,(hex(s['va']),find,text.count(find)); k=text.index(find); after=L[k+1][0] if k+1<len(L) else n-1; I.append((L[k][0],asm(add),after-L[k][0]) if instead else (after,asm(add),0))
-        for r in ('r23','r24','r25','r26','r27') if s in SUIT else ('r4','r5') if s['va']!=0xb0e470 else ('r2',): assert not any(re.search(r'\b%s\b'%r,t) for t in text),r
+        for r in ('r23','r24','r25','r26','r27') if s in SUIT else ('r4','r5') if s['va'] not in (0xb0e470,0xac5ae0) else ('r2',) if s['va']==0xb0e470 else ('r1',): assert not any(re.search(r'\b%s\b'%r,t) for t in text),r
         if s in SUIT: I.insert(0,(L[0][0],asm('def c202, 0.5, 0, 0, 0'),0))
         assert [i[0] for i in I]==sorted(i[0] for i in I)
         assert len(I)<=8 and n+sum(len(i[1]) for i in I)<2048,'SUIT_WORDS and Splice of sm3light.h are too small'

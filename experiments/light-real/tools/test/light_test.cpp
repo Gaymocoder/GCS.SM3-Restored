@@ -134,7 +134,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     check(!mod::g_n && mod::g_patches == 0, "a foreign byte: off"); *(uint8_t *)0x79858B ^= 1;
     check(untouched(text0), "and everything as it was");
     mod::start(L, 1, true);
-    check(mod::g_n == 1 && mod::g_patches == 10, "on: four calls, three shaders of the suit, three of the sky");
+    check(mod::g_n == 1 && mod::g_patches == 12, "on: five calls, three shaders of the suit, three of the sky, one of the smoke");
     toy_device();
     for (int i = 0; i < light::N_SUITS; ++i)
     {
@@ -165,11 +165,18 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     w32(0xF3999C, g_city), w32(g_city + 0x78, g_out), w32(0xDEAD88, g_out);
     float o[0x38], e[0xB4];
     hour(12), eval(g_city, g_out, o, e);
-    check(o[0x32] < 0.09f && o[0x10] > 0.2f && o[0x20] < 0.17f && *(float *)0xDE8280 > 1.3f && e[0x9F] < 0.6f && e[0xA3] == 1, "noon: sharp, more sun, less fill, brighter glass, less haze");
+    check(o[0x32] < 0.09f && o[0x10] > 0.2f && o[0x12] / o[0x10] < 0.8f * g_sun[2] / g_sun[0] && *(float *)0xDE8280 > 1.3f && e[0x9F] > 0.7f && e[0x9F] <= 1 && e[0x9E] > e[0x9C] && e[0xA3] == 1, "noon: sharp, more and warmer sun, brighter glass, blue haze");
     eval(g_other, g_other, o, e);
     check(o[0x32] == 0.3f && e[0x9F] == 0.7f && *(float *)0xDE8280 == 1.f, "another light: untouched");
+    { // smoke at night: only what covers, only in the city
+        static uint32_t looks[0x5C0 / 4], thing[0xC8 / 4]; static float m[2][16], r[32]; thing[0xC4 / 4] = (uint32_t)(uintptr_t)looks;
+        const auto cloud = [&](uint32_t blend) { looks[0x5B4 / 4] = blend; for (int k = 0; k < 4; ++k) g_c[222][k] = 9; light::our_particles(r, (uint32_t)(uintptr_t)thing, m[0]); return g_c[222][0]; };
+        check(cloud(2) == 0, "noon: smoke stays"); hour(23), eval(g_city, g_out, o, e);
+        check(cloud(2) > 0.5f && cloud(2) < 0.6f && g_c[222][1] == 2.5f && cloud(3) == 0 && cloud(0) == 0 && g_c[222][1] == 0, "23:00: smoke gets darker, light does not");
+        const float out = light::g_out; light::g_out = 0; check(cloud(2) == 0, "in a room it stays"); light::g_out = out;
+    }
     hour(18.5f), eval(g_city, g_out, o, e);
-    check(o[0x10] > 0.23f && o[0x12] < 0.12f && light::g_sky.mix > 0.79f && light::g_sky.mix < 0.81f && light::g_glow < 0.7f && light::g_sky.sun[1] == o[0x15] && light::g_sky.rise[0] > 1.4f && o[0x20] < 0.095f && e[0x9C] > e[0x9E] * 1.5f, "18:30: gold");
+    check(o[0x10] > 0.23f && o[0x12] < 0.12f && light::g_sky.mix > 0.79f && light::g_sky.mix < 0.81f && light::g_glow < 0.7f && light::g_sky.sun[1] == o[0x15] && light::g_sky.rise[0] > 1.4f && o[0x20] < 0.11f && e[0x9C] > e[0x9E] * 1.5f, "18:30: gold");
     const float *const su = light::g_suit; // what the suit gets instead: the sun of the release (here the toy's), nearly its colour, only a part brighter
     { const float s[3] = {o[0x10] * (1 + su[0]), o[0x11] * (1 + su[1]), o[0x12] * (1 + su[2])}, k = light::lum(s) / light::lum(g_sun);
       check(k > 0.9f && k < 1.15f && su[7] < -0.49f && s[2] / s[0] > g_sun[2] / g_sun[0] && s[2] / s[0] < 1 && su[0] < -0.1f && su[2] > 0.1f, "18:30: the suit does not take the gold"); }
@@ -189,7 +196,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     for (int i = 0; i < g_rn; ++i) say("  %d: 0x%x <- 0x%x 0x%x shader 0x%x blend %d %d %d\n", i, g_r[i].target, g_r[i].tex0, g_r[i].tex1, g_r[i].ps, g_r[i].blend, g_r[i].src, g_r[i].dst);
     check(g_rn == 11 && g_r[10].target == 0x1100 && g_r[10].tex0 == 0x400 && g_r[10].tex1 == 0x200 && g_r[10].blend && g_r[10].src == 2 && g_r[10].dst == 4, "four of the game, seven of ours, the last is added");
     for (int i = 4; i < g_rn; ++i) check(g_r[i].target != g_r[i].tex0 + 0x1000, "ours draw nothing into itself (the blur of the game does)");
-    check(!g_rs[27] && g_c[200][0] > 0.09f && g_c[200][0] < 0.11f && g_c[201][3] == 4 && g_c[201][0] == 1 && g_c[201][2] == light::POWER[2].relief && g_c[205][0] > 0.63f && g_c[205][0] < 0.65f && g_c[205][1] == 0.5f && g_c[211][0] > 0.29f && light::g_cut > 0.84f && g_c[209][2] > g_c[209][0] && g_c[203][0] == light::g_suit[0] && g_c[204][2] == light::g_suit[5], "blending off again; the suit has its numbers");
+    check(!g_rs[27] && g_c[200][0] > 0.09f && g_c[200][0] < 0.11f && g_c[201][3] == 4 && g_c[201][0] == 1 && g_c[201][2] == light::POWER[2].relief && g_c[205][0] > 0.79f && g_c[205][0] < 0.81f && g_c[205][1] == 0.5f && g_c[219][0] > 0.24f && g_c[219][0] < 0.26f && g_c[210][0] == 0 && g_c[211][0] == 0 && light::g_cut > 0.84f && g_c[209][2] > g_c[209][0] && g_c[203][0] == light::g_suit[0] && g_c[204][2] == light::g_suit[5], "blending off again; the suit has its numbers");
     // the black suit
     const uintptr_t world = alloc(0x400), hero = alloc(0x100), parts = alloc(0x40), list = alloc(0x40), pi = alloc(0x40);
     w32(0x10D2F20, world), w32(world + 0x214, hero), w32(hero + 0x1C, parts), w32(parts + 0x28, 0x805), w32(parts + 8, list), w32(list + 8, pi), w32(pi, 0xA6C9F4);

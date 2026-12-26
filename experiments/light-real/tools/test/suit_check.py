@@ -8,6 +8,7 @@ for i,s in enumerate(SUIT+SKY):
         if k<len(old) and l==old[k]: k+=1
         elif k<len(old) and s['va']==0xb0e470 and old[k].startswith('mad oC0') and l.startswith('mad r1.xyz'): k+=1; ours.append(l) # instead of it
         elif k<len(old) and s['va']==0xb0e470 and old[k].startswith('mul oC0.w') and l.startswith('mul r1.x'): k+=1; ours.append(l)
+        elif k<len(old) and s['va']==0xac5ae0 and old[k].startswith('mul oC0') and l.startswith('mul r0,'): k+=1; ours.append(l)
         else: ours.append(l)
     assert k==len(old) and v==0xffff0300; known=set(); defs={m[1] for l in new for m in [re.match(r'def (c\d+)',l)] if m}
     for l in new: # the whole shader, the game's part too: pow must not write the register of its power (Microsoft, 'pow - ps')
