@@ -91,6 +91,8 @@ add r1.w, r1.w, r27.z'''
 # and the last pass of the game's glow (0x799E70) lays the soft copy of the picture over a point by its alpha. Times c217.y a board had 0.3 to 1 there instead of 0.1 to 0.4, and its picture was gone.
 # So where the light is asked for a mark, the alpha becomes the mark alone (2 to 14 of 255) and nothing of the soft copy comes. A lamp that is wholly white (0.98 and up) stays as soft as it was.
 # r24.x = the light before c217.y, r24.w = the alpha as the game makes it
+# What is blended over the picture gets no mark, there the alpha is how much of it is seen: c?.z = 1 with SRCALPHA INVSRCALPHA and 0 without blending (0x4EB0D4..0x4EB139). The field of the
+# radar and the filling of the emblem in the HUD are of this class too, and with a mark for alpha (2 to 14 of 255) they were gone whenever their pulsing light was between 0.03 and 0.98
 BDEF='''def c205, 0.98, 0, 0, 0
 def c207, 0.25, 15.9375, 0.062745, 0.015686
 def c208, -0.25, 0, 0.5, 0
@@ -106,6 +108,7 @@ mul r27.z, r27.x, c207.z
 mad r27.z, r27.y, c207.w, r27.z
 add r27.z, r27.z, -r24.w
 mul r27.w, r24.x, c217.z
+mad r27.w, r27.w, -%s, r27.w
 add r27.w, r27.w, c208.x
 add r24.x, -r24.x, c205.x
 min r27.w, r27.w, r24.x
@@ -126,7 +129,7 @@ def table():
             assert (d,k)==('r6','x') and not any(re.match(r'\S+ (sat )?r6(\.[yzw]*x\w*)?,',x) for x in end[i+1:]) and max(int(x) for x in re.findall(r'\br(\d+)',' '.join(end)))<27
             first=next(x for x in l if x.startswith('dcl')); out.append(dict(va=va,push=at,I=[(first,KDEF),(line,LIGHT),(end[-3],COVER%alpha[1]),(end[-2],KEEP%(m[1],m[2],'-' if m[1] else ''))])); continue
         end=[x for x in l if not x.startswith(('def','dcl'))]; alpha=re.fullmatch(r'mad oC0\.w, (c\d+\.z), r0\.w, (r[13]\.w)',end[-2]); assert alpha and l.count(end[-3])==1 and max(int(x) for x in re.findall(r'\br(\d+)',' '.join(end)))<24,hex(va)
-        out.append(dict(va=va,push=at,I=[(next(x for x in l if x.startswith('dcl')),BDEF),(line,'mov r24.x, %s.%s\nmul %s.%s, %s.%s, c217.y'%(d,k,d,k,d,k)),(end[-3],BOARD%(alpha[1],alpha[2],alpha[2],alpha[2]))]))
+        out.append(dict(va=va,push=at,I=[(next(x for x in l if x.startswith('dcl')),BDEF),(line,'mov r24.x, %s.%s\nmul %s.%s, %s.%s, c217.y'%(d,k,d,k,d,k)),(end[-3],BOARD%(alpha[1],alpha[2],alpha[1],alpha[2],alpha[2]))]))
     return out
 def find(va):
     import struct
