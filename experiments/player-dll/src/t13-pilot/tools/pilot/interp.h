@@ -835,6 +835,14 @@ static uint32_t mon_shown(const Next &n) // there is nothing to show before this
 }
 
 // ---- the two calls of on_update
+static uint32_t timed_note(uintptr_t ctx) // a part of what our pictures cost: without it a slow scan was taken for a slow video card
+{
+    const uint32_t t0 = fr::clock_us();
+    note(ctx);
+    const uint32_t us = fr::clock_us() - t0;
+    g.own_us += us, g.note_us += us, ++g.notes, g.note_max = us > g.note_max ? us : g.note_max;
+    return us;
+}
 static void __attribute__((fastcall)) hook_render(void *ctx)
 {
     const uintptr_t x = (uintptr_t)ctx;
@@ -855,11 +863,7 @@ static void __attribute__((fastcall)) hook_render(void *ctx)
     const uint32_t step = fr::clock_us() - g.begun;
     g.step_us += step;
     stall(0, step);
-    const uint32_t n0 = fr::clock_us();
-    note(x);
-    const uint32_t noted = fr::clock_us() - n0; // a part of what our pictures cost: without it a slow scan was taken for a slow video card
-    g.own_us += noted;
-    g.note_us += noted, ++g.notes, g.note_max = noted > g.note_max ? noted : g.note_max;
+    const uint32_t noted = timed_note(x);
     const uint32_t ready = fr::clock_us() - (paced() ? g.begun : g.start);
     if (ready < STEP_US) // a stall is no rule for the next steps
         g.ready_us = g.ready_us ? (uint32_t)((int32_t)g.ready_us + ((int32_t)ready - (int32_t)g.ready_us) / 8) : ready;
@@ -1067,6 +1071,9 @@ static bool before(void *app)
     bool changed = false; // the pace of the pictures
     g.watch = (volatile long long *)(a + 0x10);
     costs(turn);
+    const uint32_t way = turn - g.turn_at; // from turn to turn. A stop that others have made (the game loads a piece of the city) says nothing about us
+    g.longs += g.trying && way >= LONG_US && g.own_us >= LONG_US / 2 && way - g.own_us < LONG_US;
+    g.own_us = 0;
     if (!ctx || *skip != 0 || !usable(ctx)) // loading, a pause of the pilot, frames the game itself leaves out
     {
         account(turn);
@@ -1094,15 +1101,12 @@ static bool before(void *app)
     if (g.mon.on ? g.synced && fr::clock_us() - g.sent_at > 1000000 : g.synced && until(g.start) > 0) // that was in the past: half the round of the clock is over, 36 minutes in another window. Never wait for it
         g.synced = false;
     if (g.ours && !g.noted) // the last step was not drawn
-        note(ctx);
+        timed_note(ctx);
     if (g.ours && g.noted && !g.hidden && g.synced)
         more_frames(ctx);
     if (g.mon.on != mon_wanted()) // only the pace of the pictures changes: g.start goes on, or every change would give the world up to 1/30 s
         g.mon.on = !g.mon.on, g.mon.locked = false, changed = true;
     account(turn);
-    const uint32_t way = turn - g.turn_at; // a stop that others have made (the game loads a piece of the city) says nothing about us
-    g.longs += g.trying && way >= LONG_US && g.own_us >= LONG_US / 2 && way - g.own_us < LONG_US;
-    g.own_us = 0;
     const bool was_slow = g.slow;
     judge(fr::clock_us());
     ++g.turns, g.slow_turns += g.slow;
