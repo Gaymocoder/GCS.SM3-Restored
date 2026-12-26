@@ -9,8 +9,8 @@ def hashed(s):
     return h
 def text(name, header):   # the letters of the headers themselves
     m = re.search(r'\b%s\[\] = ((?:"[^"]*" ?)+)' % name, open(H + '/../' + header).read()); return re.sub(r'\\x(..)', lambda x: chr(int(x[1], 16)), re.sub('" ?"?', '', m[1])).encode('latin1').decode('cp1251')
-NAMES = [text('NAME', 'mod_menu.h'), text('NAME', 'menu_fps.h'), text('HAZE_NAME', 'menu_fps.h'), text('HALO_NAME', 'menu_fps.h')]; VALUES = [text(n, 'menu_fps.h') for n in ('ON', 'OFF', 'FREE', 'WEAK', 'MEDIUM', 'STRONG', 'NONE')]; ON, OFF, FREE = VALUES[:3]
-check(NAMES == ['ГРАФИКА', 'ЧАСТОТА КАДРОВ', 'ДЫМКА', 'ОРЕОЛЫ'] and VALUES == [w + '   ' for w in ('ВКЛ', 'ВЫКЛ', 'БЕЗ ОГРАНИЧЕНИЯ', 'СЛАБЫЕ', 'СРЕДНИЕ', 'СИЛЬНЫЕ', 'НЕТ (ОРИГИНАЛ)')], 'the letters of the headers: %s; %s' % (', '.join(NAMES), ', '.join(map(str.strip, VALUES))))
+NAMES = [text('NAME', 'mod_menu.h'), text('NAME', 'menu_fps.h'), text('HAZE_NAME', 'menu_fps.h'), text('HALO_NAME', 'menu_fps.h'), text('AIR_NAME', 'menu_fps.h')]; VALUES = [text(n, 'menu_fps.h') for n in ('ON', 'OFF', 'FREE', 'WEAK', 'MEDIUM', 'STRONG', 'NONE', 'BLUR_WEAK', 'BLUR_GAME')]; ON, OFF, FREE = VALUES[:3]
+check(NAMES == ['ГРАФИКА', 'ЧАСТОТА КАДРОВ', 'ДЫМКА', 'ОРЕОЛЫ', 'ДЫМКА, РАЗМЫТИЕ'] and VALUES == [w + '   ' for w in ('ВКЛ', 'ВЫКЛ', 'БЕЗ ОГРАНИЧЕНИЯ', 'СЛАБЫЕ', 'СРЕДНИЕ', 'СИЛЬНЫЕ', 'НЕТ (ОРИГИНАЛ)', 'СЛАБОЕ', 'КАК В ИГРЕ')], 'the letters of the headers: %s; %s' % (', '.join(NAMES), ', '.join(map(str.strip, VALUES))))
 pack = open(D + 'GAME_RU.PCPACK', 'rb').read()
 def style(name, xy, gap):
     at = pack.index(struct.pack('<2I', hashed(name), 75), 0x300, 0x4000); o, = struct.unpack_from('<I', pack, at + 8); return struct.unpack_from('<2f', pack, o + xy) + struct.unpack_from('<f', pack, o + gap)
@@ -38,7 +38,10 @@ check(t['BX_3DMENU_OPTIONS_ON'] == ON.strip() and t['BX_3DMENU_OPTIONS_OFF'] == 
 for f in ('0x8FF2D716.i_baksheesh', '0x932AD6B1.i_ministry_lite_reg', '0xBB03DB08.i_mata_reg'):
     b = open(D + 'fonts/ru_%s.font' % f, 'rb').read(); first, n = struct.unpack_from('<2I', b, 0x2c)
     g = lambda c: struct.unpack_from('<7i', b, 0x40 + 28 * (c.encode('cp1251')[0] - first)); width = lambda s: sum(g(c)[6] for c in s)
-    check(all(g(c)[2] > 0 and g(c)[3] > 0 for c in set(''.join(NAMES + VALUES)) - {' '}) and max(map(width, NAMES)) <= max(map(width, names)) and all(width(NAMES[3] + v) < width(names[3] + OFF) for v in VALUES[3:]), '%s: all letters drawn, %s wide, the widest of the page %d; name and value of the halos together are shorter than the line of the vertical sync' % (f[11:], list(map(width, NAMES)), max(map(width, names))))
+    check(all(g(c)[2] > 0 and g(c)[3] > 0 for c in set(''.join(NAMES + VALUES) + ',') - {' '}) and max(map(width, NAMES)) <= max(map(width, names)) and all(width(NAMES[3] + v) < width(names[3] + OFF) for v in VALUES[3:7]), '%s: all letters drawn, %s wide, the widest of the page %d; name and value of the halos together are shorter than the line of the vertical sync' % (f[11:], list(map(width, NAMES)), max(map(width, names))))
+    long = {n + ' | ' + v.strip(): width(n) + width(v) for n, v in ((NAMES[4], 'ВЫКЛ, ' + VALUES[8]), (NAMES[4], 'ВКЛ, ВЫКЛ'), (NAMES[1], FREE), (NAMES[0] + ' (ПЕРЕЗАПУСК)', 'RESURRECTION   '), (names[3], OFF))}
+    widest = list(long)[0]; check(long[widest] <= max(v for k, v in long.items() if k != widest), '%s: name and value together: %s' % (f[11:], long))
 # what of a gap the capital letters fill: measured on the picture mn_2_ninth.jpg of the owner's screen, 27 of 38.5 points at 6.5 apart (names), 32 of 43 (values)
 fill = max(27 / 38.5, 32 / 43) * step; check(fill < 5.8 * 0.85, 'capital letters are about %.1f high: %.1f of 5.8 stay free between two lines, 1.7 of 6.5 in the game' % (fill, 5.8 - fill))
+g13 = (low - 6.3 - y + frame * step) / (12 + frame); check(g13 - fill < 0.7, 'thirteen lines: %.2f apart at the most, %.1f free between capital letters (1.0 with twelve, 1.7 in the game), and the feet of Д and Ц reach into that: no room, so haze and blur share a line' % (g13, g13 - fill))
 print('%d checks, %d failed' % (checks, bad)); raise SystemExit(bad > 0)

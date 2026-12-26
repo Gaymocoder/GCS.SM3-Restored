@@ -10,5 +10,5 @@ add = open(H + '/menu.ini.add', encoding='utf-8').read().replace('\n', nl)
 at = re.search(r'\r?\n; ===== ВЫРЕЗАННЫЕ', i)   # above the lines of the lost content; at the end where there are none
 i = i[:at.start()] + add.rstrip('\r\n') + nl + i[at.start():] if at else i.rstrip('\r\n') + nl + add
 open(T + 'modules.h', 'w').write(m); open(T + 'sm3fix.ini', 'w', encoding='utf-8', newline='').write(i)
-for n in ('mod_menu.h', 'menu_flag.h', 'menu_fps.h', 'menu_halo.h', 'mod_haze.h', 'ini_edit.h'): shutil.copy(os.path.join(H, n), T)
+for n in ('mod_menu.h', 'menu_flag.h', 'menu_fps.h', 'menu_halo.h', 'mod_haze.h', 'mod_blur.h', 'ini_edit.h'): shutil.copy(os.path.join(H, n), T)
 print('connected')

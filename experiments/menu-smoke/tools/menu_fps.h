@@ -3,6 +3,8 @@
 // Who makes the pictures says so with g_set (fix::set_fps of the players' DLL). Without him there is no such line. mod_menu.h calls what is here.
 // And the eleventh, "haze", on / off: there when the part "haze" works (mod_haze.h) and the tenth is there.
 //
+// When the part "far_blur" works too (mod_blur.h) the eleventh is "haze, blur" and has both: "ON, OFF", "ON, WEAK", "ON, AS IN THE GAME", and the same three without the haze.
+// A thirteenth line has no room: 5.4 apart the capital letters, 4.8 high, would nearly touch (layout_check.py).
 // And the twelfth, "halos", off / weak / medium / strong (menu_halo.h): there when the haze is and somebody draws halos. With the graphics "original" it says that there are none.
 //
 // The two lists of the page have nine children each. A tenth and an eleventh are added with the game's own method right after the nine, before the first drawing. The page counts
@@ -15,6 +17,7 @@
 #include "menu_flag.h"
 #include "menu_halo.h"
 #include "mod_haze.h"
+#include "mod_blur.h"
 
 namespace menu
 {
@@ -27,6 +30,9 @@ static const uint32_t MOVE_SOUND = 0x10FDEC4;
 // "ЧАСТОТА КАДРОВ", "БЕЗ ОГРАНИЧЕНИЯ", "ДЫМКА", "ВКЛ", "ВЫКЛ" in the code page of the game's texts (1251)
 static const char NAME[] = "\xD7\xC0\xD1\xD2\xCE\xD2\xC0 " "\xCA\xC0\xC4\xD0\xCE\xC2", FREE[] = "\xC1\xC5\xC7 " "\xCE\xC3\xD0\xC0\xCD\xC8\xD7\xC5\xCD\xC8\xDF   ";
 static const char HAZE_NAME[] = "\xC4\xDB\xCC\xCA\xC0", ON[] = "\xC2\xCA\xCB   ", OFF[] = "\xC2\xDB\xCA\xCB   ";
+// "ДЫМКА, РАЗМЫТИЕ", "СЛАБОЕ", "КАК В ИГРЕ"
+static const char AIR_NAME[] = "\xC4\xDB\xCC\xCA\xC0, " "\xD0\xC0\xC7\xCC\xDB\xD2\xC8\xC5", BLUR_WEAK[] = "\xD1\xCB\xC0\xC1\xCE\xC5   ", BLUR_GAME[] = "\xCA\xC0\xCA " "\xC2 " "\xC8\xC3\xD0\xC5   ";
+static const char *const BLURS[] = {OFF, BLUR_WEAK, BLUR_GAME};
 
 // "ОРЕОЛЫ", "ВЫКЛ", "СЛАБЫЕ", "СРЕДНИЕ", "СИЛЬНЫЕ", "НЕТ (ОРИГИНАЛ)"
 static const char HALO_NAME[] = "\xCE\xD0\xC5\xCE\xCB\xDB", WEAK[] = "\xD1\xCB\xC0\xC1\xDB\xC5   ", MEDIUM[] = "\xD1\xD0\xC5\xC4\xCD\xC8\xC5   ", STRONG[] = "\xD1\xC8\xCB\xDC\xCD\xDB\xC5   ";
@@ -40,7 +46,8 @@ static bool g_on, g_two, g_three; // the tenth line is there; the eleventh too; 
 static bool g_original;           // this start of the game has none of the new light: the twelfth line says so and does nothing. Set by mod_menu.h
 static int g_halo_saved, g_halo_pending;
 static bool g_haze_saved, g_haze_pending;
-static char g_value[24];
+static int g_blur_saved, g_blur_pending; // a level of blur::LEVELS
+static char g_value[24], g_air[32];
 extern "C" { __attribute__((used)) uint8_t gcs_menu_fps_differs; }
 
 struct Text12 { uint32_t a, b, c; }; // a string of the game, by value: whoever gets it frees it
@@ -66,7 +73,12 @@ static int last() { return g_three ? HALO : g_two ? HAZE : ROW; }
 static bool ours(uint32_t row) { return row >= (uint32_t)ROW && row <= (uint32_t)last(); }
 static bool here(uint32_t panel) { return g_on && at(panel + 0x2DC) == VIDEO && child(at(panel + 0x2F4), last() - 2) && child(at(panel + 0x2F8), last() - 2); }
 
-static void differ() { gcs_menu_fps_differs = g_pending != g_saved || g_haze_pending != g_haze_saved || g_halo_pending != g_halo_saved; }
+static void differ()
+{
+    gcs_menu_fps_differs = g_pending != g_saved || g_haze_pending != g_haze_saved || g_blur_pending != g_blur_saved || g_halo_pending != g_halo_saved;
+    if (blur::g_works)
+        wsprintfA(g_air, g_haze_pending ? "\xC2\xCA\xCB, %s" : "\xC2\xDB\xCA\xCB, %s", BLURS[g_blur_pending]);
+}
 static void pending(int fps)
 {
     g_pending = fps, differ();
@@ -78,7 +90,13 @@ static void pending(int fps)
 static void flip(int row, bool forward) // 20, 30, 60, no limit and round again; the player's own number stands where it belongs
 {
     if (g_on && g_two && row == HAZE)
-        g_haze_pending = !g_haze_pending, differ();
+    {
+        const int n = blur::g_works ? blur::N_LEVELS : 1, now = ((g_haze_pending ? 0 : n) + (blur::g_works ? g_blur_pending : 0) + (forward ? 1 : 2 * n - 1)) % (2 * n);
+        g_haze_pending = now < n;
+        if (blur::g_works)
+            g_blur_pending = now % n;
+        differ();
+    }
     if (g_on && g_three && row == HALO && !g_original)
         g_halo_pending = (g_halo_pending + (forward ? 1 : halo::N_LEVELS - 1)) % halo::N_LEVELS, differ();
     if (!g_on || row != ROW)
@@ -102,7 +120,7 @@ static void texts(uint32_t panel) // after those of the nine; the other pages ha
     if (!g_on || at(panel + 0x2DC) == 2) // "controls" shows other lists
         return;
     const bool video = at(panel + 0x2DC) == VIDEO;
-    const char *const names[] = {NAME, HAZE_NAME, HALO_NAME}, *const values[] = {g_value, g_haze_pending ? ON : OFF, g_original ? NONE : LEVELS[g_halo_pending]};
+    const char *const names[] = {NAME, blur::g_works ? AIR_NAME : HAZE_NAME, HALO_NAME}, *const values[] = {g_value, blur::g_works ? g_air : g_haze_pending ? ON : OFF, g_original ? NONE : LEVELS[g_halo_pending]};
     for (int n = CHILD; n <= last() - 2; ++n)
     {
         const uint32_t name = child(at(panel + 0x2F4), n), value = child(at(panel + 0x2F8), n);
@@ -259,12 +277,12 @@ static void enter() // the page is opened
 {
     if (g_on)
         g_saved = g_now();
-    g_haze_saved = g_haze_pending = menu::haze(), halos(), pending(g_saved);
+    g_haze_saved = g_haze_pending = menu::haze(), g_blur_saved = g_blur_pending = blur::nearest(), halos(), pending(g_saved);
 }
 static bool start()
 {
     const int fps = g_now ? g_now() : 0;
-    g_on = false, g_two = haze::g_works, g_three = halos() || (g_original && halo::g_get), g_three = g_three && g_two, g_haze_saved = g_haze_pending = menu::haze(), g_saved = fps, g_own = fps == 0 || fps == 20 || fps == 30 || fps == 60 ? 0 : fps, pending(fps);
+    g_on = false, g_two = haze::g_works, g_three = halos() || (g_original && halo::g_get), g_three = g_three && g_two, g_haze_saved = g_haze_pending = menu::haze(), g_blur_saved = g_blur_pending = blur::nearest(), g_saved = fps, g_own = fps == 0 || fps == 20 || fps == 30 || fps == 60 ? 0 : fps, pending(fps);
     return !g_set || !g_now || (g_on = on());
 }
 

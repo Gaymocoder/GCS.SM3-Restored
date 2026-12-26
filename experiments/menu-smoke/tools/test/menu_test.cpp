@@ -53,14 +53,14 @@ static void line(const char *what, const char *text, uint32_t)
     if (n < 7000)
         wsprintfA(g_log_text + n, "%s: %s\n", what, text);
 }
-static u32 g_key_menu = 1, g_key_smoke = 1, g_key_light = 1, g_key_haze = 1;
+static u32 g_key_menu = 1, g_key_smoke = 1, g_key_light = 1, g_key_haze = 1, g_key_blur = 0;
 static bool eq(const char *a, const char *b)
 {
     for (; *a && *a == *b; ++a, ++b)
         ;
     return *a == *b;
 }
-static uint32_t ini(const char *k, uint32_t otherwise) { return eq(k, "menu_smoke") ? g_key_menu : eq(k, "smoke") ? g_key_smoke : eq(k, "light_all") ? g_key_light : eq(k, "haze") ? g_key_haze : otherwise; }
+static uint32_t ini(const char *k, uint32_t otherwise) { return eq(k, "menu_smoke") ? g_key_menu : eq(k, "smoke") ? g_key_smoke : eq(k, "light_all") ? g_key_light : eq(k, "haze") ? g_key_haze : eq(k, "far_blur") ? g_key_blur : otherwise; }
 static bool has_text(const char *s)
 {
     for (const char *a = g_log_text; *a; ++a)
@@ -699,6 +699,31 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     g_key_light = 0, drawn_now = {{0, 0, 0, 100}}, h_sets = 0, start12(false), check(menu::fps_line::g_three && t_children[0] == 12 && value(H_NONE) && !t_panel[0x658], "original: the line is there and says NONE (ORIGINAL)");
     row(13), press(K_A), press(K_RIGHT), press(K_LEFT), check(value(H_NONE) && !t_panel[0x658] && !h_sets, "and can not be changed");
     default_ours(), row(10), press(K_A), check(!h_sets && value(H_NONE), "nor by \"default\"");
+    // ---- the eleventh line with the far blur in it (mod_blur.h; what it does to the picture is checked in light_test.cpp)
+    g_key_light = 1, drawn_now = {{100, 35, 100, 100}}, h_sets = 0;
+    static const mod::Module *const three[] = {&haze::MODULE, &blur::MODULE, &menu::MODULE};
+    const auto start_blur = [&](u32 percent) { mod::stop(), menu::g_haze = -1, g_key_blur = percent, h_there = true, t_children[0] = t_children[1] = 9, t_gap[0] = t_gap[1] = 6.5f, t_list.y = t_values.y = 12, mod::start(three, 3, true), call1(target(0x713BAD)), open_page(), picture(); };
+    static const char *const AIR = "\xC4\xDB\xCC\xCA\xC0, \xD0\xC0\xC7\xCC\xDB\xD2\xC8\xC5";
+    static const char *const A_V[] = {"\xC2\xCA\xCB, \xC2\xDB\xCA\xCB   ", "\xC2\xCA\xCB, \xD1\xCB\xC0\xC1\xCE\xC5   ", "\xC2\xCA\xCB, \xCA\xC0\xCA \xC2 \xC8\xC3\xD0\xC5   ",
+                                      "\xC2\xDB\xCA\xCB, \xC2\xDB\xCA\xCB   ", "\xC2\xDB\xCA\xCB, \xD1\xCB\xC0\xC1\xCE\xC5   ", "\xC2\xDB\xCA\xCB, \xCA\xC0\xCA \xC2 \xC8\xC3\xD0\xC5   "};
+    const auto air_is = [&](int k) { return picture(), eq(t_eleventh[1].text, A_V[k]); };
+    start_blur(0), check(mod::g_n == 3 && mod::g_patches == 33 && blur::g_works && t_children[0] == 12 && eq(t_eleventh[0].text, AIR) && air_is(0) && !t_panel[0x658] && t_gap[0] == 5.8f, "HAZE, BLUR: ON, OFF, still twelve lines, two patches more");
+    row(12), ring = true;
+    for (int i = 1; i <= 6; ++i) press(i & 1 ? K_A : K_RIGHT), ring = ring && air_is(i % 6) && t_panel[0x658] == (i != 6);
+    for (int i = 5; i >= 0; --i) press(K_LEFT), ring = ring && air_is(i) && t_panel[0x658] == (i != 0);
+    check(ring && menu::haze() && !blur::g_percent, "right and A: all six, left: back; nothing is changed yet");
+    static const char B_INI[] = "[fixes]\r\nhaze=1\r\nfar_blur=0\r\n", B_WEAK[] = "[fixes]\r\nhaze=1\r\nfar_blur=50\r\n", B_BOTH[] = "[fixes]\r\nhaze=0\r\nfar_blur=100\r\n";
+    spill("sm3fix.ini", B_INI, sizeof(B_INI) - 1), g_file_writes = 0, t_resets = 0, g_log_text[0] = 0;
+    row(12), press(K_A), open_page(), check(air_is(0) && !blur::g_percent && !g_file_writes, "left without \"apply\": as before");
+    row(12), press(K_A), row(10), press(K_A), check(blur::g_percent == 50 && menu::haze() && file_is(B_WEAK) && !t_panel[0x658] && !h_sets && !t_resets && has_text("far blur: weak"), "\"apply\": 50 at once, far_blur=50 in the file, nothing else");
+    open_page(), check(air_is(1) && !t_panel[0x658], "opened again: ON / WEAK");
+    row(12), press(K_LEFT), press(K_LEFT), check(air_is(5), "left twice from ON / WEAK: OFF / AS IN THE GAME"), row(10), press(K_A), check(blur::g_percent == 100 && !menu::haze() && file_is(B_BOTH), "OFF / AS IN THE GAME: both keys are written");
+    open_page(), row(9), press(K_A), check(air_is(0) && blur::g_percent == 100 && t_panel[0x658], "\"default\": ON / OFF, not applied yet"), call1(target(0x6CF24B)), check(air_is(5) && blur::g_percent == 100, "undone");
+    row(12), press(K_A), row(3), press(K_A), row(10), press(K_A), check(blur::g_percent == 100, "with a new screen: waits for the answer"), call1(target(0x6CF26D)), check(!blur::g_percent && menu::haze() && air_is(0), "yes: sharp");
+    blur::g_percent = 60, g_file_writes = 0, open_page(), check(air_is(1) && !t_panel[0x658], "60 by hand: WEAK is shown, nothing to apply"), row(12), press(K_LEFT), press(K_RIGHT), row(13), press(K_A), row(10), press(K_A), check(blur::g_percent == 60 && h_sets == 1, "there and back, another line applied: his number stays");
+    start_blur(130), check(blur::g_percent == 100 && air_is(2), "130 in the file: as in the game");
+    mod::stop(), *(uint8_t *)0x799E72 ^= 1, start_blur(0), check(mod::g_n == 2 && mod::g_patches == 31 && !blur::g_works && eq(t_eleventh[0].text, HAZE11) && eq(t_eleventh[1].text, ON11), "a strange byte in the pass: the line is HAZE alone"), row(12), press(K_A), check((picture(), eq(t_eleventh[1].text, OFF11)), "and is switched as before"), press(K_A), check((picture(), eq(t_eleventh[1].text, ON11)), "there and back"), *(uint8_t *)0x799E72 ^= 1;
+    mod::stop(), g_key_menu = 0, g_key_blur = 100, menu::g_haze = -1, mod::start(three, 3, true), check(!mod::g_n && !mod::g_patches, "menu_smoke=0, far_blur=100: nothing changed"), g_key_blur = 0, mod::start(three, 3, true), check(mod::g_n == 1 && mod::g_patches == 2, "far_blur=0 works without the menu"), g_key_menu = 1;
     g_key_light = 1, mod::stop(), menu::halo::g_get = 0, menu::halo::g_set = 0;
     mod::start(both, 2, true); // for what comes below
     for (uintptr_t a : STRANGE11) check(a == 0x82FCAA || a == 0x9833A0 || *(uint8_t *)a == before[a - 0x401000], "beside the places nothing is changed"); // (both are off here)

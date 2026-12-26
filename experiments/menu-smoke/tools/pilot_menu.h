@@ -22,8 +22,8 @@ static void menu_start() // from DllMain, before the others
         menu::g_file[n] = (WCHAR)(uint8_t)g_inipath[n]; // the folder of the game has Latin letters only here
     menu::g_file[n] = 0;
     mod::g_number = &menu_number, mod::g_line = &menu_line;
-    static const mod::Module *const list[] = {&menu::MODULE};
-    mod::start(list, 1, true);
+    static const mod::Module *const list[] = {&blur::MODULE, &menu::MODULE};
+    mod::start(list, 2, true);
 }
 static uint32_t menu_at(uint32_t a) { return a && mod::there(a, 4) ? *(volatile uint32_t *)(uintptr_t)a : 0; }
 static uint32_t menu_ask(uint32_t o, uint32_t slot) // a question without arguments: "which line?", "where?"
@@ -31,16 +31,23 @@ static uint32_t menu_ask(uint32_t o, uint32_t slot) // a question without argume
     const uint32_t f = menu_at(menu_at(o) + slot);
     return f >= 0x401000 && f < 0xA43000 ? f : 0;
 }
-static void menu_command(const Args &a) // menu | menu smoke 0|1
+static void menu_command(const Args &a) // menu | menu smoke 0|1 | menu blur 0..100
 {
     const char *id = a.w[0];
     if (a.pos_ == 4 && ieq(a.w[2], "smoke") && (ieq(a.w[3], "0") || ieq(a.w[3], "1")))
         menu::set_smoke(a.w[3][0] == '1');
+    else if (a.pos_ == 4 && ieq(a.w[2], "blur") && blur::g_works && a.w[3][0] >= '0' && a.w[3][0] <= '9')
+    {
+        int n = 0;
+        for (const char *p = a.w[3]; *p >= '0' && *p <= '9' && n < 1000; ++p)
+            n = n * 10 + (*p - '0');
+        blur::g_percent = n > 100 ? 100 : n;
+    }
     else if (a.pos_ != 2)
-        return result(id, "menu", "refused", "menu [smoke 0|1]   where the pause menu stands, and the flag of the smoke; smoke: without the menu and the file");
+        return result(id, "menu", "refused", "menu [smoke 0|1 | blur 0..100]   where the pause menu stands, the flag of the smoke, the far blur; both without the menu and the file");
     const uint32_t pause = menu_at(menu_at(menu_at(0xE8A9DC) + 0x74) + 0x94), page = menu_at(pause + 0x14), panel = menu_at(page + 0x2F4), list = menu_at(page + 0x2F0);
     Str s;
-    s.s(mod::g_n ? "on" : "OFF").s(" smoke=").i(menu::smoke()).s(" pending=").i(menu::gcs_menu_pending).s(" file=").s(*menu::g_write ? menu::g_write : "written");
+    s.s(mod::g_n ? "on" : "OFF").s(" smoke=").i(menu::smoke()).s(" blur=").i(blur::g_works ? blur::g_percent : -1).s(" pending=").i(menu::gcs_menu_pending).s(" file=").s(*menu::g_write ? menu::g_write : "written");
     s.s(" world_stopped=").i(menu_at(0xE8A9DC) ? *(uint8_t *)(uintptr_t)(menu_at(0xE8A9DC) + 0x48) : -1).s(" shown=").i(pause ? *(uint8_t *)(uintptr_t)(pause + 0x34) : -1).s(" tab=").i(pause ? (int)menu_at(pause + 0x38) : -1);
     s.s(" open=").i((int)menu_at(page + 0x2EC));
     if (const uint32_t f = menu_ask(list, 0xB8))

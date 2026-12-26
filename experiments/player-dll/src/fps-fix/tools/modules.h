@@ -18,6 +18,7 @@
 #include "mod_wallcam.h"
 #include "mod_combo.h"
 #include "mod_haze.h"
+#include "mod_blur.h"
 #include "mod_menu.h"
 #include "halo_link.h"
 
@@ -40,7 +41,8 @@ static const Module *const LIST[] = {
     &combo::MODULE,
     &light_news::MODULE, // the last: looks which parts of the light are on
     &haze::MODULE, // after light: its two places are among what light compares
-    &menu::MODULE, // after haze: has a line for it
+    &blur::MODULE, // after light, which compares what stands beside its two places
+    &menu::MODULE, // after haze and far_blur: has a line for them
 };
 static const int LISTED = sizeof(LIST) / sizeof(LIST[0]);
 } // namespace mod

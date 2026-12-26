@@ -12,7 +12,7 @@ static const int GLASS_TOO = 1;
 static const int GLASS_TOO = 0;
 #endif
 struct Tex { uint8_t raw[0x80]; };
-struct Rect { uint32_t target, tex0, tex1, ps, blend, src, dst, mag0, mag1; float c[20]; };
+struct Rect { uint32_t target, tex0, tex1, ps, blend, src, dst, mag0, mag1, factor, src_a, dst_a; float c[20]; };
 static Rect g_r[40];
 static int g_rn, g_refuse;
 static uint32_t g_tgt, g_txr[16], g_pso, g_rs[256], g_vt[130], g_devo[4], g_leak;
@@ -60,7 +60,7 @@ static int32_t W d_draw(void *, uint32_t, uint32_t, uint32_t)
 {
     if (g_rn == 40) return 0;
     Rect &r = g_r[g_rn++];
-    r.target = g_tgt, r.tex0 = g_txr[0], r.tex1 = g_txr[1], r.ps = g_pso, r.blend = g_rs[27], r.src = g_rs[19], r.dst = g_rs[20], r.mag0 = g_mag[0], r.mag1 = g_mag[1];
+    r.target = g_tgt, r.tex0 = g_txr[0], r.tex1 = g_txr[1], r.ps = g_pso, r.blend = g_rs[27], r.src = g_rs[19], r.dst = g_rs[20], r.mag0 = g_mag[0], r.mag1 = g_mag[1], r.factor = g_rs[193], r.src_a = g_rs[207], r.dst_a = g_rs[208];
     memcpy(r.c, g_c, 80);
     return 0;
 }
@@ -300,6 +300,41 @@ extern "C" __attribute__((used)) void real_main(long *sp)
         hour(12), eval(g_city, g_out, o, e), post(1, o, e, g_out); check(g_rn == 11, "by day the glow of the sun stays"); const float day = g_r[10].c[13]; light::g_lamps_halo = 1, post(1, o, e, g_out); check(g_r[10].c[13] == day, "and is as strong as ever");
     }
     hour(12), eval(g_city, g_out, o, e), post(1, o, e, g_out);
+    { // far_blur (mod_blur.h): only the pass of the game changes, never a rectangle of ours
+        static Rect was[40], one; static uint8_t text1[0x642000]; memcpy(text1, (const void *)0x401000, sizeof(text1));
+        const auto same = [&](int from, int is, int n) {
+            for (int i = 0; i < n; ++i)
+            {
+                Rect a = was[from + i], b = g_r[is + i];
+                for (Rect *const r : (Rect *[]){&a, &b}) if (!r->blend) r->src = r->dst = r->factor = r->src_a = r->dst_a = 0; // no blending: these do not count
+                for (int k = 0; k < (int)(sizeof(Rect) / 4); ++k) if (((uint32_t *)&a)[k] != ((uint32_t *)&b)[k]) return say("  rectangle %d, word %d: %x, %x\n", i, k, ((uint32_t *)&a)[k], ((uint32_t *)&b)[k]), false;
+            }
+            return true;
+        };
+        const auto at = [&](int percent) { blur::g_percent = percent, g_tgt = 0x1400, post(1, o, e, g_out); };
+        *(uint8_t *)0x79A0FD ^= 1, mod::g_now = &blur::MODULE; const int patches = mod::g_patches; const bool odd = blur::init(); mod::undo(&blur::MODULE), *(uint8_t *)0x79A0FD ^= 1;
+        check(!odd && mod::g_patches == patches && !memcmp_(text1, (const void *)0x401000, sizeof(text1)), "far blur: a foreign byte: off, nothing is changed");
+        for (int night = 0; night < 2; ++night)
+        {
+            hour(night ? 23 : 12), post(40, o, e, g_out); const int n = g_rn; memcpy(was, g_r, sizeof(was));
+            mod::g_now = &blur::MODULE; check(n == 11 && blur::init() && !blur::g_percent && mod::g_patches == patches + 2, "far blur: on, two places, 0 is the usual number"), mod::g_now = 0;
+            at(100), check(g_rn == n && same(0, 0, n), "100: every rectangle as without the part");
+            at(0), check(g_rn == n - 4 && same(4, 0, n - 4), "0: the four of the game are gone, the seven of our glow are the same to the last bit");
+            at(50), one = g_r[3]; check(g_rn == n + 1 && same(0, 0, 3) && same(3, 4, n - 3), "50: one more before the last of the game, all others the same");
+            check(one.target == 0x1100 && one.blend && one.src == 1 && one.dst == 2 && one.src_a == 1 && one.dst_a == 14 && one.factor == 0x80808080 && one.tex0 == was[3].tex0, "it leaves the colour alone and halves the alpha of the picture");
+            check(was[3].target == 0x1100 && was[3].blend && was[3].src == 7 && was[3].dst == 8 && was[3].src_a == 1 && was[3].dst_a == 1, "the last of the game lays over by the alpha of the picture, and clears it");
+            light::g_room = true, at(0), post(12, o, e, g_out), g_tgt = 0x1400, g_rs[27] = 1, w32(0x11006A4, 1), post(1, o, e, g_out); check(!g_rn && g_tgt == 0x1100 && !g_rs[27], "0 in a room: nothing is drawn, the target is the picture again, no blending"); light::g_room = false;
+            *(uint8_t *)(flags + 0x8841) = 1, g_rn = 0, g_tgt = 0x1400, ((void(__cdecl *)())0x799E70)(); check(!g_rn && g_tgt == 0x1400, "the menu has the targets: nothing at all, as in the game"); *(uint8_t *)(flags + 0x8841) = 0;
+            // the whole glow of the game around it, 0x798150, with the switch "effects of the whole screen"
+            const uint32_t had = g32(0xE92B34), sun = g32(0xEE8EC0); const uint8_t on = *(uint8_t *)0xDE30E8; w32(0xE92B34, texture(0x600)), w32(0xEE8EC0, 0);
+            const auto whole = [&](int percent, uint8_t effects) { blur::g_percent = percent, *(uint8_t *)0xDE30E8 = effects, light::g_seen = false, g_rn = 0, ((void(__cdecl *)(uint32_t))0x798150)(0); return g_rn; };
+            for (int i = 0; i < 12; ++i) g_now += 100, whole(100, 1);
+            check(whole(100, 1) == 7 && whole(0, 1) == 3 && g_r[2].target == 0x1600 && g_tgt == 0x1100, "0x798150: three small copies stay, four rectangles less, and the target is the picture and not the small copy"), check(whole(100, 0) == 0 && whole(0, 0) == 0, "without the effects the game leaves all of it out, and nobody clears the alpha");
+            w32(0xE92B34, had), w32(0xEE8EC0, sun), *(uint8_t *)0xDE30E8 = on, post(40, o, e, g_out);
+            mod::undo(&blur::MODULE); check(mod::g_patches == patches && !memcmp_(text1, (const void *)0x401000, sizeof(text1)), "off: every byte is back");
+        }
+        hour(12), post(40, o, e, g_out);
+    }
     // the black suit
     const uintptr_t world = alloc(0x400), hero = alloc(0x100), parts = alloc(0x40), list = alloc(0x40), pi = alloc(0x40);
     w32(0x10D2F20, world), w32(world + 0x214, hero), w32(hero + 0x1C, parts), w32(parts + 0x28, 0x805), w32(parts + 8, list), w32(list + 8, pi), w32(pi, 0xA6C9F4);
