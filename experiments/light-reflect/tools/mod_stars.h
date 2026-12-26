@@ -11,7 +11,7 @@ static bool init()
     const int32_t v = (int32_t)mod::number("stars", 100);
     g_strength = v < 0 ? 0 : v > 200 ? 200 : v;
     g_real = mod::number("stars_sky", 1) != 0, g_limit = -9;
-    const int32_t m = (int32_t)mod::number("moon", 100), days = (int32_t)mod::number("moon_days", 6);
+    const int32_t m = (int32_t)mod::number("moon", 100), days = (int32_t)mod::number("moon_days", 4);
     g_moon = m < 0 ? 0 : m > 200 ? 200 : m, g_moon_days = days < 1 ? 1 : days > 60 ? 60 : days, g_moon_sent = false, moon_again();
     if (!g_strength && !g_moon)
         return mod::say("off in sm3fix.ini"), false;
