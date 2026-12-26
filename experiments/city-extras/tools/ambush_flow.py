@@ -12,14 +12,14 @@ class Ent(V.Data):
     def __init__(e, n, pos=(0, 0, 0)): V.Data.__init__(e, n); e.pos = list(pos); e.valid = True; e.hp = 100.0; e.counted = False
 class W(V.VM):
     def __init__(w, plan, loaded=lambda w: True, train=20.0, drops=False):
-        V.VM.__init__(w, S, OWN); w.plan, w.loaded, w.train, w.drops = plan, loaded, train, drops; w.hero = Ent('hero', KEY); w.dead = False; w.foes = []; w.trig = []; w.called = None; w.marks = 0; w.won = None; w.big = 0
+        V.VM.__init__(w, S, OWN); w.plan, w.loaded, w.train, w.drops = plan, loaded, train, drops; w.hero = Ent('hero', KEY); w.dead = False; w.foes = []; w.trig = []; w.called = None; w.marks = 0; w.won = None; w.big = 0; w.black = 1.0; w.runs = 0
         w.sdr = {64: [], 68: V.Data('goals', **{}), 72: 0, 76: [1.0, 0, 0], 128: V.Data('event'), 144: 0, 88: None, 124: 0.0, 96: 0, 100: 0}; w.run_all('goal_tracker', 'goal_tracker()', [w.sdr[68]]); w.run_all(O, 'sh_cop_shootout()', [w.sdr[128]]); w.start((M, M + '(num)'), [0.0])
     def run_all(w, o, f, a): [None for _ in w.run((o, f), a)]
     def stub(w, q, a):
         f = q[1]
         if f.startswith('get_thug_specific'): return [Ent('thug%d' % len(w.foes))]
         if f.startswith('spawn_it'):
-            w.placed = w.t if not w.foes else w.placed; e = a[1]; e.pos = list(a[2:5]); e.floor = w.loaded(w); w.foes.append(e); w.sdr[68][20] += 1; w.sdr[64].append(e); return [e]
+            w.placed = w.t if not w.foes else w.placed; e = a[1]; e.pos = list(a[2:5]); e.floor = e.pos[1] > -5 or w.loaded(w); assert not w.black, 'placed behind the black screen'; w.foes.append(e); w.sdr[68][20] += 1; w.sdr[64].append(e); return [e]
         if f == '#a9238550': w.won = True
         if f == '#48a3d69f': w.won = False
         if f.startswith('set_shen_tracker'): w.marks += 1
@@ -27,8 +27,11 @@ class W(V.VM):
         if f.startswith('puppet_goto_complex'): a[0].pos = list(a[1:4]) if d3(a[1:4], w.hero.pos) > 1 else a[0].pos
     def native(w, c, n, a):
         if n == 'hero': return [w.hero]
+        if n == 'is_blackscreen': return [w.black]
+        if n == 'blackscreen_off': w.black = 0.0; w.lit = w.t
         if n == 'get_abs_position': return list(a[0].pos)
         if n in ('get_z_facing', 'get_facing'): return [1.0, 0.0, 0.0]
+        if n == 'ai_break_morale_force_flee': w.runs += 1
         if n == 'is_alive': return [float(not w.dead)]
         if n == 'is_valid': return [float(isinstance(a[0], Ent) and a[0].valid)]
         if n == 'get_ifc_num': return [a[0].hp]
@@ -88,8 +91,14 @@ case('went into another station', at((5, to(HALL)), (10, to((1000, -30, 300)))),
 case('fell to the platform beside the doors: the train comes', at((5, lambda w: w.kill(2)), (10, to(PLAT)), (60, lambda w: w.kill()), (61, lambda w: w.kill())), lambda w: w.called and w.called < 12 and len(w.foes) == 20 and w.won and w.t < 75)
 case('no train at all: 90 s after the door', at((5, to(HALL)), (10, to(DOOR)), (15, lambda w: w.kill())), E(95, 110, True), train=None)
 case('hangs about in the station, never fights', at((5, to(HALL))), E(590, 620, False))
-case('the station is there after 20 s: nobody is placed before', at((40, lambda w: w.kill())), lambda w: w.end == 1.0 and 20 <= w.placed < 22 and all(e.floor for e in w.foes), loaded=lambda w: w.t > 20)
-case('the station never comes', at(), lambda w: w.end is not None and w.t < 65 and not w.foes, loaded=lambda w: False)
-case('the station does not come and the hero goes on', at((10, to(FAR))), lambda w: w.end is not None and w.t < 13 and not w.foes, loaded=lambda w: False)
-import subprocess
+DEEP = lambda w: w.hero.pos[1] < -5 or any(e.pos[1] < -20 for e in w.foes)          # the region comes when the hero goes down
+floor = lambda w: all(e.floor for e in w.foes)
+case('from an icon: the black screen is lifted at once, five stand in the street', at((3, lambda w: w.__dict__.update(five=len(w.foes))), (5, to(FAR))), lambda w: w.end is not None and w.lit < 1 and w.placed < 2 and w.five == 5, loaded=lambda w: False)
+case('the station comes after 20 s: seven more then, all down', at((40, lambda w: w.kill())), lambda w: E(39, 45, True, 12)(w) and floor(w), loaded=lambda w: w.t > 20)
+case('the station comes with the hero on the stairs, the street is empty already', at((5, lambda w: w.kill()), (15, to((1906, -15, -20))), (30, lambda w: w.kill())), lambda w: E(29, 35, True, 12)(w) and floor(w), loaded=DEEP)
+case('three left in the street run only when there is a station', at((5, lambda w: w.kill(2)), (10, lambda w: w.__dict__.update(ran=w.runs)), (30, lambda w: w.kill())), lambda w: w.end is not None and w.ran == 0 and w.runs == 3, loaded=lambda w: w.t > 20)
+case('the station never comes, the street is beaten: over 20 s later', at((5, lambda w: w.kill())), E(24, 30, True, 5), loaded=lambda w: False)
+case('the station never comes, the hero went away', at((10, to(FAR))), E(10, 80, False, 5), loaded=lambda w: False)
+case('the station never comes, the hero does nothing', at(), E(170, 200, False, 5), loaded=lambda w: False)
+case('the station never comes, the hero sits on the stairs', at((5, lambda w: w.kill()), (8, to((1906, -15, -20)))), lambda w: w.end is not None and w.t < 620, loaded=lambda w: False)
 print('RESULT: %s' % ('ALL OK' if not bad else '%d FAILED' % bad)); sys.exit(bad > 0)

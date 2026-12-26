@@ -15,7 +15,7 @@ DOORS = ['[1926.6394, -28.367155, -65.94864]', '[1926.2721, -28.367155, -42.5]',
 GUNS = ['[1926.6707, -28.384945, -65.94864]', '[1926.3003, -28.174124, -42.5]', '[1903.7, -26.6, -66.0]', '[1903.5, -26.6, -43.0]']      # ours: 3 and 4.  The western stairs have no floor in the collision of the PC (holes): these two start on the gallery beside them
 POSTS = ['[1870.9644, -43.80478, -66.44143]', '[1908.2698, -43.804783, -66.13339]', '[1940.0, -43.8, -66.0]', '[1890.0, -43.8, -66.2]']      # ours: 3 and 4.  The southern platform is not there on the PC, both stand on the northern one
 CHARGES = ['[1934.5339, -25.422829, -54.09445]', '[1921.6821, -24.296879, -61.078606]', '[1921.6821, -24.296879, -47.13892]']; BLASTS = ['[1928.84, -29.619804, -65.93404]', '[1904.4213, -29.384604, -69.42807]']
-# fields of the object: 0 entities, 4 their eu_default_enemy, 8 count, 12 rail id, 16 car, 20 door triggers, 36 charge triggers, 48 the train has come, 52 the triggers are set, 56 the train has been called
+# fields of the object: 0 entities, 4 their eu_default_enemy, 8 count, 12 rail id, 16 car, 20 door triggers, 36 charge triggers, 48 the train has come, 52 the triggers are set, 56 the train has been called, 60 seconds since the street is empty while the station is not there
 SM, SO = lambda n: 'sdr(%s, %d)' % (M, n), lambda f: 'lsig_sfr(%s, %s)' % (O, f)
 def el(self, i): return '+PSH sp(%d)\nPAE_L sp(%d)\nPSH popo(0)\n' % (self, i)          # entity i; i is read after self is pushed
 def const(self, i): return '+PSH sp(%d)\nMOD_A4_4 %d.0\nPSH popo(0)\n' % (self, i)
@@ -26,7 +26,7 @@ GOTO = '+BSR sfr(%s, puppet_goto_complex(entity,vector3d,num,num,num,num,num))\n
 
 
 rename('sh18_cop_shootout', 'shsw05_train_ambush')
-T, n = re.subn(r'^(\.object %s .* data=)36 ' % O, r'\g<1>60 ', T, flags=re.M); assert n == 1
+T, n = re.subn(r'^(\.object %s .* data=)36 ' % O, r'\g<1>64 ', T, flags=re.M); assert n == 1
 rewrite(O, 'sh_cop_shootout()', '''
     DC 24
     PSH sp(-8)
@@ -34,7 +34,7 @@ rewrite(O, 'sh_cop_shootout()', '''
     DC 24
     PSH sp(-8)
     POP popo(4)
-''' + ''.join('PSH_NUM 0.0\nPOP_IM pair(-8, %d)\n' % k for k in (8, 48, 52, 56)) + 'PSH gv(2308, 0)\nPOP_IM pair(-8, 16)\nRETS -4')
+''' + ''.join('PSH_NUM 0.0\nPOP_IM pair(-8, %d)\n' % k for k in (8, 48, 52, 56, 60)) + 'PSH gv(2308, 0)\nPOP_IM pair(-8, 16)\nRETS -4')
 
 # one group: the original set_entities(); the wish to be seen and the radio channel are its last two numbers
 add(O, 'place(num,vector3d,num,num,num)', '''
@@ -87,8 +87,16 @@ add(O, 'place(num,vector3d,num,num,num)', '''
     @Lend:
     RETS -36''', 32)
 
-rewrite(O, 'set_entities()', place(4, 5, KEY, 10, 1, 1) + '+PSH sp(-4)\nPSH sp(-8)\nBTH sfr(%s, watch_for_time_to_run())\nSPA -4\n' % O
-        + place(4, 4, MID, 10, 2, 1) + place(4, 3, DOWN, 6, 3, 0) + '+PSH sp(-4)\n+BSR sfr(%s, set_train())\n+PSH sp(-4)\n+BSR sfr(%s, set_triggers())\nRETS -4' % (O, O))
+HERO = '+BSL global::hero()\n+BSL entity::get_abs_position()\n'
+STAGE = lambda v: '+PSH %s\nPSH_NUM %d.0\n+BSR sfr(goal_tracker, set_multi_stage(num))\n' % (SM(68), v)
+# The five of the street stand in H04, which is there.  The station lies 28 m lower and is a region of its own (SUB_A02): its seven, the train and the triggers come when the game has
+# loaded it, at the latest when the hero goes down the stairs.  Until then the event is held open.      # ours; the original places all twelve at once
+rewrite(O, 'set_entities()', STAGE(1) + place(4, 5, KEY, 10, 1, 1) + '+PSH sp(-4)\nPSH sp(-8)\nBTH sfr(%s, watch_for_time_to_run())\nSPA -4\nRETS -4' % O)
+# every 0.5 s from watch().  No station (the subway is closed at this point of the story) and nobody left in the street: 20 s later the event is over
+add(O, 'station()', '+PSH_IM pair(-4, 52)\nBF @Lask\nRETS -4\n@Lask:\n+PSH_STR "SUB_A02"\n+BSL global::to_string_hash(str)\n+BSL global::is_district_loaded(uint)\nBF @Lnot\n'
+    + place(4, 4, MID, 10, 2, 1) + place(4, 3, DOWN, 6, 3, 0) + '+PSH sp(-4)\n+BSR sfr(%s, set_train())\n+PSH sp(-4)\n+BSR sfr(%s, set_triggers())\n' % (O, O) + STAGE(0) + 'RETS -4\n@Lnot:\n'
+    + HERO + '+BSL vector3d::y()\nGT_K -5.0\nBF @Lend\n+PSH_NUM 0.0\n@Lnext:\n+PSH_NUM 5.0\nLE_L sp(-8)\nBF @Lempty\n' + alive(el(-8, -8), 'Ldown') + 'SPA -4\n+PSH_NUM 0.0\nPOP_IM pair(-8, 60)\nRETS -4\n@Ldown:\nINC_L sp(-4)\n+BRA @Lnext\n@Lempty:\nSPA -4\n'
+    + '+PSH_IM pair(-4, 60)\nPSH_NUM 0.5\nADD\nPOP_IM pair(-8, 60)\n+PSH_IM pair(-4, 60)\nGT_K 20.0\nBF @Lend\n' + STAGE(0) + '@Lend:\nRETS -4', 4)
 
 add(O, 'watch_for_time_to_run()', '''
     +PSH_NUM 5.0
@@ -114,9 +122,14 @@ add(O, 'watch_for_time_to_run()', '''
     SPA -4
     +BRA @Lagain
     @Lrun:
+    +PSH_IM pair(-8, 52)
+    BF @Lhold
     +PSH sp(-8)
     +BSR sfr(%s, thugs_run())
-    RETS -8''' % O, 4)
+    RETS -8
+    @Lhold:
+    +WF
+    +BRA @Lrun''' % O, 4)
 
 E1 = '+PSH sp(-4)\n'
 add(O, 'thugs_run()', '''
@@ -172,7 +185,6 @@ add(O, 'set_train()', '+PSH_NL %s\n+BSL global::get_nearest_train_rail_id(vector
     + ID + 'PSH_NL %s\n+BSL global::set_train_position(uint,vector3d)\n' % RAIL + ID + 'PSH_NUM 0.0\n+BSL global::set_train_target_speed(uint,num)\n' + ID + 'PSH_NUM 1.0\n+BSL global::get_train_car_entity(uint,num)\nPOP_IM pair(-8, 16)\n+WF\nRETS -4', 4)
 
 STOP = '+PSH_IM pair(-8, 16)\nPSH psig(0x0ac986c7)\n'          # STATION_STOP
-STAGE = lambda v: '+PSH %s\nPSH_NUM %d.0\n+BSR sfr(goal_tracker, set_multi_stage(num))\n' % (SM(68), v)
 # the event waits for the train only from here on, and never longer than the 90 s below
 add(O, 'train_arrives(num)', '+PSH_IM pair(-8, 56)\nBF @Lfirst\nBRA @Lcame\n@Lfirst:\n+PSH_NUM 1.0\nPOP_IM pair(-12, 56)\n' + STAGE(1) + ''.join('+PSH_IM pair(-8, %d)\n+BSL arch_base::clear_callbacks()\n' % (20 + 4 * k) for k in range(4)) + '+PSH_IM pair(-8, 12)\nPSH_NUM 25.0\n+BSL global::set_train_target_speed(uint,num)\n+WF\n'
     + '+PSH_IM pair(-8, 16)\n+BSL entity::is_valid()\nBF @Lnotrain\n' + STOP + 'PSH sp(-16)\nPSH sp(-20)\nECO %s\nSPA -4\n@Lnotrain:\n' % SO('attack_spidey()') + '+PSH sp(-8)\nPSH sp(-8)\n+BSR sfr(%s, set_turrets(num))\n' % O
@@ -200,26 +212,24 @@ rewrite(O, '#fad3d9ef', '+PSH_IM pair(-4, 16)\n+BSL entity::is_valid()\nBF @Lend
         + '@Lend:\n+PSH_IM pair(-4, 52)\nBF @Lnone\n' + ''.join('+PSH_IM pair(-4, %d)\n+BSL global::destroy_trigger(trigger)\n' % k for k in range(20, 48, 4)) + '@Lnone:\nRETS -4')
 
 f = M + '(num)'; b = body(M, f); tail = b[b.index('@L0162:'):]; assert 1 <= tail.count('terminate_script') <= 2
-# The station lies 28 m under the entrance and is a region of its own.  Nothing is placed before the game has it; the marker at the entrance shows the way meanwhile.      # ours
+# A start from an icon comes with a black screen that the script has to lift, as crime_spree_3_drive_by does.      # ours
 # Then watch(): the release ends such an event only when every enemy is down or 300 m away.  It also ends when the hero dies, stays away from the entrance for 60 s,
 # stays in the street for 180 s without going down, or after 600 s; show_score() of the release decides between won and failed as it does for enemies left behind.     # ours
-HERO = '+BSL global::hero()\n+BSL entity::get_abs_position()\n'
 far = lambda at, d: HERO + 'PSH_NL %s\n+BSR sfr(%s, distance2d(vector3d,vector3d))\nGT_K %s\n' % (at, M, d)
 tick = lambda d: 'PSH sp(-%d)\nPSH_NUM 0.5\nADD\nPOP sp(-%d)\n' % (d, d + 4)
 OVER = lambda d, most: '+PSH sp(-%d)\nGT_K %s\nBF @Lstill%d\nBRA @Lenough\n@Lstill%d:\n' % (d, most, d, d)
 SPLIT = '+PSH_NUM 0.0\nPOP sp(-%d)\n'
 # seconds: -12 all, -8 in the street, -4 away
-add(M, 'watch()', '+PSH_NL [0.0, 0.0, 0.0]\n@Lplay:\n+PSH gv(44, 0)\nEQ_K 1.0\nBF @Lend\n' + wait(0.5) + '+BSL global::hero()\n+BSL entity::is_alive()\nBF @Ldead\n' + '+' + tick(12) + HERO + '+BSL vector3d::y()\nGT_K -5.0\nBF @Lunder\n'
+add(M, 'watch()', '+PSH_NL [0.0, 0.0, 0.0]\n@Lplay:\n+PSH gv(44, 0)\nEQ_K 1.0\nBF @Lend\n' + wait(0.5) + '+BSL global::hero()\n+BSL entity::is_alive()\nBF @Ldead\n+PSH %s\n+BSR sfr(%s, station())\n' % (SM(128), O) + '+' + tick(12) + HERO + '+BSL vector3d::y()\nGT_K -5.0\nBF @Lunder\n'
     + far(KEY, 40.0) + 'BF @Lhere\n+' + tick(4) + 'BRA @Lcheck\n@Lhere:\n' + SPLIT % 8 + '+' + tick(8) + 'BRA @Lcheck\n'
     + '@Lunder:\n' + far(MID, 120.0) + 'BF @Lstation\n+' + tick(4) + 'BRA @Lcheck\n@Lstation:\n' + SPLIT % 8 + SPLIT % 12 + HERO + '+BSL vector3d::y()\nLT_K -36.0\nBF @Lcheck\n'
     # down on the platform by a way without a door of the original: the train is called all the same
-    + '+PSH %s\nPSH_IM pair(-4, 56)\nBF @Lcall\nBRA @Lcheck2\n@Lcall:\n+PSH %s\nPSH_NUM 0.0\nPSH sp(-12)\nBTH sfr(%s, train_arrives(num))\nSPA -4\n@Lcheck2:\nSPA -4\n@Lcheck:\n' % (SM(128), 'sp(-4)', O)
+    + '+PSH %s\nPSH_IM pair(-4, 56)\nBF @Lcall\nBRA @Lcheck2\n@Lcall:\n+PSH_IM pair(-4, 52)\nBF @Lcheck2\n+PSH %s\nPSH_NUM 0.0\nPSH sp(-12)\nBTH sfr(%s, train_arrives(num))\nSPA -4\n@Lcheck2:\nSPA -4\n@Lcheck:\n' % (SM(128), 'sp(-4)', O)
     + OVER(12, 600.0) + OVER(8, 180.0) + OVER(4, 60.0) + 'BRA @Lplay\n@Lenough:\n' + STAGE(0) + '+PSH %s\n+BSR sfr(goal_tracker, show_score())\n+PSH gv(44, 0)\nEQ_K 1.0\nBF @Lend\n@Ldead:\n+PSH_NUM 3.0\nPOP gv(44, 0)\n@Lend:\nSPA -12\nRET' % SM(68), 0)
 T, n = re.subn(r'^(\.func new watch\(\) parms=0 flags=)0x8', r'\g<1>0x9', T, flags=re.M); assert n == 1          # a function of the main object
-rewrite(M, f, fmt('+BSR sfr(%(M)s, initialize_shenanigan())\n+PSH_NL %(K)s\nPOP.12 %(pos)s\n+PSH_NUM 1.0\nPOP %(ok)s\n'
+rewrite(M, f, fmt('+BSR sfr(%(M)s, initialize_shenanigan())\n+BSL global::is_blackscreen()\nBF @Llit\n+PSH_NUM 0.5\n+BSL global::blackscreen_off(num)\n+PSH_NUM 0.5\n+BSL global::delay(num)\n@Llit:\n+PSH_NL %(K)s\nPOP.12 %(pos)s\n+PSH_NUM 1.0\nPOP %(ok)s\n'
     '+PSH_STR "data\\\\items\\\\nullo"\n+BSL global::create_entity(str)\n+PSH sp(-4)\nPSH_NL %(K)s\n+BSL entity::set_rel_position(vector3d)\n+PSH sp(-4)\n+BSR sfr(%(M)s, set_shen_tracker(entity))\n+PSH_NUM 1.0\nPOP gv(756, 0)\n'
-    '+PSH_NUM 0.0\n@Lload:\n+PSH_STR "SUB_A02"\n+BSL global::to_string_hash(str)\n+BSL global::is_district_loaded(uint)\nBF @Lwait\nBRA @Lready\n@Lwait:\n+PSH_NUM 0.5\n+BSL global::delay(num)\n+PSH sp(-4)\nPSH_NUM 0.5\nADD\nPOP sp(-8)\n'
-    '+PSH sp(-4)\nGT_K 60.0\nBF @Lintime\nBRA @Lnever\n@Lintime:\n' % dict(M=M, O=O, K=KEY, pos=SM(112), ok=SM(124)) + far(KEY, 260.0) + 'BF @Lload\n@Lnever:\n+PSH_NUM 0.0\nPOP %s\nSPA -4\n+BSR sfr(%s, destroy_shen_tracker())\nBRA @Lout\n@Lready:\nSPA -4\n' % (SM(124), M)
+    % dict(M=M, K=KEY, pos=SM(112), ok=SM(124))
     + '+PSH %(obj)s\n+BSR sfr(%(O)s, set_entities())\n+WF\n+WF\n+PSH_NL %(K)s\nPSH_NUM 30.0\n+BSL global::create_trigger(vector3d,num)\nPOP %(trg)s\n+BSR sfr(%(M)s, #14980986)\n+PSH %(trg)s\nPSH psig(0x0761f77e)\nPSH sp(-12)\nSCO lsig_sfr(%(M)s, #e99daa2d)\nSPA -8\n'
     '+BSR sfr(%(M)s, watch())\n+PSH gv(44, 0)\nEQ_K 2.0\nBF @Llost\n+BSR sfr(%(M)s, #f62f6825)\n+BSR sfr(%(M)s, #a9238550)\nBRA @Lout\n@Llost:\n+BSR sfr(%(M)s, #7ab5a3d4)\n+BSR sfr(%(M)s, #48a3d69f)\n@Lout:\n'
     '+PSH sp(-4)\n+BSL entity::is_valid()\nBF @Lnomark\n+PSH sp(-4)\n+BSL global::destroy_entity(entity)\n@Lnomark:\nSPA -4\n' % dict(M=M, O=O, K=KEY, obj=SM(128), trg=SM(88))) + tail)

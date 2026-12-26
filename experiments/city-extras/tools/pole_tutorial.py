@@ -14,7 +14,7 @@ H = os.path.dirname(os.path.abspath(__file__)); X = os.path.join(H, '../..'); C 
 sys.path[:0] = [X + '/megacity-merge/tools', X + '/all_v20/tools', C + '/sm3-exp/t1/tools', C + '/sm3-vm/level/tools']
 import mm_build as MM, make_text as MT, sxasm, toc_patch, pack_rebuild, gtext
 
-TITLE = 1066                                     # release row: POLESWING / ШЕСТ
+TITLE, CAPTION = 51, 490                          # release rows 1066 POLESWING / ШЕСТ and 1505 "press ~attack to start the mission": the number of a script is the row less 1015
 ICON = [1382.0, 1.0, 257.0]                       # our choice: the pavement of the corner. The marker of the developers (1398.688, 1, 255) is the middle of the crossing, where cars push the hero (run 145b)
 TEXT = [                                         # developers' line, English row, our translation
  ('PRESS THE LEFT TRIGGER TO START POLESWINGING', 'PRESS ~sprint TO START POLESWINGING', 'НАЖМИТЕ ~sprint, ЧТОБЫ НАЧАТЬ ВРАЩЕНИЕ'),
@@ -95,7 +95,7 @@ def header(mega, number, kind=0):
     _, hs, o, s = sxasm.find_script(mega, '_megacity'); names = sxasm.load_names(); f = 'generated_POLESWINGING_TUTORIAL_GO_init(%s)' % MM.HDR; names[MM.sh(f)] = f
     src = sxasm.disassemble(mega[o:o + s], names, sxasm.Slf(), False); assert sxasm.assemble(src) == mega[o:o + s]
     go = MM.all_headers(src)['SWINGING_TUTORIAL_GO']
-    h = {'instance': 'POLESWINGING_TUTORIAL_GO', 'pack': 'poleswinging_tutorial', 'number': number, 'position': ICON, 'caption': TITLE, 'title': TITLE,
+    h = {'instance': 'POLESWINGING_TUTORIAL_GO', 'pack': 'poleswinging_tutorial', 'number': number, 'position': ICON, 'caption': CAPTION, 'title': TITLE,
          'fixed_text': TITLE, 'type': kind or int(go['type']), 'flags': int(go['flags']) & ~0x4000, 'prereq': go['prereq'], 'clone': MM.DEFAULT_CLONE, 'counts': False}
     new, _, H, planned = MM.edit_listing(src, [dict(id='pole-tutorial', headers=[h], header_edits=[])], print); clo = MM.requires_closure(H); MM.check_possible(H, planned, clo); MM.check_icons(H, planned, clo, print)
     sx = sxasm.assemble(new); assert MM.all_headers(sxasm.disassemble(sx, names, sxasm.Slf(), False)) == H

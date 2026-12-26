@@ -16,6 +16,7 @@ Every item stands alone. Files: `~/.cache/claude-tools/sm3-exp/res/city-extras/b
 | `hello` | in `MEGACITY` | Trial only: a greeting line from a script |
 
 `release/` holds `csi health praise icecream pole ambush` on set 27. `trial_icon82/` holds only the files that differ when a test icon (number 82) stands at the subway entrance: lay it over `release/` for a trial, **never into the mod**. `build_fix/` (after run 145b) holds the same two folders with the icon of the pole lesson moved to the pavement, (1382, 1, 257); only `MEGACITY.PCPACK` differs from `build/`.
+`build_fix3/` (after run 145d) replaces `build_fix/`: `release/` {MEGACITY, POLESWINGING_TUTORIAL, SHSW05_TRAIN_AMBUSH} and `trial_icon82/MEGACITY` over `build/release/`. The ambush lifts the black screen, does not wait for the station and may use the subway; both icons have the right captions. Trial: `tools/run_145e.sh`.
 
 ## Build
 `tools/build_all.sh SET_DIR OUT_DIR ITEM...` lays the items over any set and writes only the changed files. Run it with `tools/lap.sh` (project root) or `slot.sh`.
@@ -29,7 +30,7 @@ Each one fails on the build before the review of 26.12.2026.
 
 | Tool | What it proves |
 |---|---|
-| `ambush_flow.py BACK.sxa` | 17 endings of the ambush: it always ends and gives `gv(44)` back |
+| `ambush_flow.py BACK.sxa` | 22 endings of the ambush: black screen lifted, station late or never there, it always ends and gives `gv(44)` back |
 | `shsw05_floor.py BACK.sxa` | a floor under every spawn point and post in the subway |
 | `csi_flow.py PACK_DIR WORK_DIR` | when the rating drops and when it does not, all six events |
 | `pole_flow.py PACK WORK_DIR` | the lesson abandoned at 16 moments on both kinds of pole |

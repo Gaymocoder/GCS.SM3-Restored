@@ -3,20 +3,27 @@
 """Registers SHSW05_TRAIN_AMBUSH in _megacity as a random street event (number 35, distances and step of the class shsw05_train_ambush in the release district H04) that waits for the
 hero at the subway entrance; --icon ID adds a test icon on the same spot.   usage: slot.sh python3 -I shsw05_header.py PACK MEGACITY amalga.toc OUT_DIR [--icon 82]
 Works on any set; stops when the random number, the icon number or a name is taken."""
-import argparse, hashlib, os, struct, sys
+import argparse, hashlib, os, re, struct, sys
 sys.dont_write_bytecode = True; H = os.path.dirname(os.path.abspath(__file__)); X = os.path.join(H, '../..'); sys.path[:0] = [X + '/street-events/tools', X + '/megacity-merge/tools']
 import street_build as SB
 MM, sxasm = SB.MM, SB.sxasm; import toc_patch
 R = {'instance': 'GLOBAL_SHSW05_TRAIN_AMBUSH', 'pack': 'SHSW05_TRAIN_AMBUSH', 'number': 35, 'radius': 200, 'nearest': 5, 'step': 1.0, 'flags': 0x1212, 'position': [1881.818, 1.394459, 11.023083]}
+# The game locks the regions of the subway while a mission runs, unless its header has the flag for it (game.exe 0x5704AE..0x570562): 0x80000 of an icon (the release: Brock Beatdown, Photo, Kingpin 1 ...),
+# 0x100 or 0x80 of a random event (no release event has 0x100; 0x80 also changes what follows a failure).  Without it SUB_A02 never comes and there is nobody in the station.      # ours
+SUBWAY_ICON, SUBWAY_RANDOM = 0x80000, 0x100
+CAPTION, TITLE = 511, 1014          # trial only: "to start the mission press", "the subway disaster".  The number of a script is the row of the table less 1015
+def subway_open(src):
+    m = re.search(r'^\.func \S+ generated_%s_init\(\w+\) [^\n]*\n(?:(?!\.).*\n)*' % R['instance'], src, re.M); t = m.group(0); k = '    POP_IM         pair(-8, 92)\n'; assert t.count(k) == 1
+    return src[:m.start()] + t.replace(k, '    PSH            uint(0x%x)\n    OR             uint_null\n' % SUBWAY_RANDOM + k) + src[m.end():]
 def main():
     p = argparse.ArgumentParser(description=__doc__); [p.add_argument(x) for x in ('pack', 'mega', 'toc', 'out')]; p.add_argument('--icon', type=int); a = p.parse_args(); rd = lambda f: open(f, 'rb').read()
     pack, mega, toc = rd(a.pack), rd(a.mega), rd(a.toc); assert len(pack) <= MM.MISSION_SLOT; names = sxasm.load_names(); low = R['pack'].lower()
     for f in (low, low + '()', R['instance'], 'generated_%s_init(%s)' % (R['instance'], low), 'generated_SHSW05_TEST_init(%s)' % MM.HDR): names[MM.sh(f)] = f
     _, _, o, s = sxasm.find_script(mega, '_megacity'); dis = lambda b: sxasm.disassemble(b, names, sxasm.Slf(), False); src = dis(mega[o:o + s]); assert sxasm.assemble(src) == mega[o:o + s]; old = MM.all_headers(src)
     if a.icon:
-        h = {'instance': 'SHSW05_TEST', 'pack': R['pack'], 'number': a.icon, 'position': [R['position'][0], 1.5, R['position'][2]], 'caption': 606, 'title': 606, 'type': 9, 'prereq': [], 'clone': MM.DEFAULT_CLONE, 'counts': False}
+        h = {'instance': 'SHSW05_TEST', 'pack': R['pack'], 'number': a.icon, 'position': [R['position'][0], 1.5, R['position'][2]], 'caption': CAPTION, 'title': TITLE, 'flags': int(old[MM.DEFAULT_CLONE]['flags']) | SUBWAY_ICON, 'type': 9, 'prereq': [], 'clone': MM.DEFAULT_CLONE, 'counts': False}
         src, _, new, planned = MM.edit_listing(src, [dict(id='shsw05-test', headers=[h], header_edits=[])], print); clo = MM.requires_closure(new); MM.check_possible(new, planned, clo); MM.check_icons(new, planned, clo, print)
-    n0 = SB.rnd_numbers(src); src = SB.add_random(src, R); sx = sxasm.assemble(src); back = dis(sx); assert sxasm.assemble(back) == sx; n1 = SB.rnd_numbers(back); assert {k: v for k, v in n1.items() if k not in n0} == {R['instance']: 35}, n1
+    n0 = SB.rnd_numbers(src); src = subway_open(SB.add_random(src, R)); sx = sxasm.assemble(src); back = dis(sx); assert sxasm.assemble(back) == sx; n1 = SB.rnd_numbers(back); assert {k: v for k, v in n1.items() if k not in n0} == {R['instance']: 35}, n1
     H1 = MM.all_headers(back); assert {k: H1[k] for k in old} == old and set(H1) - set(old) == ({'SHSW05_TEST'} if a.icon else set())
     out = sxasm.put(mega, '_megacity', sx)[0]; assert len(out) <= MM.MEGACITY_SLOT
     t = toc_patch.TOC(toc); assert t.write() == toc; have = {e[1].upper() for e in t.entries}; assert R['pack'] not in have, 'the TOC has the pack already'
