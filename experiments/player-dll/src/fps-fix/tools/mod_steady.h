@@ -76,7 +76,7 @@ static bool exact()
 static bool init()
 {
     bool late = mod::number("steady_houses", 1) == 1;
-    bool grid = mod::number("steady_exact", 0) == 1;
+    bool grid = mod::number("steady_exact", 1) == 1;
     if (!late && !grid)
         return mod::say("off in sm3fix.ini"), false;
     if (!mod::proven(PROOFS, sizeof(PROOFS) / sizeof(PROOFS[0])))
