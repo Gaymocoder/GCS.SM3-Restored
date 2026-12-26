@@ -78,6 +78,9 @@ def script(raw, first):
     assert used == set(ids) and hits == {'set_mission_text_debug(str)': 10, 'add_3d_dialog_text_debug(str)': 10, 'title': 10, 'setup': 1}, (hits, set(ids) - used)
     k = next(i for i, l in enumerate(out) if l.startswith('.func') and ' #fd189af7 ' in l); assert [x.split()[-1] for x in out[k + 1:k + 6]] == ['1.0', 'enable_controller(num))', '1.0', 'enable_specific_con(num))', 'RET'], out[k:k + 6]
     out[k + 5:k + 5] = end()
+    k = next(i for i, l in enumerate(out) if l.startswith('.func') and ' practice()' in l); e = next(i for i in range(k + 1, len(out)) if out[i].startswith(('.func', '.object'))); off = '   +BSL            global::turn_off_mission_text()'
+    # the release line clears the hint "jump up to a pole" that help_text() has just shown, and the player on the ground is left without any (run 145h): cleared before help_text() starts      # ours
+    q = max(i for i in range(k, e) if out[i] == off); w = next(i for i in range(k, e) if 'help_text(num)' in out[i]) - 1; assert w < q and out[q + 1].split() == ['RET'] and out[w].split() == ['+PSH_NUM', '0.0']; out.insert(w, out.pop(q))
     t = '\n'.join(out); assert '_debug(str)' not in t.split('.object')[-1] or True; assert not re.search(r'BSL.*(mission_text|dialog\w*)_debug', t)
     sx = sxasm.assemble(t); assert sxasm.assemble(sxasm.disassemble(sx, sxasm.load_names(), sxasm.Slf(), False)) == sx
     return sxasm.put(raw, n, sx)[0], hits

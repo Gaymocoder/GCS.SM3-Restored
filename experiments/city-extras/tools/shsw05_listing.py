@@ -12,7 +12,7 @@ BASE, OUT = sys.argv[1:3]; sys.argv = ['x', 'shsw05', BASE, OUT]; exec(compile(s
 M, O = '_shsw05_train_ambush', 'sh_cop_shootout'; NUMBER = 35          # the number the release class shsw05_train_ambush gives itself (_h04)
 KEY, MID, DOWN, RAIL = '[1881.818, 1.394459, 11.023083]', '[1921.6035, -26.589909, -56.92804]', '[1898.1843, -43.804783, -65.30638]', '[1691.9529, -50.893234, -57.898865]'
 DOORS = ['[1926.6394, -28.367155, -65.94864]', '[1926.2721, -28.367155, -42.5]', '[1903.697, -28.367155, -69.316635]', '[1903.5061, -28.367155, -39.2]']
-GUNS = ['[1926.6707, -28.384945, -65.94864]', '[1926.3003, -28.174124, -42.5]', '[1903.7, -26.6, -66.0]', '[1903.5, -26.6, -43.0]']      # ours: 3 and 4.  The western stairs have no floor in the collision of the PC (holes): these two start on the gallery beside them
+GUNS = ['[1926.6707, -28.384945, -65.94864]', '[1912.0, -43.8, -69.0]', '[1880.0, -43.8, -69.0]', '[1935.0, -43.8, -69.0]']      # ours: 2, 3 and 4 start on the platform, where they can always be reached (run 145h: two of the last ones stayed on another level).  The original has the stairs: the southern ones lead to a platform that is not there.  The western stairs have no floor in the collision of the PC (holes): these two start on the gallery beside them
 POSTS = ['[1870.9644, -43.80478, -66.44143]', '[1908.2698, -43.804783, -66.13339]', '[1940.0, -43.8, -66.0]', '[1890.0, -43.8, -66.2]']      # ours: 3 and 4.  The southern platform is not there on the PC, both stand on the northern one
 CHARGES = ['[1934.5339, -25.422829, -54.09445]', '[1921.6821, -24.296879, -61.078606]', '[1921.6821, -24.296879, -47.13892]']; BLASTS = ['[1928.84, -29.619804, -65.93404]', '[1904.4213, -29.384604, -69.42807]']
 # fields of the object: 0 entities, 4 their eu_default_enemy, 8 count, 12 rail id, 16 car, 20 door triggers, 36 charge triggers, 48 the train has come, 52 the triggers are set, 56 the train has been called, 60 seconds since the street is empty while the station is not there, 64 how many of them end the event
@@ -94,7 +94,7 @@ STAGE = lambda v: '+PSH %s\nPSH_NUM %d.0\n+BSR sfr(goal_tracker, set_multi_stage
 rewrite(O, 'set_entities()', STAGE(1) + place(4, 5, KEY, 10, 1, 1) + '+PSH sp(-4)\nPSH sp(-8)\nBTH sfr(%s, watch_for_time_to_run())\nSPA -4\nRETS -4' % O)
 # every 0.5 s from watch().  No station (the subway is closed at this point of the story) and nobody left in the street: 20 s later the event is over
 add(O, 'station()', '+PSH_IM pair(-4, 52)\nBF @Lask\nRETS -4\n@Lask:\n+PSH_STR "SUB_A02"\n+BSL global::to_string_hash(str)\n+BSL global::is_district_loaded(uint)\nBF @Lnot\n'
-    + place(4, 4, MID, 10, 2, 1) + place(4, 3, DOWN, 6, 3, 0) + '+PSH sp(-4)\n+BSR sfr(%s, set_train())\n+PSH sp(-4)\n+BSR sfr(%s, set_triggers())\n' % (O, O) + STAGE(0) + 'RETS -4\n@Lnot:\n'
+    + place(4, 4, MID, 10, 2, 1) + place(4, 3, DOWN, 4, 3, 0) + '+PSH sp(-4)\n+BSR sfr(%s, set_train())\n+PSH sp(-4)\n+BSR sfr(%s, set_triggers())\n' % (O, O) + STAGE(0) + 'RETS -4\n@Lnot:\n'
     + HERO + '+BSL vector3d::y()\nGT_K -5.0\nBF @Lend\n+PSH_NUM 0.0\n@Lnext:\n+PSH_NUM 5.0\nLE_L sp(-8)\nBF @Lempty\n' + alive(el(-8, -8), 'Ldown') + 'SPA -4\n+PSH_NUM 0.0\nPOP_IM pair(-8, 60)\nRETS -4\n@Ldown:\nINC_L sp(-4)\n+BRA @Lnext\n@Lempty:\nSPA -4\n'
     + '+PSH_IM pair(-4, 60)\nPSH_NUM 0.5\nADD\nPOP_IM pair(-8, 60)\n+PSH_IM pair(-4, 64)\nPSH_IM pair(-8, 60)\nLT\nBF @Lend\n' + STAGE(0) + '@Lend:\nRETS -4', 4)
 
@@ -195,13 +195,21 @@ add(O, 'create_explosion(vector3d,num)', fx('fx_explo_sm', '[0.0, 0.0, 0.0]') + 
     + ''.join(const(-20, k) + '+BSL entity::is_valid()\nBF @Lgone%d\n' % k + const(-20, k) + 'PSH_NUM 1.0\n+BSL entity::set_detectable(num)\n@Lgone%d:\n' % k for k in (9, 10, 11)) + '@Lend:\nRETS -20', 20)
 
 ID = '+PSH_IM pair(-4, 12)\n'
-add(O, 'set_train()', '+PSH_NL %s\n+BSL global::get_nearest_train_rail_id(vector3d)\nPOP_IM pair(-8, 12)\n' % RAIL + ID + 'PSH_NL %s\n+BSL global::spawn_train_on_rail(uint,vector3d)\nSPA -4\n' % RAIL + ID + 'PSH_NUM 0.0\n+BSL global::set_train_forward(uint,num)\n'
-    + ID + 'PSH_NL %s\n+BSL global::set_train_position(uint,vector3d)\n' % RAIL + ID + 'PSH_NUM 0.0\n+BSL global::set_train_target_speed(uint,num)\n' + ID + 'PSH_NUM 1.0\n+BSL global::get_train_car_entity(uint,num)\nPOP_IM pair(-8, 16)\n+WF\nRETS -4', 4)
+# the city train of the rail goes first, the numbers are those of crime_spree_5, whose train has been seen to come and stand (run a2963671)          # ours
+add(O, 'set_train()', '+PSH_NL %s\n+BSL global::get_nearest_train_rail_id(vector3d)\nPOP_IM pair(-8, 12)\n' % RAIL + ID + '+BSL global::remove_train_on_rail(uint)\nSPA -4\n+WF\nWF\n' + ID + 'PSH_NL %s\n+BSL global::spawn_train_on_rail(uint,vector3d)\nSPA -4\n+WF\n' % RAIL + ID + 'PSH_NUM 0.0\n+BSL global::set_train_forward(uint,num)\n'
+    + ID + 'PSH_NL %s\n+BSL global::set_train_position(uint,vector3d)\n' % RAIL + ''.join(ID + 'PSH_NUM %s\n+BSL global::set_train_%s(uint,num)\n' % q for q in (('0.0', 'speed'), ('0.0', 'target_speed'), ('10.0', 'acceleration'), ('0.0', 'check_guards'))) + ID + 'PSH_NUM 1.0\n+BSL global::get_train_car_entity(uint,num)\nPOP_IM pair(-8, 16)\n+WF\nRETS -4', 4)
 
-STOP = '+PSH_IM pair(-8, 16)\nPSH psig(0x0ac986c7)\n'          # STATION_STOP
+# The rail has no stop at this station on the PC (no node of subway_long carries one here), a train of a script drives through: it is braked by hand, as cs5_train_in() of crime_spree_5.
+# After 300 steps (15 to 20 s; the way takes about 10) it is put in place.  locals: ticks, way left, speed          # ours
+STAND, BERTH = 1905.0, '[1905.0, -46.62, -57.97]'
+SPEED = lambda d, v: ''.join('+PSH_IM pair(-%d, 12)\n%s\n+BSL global::%s(uint,num)\n' % (d, v, f) for f in ('set_train_speed', 'set_train_target_speed'))
+CLAMP = '+PSH sp(-4)\nGT_K 25.0\nBF @Lhi\n+PSH_NUM 25.0\nPOP sp(-8)\n@Lhi:\n+PSH sp(-4)\nLT_K 3.0\nBF @Llo\n+PSH_NUM 3.0\nPOP sp(-8)\n@Llo:\n'
+add(O, 'bring_train()', '+PSH_NUM 0.0\n@Lw:\n+PSH_IM pair(-8, 16)\n+BSL entity::is_valid()\nBF @Lend\n+PSH sp(-4)\nLT_K 300.0\nBF @Lput\n+PSH_NUM %.1f\nPSH_IM pair(-12, 16)\n+BSL entity::get_abs_position()\n+BSL vector3d::x()\nSUB\n+PSH sp(-4)\nGT_K 1.0\nBF @Lat\n' % STAND
+    + '+PSH sp(-4)\nPSH_NUM 1.2\nMUL\n' + CLAMP + SPEED(16, 'PSH sp(-8)') + 'SPA -8\n' + wait(0.05) + 'INC_L sp(-4)\n+BRA @Lw\n@Lat:\nSPA -4\nBRA @Lstop\n@Lput:\n+PSH_IM pair(-8, 12)\nPSH_NL %s\n+BSL global::set_train_position(uint,vector3d)\n@Lstop:\n' % BERTH
+    + SPEED(8, 'PSH_NUM 0.0') + '+PSH sp(-8)\n+BSR sfr(%s, attack_spidey())\n@Lend:\nRETS -8' % O, 4)
 # the event waits for the train only from here on, and never longer than the 90 s below
 add(O, 'train_arrives(num)', '+PSH_IM pair(-8, 56)\nBF @Lfirst\nBRA @Lcame\n@Lfirst:\n+PSH_NUM 1.0\nPOP_IM pair(-12, 56)\n' + STAGE(1) + ''.join('+PSH_IM pair(-8, %d)\n+BSL arch_base::clear_callbacks()\n' % (20 + 4 * k) for k in range(4)) + '+PSH_IM pair(-8, 12)\nPSH_NUM 25.0\n+BSL global::set_train_target_speed(uint,num)\n+WF\n'
-    + '+PSH_IM pair(-8, 16)\n+BSL entity::is_valid()\nBF @Lnotrain\n' + STOP + 'PSH sp(-16)\nPSH sp(-20)\nECO %s\nSPA -4\n@Lnotrain:\n' % SO('attack_spidey()') + '+PSH sp(-8)\nPSH sp(-8)\n+BSR sfr(%s, set_turrets(num))\n' % O
+    + '+PSH sp(-8)\nPSH sp(-12)\nBTH sfr(%s, bring_train())\nSPA -4\n' % O + '+PSH sp(-8)\nPSH sp(-8)\n+BSR sfr(%s, set_turrets(num))\n' % O
     + '+PSH_NUM 90.0\n+BSL global::delay(num)\n+PSH_IM pair(-8, 48)\nLNT\nBF @Lcame\n+PSH %s\nPSH_NUM 0.0\n+BSR sfr(goal_tracker, set_multi_stage(num))\n@Lcame:\nRETS -8' % SM(68), 8)          # ours: without a train the event still ends
 
 def turret(k): return '+PSH_NUM %d.0\nPSH sp(-8)\nEQ\nBF @Lpost%d\n' % (k, k) + place(8, 1, DOWN, 3, 3, 1) + '+PSH sp(-8)\n' + last(12).replace('+', '', 1) + '+BSR sfr(%s, set_for_turret(entity))\nBRA @Lset%d\n@Lpost%d:\n' % (O, k, k) + place(8, 1, GUNS[k], 1, 3, 1) \
@@ -211,9 +219,9 @@ add(O, 'set_turrets(num)', ''.join(turret(k) for k in range(4)) + 'RETS -8', 8)
 add(O, 'set_for_turret(entity)', E1 + '+BSL entity::is_valid()\nBF @Lend\n' + E1 + 'PSH_STR "CPU_COMBAT"\nPSH_STR "script_obj"\nPSH_STR "generic_turret_ai_behavior"\n+BSL entity::set_inode_param_str(str,str,str)\n'
     + ''.join(E1 + 'PSH_STR "%s"\nPSH_NUM 2.0\n+BSL entity::set_ai_param_%s(str,num)\n' % q for q in (('base_fire_delay', 'float'), ('variance_fire_delay', 'float'), ('push_attack_number', 'int'))) + '@Lend:\nRETS -8', 8)
 
-# the original puts all four in the middle of the car as its children for half a second; here they stand 1.5 m apart at once          # ours
+# the original puts all four in the middle of the car as its children for half a second; the doors of a train that is braked by hand stay shut, so they stand on the platform beside it, 1.5 m apart          # ours
 def rider(k): return ('+PSH_IM pair(-4, 0)\nPSH %s\nPSH_STR "ambush"\nPSH_NL [19.0, 0.0, 1.0]\n+BSR sfr(common_thug_manager, get_thug_specific(str,num,num,num))\nDPS\nPSH_IM pair(-4, 4)\nPSH obj(eu_default_enemy)\nDPS\nPSH_IM pair(-4, 8)\nINC\nPOP_IM pair(-8, 8)\n' % SM(144)
-    + last(4, 4) + last(8).replace('+', '', 1) + 'PSH_IM pair(-12, 16)\n+BSL entity::get_abs_position()\nPSH_IM pair(-24, 16)\n+BSL entity::get_z_facing()\nPSH_NUM %s\n+BSL vector3d::operator_multiply(num)\n+BSL vector3d::operator_plus(vector3d)\nPSH_NL [0.0, 1.5, 0.0]\n+BSL vector3d::operator_plus(vector3d)\n' % (1.5 * k - 2.25)
+    + last(4, 4) + last(8).replace('+', '', 1) + 'PSH_NL [%s, -43.8, -64.5]\n' % (STAND + 1.5 * k - 2.25)
     + 'PSH.12 %s\nPSH_NUM 0.0\n+BSR sfr(eu_default_enemy, spawn_it(entity,vector3d,vector3d,num))\nSPA -4\n' % SM(76)
     + last(4) + 'PSH_STR "radio"\nPSH_STR "frequency_group"\nPSH_NUM 3.0\n+BSL entity::set_inode_param_int(str,str,num)\n' + last(4) + 'PSH_NUM 1.0\n+BSL entity::set_detectable(num)\n'
     + last(4) + '+BSL global::entity_get_entity_tracker(entity)\nPSH_NUM 1.0\n+BSL entity_tracker::set_mini_map_active(num)\n' + last(4) + 'PSH psig(0x255bf2a5)\nRAS lsig\n'

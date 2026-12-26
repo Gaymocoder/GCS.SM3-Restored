@@ -9,7 +9,7 @@ d, _, rr = packx.load(packx.pc_path('SUB_A02')); K = [sgc.SGC(d[o:o + s]) for _,
 def floor(x, y, z, tol=1.3): v = [h[0] for s in K for h in sgc.floor_under(s, None, x, y + 1.0, z, depth=4.0)]; v = [q for q in v if abs(q - y) <= tol]; return max(v) if v else None
 t = open(sys.argv[1]).read(); i = t.index('.object sh_cop_shootout '); t = t[i:t.index('\n.object ', i + 5)]; seen = {}; bad = 0
 for f in re.split(r'(?m)^(?=\.func )', t):
-    if not re.match(r'\.func \S+ set_(entities|turrets)\(', f): continue
+    if not re.match(r'\.func \S+ (set_(entities|turrets)|attack_spidey)\(', f): continue
     L = f.split('\n')
     for k, l in enumerate(L):
         m = re.search(r'PSH_NL +\[([^\]]+)\]', l); v = [float(x) for x in m[1].split(',')] if m else []

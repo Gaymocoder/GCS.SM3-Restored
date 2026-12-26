@@ -44,4 +44,10 @@ def run(name, vertical, stop):
     print('%s %-34s stop %5.1f s, end %s, bubbles %d: camera %d, speed %s, text %s, left %d, controls off %d %s' % ('ok  ' if r else 'FAIL', name, w.t, w.end, took, w.cam, w.slow, w.text, len(left), len(off), err)); return w
 for t in (0.05, 0.2, 1, 3.3, 4, 4.9, 5, 6, 9, 12, 15, 17, 21, 24.5, 28, 33): [run('given up, %s pole' % ('upright' if v else 'level'), v, t) for v in (0, 1)]
 w = run('played to the end', 0, 80); bad += w.end != 1.0 or w.took != 10
+# fallen to the ground after the jump, up again, down again: the hint "jump up to a pole" (1947) must be there each time (run 145h: silence)
+w = W(0); seen = []
+while w.end is None and w.t < 45:
+    t = w.t; w.mode = 8.0 if 3 <= t < 14 or 30 <= t < 34 else 0.0; w.ground = float(t < 3 or 15 <= t < 30 or t >= 35); w.speed = max(0.0, t - 4) if w.mode else 0.0; w.tick()
+    if any(abs(t - q) < .03 for q in (19, 28, 40)): seen.append(w.text)
+r = len(seen) >= 3 and set(seen) == {1947.0}; bad += not r; print('%s on the ground after the jump, hint at 19, 28 and 40 s: %s' % ('ok  ' if r else 'FAIL', sorted(set(seen))))
 print('RESULT: %s' % ('ALL OK' if not bad else '%d FAILED' % bad)); sys.exit(bad > 0)

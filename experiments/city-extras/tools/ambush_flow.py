@@ -11,8 +11,8 @@ d3 = lambda a, b: sum((x - y) ** 2 for x, y in zip(a, b)) ** .5
 class Ent(V.Data):
     def __init__(e, n, pos=(0, 0, 0)): V.Data.__init__(e, n); e.pos = list(pos); e.valid = True; e.hp = 100.0; e.counted = False
 class W(V.VM):
-    def __init__(w, plan, loaded=lambda w: True, train=20.0, drops=False, shut=False):
-        V.VM.__init__(w, S, OWN); w.plan, w.loaded, w.train, w.drops = plan, loaded, train, drops; w.hero = Ent('hero', KEY); w.dead = False; w.foes = []; w.trig = []; w.called = None; w.marks = 0; w.won = None; w.big = 0; w.black = 1.0; w.runs = 0; w.shut = shut; w.text = w.poi = 0; w.shown = []
+    def __init__(w, plan, loaded=lambda w: True, train=20.0, stuck=False, drops=False, shut=False):
+        V.VM.__init__(w, S, OWN); w.plan, w.loaded, w.train, w.drops = plan, loaded, train, drops; w.stuck, w.speed, w.riders, w.stood = stuck, 0.0, [], None; w.hero = Ent('hero', KEY); w.dead = False; w.foes = []; w.trig = []; w.called = None; w.marks = 0; w.won = None; w.big = 0; w.black = 1.0; w.runs = 0; w.shut = shut; w.text = w.poi = 0; w.shown = []
         w.sdr = {64: [], 68: V.Data('goals', **{}), 72: 0, 76: [1.0, 0, 0], 128: V.Data('event'), 144: 0, 88: None, 124: 0.0, 96: 0, 100: 0}; w.run_all('goal_tracker', 'goal_tracker()', [w.sdr[68]]); w.run_all(O, 'sh_cop_shootout()', [w.sdr[128]]); w.start((M, M + '(num)'), [0.0])
     def run_all(w, o, f, a): [None for _ in w.run((o, f), a)]
     def stub(w, q, a):
@@ -51,7 +51,9 @@ class W(V.VM):
         if n == 'get_nearest_train_rail_id': return ['rail']
         if n == 'spawn_train_on_rail': return ['train']
         if n == 'get_train_car_entity': w.car = Ent('car', (1692, -50.9, -57.9)); w.car.valid = w.train is not None; return [w.car]
-        if n == 'set_train_target_speed' and a[1] == 25.0: assert w.called is None, 'the train is called twice'; w.called = w.t
+        if n == 'set_train_target_speed' and a[1] == 25.0 and w.called is None: w.called = w.t
+        if n == 'set_train_speed': w.speed = a[1]
+        if n == 'set_train_position' and w.called is not None: w.car.pos = list(a[1:])
         if n == 'entity_get_entity_tracker': return ['tracker']
     def count(w, e, killed):
         if not e.counted: g = w.sdr[68]; e.counted = True; g[16] += 1; g[36] += 1; g[12] += killed
@@ -63,7 +65,9 @@ class W(V.VM):
             for e in w.foes: d3(e.pos, w.hero.pos) > 300 and w.count(e, 0)
             for t in w.trig:
                 if t.valid and all(abs(x - y) <= h + .6 for x, y, h in zip(w.hero.pos, t.pos, t.half)) and not getattr(t, 'inside', 0): t.inside = 1; w.fire(t, 0x0761f77e)
-            if w.called is not None and w.train and w.t > w.called + w.train and w.car.valid and w.car.pos[0] < 1800: w.car.pos = [1900, -44, -57.9]; w.fire(w.car, 0x0ac986c7)
+            if w.called is not None and w.car.valid and not w.stuck: w.car.pos[0] += w.speed * (w.t - w.__dict__.get('t0', w.t))
+            w.t0 = w.t
+            if w.called is not None and w.stood is None and w.car.pos[0] > 1800 and w.speed == 0: w.stood = (round(w.t - w.called, 1), round(w.car.pos[0], 1)); w.other = len(w.foes)
         return w
 def at(*steps):
     def plan(w, t):
@@ -80,10 +84,11 @@ def case(name, plan, want, **k):
     w = W(plan, **k)
     try: w.go(); r = want(w) and w.marks == 0 and not any(e.seen for e in w.made if 'nullo' in str(e.name if hasattr(e, 'name') else e))
     except AssertionError as e: r = False; print('      ', repr(e)[:200])
-    bad += not r; print('%s %-88s end %s at %5.1f s, won %s, %d bandits, train called %s' % ('ok  ' if r else 'FAIL', name, w.end, w.t, w.won, len(w.foes), w.called)); return w
+    bad += not r; print('%s %-88s end %s at %5.1f s, won %s, %d bandits, train called %s, stands after (s, x) %s' % ('ok  ' if r else 'FAIL', name, w.end, w.t, w.won, len(w.foes), w.called, w.stood)); return w
 E = lambda a, b, won, n=None: lambda w: w.end is not None and a <= w.t <= b and w.won is won and (n is None or len(w.foes) == n)
 every = lambda w, t: w.kill()
-case('played through: street, hall, a door, the train comes, all down', at((5, lambda w: w.kill(2)), (20, to(HALL)), (30, to(DOOR)), (35, lambda w: w.kill(where=lambda e: True)), (60, lambda w: w.kill()), (62, to(PLAT)), (64, lambda w: w.kill())), E(55, 75, True, 20))
+case('played through: street, hall, a door, the train comes, all down', at((5, lambda w: w.kill(2)), (20, to(HALL)), (30, to(DOOR)), (35, lambda w: w.kill(where=lambda e: True)), (60, lambda w: w.kill()), (62, to(PLAT)), (64, lambda w: w.kill())), lambda w: E(55, 75, True, 20)(w) and w.stood and w.stood[0] < 20 and 1903 < w.stood[1] < 1907)
+case('the train does not move: put in place after 300 steps', at((5, lambda w: w.kill(2)), (20, to(HALL)), (30, to(DOOR)), (70, lambda w: w.kill()), (75, lambda w: w.kill())), lambda w: E(69, 80, True, 20)(w) and w.stood[0] < 35, stuck=True)
 case('everybody down before a door is passed', at((5, lambda w: w.kill(2)), (20, to(HALL)), (30, lambda w: w.kill())), E(29, 33, True, 12))
 case('came to the entrance and went 700 m away', at((10, to(FAR))), E(10, 80, False))
 case('beat two in the street and went 700 m away: won as in the release, but it ends', at((5, lambda w: w.kill(2)), (10, to(FAR))), E(10, 80, True))

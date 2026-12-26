@@ -102,7 +102,7 @@ class VM:
             elif op == 'NEG': s.append(-s.pop())
             elif op == 'LE_L': v = s[sp(a)]; s.append(float(v < s.pop()))          # as the loops of the release: index < size
             elif op == 'INC_L': s[sp(a)] += 1
-            elif op in ('ADD', 'SUB', 'EQ', 'LT', 'GT', 'NE', 'MOD') and not a: b = s.pop(); d = s.pop(); s.append({'ADD': lambda: d + b, 'SUB': lambda: d - b, 'EQ': lambda: float(d == b), 'LT': lambda: float(d < b), 'GT': lambda: float(d > b), 'NE': lambda: float(d != b), 'MOD': lambda: d % b}[op]())
+            elif op in ('ADD', 'SUB', 'MUL', 'EQ', 'LT', 'GT', 'NE', 'MOD') and not a: b = s.pop(); d = s.pop(); s.append({'ADD': lambda: d + b, 'SUB': lambda: d - b, 'MUL': lambda: d * b, 'EQ': lambda: float(d == b), 'LT': lambda: float(d < b), 'GT': lambda: float(d > b), 'NE': lambda: float(d != b), 'MOD': lambda: d % b}[op]())
             elif op == 'EQ': s.append(float(s.pop() == float(a)))
             elif op in ('EQ_K', 'LT_K', 'GT_K', 'LE_K'): d = s.pop(); b = float(a); s.append(float({'EQ_K': d == b, 'LT_K': d < b, 'GT_K': d > b, 'LE_K': d <= b}[op]))
             elif op == 'CASTISTR': s.append(str(s.pop()))
