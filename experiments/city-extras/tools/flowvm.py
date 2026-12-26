@@ -9,7 +9,7 @@ _argv, sys.argv = sys.argv, ['x']
 from stack_check import FIX          # natives the solved table has wrong
 sys.argv = _argv
 SLF = sxasm.Slf(); NETS = pickle.load(open(C + '/sm3-x360/work/pc_nets.pkl', 'rb')); NETS.update({k: {'net': v} for k, v in FIX.items()}); NETS[0, 279] = {'net': -2}          # add_3d_dialog_text(id, 1): game.exe pops 8 bytes
-NETS.update({(0, k): {'net': -2} for k in (188, 748, 751)})
+NETS.update({(0, k): {'net': -2} for k in (188, 748, 751)}); NETS[0, 717] = {'net': 0}          # is_airlock_group_locked: game.exe 0x45d700 takes one word, returns one
 def words(sig): return sum(3 if a == 'vector3d' else 1 for a in sig[sig.index('(') + 1:sig.rindex(')')].split(',') if a)
 
 

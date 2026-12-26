@@ -7,6 +7,7 @@ sys.dont_write_bytecode = True; H = os.path.dirname(os.path.abspath(__file__)); 
 sys.argv = ['x']; sys.path.insert(0, H + '/../../pt7-x360/tools')
 from stack_check import FIX, conflicts, funcs, named, norm
 nets = pickle.load(open(C + '/sm3-x360/work/pc_nets.pkl', 'rb')); nets.update({k: {'net': v} for k, v in FIX.items()})
+nets[0, 717] = {'net': 0}          # is_airlock_group_locked: game.exe 0x45d700, one word in, one out
 nets.update({(0, k): {'net': -2} for k in (188, 748, 751)})          # set_train_check_guards, set_train_forward, allow_train_to_leave: game.exe 0x460f90, 0x4606b0, 0x460f20 take two words and return nothing; the table solved from the corpus had only their sum
 EV = ('sh_cop_shootout',)
 p, corp, bad, unknown = conflicts(open(A[0], 'rb').read(), nets); L, B = funcs(A[1]), funcs(A[2]); N = named(L, corp)

@@ -11,8 +11,8 @@ d3 = lambda a, b: sum((x - y) ** 2 for x, y in zip(a, b)) ** .5
 class Ent(V.Data):
     def __init__(e, n, pos=(0, 0, 0)): V.Data.__init__(e, n); e.pos = list(pos); e.valid = True; e.hp = 100.0; e.counted = False
 class W(V.VM):
-    def __init__(w, plan, loaded=lambda w: True, train=20.0, drops=False):
-        V.VM.__init__(w, S, OWN); w.plan, w.loaded, w.train, w.drops = plan, loaded, train, drops; w.hero = Ent('hero', KEY); w.dead = False; w.foes = []; w.trig = []; w.called = None; w.marks = 0; w.won = None; w.big = 0; w.black = 1.0; w.runs = 0
+    def __init__(w, plan, loaded=lambda w: True, train=20.0, drops=False, shut=False):
+        V.VM.__init__(w, S, OWN); w.plan, w.loaded, w.train, w.drops = plan, loaded, train, drops; w.hero = Ent('hero', KEY); w.dead = False; w.foes = []; w.trig = []; w.called = None; w.marks = 0; w.won = None; w.big = 0; w.black = 1.0; w.runs = 0; w.shut = shut; w.text = w.poi = 0; w.shown = []
         w.sdr = {64: [], 68: V.Data('goals', **{}), 72: 0, 76: [1.0, 0, 0], 128: V.Data('event'), 144: 0, 88: None, 124: 0.0, 96: 0, 100: 0}; w.run_all('goal_tracker', 'goal_tracker()', [w.sdr[68]]); w.run_all(O, 'sh_cop_shootout()', [w.sdr[128]]); w.start((M, M + '(num)'), [0.0])
     def run_all(w, o, f, a): [None for _ in w.run((o, f), a)]
     def stub(w, q, a):
@@ -27,6 +27,11 @@ class W(V.VM):
         if f.startswith('puppet_goto_complex'): a[0].pos = list(a[1:4]) if d3(a[1:4], w.hero.pos) > 1 else a[0].pos
     def native(w, c, n, a):
         if n == 'hero': return [w.hero]
+        if n == 'is_airlock_group_locked': return [float(w.shut)]
+        if n == 'set_poi_active': w.poi = a[-1]
+        if n == 'set_mission_text': w.text = a[0]; w.shown.append((w.t, a[0]))
+        if n == 'turn_off_mission_text': w.text = 0
+        if n == 'set_visible': a[0].seen = a[1]
         if n == 'is_blackscreen': return [w.black]
         if n == 'blackscreen_off': w.black = 0.0; w.lit = w.t
         if n == 'get_abs_position': return list(a[0].pos)
@@ -36,7 +41,8 @@ class W(V.VM):
         if n == 'is_valid': return [float(isinstance(a[0], Ent) and a[0].valid)]
         if n == 'get_ifc_num': return [a[0].hp]
         if n == 'is_district_loaded': assert a == ['SUB_A02'], a; return [float(w.loaded(w))]
-        if n in ('create_entity', 'create_preregistered_entity'): return [Ent(a[0])]
+        if n in ('create_entity', 'create_preregistered_entity'):
+            e = Ent(a[0]); e.seen = 1.0; w.__dict__.setdefault('made', []).append(e); return [e]
         if n == 'set_rel_position': a[0].pos = list(a[1:])
         if n == 'create_box_trigger_from_frame': t = Ent('box', a[9:]); t.half = [max(abs(a[i]), abs(a[i + 3]), abs(a[i + 6])) for i in range(3)]; w.trig.append(t); return [t]
         if n == 'create_trigger': return [Ent('sphere')]
@@ -72,7 +78,7 @@ bad = 0
 def case(name, plan, want, **k):
     global bad
     w = W(plan, **k)
-    try: w.go(); r = want(w) and w.marks == 0
+    try: w.go(); r = want(w) and w.marks == 0 and not any(e.seen for e in w.made if 'nullo' in str(e.name if hasattr(e, 'name') else e))
     except AssertionError as e: r = False; print('      ', repr(e)[:200])
     bad += not r; print('%s %-88s end %s at %5.1f s, won %s, %d bandits, train called %s' % ('ok  ' if r else 'FAIL', name, w.end, w.t, w.won, len(w.foes), w.called)); return w
 E = lambda a, b, won, n=None: lambda w: w.end is not None and a <= w.t <= b and w.won is won and (n is None or len(w.foes) == n)
@@ -97,7 +103,9 @@ case('from an icon: the black screen is lifted at once, five stand in the street
 case('the station comes after 20 s: seven more then, all down', at((40, lambda w: w.kill())), lambda w: E(39, 45, True, 12)(w) and floor(w), loaded=lambda w: w.t > 20)
 case('the station comes with the hero on the stairs, the street is empty already', at((5, lambda w: w.kill()), (15, to((1906, -15, -20))), (30, lambda w: w.kill())), lambda w: E(29, 35, True, 12)(w) and floor(w), loaded=DEEP)
 case('three left in the street run only when there is a station', at((5, lambda w: w.kill(2)), (10, lambda w: w.__dict__.update(ran=w.runs)), (30, lambda w: w.kill())), lambda w: w.end is not None and w.ran == 0 and w.runs == 3, loaded=lambda w: w.t > 20)
-case('the station never comes, the street is beaten: over 20 s later', at((5, lambda w: w.kill())), E(24, 30, True, 5), loaded=lambda w: False)
+case('the station never comes, the street is beaten, he stays: over 90 s later, called down', at((5, lambda w: w.kill())), lambda w: E(94, 102, True, 5)(w) and len(w.shown) == 1 and w.poi and not w.text, loaded=lambda w: False)
+case('the subway is shut by the story: over 20 s later, not called down', at((5, lambda w: w.kill())), lambda w: E(24, 30, True, 5)(w) and not w.shown and not w.poi, loaded=lambda w: False, shut=True)
+case('called down with three left, goes, finds the station', at((5, lambda w: w.kill(2)), (12, to((1906, -15, -20))), (30, lambda w: w.kill())), lambda w: E(29, 35, True, 12)(w) and w.shown and floor(w), loaded=DEEP)
 case('the station never comes, the hero went away', at((10, to(FAR))), E(10, 80, False, 5), loaded=lambda w: False)
 case('the station never comes, the hero does nothing', at(), E(170, 200, False, 5), loaded=lambda w: False)
 case('the station never comes, the hero sits on the stairs', at((5, lambda w: w.kill()), (8, to((1906, -15, -20)))), lambda w: w.end is not None and w.t < 620, loaded=lambda w: False)

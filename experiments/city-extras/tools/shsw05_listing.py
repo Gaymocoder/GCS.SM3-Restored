@@ -15,7 +15,7 @@ DOORS = ['[1926.6394, -28.367155, -65.94864]', '[1926.2721, -28.367155, -42.5]',
 GUNS = ['[1926.6707, -28.384945, -65.94864]', '[1926.3003, -28.174124, -42.5]', '[1903.7, -26.6, -66.0]', '[1903.5, -26.6, -43.0]']      # ours: 3 and 4.  The western stairs have no floor in the collision of the PC (holes): these two start on the gallery beside them
 POSTS = ['[1870.9644, -43.80478, -66.44143]', '[1908.2698, -43.804783, -66.13339]', '[1940.0, -43.8, -66.0]', '[1890.0, -43.8, -66.2]']      # ours: 3 and 4.  The southern platform is not there on the PC, both stand on the northern one
 CHARGES = ['[1934.5339, -25.422829, -54.09445]', '[1921.6821, -24.296879, -61.078606]', '[1921.6821, -24.296879, -47.13892]']; BLASTS = ['[1928.84, -29.619804, -65.93404]', '[1904.4213, -29.384604, -69.42807]']
-# fields of the object: 0 entities, 4 their eu_default_enemy, 8 count, 12 rail id, 16 car, 20 door triggers, 36 charge triggers, 48 the train has come, 52 the triggers are set, 56 the train has been called, 60 seconds since the street is empty while the station is not there
+# fields of the object: 0 entities, 4 their eu_default_enemy, 8 count, 12 rail id, 16 car, 20 door triggers, 36 charge triggers, 48 the train has come, 52 the triggers are set, 56 the train has been called, 60 seconds since the street is empty while the station is not there, 64 how many of them end the event
 SM, SO = lambda n: 'sdr(%s, %d)' % (M, n), lambda f: 'lsig_sfr(%s, %s)' % (O, f)
 def el(self, i): return '+PSH sp(%d)\nPAE_L sp(%d)\nPSH popo(0)\n' % (self, i)          # entity i; i is read after self is pushed
 def const(self, i): return '+PSH sp(%d)\nMOD_A4_4 %d.0\nPSH popo(0)\n' % (self, i)
@@ -26,7 +26,7 @@ GOTO = '+BSR sfr(%s, puppet_goto_complex(entity,vector3d,num,num,num,num,num))\n
 
 
 rename('sh18_cop_shootout', 'shsw05_train_ambush')
-T, n = re.subn(r'^(\.object %s .* data=)36 ' % O, r'\g<1>64 ', T, flags=re.M); assert n == 1
+T, n = re.subn(r'^(\.object %s .* data=)36 ' % O, r'\g<1>68 ', T, flags=re.M); assert n == 1
 rewrite(O, 'sh_cop_shootout()', '''
     DC 24
     PSH sp(-8)
@@ -34,7 +34,7 @@ rewrite(O, 'sh_cop_shootout()', '''
     DC 24
     PSH sp(-8)
     POP popo(4)
-''' + ''.join('PSH_NUM 0.0\nPOP_IM pair(-8, %d)\n' % k for k in (8, 48, 52, 56, 60)) + 'PSH gv(2308, 0)\nPOP_IM pair(-8, 16)\nRETS -4')
+''' + ''.join('PSH_NUM 0.0\nPOP_IM pair(-8, %d)\n' % k for k in (8, 48, 52, 56, 60)) + 'PSH_NUM 20.0\nPOP_IM pair(-8, 64)\n' + 'PSH gv(2308, 0)\nPOP_IM pair(-8, 16)\nRETS -4')
 
 # one group: the original set_entities(); the wish to be seen and the radio channel are its last two numbers
 add(O, 'place(num,vector3d,num,num,num)', '''
@@ -96,7 +96,14 @@ rewrite(O, 'set_entities()', STAGE(1) + place(4, 5, KEY, 10, 1, 1) + '+PSH sp(-4
 add(O, 'station()', '+PSH_IM pair(-4, 52)\nBF @Lask\nRETS -4\n@Lask:\n+PSH_STR "SUB_A02"\n+BSL global::to_string_hash(str)\n+BSL global::is_district_loaded(uint)\nBF @Lnot\n'
     + place(4, 4, MID, 10, 2, 1) + place(4, 3, DOWN, 6, 3, 0) + '+PSH sp(-4)\n+BSR sfr(%s, set_train())\n+PSH sp(-4)\n+BSR sfr(%s, set_triggers())\n' % (O, O) + STAGE(0) + 'RETS -4\n@Lnot:\n'
     + HERO + '+BSL vector3d::y()\nGT_K -5.0\nBF @Lend\n+PSH_NUM 0.0\n@Lnext:\n+PSH_NUM 5.0\nLE_L sp(-8)\nBF @Lempty\n' + alive(el(-8, -8), 'Ldown') + 'SPA -4\n+PSH_NUM 0.0\nPOP_IM pair(-8, 60)\nRETS -4\n@Ldown:\nINC_L sp(-4)\n+BRA @Lnext\n@Lempty:\nSPA -4\n'
-    + '+PSH_IM pair(-4, 60)\nPSH_NUM 0.5\nADD\nPOP_IM pair(-8, 60)\n+PSH_IM pair(-4, 60)\nGT_K 20.0\nBF @Lend\n' + STAGE(0) + '@Lend:\nRETS -4', 4)
+    + '+PSH_IM pair(-4, 60)\nPSH_NUM 0.5\nADD\nPOP_IM pair(-8, 60)\n+PSH_IM pair(-4, 64)\nPSH_IM pair(-8, 60)\nLT\nBF @Lend\n' + STAGE(0) + '@Lend:\nRETS -4', 4)
+
+# Three are left and the station is not there: the marker of the event, which stands at the head of the stairs, comes on the screen, with a line of Spider-Man for 6 s; the hero has 90 s
+# after the fight to go down.  Not when the story keeps the subway shut.      # ours: line, place and time
+STAIRS, LINE = '[1873.75, 0.5, 4.47]', 1935          # "looks like they want to get away by subway"; row 2950 of the text table of set 27
+add(O, 'invite()', '+PSH_STR "subway"\n+BSL global::to_string_hash(str)\n+BSL global::is_airlock_group_locked(uint)\nBF @Lopen\nRETS -4\n@Lopen:\n+PSH_NUM 90.0\nPOP_IM pair(-8, 64)\n'
+    + ''.join('+PSH %s\nPSH_NUM 1.0\n+BSL entity_tracker::%s(num)\n' % (SM(96), q) for q in ('set_poi_show_distance_info', 'set_poi_active'))
+    + '+PSH_NUM %d.0\nPSH_NUM 1.0\n+BSL global::set_mission_text(num)\n+PSH_NUM 6.0\n+BSL global::delay(num)\n+BSL global::turn_off_mission_text()\nRETS -4' % LINE, 4)
 
 add(O, 'watch_for_time_to_run()', '''
     +PSH_NUM 5.0
@@ -123,13 +130,20 @@ add(O, 'watch_for_time_to_run()', '''
     +BRA @Lagain
     @Lrun:
     +PSH_IM pair(-8, 52)
+    BF @Lcall
+    BRA @Lready
+    @Lcall:
+    +PSH sp(-8)
+    +BSR sfr(%s, invite())
+    @Lready:
+    +PSH_IM pair(-8, 52)
     BF @Lhold
     +PSH sp(-8)
     +BSR sfr(%s, thugs_run())
     RETS -8
     @Lhold:
     +WF
-    +BRA @Lrun''' % O, 4)
+    +BRA @Lready''' % (O, O), 4)
 
 E1 = '+PSH sp(-4)\n'
 add(O, 'thugs_run()', '''
@@ -228,8 +242,8 @@ add(M, 'watch()', '+PSH_NL [0.0, 0.0, 0.0]\n@Lplay:\n+PSH gv(44, 0)\nEQ_K 1.0\nB
     + OVER(12, 600.0) + OVER(8, 180.0) + OVER(4, 60.0) + 'BRA @Lplay\n@Lenough:\n' + STAGE(0) + '+PSH %s\n+BSR sfr(goal_tracker, show_score())\n+PSH gv(44, 0)\nEQ_K 1.0\nBF @Lend\n@Ldead:\n+PSH_NUM 3.0\nPOP gv(44, 0)\n@Lend:\nSPA -12\nRET' % SM(68), 0)
 T, n = re.subn(r'^(\.func new watch\(\) parms=0 flags=)0x8', r'\g<1>0x9', T, flags=re.M); assert n == 1          # a function of the main object
 rewrite(M, f, fmt('+BSR sfr(%(M)s, initialize_shenanigan())\n+BSL global::is_blackscreen()\nBF @Llit\n+PSH_NUM 0.5\n+BSL global::blackscreen_off(num)\n+PSH_NUM 0.5\n+BSL global::delay(num)\n@Llit:\n+PSH_NL %(K)s\nPOP.12 %(pos)s\n+PSH_NUM 1.0\nPOP %(ok)s\n'
-    '+PSH_STR "data\\\\items\\\\nullo"\n+BSL global::create_entity(str)\n+PSH sp(-4)\nPSH_NL %(K)s\n+BSL entity::set_rel_position(vector3d)\n+PSH sp(-4)\n+BSR sfr(%(M)s, set_shen_tracker(entity))\n+PSH_NUM 1.0\nPOP gv(756, 0)\n'
-    % dict(M=M, K=KEY, pos=SM(112), ok=SM(124))
+    '+PSH_STR "data\\\\items\\\\nullo"\n+BSL global::create_entity(str)\n+PSH sp(-4)\nPSH_NUM 0.0\n+BSL entity::set_visible(num)\n+PSH sp(-4)\nPSH_NL %(S)s\n+BSL entity::set_rel_position(vector3d)\n+PSH sp(-4)\n+BSR sfr(%(M)s, set_shen_tracker(entity))\n+PSH_NUM 1.0\nPOP gv(756, 0)\n'
+    % dict(M=M, K=KEY, S=STAIRS, pos=SM(112), ok=SM(124))
     + '+PSH %(obj)s\n+BSR sfr(%(O)s, set_entities())\n+WF\n+WF\n+PSH_NL %(K)s\nPSH_NUM 30.0\n+BSL global::create_trigger(vector3d,num)\nPOP %(trg)s\n+BSR sfr(%(M)s, #14980986)\n+PSH %(trg)s\nPSH psig(0x0761f77e)\nPSH sp(-12)\nSCO lsig_sfr(%(M)s, #e99daa2d)\nSPA -8\n'
     '+BSR sfr(%(M)s, watch())\n+PSH gv(44, 0)\nEQ_K 2.0\nBF @Llost\n+BSR sfr(%(M)s, #f62f6825)\n+BSR sfr(%(M)s, #a9238550)\nBRA @Lout\n@Llost:\n+BSR sfr(%(M)s, #7ab5a3d4)\n+BSR sfr(%(M)s, #48a3d69f)\n@Lout:\n'
     '+PSH sp(-4)\n+BSL entity::is_valid()\nBF @Lnomark\n+PSH sp(-4)\n+BSL global::destroy_entity(entity)\n@Lnomark:\nSPA -4\n' % dict(M=M, O=O, K=KEY, obj=SM(128), trg=SM(88))) + tail)
