@@ -30,7 +30,7 @@ static float ramp(float x, float a, float b)
     x = x < 0 ? 0 : x > 1 ? 1 : x;
     return x * x * (3 - 2 * x);
 }
-struct Hours { float day, gold, night, dusk; }; // dusk: the part of the night that is still an evening, 1 at 19:30, half at 21:00, 0 from 22:12 on
+struct Hours { float day, gold, night, dusk, dawn; }; // dawn: the part of gold that is a morning. dusk: the part of the night that is still an evening, 1 at 19:30, half at 21:00, 0 from 22:12 on
 static Hours hours(float h) // sums up to 1. The release has its sunset colours at 17..18 and is half way to the night at 18:30; ours stay until 18:45
 {
     Hours r;
@@ -38,6 +38,7 @@ static Hours hours(float h) // sums up to 1. The release has its sunset colours 
     r.day = (1 - r.gold) * (h > 6 && h < 18.7f);
     r.night = 1 - r.gold - r.day;
     r.dusk = h > 12 ? r.night * (1 - ramp(h, 19.4f, 22.2f)) : 0;
+    r.dawn = h < 12 ? r.gold : 0;
     return r;
 }
 static void toward(float *c, float r, float g, float b, float k)
@@ -81,6 +82,8 @@ static void outdoors(float *o, const Power &p, float h, float grey, float *glass
         toward(sun, 0.295f, 0.186f, 0.096f, gold);
         toward(fill, 0.092f, 0.074f, 0.070f, gold); // build 4 had .070: the lower streets against the sun were black
         toward(horizon, 1.30f, 0.78f, 0.42f, gold);
+        // a morning is not a sunset: a rose sun, the shade blue
+        toward(sun, 0.300f, 0.190f, 0.135f, t.dawn * p.mix), toward(fill, 0.060f, 0.078f, 0.120f, t.dawn * p.mix), toward(horizon, 1.20f, 0.84f, 0.72f, t.dawn * p.mix);
         times(street, night);
         // at night the disc keeps its size: in the streets only the upper part of a wide moon looks over the houses, a narrow one is hidden and nobody has a shadow
         const float width = p.width + (o[0x32] - p.width) * t.night;
@@ -116,6 +119,10 @@ static void heaven(const Power &p, float h, float grey, const float *sun, Sky *s
     for (int k = 0; k < 5; ++k)
         for (int i = 0; i < 4; ++i)
             to[k][i] = (DAY[k][i] * day + GOLD[k][i] * t.gold + NIGHT[k][i] * night + (k < 2 ? EVENING[k][i] * t.dusk : 0)) / all;
+    static const float DAWN[5][4] = {{1.20f, 0.66f, 0.50f, 0}, {0.42f, 0.44f, 0.80f, 0}, {0.15f, 0.295f, 0.055f, 0.50f}, {1.06f, 0.88f, 0.86f, -0.55f}, {1.00f, 0.72f, 0.45f, 0}}; // rose low, a pale blue above
+    for (int k = 0; k < 5; ++k)
+        for (int i = 0; i < 4; ++i)
+            to[k][i] += (DAWN[k][i] - to[k][i]) * t.dawn;
     for (int i = 0; i < 3; ++i)
         s->sun[i] = sun[i];
     if (s->mix * s->tint[3] < -0.97f) // a cloud can be gone, not less than that
@@ -139,15 +146,18 @@ static void fog(float *e, const Power &p, float h, float grey)
         {
             toward(c, 0.62f, 0.72f, 0.88f, p.mix * t.day);
             toward(c, 0.80f, 0.52f, 0.31f, p.mix * t.gold);
+            toward(c, 0.68f, 0.57f, 0.63f, p.mix * t.dawn);
             toward(c, 0.070f, 0.095f, 0.170f, (p.mix < 0.8f ? 1.25f * p.mix : 1) * t.night); // the haze must not be lighter than the sky behind it
             c[0] += 0.090f * p.mix * t.dusk, c[1] += 0.070f * p.mix * t.dusk, c[2] += 0.110f * p.mix * t.dusk;
         }
         // haze[3]: how much of a far house the haze may hide, .6 to .7 in the release. e[0xA3] is not a strength: it chooses between the two fogs
-        haze[3] *= 1 + (p.thin - 1) * t.day + (p.gold - 1) * t.gold;
+        haze[3] *= 1 + (p.thin * 0.85f - 1) * t.day + (p.gold - 1) * t.gold;
         haze[3] *= 1 + (g_haze[0] - 1) * t.gold + (g_haze[1] - 1) * t.night;
-        e[0xA1] *= 1 - 0.62f * p.mix * t.gold - 0.65f * p.mix * t.day - 0.35f * p.mix * t.night; // it still begins 100 m away: the street and the roof he stands on stay clear
+        e[0xA1] *= 1 - 0.62f * p.mix * t.gold - 0.50f * p.mix * t.day - 0.35f * p.mix * t.night; // it still begins 100 m away: the street and the roof he stands on stay clear
         e[0xA2] *= 1 - 0.50f * p.mix * t.gold - 0.50f * p.mix * t.day - 0.60f * p.mix * t.night; // far houses go into the colour of the sky, that is what tells near from far then
     }
+    if (p.mix > 0) // the mornings of the game have more haze than its evenings: with ours on top the city was one brown sheet
+        haze[3] *= 1 - 0.50f * t.dawn; // changing e[0xA1], e[0xA2] or low[3] as well made the near houses milky, run 233
     if (grey > 0)
         for (float *c = low; c <= haze; c += 4)
             pale(c, 0.75f * grey), times(c, 1 - 0.10f * grey);

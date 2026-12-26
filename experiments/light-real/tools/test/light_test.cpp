@@ -191,7 +191,13 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     w32(0xF3999C, g_city), w32(g_city + 0x78, g_out), w32(0xDEAD88, g_out);
     float o[0x38], e[0xB4];
     hour(12), eval(g_city, g_out, o, e);
-    check(o[0x32] < 0.09f && o[0x10] > 0.2f && o[0x12] / o[0x10] < 0.8f * g_sun[2] / g_sun[0] && *(float *)0xDE8280 > 1.3f && e[0x9F] > 0.7f && e[0x9F] <= 1 && e[0x9E] > e[0x9C] && e[0xA3] == 1, "noon: sharp, more and warmer sun, brighter glass, blue haze");
+    check(o[0x32] < 0.09f && o[0x10] > 0.2f && o[0x12] / o[0x10] < 0.8f * g_sun[2] / g_sun[0] && *(float *)0xDE8280 > 1.3f && e[0x9F] > 0.58f && e[0x9F] < 0.72f && e[0x9E] > e[0x9C] && e[0xA3] == 1, "noon: sharp, more and warmer sun, brighter glass, blue haze");
+    { // a morning is not a sunset: a rose sun, blue shade and half the haze
+        float a[0x38], b[0xB4], c[0x38], d[0xB4];
+        hour(7), eval(g_city, g_out, a, b), hour(17.5f), eval(g_city, g_out, c, d);
+        check(a[0x12] / a[0x10] > 1.1f * c[0x12] / c[0x10] && a[0x22] > a[0x20] && c[0x22] < c[0x20] && b[0x9F] < 0.6f * d[0x9F], "7:00: a rose sun, blue shade, half the haze of 17:30");
+        hour(12), eval(g_city, g_out, o, e);
+    }
     eval(g_other, g_other, o, e);
     check(o[0x32] == 0.3f && e[0x9F] == 0.7f && *(float *)0xDE8280 == 1.f, "another light: untouched");
     { // the lights of the windows by the hour
