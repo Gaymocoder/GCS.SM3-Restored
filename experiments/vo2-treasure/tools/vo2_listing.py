@@ -80,6 +80,8 @@ edit('sound_event_wait(entity,str)', [('+BSL global::destroy_sound_response(soun
 
 # ---- S, E
 KILS = ''.join('+KIL %s\n' % F(f) for f in ('vo2_giver()', 'vo2_city()', 'play_approach_vo()', 'play_found_it_vo()'))
+# 180c: the water under the bridge raises DESTROYED of the hero, spidey_dead() writes 3 while the congratulation is open. All found = won: wait for the window, then 2
+WONANYWAY = '+PSH gv(44, 0)\nEQ_K 3.0\nBF @Lend3\n' + CALL('vo2_allfound()') + 'BF @Lend3\n@Lshut:\n+PSH %s\nBF @Lclosed\n+WF\n+BRA @Lshut\n@Lclosed:\n+PSH_NUM 2.0\nPOP gv(44, 0)\n@Lend3:\n' % S(BUSY)
 MUSIC_END = CALL('#da25a620') + CALL('#16b0b410')
 setbody(MAIN + '(num)', ''.join(SET(o, 0) for o in range(DIED, SIZE, 4)) + ''.join(SET(o, 0) for o in (TRK, GIVER, GLOW)) + SET(DARK, 1) + CALL('initialize_hood_mission()') + CALL('set_hood_functions()')
     + '+BSL global::hero()\nPSH psig(0x61e2ac73)\nSCO lsig_%s\nSPA -4\n' % F('spidey_dead()') + '+PSH_STR "voice_CI02"\nPSH_NUM 1.0\n+BSL global::load_voice_pack(str,num)\n' + CALL('#8bacf19d') + '+PSH_STR "MB1_DAILY_LOOP"\n' + CALL('#9b75dd74')
@@ -95,7 +97,7 @@ BF @Lnew
 +BSL global::register_mission_objective(num,num)
 SPA -4
 @Lnew:
-''' + THR('#1b1f351e') + THR('vo2_giver()') + THR('vo2_city()') + '@Lrun:\n' + RUN % '@Lover' + '+WF\n+BRA @Lrun\n@Lover:\n' + KILS + MUSIC_END + '+PSH gv(44, 0)\nEQ_K 2.0\nBF @Lnotwon\n' + CALL('vo2_clean()') + '+PSH_NUM 0.0\n' + CALL('vo2_set(num)') + CALL('vo2_zone()') + CALL('hood_mission_success()') + '''+PSH_NUM 1.0
+''' + THR('#1b1f351e') + THR('vo2_giver()') + THR('vo2_city()') + '@Lrun:\n' + RUN % '@Lover' + '+WF\n+BRA @Lrun\n@Lover:\n' + WONANYWAY + KILS + MUSIC_END + '+PSH gv(44, 0)\nEQ_K 2.0\nBF @Lnotwon\n' + CALL('vo2_clean()') + '+PSH_NUM 0.0\n' + CALL('vo2_set(num)') + CALL('vo2_zone()') + CALL('hood_mission_success()') + '''+PSH_NUM 1.0
 +BSL global::terminate_script(num)
 RETS -4
 @Lnotwon:
@@ -216,7 +218,9 @@ for f in allf(P5, 'csi_manager'):
 h, b = body(T, 'csi_manager', '#b14c1587'); b, n = re.subn(r'   \+PSH_STR        "\w+ AVERAGE AT: "\n(?:(?!.*add_to_console).*\n)*   \+BSL            global::add_to_console\(str\)\n', '', b); assert n == 3; raw_body('#b14c1587', b, 'csi_manager')
 
 # ---- E: death, destructor
-new('spidey_dead()', body(V10, VO10, 'spidey_dead()')[1].replace('sdr(%s, 264)' % VO10, S(DIED)), '0xd'); assert VO10 not in T
+# a dive under the bridge: the place counts after 0.5 s, the death must not come before it
+b, n = re.subn(r'( *\+PSH +gv\(44, 0\)\n)', r'+PSH_NUM 1.0\n+BSL global::delay(num)\n\1', body(V10, VO10, 'spidey_dead()')[1].replace('sdr(%s, 264)' % VO10, S(DIED))); assert n == 1
+new('spidey_dead()', b, '0xd'); assert VO10 not in T
 h, b = body(T, MAIN, '#f1b50ebd')
 raw_body('#f1b50ebd', fmt('''+PSH %s
 BF @Lhp
