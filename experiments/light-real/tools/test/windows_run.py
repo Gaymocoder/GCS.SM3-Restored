@@ -77,7 +77,7 @@ if __name__=='__main__':
         check(f(20)==f(140) and abs(f(900)/f(20)-2.2)<1e-6,name+': far windows give 2.2 times the light')
     K=np.stack([g.ravel() for g in np.meshgrid(np.arange(-600,600,37),np.arange(0,60,2),np.arange(-600,600,41))],1); R0=[] # rooms all over the city: how many are lit at which hour
     part=W.when('r9','r8','r10',200,('c250.x','c250.y')).splitlines(); defs=['def %s = %s'%(l.split(',')[0].split()[1],' '.join(x.strip() for x in l.split(',')[1:])) for l in W.wdef(200).splitlines()]
-    for k in K[rng.permutation(len(K))[:1500]]: q=run(defs+part,{'c250':np.array([.74,0,0,1])},{},{},R={'r9':np.append(k*2.5,0)}); R0.append((q['r8'][0],q['r9'][3],q['r8'][2]/.74))
-    h1,h2,sh=np.array(R0).T; on=lambda a,b:((sh*a>=h1)&(h2>=b)).mean(); print('     share asked 0.15, 0.43, 0.74; 0.74 with 0.31 asleep, 0.96 asleep: '+' '.join('%.2f'%v for v in (on(.15,0),on(.43,0),on(.74,0),on(.74,.31),on(.74,.96)))+'; streets from %.2f to %.2f'%(sh.min(),sh.max()))
-    check(abs(on(.74,0)-.74)<.04 and abs(on(.74,.31)-.51)<.05 and on(.74,.96)<.06 and on(-1,0)==0 and abs(np.corrcoef(h1,h2)[0,1])<.08,'rooms: lit one by one, dark by day')
+    for k in K[rng.permutation(len(K))[:1500]]: q=run(defs+part,{'c250':np.array([.62,0,0,1])},{},{},R={'r9':np.append(k*2.5,0)}); R0.append((q['r8'][0],q['r9'][3],q['r8'][2]/.62))
+    h1,h2,sh=np.array(R0).T; on=lambda a,b:((sh*a>=h1)&(h2>=b)).mean(); print('     share asked 0.13, 0.36, 0.62; 0.62 with 0.31 asleep, 0.96 asleep: '+' '.join('%.2f'%v for v in (on(.13,0),on(.36,0),on(.62,0),on(.62,.31),on(.62,.96)))+'; streets from %.2f to %.2f'%(sh.min(),sh.max()))
+    check(abs(on(.62,0)-.62)<.04 and abs(on(.62,.31)-.43)<.05 and on(.62,.96)<.06 and on(-1,0)==0 and abs(np.corrcoef(h1,h2)[0,1])<.08,'rooms: lit one by one, dark by day')
     sys.exit(bad>0)

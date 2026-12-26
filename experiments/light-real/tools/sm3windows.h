@@ -139,14 +139,14 @@ static bool look(int i, uint8_t *was, uint8_t *ours)
     return false;
 }
 // Every room has an hour of its own to be lit and one to go dark; the shaders make both of its place, so nothing flickers. on = the share that has been lit since
-// the afternoon (5% at 18:00, 15% at 18:30, 43% at 19:30, 67% at 20:30, 74% from 21:15), off = the share of these whose people sleep (8% at 0:30, 31% at 1:30, 84% at 3:30,
+// the afternoon (4% at 18:00, 13% at 18:30, 36% at 19:30, 56% at 20:30, 62% from 21:15; a street has a quarter more or less: 47 to 77%), off = the share of these whose people sleep (8% at 0:30, 31% at 1:30, 84% at 3:30,
 // 96% at 5:00). A lamp that is on is as bright at 18:30 as at 23:00: what makes the evening is the dark around it and how many there are.
 static float slope(float x, float a, float b) { x = (x - a) / (b - a), x = x < 0 ? 0 : x > 1 ? 1 : x; return x * x * (3 - 2 * x); }
 // part: below 100 the windows are darker in their own colours; only under 40 they go over to the light of the release
 static void share(float h, float *on, float *off)
 {
     const float late = h < 12 ? h + 24 : h;
-    *on = 0.74f * slope(late, 17.4f, 21.2f) * (1 - slope(late, 29.5f, 31));
+    *on = 0.62f * slope(late, 17.4f, 21.2f) * (1 - slope(late, 29.5f, 31));
     *off = 0.96f * slope(late, 23.6f, 28.8f);
     if (*on < 0.001f) // by day not even the room whose number is 0
         *on = -1;

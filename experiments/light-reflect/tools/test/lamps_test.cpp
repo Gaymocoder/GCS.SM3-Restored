@@ -6,64 +6,149 @@ static uint32_t ini3(const char *k, uint32_t o) { return same_text(k, "headlight
 static int g_kept, g_back, g_passes;
 static uint32_t g_verts[8];
 static lamps::Vertex g_first[12], g_road[12];
-static float g_col[8][4], g_m[16];
+static float g_col[8][4], g_m[16], g_l_last;
 static int32_t W d_block(void *, uint32_t kind, uint32_t *o) { *o = kind == 1 ? thing(0) : 0; return *o ? 0 : -1; }
 static int32_t W d_vs_make(void *, const uint32_t *c, uint32_t *o) { *o = c == lamps::VS ? thing(0) : 0; return *o ? 0 : -1; }
 static int32_t W d_vsc(void *, uint32_t at, const float *v, uint32_t n) { if (!at && n == 4) memcpy(g_m, v, 64); return 0; }
 static int32_t W d_up(void *, uint32_t type, uint32_t n, const void *v, uint32_t size)
 {
     if (type != 4 || size != 24 || g_passes == 8) return -1;
-    g_verts[g_passes] = n * 3, memcpy(g_first, v, sizeof(g_first)), g_passes ? (void)0 : (void)memcpy(g_road, v, sizeof(g_road)), memcpy(g_col[g_passes], g_c[0], 16), ++g_passes;
+    g_verts[g_passes] = n * 3, memcpy(g_first, v, sizeof(g_first)), g_l_last = ((const lamps::Vertex *)v)[n * 3 - 1].k, g_passes ? (void)0 : (void)memcpy(g_road, v, sizeof(g_road)), memcpy(g_col[g_passes], g_c[0], 16), ++g_passes;
     return 0;
 }
+static uint32_t g_pixels[65536], g_corner[9], g_no_tex;
+static int g_locks;
+static uint32_t g_tex_vt[24];
+static uint32_t picture_thing() { const uint32_t o = thing(0); return ((Obj *)o)->vt = g_tex_vt, o; }
+static int32_t W d_picture(void *, uint32_t w, uint32_t h, uint32_t levels, uint32_t, uint32_t format, uint32_t pool, uint32_t *o, void *) { *o = !g_no_tex && w == 256 && h == 256 && !levels && format == 21 && pool == 1 ? picture_thing() : 0; return *o ? 0 : -1; }
+static int32_t W o_lock(void *, uint32_t level, uint32_t *r, void *, uint32_t) { r[0] = (256u >> level) * 4, r[1] = (uint32_t)g_pixels, ++g_locks; if (level) g_corner[level] = 0; return 0; }
+static uint32_t g_pic0[65536];
+static int32_t W o_unlock(void *, uint32_t level) { level ? (void)(g_corner[level] = g_pixels[0]) : (void)memcpy(g_pic0, g_pixels, sizeof(g_pic0)); return 0; }
+static void __attribute__((noinline)) add_car(uint32_t entry18, uint32_t matrix) // as at 0x61387C
+{
+    uint32_t at = 0x61387C + 5 + g32(0x61387D), si = entry18;
+    __asm__ volatile("pushl %%esi\n\tmovl %1, %%esi\n\tpushl %2\n\tcall *%0\n\taddl $4, %%esp\n\tmovl %%esi, %%ecx\n\tpopl %%esi" : "+a"(at), "+d"(si) : "D"(matrix) : "ecx", "memory", "cc");
+}
+static float rfl(uintptr_t a) { return *(float *)a; }
 static int32_t W o_keep(void *) { ++g_kept; return 0; }
 static int32_t W o_back(void *) { ++g_back; return 0; }
 extern "C" __attribute__((used)) void real_main(long *sp)
 {
     g_exe = ((char **)(sp + 1))[1];
     load_exe(), add_map(HEAP, 0x400000), toy_device();
-    g_vt[0xEC / 4] = (uint32_t)&d_block, g_vt[0x16C / 4] = (uint32_t)&d_vs_make, g_vt[0x178 / 4] = (uint32_t)&d_vsc, g_vt[0x14C / 4] = (uint32_t)&d_up;
+    g_vt[0xEC / 4] = (uint32_t)&d_block, g_vt[0x16C / 4] = (uint32_t)&d_vs_make, g_vt[0x178 / 4] = (uint32_t)&d_vsc, g_vt[0x14C / 4] = (uint32_t)&d_up, g_vt[0x5C / 4] = (uint32_t)&d_picture;
+
     static int32_t(W *const NONE4)(void *, uint32_t) = &d_none2;
     (void)NONE4;
     static const mod::Module *const L[] = {&lamps::MODULE};
     mod::g_number = &ini3, mod::g_line = &say_l;
     g_percent = 0, mod::start(L, 1, true);
-    check(!mod::g_n && g32(lamps::NODE_AT) == 0x7873D0, "0: nothing is touched"), mod::stop();
+    check(!mod::g_n && g32(lamps::NODE_AT) == 0x7873D0 && g32(0xA5283C) == 0x4E74C0, "0: nothing is touched"), mod::stop();
     g_percent = 100, mod::start(L, 1, true);
-    check(mod::g_n == 1 && g32(lamps::NODE_AT) == (uint32_t)&lamps::our_node, "the empty function is ours now");
+    check(mod::g_n == 1 && g32(lamps::NODE_AT) == (uint32_t)&lamps::our_node && g32(0xA5283C) == (uint32_t)&lamps::our_submit && 0x613881 + g32(0x61387D) == (uint32_t)&lamps::our_car, "the empty function is ours now");
     const uintptr_t world = alloc(0x400), clock = alloc(0x100), view = alloc(0x400), scene = texture(0x100), list = alloc(16), at = alloc(64 * 100), many = alloc(64 * 300);
     w32(0x10D2F20, world), w32(0xDEAD88, clock), w32(0x11098AC, view), w32(view + 0x2FC, scene), w32(list + 4, at);
     for (int i = 0; i < 16; ++i) wfl(view + 0x190 + 4 * i, (float)i);
     for (int i = 0; i < 100; ++i) { const uintptr_t o = at + 64 * i; wfl(o, 1), wfl(o + 20, 1), wfl(o + 40, 1), wfl(o + 48, 10.f * i), wfl(o + 52, 0), wfl(o + 56, 0); }
-    g_obj_vt[4] = (uint32_t)&o_keep, g_obj_vt[5] = (uint32_t)&o_back;
+    g_tex_vt[2] = (uint32_t)&o_release, g_tex_vt[19] = (uint32_t)&o_lock, g_tex_vt[20] = (uint32_t)&o_unlock, g_obj_vt[4] = (uint32_t)&o_keep, g_obj_vt[5] = (uint32_t)&o_back;
     const auto turn = [&](float h, uint32_t cars) { g_passes = 0, w32(list, cars), w32(clock + 0xDC, (uint32_t)(h * 3600)); ((void(__cdecl *)(uint32_t))g32(lamps::NODE_AT))(list); };
+    const auto tag = [&](int i, uint32_t car) { w32(at + 64 * i + 12, car ? lamps::TAG | 0xF0 | car : 0); };
     turn(12, 2);
     check(!g_passes && !g_kept, "noon: nothing");
-    wfl(world + 0x118, -10), turn(23, 2);
-    check(g_passes == 4 && g_verts[0] == 48 && g_verts[3] == 24 && g_kept == 1 && g_back == 1, "night, two cars: three passes on the road, one of lamps, the device is put back");
-    check(g_m[5] == 5 && g_col[0][0] == 2 && g_col[2][0] < 0.7f && g_rs[7] == 1 && !g_rs[14] && g_rs[27] == 1 && g_rs[19] == 2 && g_rs[20] == 2, "the matrix of the scene, tested against the depth, not written");
-    check(g_road[0].x < -1.2f && g_road[1].x > 1.2f && g_road[0].z < -0.9f && g_road[0].y > 0.04f && g_road[0].y < 0.1f && g_road[0].v == 0 && g_road[11].v > g_road[0].v, "on the ground, ahead of the car");
-    wfl(world + 0x110, 5), wfl(world + 0x114, 2), wfl(world + 0x118, 30), turn(23, 1);
-    check(g_verts[3] == 12 && g_first[0].k > 0.9f && g_first[0].z > -0.8f && g_first[0].z < 1, "from ahead: two white lamps");
-    wfl(world + 0x118, -30), turn(23, 1);
-    check(g_verts[3] == 12 && g_first[0].k < -0.9f && g_first[0].z < -4.5f && g_first[0].z > -7, "from behind: two red ones");
+    tag(0, 1), tag(1, 1), wfl(world + 0x118, -60), turn(23, 2);
+    check(g_passes == 4 && g_verts[0] == 72 && g_kept == 1 && g_back == 1, "night, two cars: three passes on the road, one of the glow, the device is put back");
+    check(g_m[5] == 5 && g_col[0][0] == 1.5f && g_col[2][0] < 0.3f && g_rs[7] == 1 && !g_rs[14] && g_rs[27] == 1 && g_rs[19] == 2 && g_rs[20] == 2, "the matrix of the scene, tested against the depth, not written");
+    check(g_road[0].x < -1.4f && g_road[1].x > 1.4f && g_road[0].z > -0.6f && g_road[0].z < -0.4f && g_road[0].y > 0.04f && g_road[0].y < 0.2f && g_road[0].v == 0 && g_road[11].v > g_road[0].v, "on the ground, from the bumper on (2.79 m - 0.3)");
+    // the glow: where the glass of a saloon car is (the place in the list is 3 m ahead of the middle), only from ahead
+    const auto middle = [&](const lamps::Vertex *v, float *o) { o[0] = o[1] = o[2] = 0; for (int i = 0; i < 6; ++i) if (i != 2 && i != 4) { o[0] += v[i].x; o[1] += v[i].y; o[2] += v[i].z; } o[0] /= 4, o[1] /= 4, o[2] /= 4; };
+    for (int i = 0; i < 16; ++i) wfl(view + 0x190 + 4 * i, i % 5 ? 0.f : 1.f);
+    float q[3];
+    wfl(world + 0x110, 0), wfl(world + 0x114, 0.8f), wfl(world + 0x118, 17), turn(23, 1), middle(g_first, q);
+    check(g_verts[3] == 12 && g_first[0].k > 0.35f && g_first[0].k < 0.5f && lamps::root((q[0] + 0.85f) * (q[0] + 0.85f)) < 0.06f && q[1] > 0.78f && q[1] < 0.82f && q[2] > -0.3f && q[2] < 0.5f, "20 m ahead: a glow around both lamps of the model");
+    const float w20 = g_first[1].x - g_first[0].x, h20 = g_first[2].y - g_first[0].y;
+    check(w20 > h20 * 1.4f && w20 < 2, "an oval, as the glass");
+    wfl(world + 0x118, -0.2f), turn(23, 1);
+    check(g_passes == 3, "right in front of the lamp: no glow over the body");
+    wfl(world + 0x110, 20), wfl(world + 0x118, 7), turn(23, 1);
+    check(g_passes == 3, "from the side: none");
+    wfl(world + 0x110, 0), wfl(world + 0x118, 117), turn(23, 1);
+    check(g_verts[3] == 24 && g_first[0].k > 0.3f && g_l_last > 1.3f, "120 m ahead: glow and two points");
+    wfl(world + 0x118, -33), turn(23, 1), middle(g_first, q);
+    check(g_first[0].k < -0.1f && g_first[0].k > -0.3f && q[2] < -5.8f && q[2] > -7 && q[1] > 0.95f, "from behind: red, weaker, at the tail lamps");
+    wfl(world + 0x118, 20), tag(0, 6), turn(23, 1), middle(g_first, q);
+    check(q[1] > 1.15f && q[1] < 1.2f, "a van: higher");
+    tag(0, 0), turn(23, 1);
+    check(g_passes == 3, "a car nobody knows: only the road");
+    // the car says its kind when it goes into the list
+    const uintptr_t pool = alloc(0x110), kindof = alloc(0x40), mine = alloc(16), room = alloc(64 * 4);
+    w32(0x10FE8B0, mine), w32(0x10FE8C0, 4), w32(mine + 4, room), w32(pool + 0xE8, kindof), w32(pool + 0xE4, 1);
+    const uint32_t BODY[] = {lamps::SEDAN, lamps::BODIES[0], lamps::BODIES[5], lamps::AMBULANCE, 0x1234}, CAR[] = {1, 2, 7, 9, 0};
+    bool ok = true;
+    for (int i = 0; i < 5; ++i)
+        w32(mine, 1), w32(kindof + 0x10, BODY[i]), add_car(pool + 0x18, at), ok = ok && g32(mine) == 2 && g32(room + 64 + 12) == (lamps::TAG | 0xF0 | CAR[i]) && rfl(room + 64 + 48) == 0 && rfl(room + 64 + 20) == 1;
+    check(ok, "0x8BF120 of the game adds the matrix, we write the kind of the car");
+    { // is the car there at all
+        const auto word = [&](uint32_t how, float f, uint32_t model) { w32(kindof + 0x10, lamps::SEDAN), w32(pool + 0xE0, how << 16 | 5), wfl(pool + 0xF0, f), w32(pool + 0xE4, model), w32(mine, 1), add_car(pool + 0x18, at); return g32(room + 64 + 12); };
+        const uint32_t model = word(0, 0, 1), coarse = word(1, 1, 0);
+        check((model & 0xFF0) == 0xF0 && (coarse & 0xFF0) == 0xF00 && !(word(0, 0, 0) & 0xFF0), "the word says what is drawn: the model, the coarse mesh, nothing");
+        check(lamps::there(model, 5) == 1 && lamps::there(model, 170) == 1 && lamps::there(coarse, 20) == 0 && lamps::there(coarse, 80) == 0 && lamps::there(coarse, 150) == 1 && lamps::there(0, 20) == 1, "a coarse one gives light only from afar, a car with a model always");
+        bool even = true;
+        for (int i = 0; i <= 20; ++i) for (uint32_t how = 2; how <= 3; ++how) { const float k = lamps::there(word(how, 0.05f * i, 1), 150); even = even && k > 0.93f && k <= 1; }
+        check(even, "from the coarse mesh to the model and back: no blink far away"), word(0, 0, 1);
+        wfl(world + 0x118, 17), w32(at + 12, lamps::TAG | 0xF01), turn(23, 1), check(lamps::g_cars == 1 && !g_passes, "20 m from a car that is not drawn: no glow, no light on the road");
+        tag(0, 1), turn(23, 1), check(g_passes == 4 && g_verts[0] == 36, "with its model: both");
+    }
+    w32(mine, 4), add_car(pool + 0x18, at), check(g32(mine) == 4, "the list is full: nothing is written");
+    // the glass
+    const uintptr_t mat = alloc(160), tex = alloc(0x80), what = alloc(0x90), piece = alloc(0x90), bits = alloc(64);
+    const auto put = [&](uint32_t m) { const uint32_t was = g32(0x11098C4); (void)was; return lamps::glass(m, (uint32_t)what); };
+    w32(mat + 4, 0x26D0697D), w32(mat + 8, 0x99A1E0EC), w32(mat + 0x18, 77), w32(mat + 0x28, tex), w32(mat + 0x2C, tex), w32(mat + 0x30, tex), w32(mat + 0x78, bits), wfl(mat + 0x40, 1);
+    uint32_t before[40]; memcpy(before, (void *)mat, 160);
+    tag(0, 1), wfl(world + 0x110, 0), wfl(world + 0x114, 0.8f), wfl(world + 0x118, 17), turn(23, 1), wfl(what + 0x38, -3);
+    const uint32_t a = put((uint32_t)mat), a2 = put((uint32_t)mat);
+    check(a != mat && a == a2 && g32(a + 4) == 0x26D0697D && !g32(a + 0x18) && !g32(a + 0x2C) && g32(a + 0x3C) == (uint32_t)&lamps::g_picture_tex && g32(a + 0x78) == tex && rfl(a + 0x68) > 0.95f && rfl(a + 0x68) <= 1 && rfl(a + 0x40) == 1, "from ahead: a copy of the material that shines");
+    { // the choice of the shader by the game itself: lines 11 and 17 of its table shine
+        const uintptr_t A = alloc(0x80), B = alloc(0x80), C = alloc(0x200), slot = alloc(16);
+        *(uint8_t *)0xDE7D09 = 1, w32(tex + 0x18, 256), w32(tex + 0x1C, 256), w32(tex + 0x28, 0x31545844), wfl(B + 0x54, 0.5f), w32(C + 0x184, tex), w32(bits + 0x28, 0x35545844), wfl(C + 0x160, 1);
+        const auto choose = [&](uint32_t m, float power) { w32(A + 0x5C, m), wfl(B + 0x34, power), w32(slot, 0); ((void(__cdecl *)(uintptr_t, uintptr_t, uintptr_t, uintptr_t))0x4E5460)(slot, A, B, C); return g32(slot); };
+        const uint32_t ours = put((uint32_t)mat), one = choose(mat, 0), two = choose(ours, 1);
+        check(one != 11 && one != 17 && two == 11, "0x4E5460 of the game takes a shader that shines for our copy, and not for the material of the game");
+    }
+    w32(a + 0x18, 11), check(put((uint32_t)mat) == a && g32(a + 0x18) == 11, "the shader the game has chosen for it stays");
+    // through the function of the game: the copy lies in the scene
+    const uintptr_t heap = alloc(0x100);
+    w32(0x11098C0, heap), w32(0x11098BC, 0x100), w32(0x11098C4, heap);
+    wfl(world + 0x110, 20), wfl(world + 0x118, 0);
+    const uint32_t b = put((uint32_t)mat);
+    check(b != a && b != mat && rfl(b + 0x68) < 0.3f && rfl(b + 0x68) > 0.1f, "from the side: a glimmer");
+    wfl(what + 0x30, 2.5f), check(put((uint32_t)mat) == mat, "a parked car beside it: the material of the game"), wfl(what + 0x30, 0);
+    w32(mat + 4, 0x1234), check(put((uint32_t)mat) == mat, "another material: as it is"), w32(mat + 4, 0x26D0697D);
+    w32(clock + 0xDC, 12 * 3600), check(put((uint32_t)mat) == mat, "noon: as it is"), w32(clock + 0xDC, 23 * 3600);
+    check(!memcmp_((void *)mat, before, 160), "the material of the game has never been written to");
+    wfl(mat + 0x44, 3), wfl(world + 0x110, 0), wfl(world + 0x118, 17);
+    { const uint32_t c = put((uint32_t)mat); check(c == a && rfl(c + 0x44) == 3 && !g32(c + 0x18), "another one at the same address: copied anew"); }
+    w32(mat + 4, 0x82C3459B), tag(0, 0), turn(23, 1), put((uint32_t)mat), turn(23, 1);
+    check(g_passes == 4, "a car near us is known by its glass"), w32(mat + 4, 0x26D0697D);
+    { int full = 0; for (int f = 0; f < 60; ++f) { for (int i = 0; i < 40; ++i) { memcpy((void *)(many + 160 * i), (void *)mat, 160); } turn(23, 1); for (int i = 0; i < 40; ++i) { wfl(world + 0x110, (float)(f % 20)); full += put((uint32_t)(many + 160 * i)) == many + 160 * i; } } check(!full, "40 cars at every angle: always a place for the copy"); wfl(world + 0x110, 0); }
+    const auto pic = [&](float u, float v) { return (int)(g_pic0[(int)(v * 256) * 256 + (int)(u * 256)] & 255); };
+    check(g_locks == 9 && pic(.22f, .12f) > 240 && pic(.02f, .03f) < 12 && pic(.30f, .2f) < 110 && pic(.25f, .875f) > 90 && pic(.25f, .875f) < 170 && pic(.77f, .26f) > 90 && pic(.75f, .9f) > 2 && pic(.75f, .9f) < 8 && !pic(.75f, .62f) && !pic(.25f, .62f) && !pic(.77f, .45f), "the picture: a small hot middle, dark edge, red ones weaker, neither TAXI nor the reverse light");
     wfl(world + 0x110, 0), wfl(world + 0x114, 0), wfl(world + 0x118, 0);
     // more cars near us than we draw, the nearest last in the list
     for (int i = 0; i < 300; ++i) wfl(many + 64 * i + 48, 170.f - 0.5f * i);
     w32(list + 4, many), turn(23, 300);
     check(lamps::g_cars <= lamps::CARS && lamps::g_cars > 60 && lamps::g_nearest < 21, "300 cars: the nearest ones, wherever they stand in the list"), w32(list + 4, at);
     turn(23, 100);
-    check(lamps::g_cars == 18 && g_verts[0] == 432 && lamps::g_nearest < 1, "100 cars in a row of 990 m: those within 180 m");
+    check(lamps::g_cars == 18 && g_verts[0] == 648 && lamps::g_nearest < 1, "100 cars in a row of 990 m: those within 180 m");
     turn(23, 600);
     check(!g_passes, "a count that can not be: nothing");
     w32(view + 0x2FC, (uint32_t)&reflect::g_cube_tex), turn(23, 2);
     check(!g_passes, "not into the cube of the reflections"), w32(view + 0x2FC, scene);
     const int alive = g_alive;
     mod::lost(), mod::lost();
-    check(alive - g_alive == 8 && !g_twice, "lost: all is given back once");
-    wfl(world + 0x118, -10), turn(23, 1), check(g_passes == 4, "and made again");
+    check(alive - g_alive == 9 && !g_twice, "lost: all is given back once");
+    tag(0, 1), wfl(world + 0x118, 17), turn(23, 1), check(g_passes == 4, "and made again");
     mod::stop();
-    check(g32(lamps::NODE_AT) == 0x7873D0, "off: the byte of the game is back");
+    check(g32(lamps::NODE_AT) == 0x7873D0 && g32(0xA5283C) == 0x4E74C0 && 0x613881 + g32(0x61387D) == 0x8BF120, "off: the bytes of the game are back");
     say("%d checks, %d failed\n", g_checks, g_failed);
     sys(1, g_failed ? 1 : 0);
 }

@@ -24,16 +24,16 @@ def wall(sh,d,on,glass,lost):
     r=[show(sh,d,on,glass,lost,k) for k in range(300)]; c=np.array([x[0] for x in r]); l=np.array([x[1] for x in r])>.5; return c[:,:3].mean(0)*255,c[l,:3].mean(0)*255,c[~l,:3].mean(0)*255,c[l,3].mean(),c[~l,3].mean()
 f=lambda v:' '.join('%3d'%x for x in v); bright=[]
 for d,lost in ((500,0),(1000,0),(1500,0),(2000,0),(2500,1),(3000,1),(4000,1)):
-    m,a,b,al,ad=wall(new,d,.74,.86,lost); bright.append(m[0]); print('22:00 %4d m: wall %s, lit room %s, dark room %s, alpha %.2f %.2f'%(d,f(m),f(a),f(b),al,ad)+('' if not old else '   before %s'%f(wall(old,d,.74,.86,lost)[0])))
+    m,a,b,al,ad=wall(new,d,.62,.86,lost); bright.append(m[0]); print('22:00 %4d m: wall %s, lit room %s, dark room %s, alpha %.2f %.2f'%(d,f(m),f(a),f(b),al,ad)+('' if not old else '   before %s'%f(wall(old,d,.62,.86,lost)[0])))
 X.check(max(bright[4:])<=min(bright[:3])+1 and max(bright)<150,'far districts are not brighter than the near ones'); X.check(a[0]>b[0]+20 and a[0]>a[2]+8,'warm points at 4 km'); X.check(al<.4<ad and al>.3,'which the soft copy leaves; not so near to 0 as a mark of a window')
-for on in (.25,.3,.43,.6): # 18:55 to 20:15
+for on in (.21,.25,.36,.5): # 18:55 to 20:15
     n,q=[wall(new,d,on,.86,l)[0][0] for d,l in ((1000,0),(3000,1))]; X.check(q<=n+1,'%2d%% of the rooms lit: near %.0f, far %.0f'%(on*100,n,q))
 if old:
-    w=max(np.abs(show(new,d,.15,g,l,k)[0]-show(old,d,.15,g,l,k)[0]).max() for d in (500,1500,2500,4000) for g in (.2,.86,1) for l in (0,1) for k in range(40)); X.check(w<1e-9,'18:30 as before: %.0e'%w)
-    w=max(np.abs(show(new,d,.74,g,0,k)[0]-show(old,d,.74,g,0,k)[0]).max() for d in (300,900,1450) for g in (.2,.5,.86,1) for k in range(40)); X.check(w<1e-9,'22:00 up to 1.45 km as before: %.0e'%w)
+    w=max(np.abs(show(new,d,.1257,g,l,k)[0]-show(old,d,.1257,g,l,k)[0]).max() for d in (500,1500,2500,4000) for g in (.2,.86,1) for l in (0,1) for k in range(40)); X.check(w<1e-9,'18:30 as before: %.0e'%w)
+    w=max(np.abs(show(new,d,.62,g,0,k)[0]-show(old,d,.62,g,0,k)[0]).max() for d in (300,900,1450) for g in (.2,.5,.86,1) for k in range(40)); X.check(w<1e-9,'22:00 up to 1.45 km as before: %.0e'%w)
 # By day: the same as the shader of the game with the same haze and light, to the last bit
 def share(h): # as in sm3windows.h
-    q=lambda x,a,b:(lambda t:t*t*(3-2*t))(min(max((x-a)/(b-a),0),1)); l=h+24 if h<12 else h; on=.74*q(l,17.4,21.2)*(1-q(l,29.5,31)); return (on if on>=.001 else -1.),.96*q(l,23.6,28.8)
+    q=lambda x,a,b:(lambda t:t*t*(3-2*t))(min(max((x-a)/(b-a),0),1)); l=h+24 if h<12 else h; on=.62*q(l,17.4,21.2)*(1-q(l,29.5,31)); return (on if on>=.001 else -1.),.96*q(l,23.6,28.8)
 game=X.D.dis(D.v2f(W.HOUSES[5]['va']))[1]; km=[(d,l) for d in (1000,2000,3000,4000,5000) for l in (0,1)]
 for h in (7,12,16.5):
     on,off=share(h); at=lambda sh,k:[show(sh,d,on,g,l,k,.12,off,1)[0]*255 for d,l in km for g in (.2,.5,.86,1)]
@@ -43,6 +43,6 @@ for h in (7,12,16.5):
         n=at(new,k); X.run=lambda sh,C,V,T:dict(R(sh,C,V,T),r23=np.zeros(4)); g=at(game,k); X.run=R; w=max(w,np.abs(np.array(n)-np.array(g)).max())
     X.check(w<1e-9,'%4.1f h, 1 to 5 km: as the game alone, %.0e; at 3 km %s'%(h,w,f(show(new,3000,on,0,1,0,.12,off,1)[0][:3]*255)))
 if old:
-    w=max(np.abs(show(new,d,on,g,l,k,.12,off)[0]-show(old,d,on,g,l,k,.12,off)[0]).max() for h in (18,18.5,18.75,19.5,22,1.5,3.5,6) for on,off in [share(h)] for d in (500,1500,2500,4000) for g in (.2,.86) for l in (0,1) for k in range(10)); X.check(w==0,'18:00 to 6:00 as the older one: %.0e'%w)
+    w=max(np.abs(show(new,d,on,g,l,k,.12,off)[0]-show(old,d,on,g,l,k,.12,off)[0]).max() for h in (18,18.5,19.5,22,1.5,3.5,6) for on,off in [share(h)] for d in (500,1500,2500,4000) for g in (.2,.86) for l in (0,1) for k in range(10)); X.check(w==0,'18:00 to 6:00 as the older one: %.0e'%w)
     t=[wall(new,3000,share(h)[0],.86,1)[0][0] for h in np.arange(17.25,19.01,1/12)]; print('17:15 to 19:00 at 3 km, each 5 minutes:',' '.join('%.0f'%x for x in t))
 sys.exit(X.bad)

@@ -18,8 +18,8 @@ static bool init()
         if (!mod::proven(&p, 1))
             return false;
     }
-    const uint32_t ours = (uint32_t)(uintptr_t)&our_node;
-    return mod::patch(NODE_AT, &NODE_WAS, &ours, 4);
+    const uint32_t ours = (uint32_t)(uintptr_t)&our_node, submit = (uint32_t)(uintptr_t)&our_submit;
+    return mod::patch(NODE_AT, &NODE_WAS, &ours, 4) && mod::call(CAR_AT, CAR_WAS, (const void *)&our_car) && mod::patch(SUBMIT_AT, &SUBMIT_WAS, &submit, 4);
 }
 static const mod::Module MODULE = {"lamps", false, &init, 0, 0, &lost, &lost};
 } // namespace lamps

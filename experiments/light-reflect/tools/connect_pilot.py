@@ -17,5 +17,5 @@ for f,e in EDITS.items():
         s=s.replace(a,b)
     new[f]=s
 for f,s in new.items(): open(f,'w',encoding='utf-8').write(s)
-for n in ('sm3reflect.h','reflect_ps.inc','reflect_proofs.inc','reflect_watch.h','reflect_probe.h','pilot_reflect.h','sm3signs.h','signs_ps.inc','signs_proofs.inc','pilot_signs.h','sm3lamps.h','lamps_ps.inc','lamps_proofs.inc','pilot_lamps.h','sm3stars.h','stars_ps.inc','stars_map.inc','pilot_stars.h'): shutil.copy(os.path.join(H,n),P)
+for n in ('sm3reflect.h','reflect_ps.inc','reflect_proofs.inc','reflect_watch.h','reflect_probe.h','pilot_reflect.h','sm3signs.h','signs_ps.inc','signs_proofs.inc','pilot_signs.h','sm3lamps.h','lamps_ps.inc','lamps_proofs.inc','lamps_cars.inc','pilot_lamps.h','sm3stars.h','stars_ps.inc','stars_map.inc','pilot_stars.h'): shutil.copy(os.path.join(H,n),P)
 print('connected')

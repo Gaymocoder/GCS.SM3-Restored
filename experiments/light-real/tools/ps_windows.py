@@ -138,13 +138,13 @@ LDEF=wdef(206)+'''
 def c205, 0.5, 5, 0.000667, -1.2
 def c210, 1.25, 0, 0.35, 1.28
 def c211, -2, 1, 0, 0
-def c212, 12, -1.92, 0.00143, -2.14
+def c212, 14.3226, -1.92, 0.00143, -2.14
 def c213, 0.056, 0.014, -0.056, -0.014
 def c214, -0.7, 1, 0.35, -0.5
 def c215, 0, 0, 0, 0'''
 # Far off the mask of the glass came back as 0 = all glass: its picture has five sizes, the last 16 x 64, and a wall beyond some 2.5 km asks for a smaller one. Whole districts became white
 # (229 218 194 in a frame of 22:00, 227 212 173 by these numbers with a mask of 0; 98 89 70 with the true one). So the mask is read once more, never smaller than the last size (c213), and
-# from 1.5 to 2.2 km the glass is at most 0.3 of a wall. r29.x = the evening: 0 up to 18:30 (nothing changes there), 1 from a quarter of the rooms on (18:55). By night the rooms stay single at any
+# from 1.5 to 2.2 km the glass is at most 0.3 of a wall. r29.x = the evening: 0 up to 18:30 (nothing changes there), 1 from a fifth of the rooms on (18:55). By night the rooms stay single at any
 # distance, and a lit one is mixed less with the soft copy of the game (LODMARK), or no points would be left.
 # From 1.8 to 3.3 km a room fades to half.
 # By day the share is -1 (share() of sm3windows.h), so that no room is lit; the mean of the rooms is cut at 0, or far houses had a lamp of less than nothing: haze minus amber = dark blue

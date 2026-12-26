@@ -20,7 +20,7 @@ if __name__=='__main__':
         for n,d,w in ((ex,h[5],h[4]),(-ex,h[5],h[4]),(ez,h[4],h[5]),(-ez,h[4],h[5])): T=np.cross([0,1,0],n); F.append((n,(c+n*d)@n,c@T-w,c@T+w,h[9],h[9]+h[6],T))
     rng=np.random.default_rng(3); seen=same=none=0; far=[]; shares={}; dark=0; worst=0
     zero=lambda:{'c%d'%i:np.zeros(4) for i in range(256)}
-    on,off=.74,.1; V=[(a,I) for _,a,I in lodv.mesh('k20_final_lod000')]; tr=[(a,t) for a,I in V for t in zip(I,I[1:],I[2:]) if len(set(t))==3]
+    on,off=.62,.1; V=[(a,I) for _,a,I in lodv.mesh('k20_final_lod000')]; tr=[(a,t) for a,I in V for t in zip(I,I[1:],I[2:]) if len(set(t))==3]
     for q in rng.permutation(len(tr)):
         if seen+none>=400: break
         v,t=tr[q]; O=[]; C=zero(); C.update({'c0':np.array([1.,0,0,0]),'c1':np.array([0,1.,0,0]),'c2':np.array([0,0,1.,0]),'c4':np.array([450.,-17.5,751,0]),'c250':np.array([on,off,0,1]),'c22':np.array([1.,2,3,0]),'c23':np.array([0,1.,0,0])})

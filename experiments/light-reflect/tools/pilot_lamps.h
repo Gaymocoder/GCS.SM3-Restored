@@ -10,8 +10,10 @@ static void lamps_start()
     for (const lamps::Want &w : lamps::WANTS)
         if (!fr::there(w.va, w.n) || !fr::same(w.va, w.b, w.n))
             return (void)(g_lamps_why = w.what), logf("pilot: MISMATCH at 0x%X (%s): \"headlights\" is off", (unsigned)w.va, w.what);
-    const uint32_t ours = (uint32_t)(uintptr_t)&lamps::our_node;
-    g_lamps_why = fr::poke(lamps::NODE_AT, (const uint8_t *)&ours, 4) ? "" : "memory could not be written";
+    const uint32_t ours = (uint32_t)(uintptr_t)&lamps::our_node, submit = (uint32_t)(uintptr_t)&lamps::our_submit;
+    uint8_t car[5];
+    fr::jump(car, 0xE8, lamps::CAR_AT, (uintptr_t)&lamps::our_car, 5);
+    g_lamps_why = fr::poke(lamps::NODE_AT, (const uint8_t *)&ours, 4) && fr::poke(lamps::CAR_AT, car, 5) && fr::poke(lamps::SUBMIT_AT, (const uint8_t *)&submit, 4) ? "" : "memory could not be written";
     logf("pilot: headlights: %s", *g_lamps_why ? g_lamps_why : "ready");
 }
 static void lamps_lost() { lamps::lost(); } // before a Reset
@@ -33,7 +35,7 @@ static void lamps_command(const Args &a)
         lamps::g_clock.us = lamps::g_clock.n = 0;
     lamps::g_strength = (int)n, lamps::g_through = through > 0.5f;
     Str s;
-    s.i(lamps::g_strength).s(" cars=").u(lamps::g_cars).s(" nearest=").i((int)lamps::g_nearest).s(" ahead=").i((int)lamps::g_ahead).s(" drawn=").u(lamps::g_drawn).s(" gpu_us=").i(lamps::g_clock.mean());
+    s.i(lamps::g_strength).s(" cars=").u(lamps::g_cars).s(" nearest=").i((int)lamps::g_nearest).s(" ahead=").i((int)lamps::g_ahead).s(" drawn=").u(lamps::g_drawn).s(" glass=").u(lamps::g_lit).s(" full=").u(lamps::g_full).s(" gpu_us=").i(lamps::g_clock.mean());
     if (lamps::g_error)
         s.s(" ERROR ").s(lamps::g_error);
     result(id, "headlights", "done", s.b);
