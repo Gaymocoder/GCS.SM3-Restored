@@ -14,7 +14,8 @@ b='''    want_("grade off", "grade done 0.00"), pilot::grade_lost();
         check(g32(0x10D2F20) == world, "the same answer of both");
         want_("grade 0.5", "grade done"), want_("grade off", "grade done"), one_picture(false), want_("light", "room=1"); // the hook stays while light needs it
         want_("light off grey=0 black=0", "light done 0"), check(!light::g_on, "light: off");
-        pilot::g_light_used = false, pilot::grade_hook(false);
+        check(pilot::g_windows_ok && !windows::g_taken, "windows: started by DllMain"), want_("windows", "windows done 0"), want_("windows on", "windows done 100"), want_("windows 201", "refused"), want_("windows x", "refused"), want_("windows on 5", "refused"), want_("windows off", "windows done 0");
+        pilot::g_light_used = pilot::g_windows_used = false, pilot::grade_hook(false);
     }
     memcpy((void *)0x7E9BA0, was, 5);
 '''

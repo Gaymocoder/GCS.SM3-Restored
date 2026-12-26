@@ -22,7 +22,7 @@ def run(words,size,tex,c,flt=(2,2),lean=0.):
         if op==81: C[a[0]&0x7ff]=np.array(struct.unpack('<4f',struct.pack('<4I',*a[1:]))); continue
         if op==66: s=src(a[1]); k=a[2]&0x7ff; v=linear(tex[k],s[...,0],s[...,1]) if flt[k]==2 else point(tex[k],s[...,0],s[...,1],lean)
         else:
-            s=[src(x) for x in a[1:]]; v={1:lambda:s[0],2:lambda:s[0]+s[1],4:lambda:s[0]*s[1]+s[2],5:lambda:s[0]*s[1],8:lambda:np.repeat((s[0][...,:3]*s[1][...,:3]).sum(-1,keepdims=True),4,-1),10:lambda:np.minimum(*s),11:lambda:np.maximum(*s),18:lambda:s[0]*s[1]+(1-s[0])*s[2]}[op]()
+            s=[src(x) for x in a[1:]]; v={1:lambda:s[0],2:lambda:s[0]+s[1],4:lambda:s[0]*s[1]+s[2],5:lambda:s[0]*s[1],8:lambda:np.repeat((s[0][...,:3]*s[1][...,:3]).sum(-1,keepdims=True),4,-1),15:lambda:np.repeat(np.log2(np.maximum(np.abs(s[0][...,:1]),1e-30)),4,-1),10:lambda:np.minimum(*s),11:lambda:np.maximum(*s),18:lambda:s[0]*s[1]+(1-s[0])*s[2]}[op]()
         if a[0]>>20&1: v=np.clip(v,0,1)
         k=(N[kind(a[0])],a[0]&0x7ff); d=R.get(k,np.zeros((h,w,4))).copy(); m=[j for j in range(4) if a[0]>>(16+j)&1]; d[...,m]=v[...,m]; R[k]=d
     return np.clip(R[('o',0)],0,1)

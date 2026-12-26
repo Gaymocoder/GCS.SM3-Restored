@@ -6,6 +6,11 @@
 #undef real_main
 #include "../modules.h"
 #define W __attribute__((stdcall))
+#ifdef __GCS_MOD_REFLECT_H__
+static const int GLASS_TOO = 1;
+#else
+static const int GLASS_TOO = 0;
+#endif
 struct Tex { uint8_t raw[0x80]; };
 struct Rect { uint32_t target, tex0, tex1, ps, blend, src, dst, mag0, mag1; float c[16]; };
 static Rect g_r[40];
@@ -47,6 +52,7 @@ static uint32_t thing(int kind)
 }
 static int32_t W d_query(void *, int kind, uint32_t *o) { if (g_no_query) return -1; *o = thing(kind); return 0; }
 static int32_t W d_make(void *, const uint32_t *c, uint32_t *o) { g_code = c; if (g_refuse || c == g_refused) return -1; *o = thing(0); return *c == 0xFFFF0300 ? 0 : -1; }
+static int32_t W d_make_vertex(void *, const uint32_t *c, uint32_t *o) { g_code = c; if (g_refuse || c == g_refused) return -1; *o = thing(0); return *c == 0xFFFE0300 ? 0 : -1; }
 static int32_t W d_const(void *, uint32_t at, const float *v, uint32_t n) { for (uint32_t i = 0; i < n * 4; ++i) g_c[at + i / 4][i % 4] = v[i]; return 0; }
 static int32_t W d_stream(void *, uint32_t, uint32_t, uint32_t, uint32_t) { return 0; }
 static int32_t W d_draw(void *, uint32_t, uint32_t, uint32_t)
@@ -61,7 +67,7 @@ static void toy_device()
 {
     for (int i = 0; i < 130; ++i) g_vt[i] = (uint32_t)&d_none2;
     const struct { int at; void *f; } F[] = {{0x94, (void *)&d_rt}, {0x9C, (void *)&d_none2}, {0xE4, (void *)&d_rs}, {0x104, (void *)&d_tex}, {0x114, (void *)&d_ss}, {0x144, (void *)&d_draw}, {0x15C, (void *)&d_none2},
-        {0x170, (void *)&d_none2}, {0x1A8, (void *)&d_make}, {0x1D8, (void *)&d_query}, {0x1AC, (void *)&d_ps}, {0x1B4, (void *)&d_const}, {0x190, (void *)&d_stream}};
+        {0x170, (void *)&d_none2}, {0x16C, (void *)&d_make_vertex}, {0x1A8, (void *)&d_make}, {0x1D8, (void *)&d_query}, {0x1AC, (void *)&d_ps}, {0x1B4, (void *)&d_const}, {0x190, (void *)&d_stream}};
     for (const auto &f : F) g_vt[f.at / 4] = (uint32_t)f.f;
     g_devo[0] = (uint32_t)g_vt;
     w32(0x10FFA24, (uint32_t)g_devo);
@@ -133,9 +139,31 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     *(uint8_t *)0x79858B ^= 1, mod::start(L, 1, true);
     check(!mod::g_n && mod::g_patches == 0, "a foreign byte: off"); *(uint8_t *)0x79858B ^= 1;
     check(untouched(text0), "and everything as it was");
-    mod::start(L, 1, true);
-    check(mod::g_n == 1 && mod::g_patches == 12, "on: five calls, three shaders of the suit, three of the sky, one of the smoke");
+    static const mod::Module *const ALL[] = {&light::MODULE, &windows::MODULE,
+#ifdef __GCS_MOD_REFLECT_H__
+        &reflect::MODULE, // the order connect_player.py of light-reflect makes
+#endif
+    };
+    mod::start(ALL, 2 + GLASS_TOO, true);
+    check(mod::g_n == 2 + GLASS_TOO && mod::g_patches == 12 + 3 * GLASS_TOO, "on: five calls, three shaders of the suit, three of the sky, one of the smoke");
     toy_device();
+    // the windows: the calls are taken in the first step
+    mod::step(0.033f);
+    check(mod::g_patches == 16 + 3 * GLASS_TOO, "windows: four calls that make the shaders of the houses");
+    for (int i = 0; i < windows::N_HOUSES; ++i)
+    {
+        const windows::House &p = windows::HOUSES[i];
+        const auto make = (int32_t(W *)(void *, const uint32_t *, uint32_t *))target_of(p.push + 6);
+        const uint32_t *const own = (const uint32_t *)(uintptr_t)p.code, *const ours = windows::g_code[i];
+        uint32_t out = 5; const int was = windows::g_taken;
+        check(make(g_devo, own, &out) == 0 && out && g_code == ours && windows::g_taken == was + 1 && ours[0] == own[0], "a house: the call of the game makes ours");
+        g_refused = ours, out = 5; check(make(g_devo, own, &out) == 0 && out && g_code != ours && ((GLASS_TOO && p.pixel) || g_code == own) && windows::g_taken == was + 1 && windows::g_error, "refused: the game gets the one before"); g_refused = 0, windows::g_error = 0;
+        g_refuse = 1; check(make(g_devo, own, &out) < 0 && !out, "refused both times: the answer of the system"); g_refuse = 0, windows::g_error = 0;
+        static uint32_t other[2]; other[0] = own[0]; check(make(g_devo, other, &out) == 0 && g_code == other, "any other code passes");
+        uint32_t most; (void)most; static uint32_t to[windows::WORDS], bad[windows::WORDS]; memcpy(bad, own, (size_t)p.n * 4);
+        check(windows::build(p, own, p.n, to) && !windows::build(p, own, p.n - 40, to), "not beyond its end");
+        for (int k = 0, at = 0; k < p.n && !at; ++k) if (windows::sum_of(own + k, p.e[2].len) == p.e[2].sum) at = k, bad[k + 1] ^= 1; check(!windows::build(p, bad, p.n, to), "a changed place: no shader of ours");
+    }
     for (int i = 0; i < light::N_SUITS; ++i)
     {
         const light::Splice &p = light::SUITS[i];
@@ -158,6 +186,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     {
         long h = sys(5, (long)av[2], 0x241, 0644);
         for (int i = 0; i < light::N_SUITS; ++i) sys(4, h, (long)light::g_suit_code[i], sizeof(light::g_suit_code[i]));
+        if (sp[0] > 4) { const long w = sys(5, (long)av[4], 0x241, 0644); for (int i = 0; i < windows::N_HOUSES; ++i) sys(4, w, (long)windows::g_code[i], sizeof(windows::g_code[i])); }
         sys(6, h);
     }
     // the world
@@ -168,6 +197,11 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     check(o[0x32] < 0.09f && o[0x10] > 0.2f && o[0x12] / o[0x10] < 0.8f * g_sun[2] / g_sun[0] && *(float *)0xDE8280 > 1.3f && e[0x9F] > 0.7f && e[0x9F] <= 1 && e[0x9E] > e[0x9C] && e[0xA3] == 1, "noon: sharp, more and warmer sun, brighter glass, blue haze");
     eval(g_other, g_other, o, e);
     check(o[0x32] == 0.3f && e[0x9F] == 0.7f && *(float *)0xDE8280 == 1.f, "another light: untouched");
+    { // the lights of the windows by the hour
+        const auto at = [&](float h) { hour(h); mod::step(0.033f); return g_c[220][3]; };
+        const float noon = at(12), dusk = at(18.5f), eve = at(20.5f), night = at(23), dawn = at(5);
+        check(noon == 0.6f && dusk > 0.6f && dusk < eve && eve < night + 0.01f && night == 1 && dawn < 0.95f && dawn > 0.6f && g_c[221][3] == 0.45f && g_c[219][0] == g_c[219][0], "windows: they come up slowly"); hour(12), eval(g_city, g_out, o, e);
+    }
     { // smoke at night: only what covers, only in the city
         static uint32_t looks[0x5C0 / 4], thing[0xC8 / 4]; static float m[2][16], r[32]; thing[0xC4 / 4] = (uint32_t)(uintptr_t)looks;
         const auto cloud = [&](uint32_t blend) { looks[0x5B4 / 4] = blend; for (int k = 0; k < 4; ++k) g_c[222][k] = 9; light::our_particles(r, (uint32_t)(uintptr_t)thing, m[0]); return g_c[222][0]; };
@@ -215,7 +249,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     w32(world + 0x214, hero); post(1, o, e, g_out); check(light::g_grey == 1 && light::g_out == 1 && g_rn == 13, "he is back: grey at once, not again from colour");
     w32(pi, 0xA6C9F4), w32(world + 0x214, 0); post(9, o, e, g_out); w32(world + 0x214, hero); post(1, o, e, g_out); check(!light::g_black && light::g_grey == 0, "another save, red: colour at once"); w32(pi, 0xA6D474); post(40, o, e, g_out);
     // the option switched off in the menu
-    *(uint8_t *)0xDE30E8 = 0; mod::step(0.033f); check(g_c[200][0] == 0 && g_c[200][2] == 0 && g_c[203][0] == 0 && g_c[204][2] == 0 && g_c[205][0] == 0 && light::g_grey == 0, "no automatic exposure: suit and light as in the release");
+    *(uint8_t *)0xDE30E8 = 1, mod::step(0.033f), *(uint8_t *)0xDE30E8 = 0; mod::step(0.033f); check(g_c[200][0] == 0 && g_c[200][2] == 0 && g_c[203][0] == 0 && g_c[204][2] == 0 && g_c[205][0] == 0 && light::g_grey == 0, "no automatic exposure: suit and light as in the release");
     eval(g_city, g_out, o, e); check(o[0x10] - o[0x12] > 0.05f, "the sun has its colour"); *(uint8_t *)0xDE30E8 = 1; mod::step(0.033f); post(40, o, e, g_out); check(light::g_grey == 1, "on again: grey");
     *(uint8_t *)(flags + 0x8840) = 1; post(12, o, e, g_out); check(g_rn == 0, "spider sense: we keep out"); *(uint8_t *)(flags + 0x8840) = 0;
     light::strength(0); post(12, o, e, g_out); check(g_rn == 6 && o[0x32] == 0.3f, "light=0: grey works alone"); light::strength(2);

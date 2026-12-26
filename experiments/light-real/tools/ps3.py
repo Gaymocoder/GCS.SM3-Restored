@@ -5,7 +5,7 @@ import sys,os,struct,re
 ROOT=os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0,os.path.join(ROOT,'../../../research/lighting/tools'))
 import d3dbc as D
-OPS=dict(mov=(1,2),add=(2,3),mad=(4,4),mul=(5,3),rcp=(6,2),dp3=(8,3),nrm=(36,2),min=(10,3),max=(11,3),lrp=(18,4),pow=(32,3),texld=(66,3),rsq=(7,2),frc=(19,2),sge=(13,3)); KIND={'r':0,'v':1,'c':2,'o':6,'oC':8,'s':10}
+OPS=dict(mov=(1,2),add=(2,3),mad=(4,4),mul=(5,3),rcp=(6,2),dp3=(8,3),nrm=(36,2),min=(10,3),max=(11,3),lrp=(18,4),pow=(32,3),texld=(66,3),rsq=(7,2),frc=(19,2),sge=(13,3),log=(15,2),cmp=(88,4)); KIND={'r':0,'v':1,'c':2,'o':6,'oC':8,'s':10}
 f2u=lambda x:struct.unpack('<I',struct.pack('<f',float(x)))[0]
 def reg(s,src):
     neg=s.startswith('-'); s=s.lstrip('-'); m=re.fullmatch(r'(oC|[rvcso])(\d+)(?:\.([xyzw]+))?',s); assert m,s
@@ -118,9 +118,11 @@ dcl_2d s0
 add r5.xy, v0, c3
 texld r0, r5, s0
 mov oC0, r0'''
+# c2.z = 1 at night: what glows is told by the light before the exposure, as the picture has it at its end (light = -log2(1-c)/2), by the brightest colour.
+# So a window (1.4 and more) stands out from a wall under a street lamp (0.8), which on the screen is nearly as bright, and it keeps its colour
 GLOW1='''dcl_uv v0.xy
 dcl_2d s0
-def c1, 0.25, 0, 0, 0
+def c1, 0.25, 1, 0.004, -0.5
 add r5.xy, v0, c3
 add r0.xy, r5, c0
 texld r0, r0, s0
@@ -137,7 +139,11 @@ mul r0, r0, c1.x
 mad_sat r1, r0, c2.x, c2.y
 max r2.x, r0.x, r0.y
 max r2.x, r2.x, r0.z
-mad_sat r2.x, r2.x, c2.x, c2.y
+add r2.y, -r2.x, c1.y
+max r2.y, r2.y, c1.z
+log r2.y, r2.y
+mul r2.y, r2.y, c1.w
+mad_sat r2.x, r2.y, c3.z, c3.w
 mad r0, r0, r2.x, -r1
 mad r0, r0, c2.z, r1
 mov oC0, r0'''

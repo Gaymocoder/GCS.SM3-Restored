@@ -4,4 +4,4 @@ set -e
 HERE=$(cd "$(dirname "$0")" && pwd); T=$1/fps-fix/tools; P=$1/t13-pilot/tools/pilot; mkdir -p "$2"; cp "$HERE/light_test.cpp" "$T/test/"
 clang++ -m32 -std=c++17 -O1 -g -Wall -Wextra -Wno-unused-function -Wno-unused-variable -ffreestanding -fno-exceptions -fno-rtti -fno-builtin -fno-stack-protector \
     -fno-threadsafe-statics -fno-pie -msse2 -mstackrealign -nostdlib -static -Wl,-Ttext-segment=0x20000000 -DSM3_PILOT -I"$P/test/mock" -I"$P" "$T/test/light_test.cpp" -o "$2/light_test"
-"$2/light_test" "${GAME_EXE:-$HOME/.cache/claude-tools/sm3-vm/installed/game.exe}" "$2/suits.bin" "$2/passes.bin" && echo "ALL OK" || { echo "SOMETHING FAILED"; exit 1; }
+"$2/light_test" "${GAME_EXE:-$HOME/.cache/claude-tools/sm3-vm/installed/game.exe}" "$2/suits.bin" "$2/passes.bin" "$2/windows.bin" && echo "ALL OK" || { echo "SOMETHING FAILED"; exit 1; }

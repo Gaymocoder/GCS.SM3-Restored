@@ -2,10 +2,10 @@
 import sys,os,shutil
 T=sys.argv[1]+'/fps-fix/tools/'; H=os.path.dirname(os.path.abspath(__file__)); m=open(T+'modules.h').read(); i=open(T+'sm3fix.ini',encoding='utf-8',newline='').read()
 if 'mod_light.h' in m or 'light=' in i: sys.exit('refused: it is there already')
-for a,b in (('\nnamespace mod\n','#include "mod_light.h"\n\nnamespace mod\n'),('\n};\nstatic const int LISTED','\n    &light::MODULE,\n};\nstatic const int LISTED')):
+for a,b in (('\nnamespace mod\n','#include "mod_light.h"\n#include "mod_windows.h"\n\nnamespace mod\n'),('\n};\nstatic const int LISTED','\n    &light::MODULE,\n    &windows::MODULE,\n};\nstatic const int LISTED')):
     if m.count(a)!=1: sys.exit('refused: modules.h has changed')
     m=m.replace(a,b)
 nl='\r\n' if '\r\n' in i else '\n'
-open(T+'modules.h','w').write(m); open(T+'sm3fix.ini','w',encoding='utf-8',newline='').write(i.rstrip('\r\n')+nl+open(H+'/sm3fix.ini.add').read().replace('\n',nl))
-for n in ('sm3light.h','light_tune.h','light_ps.inc','light_proofs.inc','mod_light.h'): shutil.copy(H+'/'+n,T)
+open(T+'modules.h','w').write(m); open(T+'sm3fix.ini','w',encoding='utf-8',newline='').write(i.rstrip('\r\n')+nl+(open(H+'/sm3fix.ini.add').read()+open(H+'/windows.ini.add').read()).replace('\n',nl))
+for n in ('sm3light.h','light_tune.h','light_ps.inc','light_proofs.inc','mod_light.h','sm3windows.h','windows_ps.inc','mod_windows.h'): shutil.copy(H+'/'+n,T)
 print('connected')

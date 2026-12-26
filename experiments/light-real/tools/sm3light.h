@@ -224,7 +224,7 @@ static void glow_pass(void *dev, uint32_t scene, uint32_t quarter, uint32_t quar
 {
     const float px = *(volatile float *)0xE92B28, py = *(volatile float *)0xE92BA4, k = 1 / (1 - g_cut), w = 0.5f / 160, h = 0.5f / 120;
     const float first[16] = {px, py, px, -py, 0, 0, 0, 0, 1, 0, 0, 0, px * 2, py * 2, 0, 0}; // half a pixel of the quarter is two points
-    const float second[16] = {w, h, w, -h, 0, 0, 0, 0, k, -g_cut * k, g_night, 0, w, h, 0, 0};
+    const float second[16] = {w, h, w, -h, 0, 0, 0, 0, k, -g_cut * k, g_night, 0, w, h, 1 / 1.1f, -0.6f / 1.1f}; // at night: from light 0.6, whole at 1.7
     opaque();
     input(0, scene, true);
     constants(dev, 0, first, 4);

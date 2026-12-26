@@ -119,7 +119,7 @@ static void heaven(const Power &p, float h, float grey, const float *sun, Sky *s
         s->tint[3] = -0.97f / s->mix;
     s->sun[3] = 0;
     // by day the bright sky and pavement lay over dark walls and over the suit like milk: only the brightest glows. At night windows, lamps and signs do
-    *glow = 1 - 0.65f * t.day - 0.55f * p.mix * t.gold + 0.25f * t.night;
+    *glow = 1 - 0.65f * t.day - 0.55f * p.mix * t.gold + 0.40f * t.night;
     *cut = p.cut + (0.85f - p.cut) * t.day - 0.15f * p.mix * t.night;
     if (grey > 0)
         pale(s->rise, 0.6f * grey), pale(s->top, 0.6f * grey), pale(s->tint, 0.6f * grey), pale(s->warm, 0.6f * grey);
