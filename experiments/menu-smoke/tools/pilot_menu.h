@@ -4,6 +4,8 @@
 #define __PILOT_MENU_H__
 #include "module.h"
 #include "mod_menu.h"
+#include "mod_steady.h" // the houses as the players have them
+#include "mod_places.h" // the sets of the map need it: without it their points 28 and 29 are not shown
 namespace pilot
 {
 static char g_menu_said[160];
@@ -22,8 +24,8 @@ static void menu_start() // from DllMain, before the others
         menu::g_file[n] = (WCHAR)(uint8_t)g_inipath[n]; // the folder of the game has Latin letters only here
     menu::g_file[n] = 0;
     mod::g_number = &menu_number, mod::g_line = &menu_line;
-    static const mod::Module *const list[] = {&blur::MODULE, &menu::MODULE};
-    mod::start(list, 2, true);
+    static const mod::Module *const list[] = {&steady::MODULE, &places::MODULE, &blur::MODULE, &menu::MODULE};
+    mod::start(list, 4, true);
 }
 static uint32_t menu_at(uint32_t a) { return a && mod::there(a, 4) ? *(volatile uint32_t *)(uintptr_t)a : 0; }
 static uint32_t menu_ask(uint32_t o, uint32_t slot) // a question without arguments: "which line?", "where?"

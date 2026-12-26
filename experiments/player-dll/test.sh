@@ -13,6 +13,7 @@ cc() { clang++ -m32 -std=c++17 -O1 -g -Wall -Wextra -Wno-unused-function -Wno-un
 parts() { cc parts_test && "$W/parts_test" "$GAME_EXE" "$T/sm3fix.ini" "$V6" "$W/"; }
 addresses() { (ulimit -v 3000000; python3 "$HERE/check_addresses.py" "$O/logs/parts.log" "$B" "$O/addresses.md"); }
 wallcam() { mkdir -p "$W/wc"; cc wallcam_test && "$W/wallcam_test" "$GAME_EXE" "$W/wc/"; }
+places() { cc places_test && "$W/places_test" "$GAME_EXE"; }
 steady() { cc steady_test && "$W/steady_test" "$GAME_EXE"; }
 retry() { cc retry_test && "$W/retry_test" "$GAME_EXE"; }
 wall() { (ulimit -v 3000000; python3 "$X/mech-hidden/dll/test/check_wall.py" "$GAME_EXE"); }
@@ -27,7 +28,7 @@ wait
 else
 ( run dll bash "$F" $S/dll dll; run diary bash "$F" $S/diary diary; run wall_combat wall; run alttab bash "$F" $S/alttab mon alttab; run question bash "$F" $S/question mon question; run even bash "$F" $S/even even ) & # four at a time; addresses reads the log of parts, glass_and_windows the output of light
 ( run menu env BASE="$B" bash "$X/menu-smoke/tools/test/run_menu_test.sh" $S/menu "$T/sm3fix.ini"; run choice bash "$F" $S/choice choice ) &
-( run parts parts; run addresses addresses; run wall_camera wallcam; run reset_retry retry; run steady_houses steady; run combo env BASE="$B" bash "$X/combat-extras/tools/test/run_combo_test.sh" $S/combo
+( run parts parts; run addresses addresses; run wall_camera wallcam; run reset_retry retry; run steady_houses steady; run map_places places; run combo env BASE="$B" bash "$X/combat-extras/tools/test/run_combo_test.sh" $S/combo
   run shaders env LIGHT="$X/light-real" bash "$X/light-reflect/tools/test/run_shader_test.sh" "$B" $S/shaders
   run light_modules env LIGHT="$X/light-real" bash "$X/light-reflect/tools/test/run_module_test.sh" "$B" $S/light_modules ) &
 ( run light bash "$X/light-real/tools/test/run_light_tests.sh" "$B" $S/light

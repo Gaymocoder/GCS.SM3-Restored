@@ -18,5 +18,5 @@ for f, e in EDITS.items():
     new[f] = s
 for f, s in new.items(): open(f, 'w', encoding='utf-8').write(s)
 for n in ('pilot_menu.h', 'mod_menu.h', 'menu_flag.h', 'menu_fps.h', 'menu_halo.h', 'mod_haze.h', 'mod_blur.h', 'ini_edit.h'): shutil.copy(os.path.join(H, n), P)
-shutil.copy(os.path.join(H, '../../player-dll/src/fps-fix/tools/module.h'), P)
+for n in ('module.h', 'mod_places.h', 'mod_steady.h', 'hidden_grid.h'): shutil.copy(os.path.join(H, '../../player-dll/src/fps-fix/tools', n), P)
 print('connected')
