@@ -3,7 +3,7 @@
  "version": "28",
  "inputs": {
   "clean_ru.sha1": "28c00076b5157634edfeec5f7f62e04ed04c20cb",
-  "set": "8cbbb93f90fcfd64c896a981f66a4169bf69daab",
+  "set": "e4e139cffa3838b2a6d5548b7a45b1e71c15d2e7",
   "parts.json": "dcee3d07e4e26042c2c6be82ef43bacb2c5e9ed2",
   "tools": {
    "sm3_t11.py": "cdee8e4ada0c290bf7f8417d6f4ef32c401c8a24",
@@ -12,8 +12,8 @@
    "t11_release.py": "cb125640a756f989efd063abae4e892c6cfe6c19"
   },
   "player": {
-   "README.en.md": "c00eec56bb943d2045034618eec4c48bfa26ba3f",
-   "README.ru.md": "b5cb8c0ea3ab6b339796bfe338e1fa02652b92b9",
+   "README.en.md": "52663f9528aef9dd29dea8976ad3f1a1683057e9",
+   "README.ru.md": "1a0b22df98d211e772d88938a436a39ace26810d",
    "fps-off.bat": "98c9413ce3d65efcdd17a20650b9a149685bc2cd",
    "fps-off.sh": "416f1b7fb571c76d14917f17bad0931ba82c550c",
    "fps-on.bat": "127e1e9cf586cf4a3470b058dd851757fcbf20ca",
@@ -26,12 +26,12 @@
   }
  },
  "zip": {
-  "size": 73845127,
-  "sha1": "fe397a0e410253843d713c27df30914b6f7185d5"
+  "size": 73829883,
+  "sha1": "db5f153d4bfcf07bbfcff137ff0da52f2a319039"
  },
  "files": {
-  "README.en.md": "c00eec56bb943d2045034618eec4c48bfa26ba3f",
-  "README.ru.md": "b5cb8c0ea3ab6b339796bfe338e1fa02652b92b9",
+  "README.en.md": "52663f9528aef9dd29dea8976ad3f1a1683057e9",
+  "README.ru.md": "1a0b22df98d211e772d88938a436a39ace26810d",
   "fps-off.bat": "98c9413ce3d65efcdd17a20650b9a149685bc2cd",
   "fps-off.sh": "416f1b7fb571c76d14917f17bad0931ba82c550c",
   "fps-on.bat": "127e1e9cf586cf4a3470b058dd851757fcbf20ca",
@@ -157,7 +157,6 @@
   "mod/delta/STORY_LIZARD_3.sm3d": "efbcad07ce1226d7b466947359d67e00677908bf",
   "mod/delta/STORY_LIZARD_3_GENERAL_PACK.sm3d": "207bb8d4bd1c7671ce1832a09b8080d0de3b5013",
   "mod/delta/STORY_LIZARD_3_KRAVEN_PACK.sm3d": "a1016ff7ffbc1d041c815d09fc389eb9e31b621f",
-  "mod/delta/STORY_MAD_BOMBER_1.sm3d": "e9aac370ec41f06726e36e9406ea120662d33c0e",
   "mod/delta/STORY_MOVIE_3.sm3d": "504572494c328101d4ad96c1b579681d755a6e43",
   "mod/delta/STORY_MOVIE_4.sm3d": "96dac0549c9f00bb722c89f0b636ddd81fdf15a7",
   "mod/delta/STORY_SCORPION_2.sm3d": "ff3c3541b8b8463e3eca3c6b5caee6d487d79ad4",
@@ -170,8 +169,8 @@
   "mod/delta/VOLUNTARY_6_JUMPED_BAIL.sm3d": "50094bb0e8ec42ad40b9adedb4dbe6ef0f7a9329",
   "mod/delta/VOLUNTARY_8_SELF_DEFENSE.sm3d": "f5a716da9594a3e4e8324dd3b1cab9a4995d3869",
   "mod/delta/VOLUNTARY_9_COLLECTIBLE.sm3d": "ca7bdc5fc6b133d28d5cb9461e575adbbe33bd6d",
-  "mod/delta/amalga.toc.sm3d": "837b3f6f15b6b098b7759043c75358713490ae21",
-  "mod/patch.json": "4a87ff1b182f53892181d919a6315e2cb337cd41",
+  "mod/delta/amalga.toc.sm3d": "38c44f7513a036cfce8ca7a02e4f46b6e56e08db",
+  "mod/patch.json": "3149cdbc8d29a7267d65bb9ff19d3c10f68728f7",
   "python/LICENSE.txt": "d00267421153ce8a4df7affe5a7af4791871b237",
   "python/_asyncio.pyd": "5b36e2796ebd91db0a6e13813db5c3cad44e7cee",
   "python/_bz2.pyd": "cd09fa551f2e654dc267f3d249cf04a1b4da098c",

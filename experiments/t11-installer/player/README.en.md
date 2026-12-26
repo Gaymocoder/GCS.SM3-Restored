@@ -73,7 +73,6 @@ If there is a `d3d9.dll` in the game folder already (ReShade, DXVK), this part d
 
 **Parts of the story missions:**
 
-- Mad Bomber: at the end of the first mission the corridor blows up as you run;
 - Lizard: the first one goes on in Central Park, the second counts the people saved from cocoons, Kraven got traps and a pistol;
 - Kingpin: a fight in the courtroom and an army of gangs before the office;
 - Scorpion: a corridor with lasers, the security menu at the console, a second wave of guards;
