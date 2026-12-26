@@ -38,3 +38,7 @@ checked the result. Generated files say so in their header.
 
 - AkyrosXD for [RaimiHook](https://github.com/AkyrosXD/RaimiHook): it showed how to get into the game through `d3d9.dll`.
 - Spidey Santa for years of videos about the cut content of this game.
+
+## License
+
+GPL-3.0, see `LICENSE`. It covers our code, not the game and its data.
