@@ -48,7 +48,8 @@ static uint32_t __cdecl steady_body(const uint32_t *sphere, uint32_t radius, con
 {
     if (!(((uint32_t(__cdecl *)(const uint32_t *, uint32_t))IN_VIEW)(sphere, radius) & 0xFF))
         return 1;
-    return !keep(g_bodies, (uint32_t)(uintptr_t)entity, entity[1], 1, ((uint32_t(__cdecl *)(const uint32_t *, uint32_t))HIDDEN)(sphere, radius) & 0xFF); // [1]: its handle
+    const uint32_t point[4] = {sphere[0], sphere[1], sphere[2], 0x3F800000}; // HIDDEN reads the fourth number too, which is not 1 here: 0x88C250 makes this copy as well
+    return !keep(g_bodies, (uint32_t)(uintptr_t)entity, entity[1], 1, ((uint32_t(__cdecl *)(const uint32_t *, uint32_t))HIDDEN)(point, radius) & 0xFF); // [1]: its handle
 }
 static uint32_t(__cdecl *volatile g_body)(const uint32_t *, uint32_t, const uint32_t *) = &steady_body;
 extern "C" __attribute__((naked, used)) void steady_body_hidden() // instead of 0x88C250(sphere, radius, 3) at 0x899A85, where esi is the entity since 0x899803

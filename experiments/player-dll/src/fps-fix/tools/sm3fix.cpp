@@ -150,6 +150,41 @@ extern "C"
 }
 static HMODULE g_real_d3d9;
 
+// Without Vulkan 1.3 DXVK does not say no: it ends the program inside Direct3DCreate9. So ask first
+static bool vulkan()
+{
+    typedef void *(WINAPI *Get)(void *, const char *);
+    typedef LONG(WINAPI *Create)(const void *, const void *, void **);
+    typedef void(WINAPI *Destroy)(void *, const void *);
+    typedef LONG(WINAPI *Devices)(void *, uint32_t *, void **);
+    typedef void(WINAPI *About)(void *, uint32_t *);
+    HMODULE m = LoadLibraryW(L"vulkan-1.dll");
+    const Get get = m ? (Get)(void *)GetProcAddress(m, "vkGetInstanceProcAddr") : NULL;
+    const Create create = get ? (Create)get(NULL, "vkCreateInstance") : NULL;
+    if (!create)
+        return false;
+    const uint32_t v13 = 1u << 22 | 3u << 12;
+    const uint32_t app[7] = {0, 0, 0, 0, 0, 0, v13};                           // VkApplicationInfo
+    const uint32_t info[8] = {1, 0, 0, (uint32_t)(uintptr_t)app, 0, 0, 0, 0}; // VkInstanceCreateInfo
+    void *instance = NULL, *devices[8];
+    if (create(info, NULL, &instance) || !instance)
+        return false;
+    const Devices list = (Devices)get(instance, "vkEnumeratePhysicalDevices");
+    const About about = (About)get(instance, "vkGetPhysicalDeviceProperties");
+    const Destroy destroy = (Destroy)get(instance, "vkDestroyInstance");
+    uint32_t n = 8;
+    bool good = false;
+    if (list && about && list(instance, &n, devices) >= 0)
+        for (uint32_t i = 0; i < n; ++i)
+        {
+            static uint32_t what[512] __attribute__((aligned(16))); // VkPhysicalDeviceProperties, 824 bytes. The version comes first
+            about(devices[i], what);
+            good = good || what[0] >= v13;
+        }
+    if (destroy)
+        destroy(instance, NULL);
+    return good;
+}
 // DXVK (D3D9 over Vulkan) draws in a thread of its own, the game has only one for that. Its file has our name, so it is taken as d3d9_dxvk.dll
 static HMODULE dxvk()
 {
@@ -162,6 +197,11 @@ static HMODULE dxvk()
     copy(path + n, 16, L"d3d9_dxvk.dll");
     if (GetFileAttributesW(path) == INVALID_FILE_ATTRIBUTES)
         return NULL;
+    if (!vulkan())
+    {
+        logf("d3d9_dxvk.dll is there, but no video card with Vulkan 1.3: the d3d9.dll of the system is used");
+        return NULL;
+    }
     HMODULE m = LoadLibraryW(path);
     if (m && GetProcAddress(m, "Direct3DCreate9"))
         logf("d3d9_dxvk.dll is used instead of the d3d9.dll of the system");
