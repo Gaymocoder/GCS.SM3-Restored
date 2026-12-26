@@ -178,7 +178,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     g_exact = 0, g_late = 0, mod::start(ONE, 1, true), check(!mod::g_n && !mod::g_patches, "both keys 0: off"), mod::stop();
     g_exact = 0, g_late = 1, mod::start(ONE, 1, true), check(mod::g_n == 1 && mod::g_patches == 3 && fr::same(steady::TREE_CALLS, was, 15), "steady_houses alone: the tree of the game is left alone"), mod::stop();
     g_exact = 1, g_late = 0, mod::start(ONE, 1, true), check(mod::g_n == 1 && mod::g_patches == 1, "steady_exact alone: one place"), mod::stop();
-    g_exact = 1, g_late = 1, mod::start(ONE, 1, true), check(mod::g_n == 1 && mod::g_patches == 4, "both"), mod::stop();
+    g_exact = 1, g_late = 1, mod::start(ONE, 1, true), check(mod::g_n == 1 && mod::g_patches == 1, "both keys: the exact one works alone"), mod::stop();
     check(!mod::g_patches && fr::same(steady::TREE_CALLS, was, 15), "and off again: as released");
     *(volatile uint8_t *)(steady::TREE_CALLS + 7) ^= 1;
     mod::start(ONE, 1, true), check(mod::g_n == 1 && mod::g_patches == 3 && !fr::same(steady::TREE_CALLS, was, 15), "a foreign byte in the tree: steady_houses goes on alone"), mod::stop();
