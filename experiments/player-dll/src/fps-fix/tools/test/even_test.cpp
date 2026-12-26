@@ -189,7 +189,7 @@ static void made_up()
             for (int even = 0; even < 2; ++even)
                 begin(even, 0, hz), g_base_step = c.step, g_base_draw = c.draw, measure(20), g_mode = 2, r[even] = measure(20), clean("made up");
             say("%d + %d us, monitor %u Hz, beat %d us\n", (int)c.step, (int)c.draw, hz, r[1].beat), show("as before", r[0]), show("even", r[1]);
-            check(r[1].speed > 0.995 && r[1].speed < 1.005, "the speed of the world"), check(r[1].near < (c.step + c.draw > 26000 ? 1.5 : 0.6), "even"), check(r[1].delay < r[0].delay + r[1].beat / 1000.0 + 1.5, "no more than one picture later"), check(!r[1].lost && !r[1].twice, "every picture is seen, once");
+            check(r[1].speed > 0.995 && r[1].speed < 1.005, "the speed of the world"), check(r[1].near < (c.step + c.draw > 26000 ? r[0].near / 5 : 0.6), "even"), check(r[1].delay < r[0].delay + r[1].beat / 1000.0 + 1.5, "no more than one picture later"), check(!r[1].lost && !r[1].twice, "every picture is seen, once");
         }
 }
 // ---- device.h: a device that counts

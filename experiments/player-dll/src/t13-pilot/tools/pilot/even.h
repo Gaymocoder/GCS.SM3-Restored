@@ -80,9 +80,9 @@ static void even_rungs()
         e.rung[k] = v[i];
     }
 }
-static bool even_fits(uint32_t beat, uint32_t spare) // spare: percent of the time that has to be left
+static bool even_fits(uint32_t beat, int spare) // spare: percent of the time that has to be left; below 0: so much too long is still tried
 {
-    const uint32_t s = even_step(), d = even_draw(), n = (STEP_US + 200) / beat, k = 100 - spare;
+    const uint32_t s = even_step(), d = even_draw(), n = (STEP_US + 200) / beat, k = (uint32_t)(100 - spare);
     if (g_even.no_shelf)
         return s + d <= beat / 100 * k;
     // a step and the pictures up to the next one: all of them in their beats, and the step alone in one
@@ -102,7 +102,7 @@ static void even_start() // it sets the pace from now on
         e.step = 10000, e.step_dev = 1000, e.draw = 5000, e.draw_dev = 500;
     e.calm = EVEN_CALM, e.up_at = 0, e.n = 0, e.drawing = false;
     int k = 0;
-    while (k < e.rungs - 1 && !even_fits(e.rung[k], 8))
+    while (k < e.rungs - 1 && !even_fits(e.rung[k], e.rung[k] < 16000 ? 8 : -10))
         ++k;
     even_go(k);
     g.mon.known = g.mon.learn = false;
@@ -111,12 +111,12 @@ static void even_judge() // once in every step: another beat?
 {
     Even &e = g_even;
     const uint32_t now = fr::clock_us();
-    e.fits += e.at && even_fits(e.rung[e.at - 1], 4) ? 1 : e.fits > 1 ? -2 : -e.fits;
+    e.fits += e.at && even_fits(e.rung[e.at - 1], e.rung[e.at - 1] < 16000 ? 4 : -10) ? 1 : e.fits > 1 ? -2 : -e.fits;
     if (now - e.from >= EVEN_WINDOW)
     {
         // a picture that is a little late is hardly seen. Below 60 there is more to lose than to win: only when most of them are
         const uint32_t few = e.rung[e.at] < 16000 ? 33 : 66;
-        const bool bad = e.late * 100 > e.sent * few || (e.late * 100 > e.sent * few * 2 / 3 && !even_fits(e.rung[e.at], 0));
+        const bool bad = e.late * 100 > e.sent * few || (e.late * 100 > e.sent * few * 2 / 3 && !even_fits(e.rung[e.at], few < 50 ? 0 : -10));
         if (bad && e.at < e.rungs - 1)
         {
             e.calm = e.up_at && now - e.up_at < 10000000 ? (e.calm < EVEN_CALM_MAX ? e.calm * 2 : e.calm) : EVEN_CALM; // it had just gone up: try that less often
