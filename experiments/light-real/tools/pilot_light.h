@@ -79,7 +79,7 @@ static void light_command(const Args &a)
     s.s(" room=").i(light::g_room).s(" place=").s(!g_pl.known ? "unknown" : g_pl.room ? "room" : "city").s(" out=").f(light::g_out);
     s.s(" lit=").u(light::g_lit).s(" fogged=").u(light::g_fogged).s(" glows=").u(light::g_glows).s(" greys=").u(light::g_greys).s(" pictures=").u(light::g_pictures);
     s.s(" gpu_us=").i(light::g_cost_n ? (int)(light::g_cost_us / light::g_cost_n) : light::g_last_cost ? (int)light::g_last_cost : -1).s(" show=").f(light::g_show).s(" autoexp=").i(*(volatile uint8_t *)0xDE30E8);
-    s.s(" smokes=").u(light::g_smokes).s(" blends=").u(light::g_blends[1]).s("/").u(light::g_blends[2]).s("/").u(light::g_blends[3]).s("/").u(light::g_blends[4]).s(" suits=").i(light::g_suits).s(" sky=").i(light::g_skies).s(" skymix=").f(light::g_sky.mix).s(" suit_sun=").f(light::g_suit[0]).s(",").f(light::g_suit[1]).s(",").f(light::g_suit[2]);
+    s.s(" smokes=").u(light::g_smokes).s(" effects=").u(light::g_effects).s(" hidden=").u(light::g_hidden).s(" suits=").i(light::g_suits).s(" sky=").i(light::g_skies).s(" skymix=").f(light::g_sky.mix).s(" suit_sun=").f(light::g_suit[0]).s(",").f(light::g_suit[1]).s(",").f(light::g_suit[2]);
     if (light::g_error)
         s.s(" ERROR ").s(light::g_error);
     result(id, "light", "done", s.b);
@@ -96,6 +96,146 @@ static void haze_command(const Args &a)
     Str s;
     s.s("sunset=").i((int)(gold + 0.5f)).s(" night=").i((int)(night + 0.5f)).s(light::g_on ? "" : " light is off: no change").s(" fogged=").u(light::g_fogged);
     result(id, "haze", "done", s.b);
+}
+// ---- "fx" and "draws": what flies before the camera, and who draws it. For the search only, the players' DLL has none of it
+struct Fx { char name[28]; uint32_t n, parts; float at[3]; };
+static Fx g_fx[24];
+static int g_fx_n;
+static char g_fx_hide[28];
+static bool fx_asked(uint32_t effect, const char *name)
+{
+    int i = 0, k = 0;
+    while (i < g_fx_n && !ieq(g_fx[i].name, name))
+        ++i;
+    if (i == g_fx_n && i < 24)
+    {
+        for (; name[k] && k < 27; ++k)
+            g_fx[i].name[k] = name[k];
+        g_fx[i].name[k] = 0, g_fx[i].n = 0, ++g_fx_n;
+    }
+    if (i < g_fx_n)
+    {
+        Fx &f = g_fx[i];
+        ++f.n, f.parts = 0;
+        for (int j = 0; j < 3; ++j)
+            f.at[j] = *(volatile float *)(uintptr_t)(effect + 0x30 + 4 * j);
+        const uint32_t groups = light::rd(effect + 0x50), n = light::rd(effect + 0x54) >> 16;
+        for (uint32_t j = 0; groups && n < 64 && j < n; ++j)
+            if (const uint32_t g = light::rd(groups + 4 * j))
+                f.parts += light::rd(g + 0xE4);
+    }
+    for (k = 0; g_fx_hide[k] && g_fx_hide[k] == name[k];)
+        ++k;
+    return g_fx_hide[0] && (!g_fx_hide[k] || g_fx_hide[0] == '*');
+}
+static bool g_no_clouds;
+static void __attribute__((thiscall)) fx_clouds(uint32_t node) // sm_clouds: the entry of its table of functions at 0xA535C4
+{
+    if (!g_no_clouds)
+        ((void(__attribute__((thiscall)) *)(uint32_t))0x4E6C80)(node);
+}
+static void fx_command(const Args &a)
+{
+    const char *id = a.w[0], *hide = a.opt("hide");
+    float clouds = !g_no_clouds;
+    if (!g_light_ok)
+        return result(id, "fx", "error", g_light_why);
+    if (a.pos_ > 2 || !known_opts(a, "hide clouds") || !opt_num(a, "clouds", 0, 1, &clouds))
+        return result(id, "fx", "refused", "fx [hide=start of a name | * | none] [clouds=0|1]   effects drawn since the last \"fx\": name xtimes particles at x,y,z");
+    if (!light::g_effect_asked)
+    {
+        const uint32_t was = 0x4E6C80, ours = (uint32_t)(uintptr_t)&fx_clouds;
+        if (light::rd(0xA535C4) == was)
+            fr::poke(0xA535C4, (const uint8_t *)&ours, 4);
+        light::g_effect_asked = &fx_asked;
+    }
+    if (hide)
+    {
+        int k = 0;
+        for (; !ieq(hide, "none") && hide[k] && k < 27; ++k)
+            g_fx_hide[k] = hide[k];
+        g_fx_hide[k] = 0;
+    }
+    g_no_clouds = clouds < 0.5f;
+    Str s;
+    s.s("hide=").s(g_fx_hide).s(" clouds=").i(!g_no_clouds);
+    for (int i = 0; i < g_fx_n; ++i)
+        s.s(" ").s(g_fx[i].name).s(" x").u(g_fx[i].n).s(" ").u(g_fx[i].parts).s(" at ").i((int)g_fx[i].at[0]).s(",").i((int)g_fx[i].at[1]).s(",").i((int)g_fx[i].at[2]).s(";");
+    g_fx_n = 0;
+    result(id, "fx", "done", s.b);
+}
+struct Kind { uint32_t vs, ps, tex, blend, from, n, prims; };
+static Kind g_kinds[48], g_skip;
+static int g_kinds_n;
+static bool g_draws, g_skips;
+static void *g_dip, *g_dp;
+static bool draw_seen(uint32_t from, uint32_t prims) // true: leave it out
+{
+    if (!light::rd(0x11006A4)) // what covers all is not smoke
+        return false;
+    const Kind k = {light::rd(0x1100AE8), light::rd(0x1100AE4), light::rd(0x1100A60) ? light::rd(0x1100A60) : light::rd(0x1100A6C), light::rd(0x1100684) << 8 | light::rd(0x1100688), from, 1, prims};
+    const auto same = [&](const Kind &o) { return o.vs == k.vs && o.ps == k.ps && o.blend == k.blend && o.from == k.from; };
+    int i = 0;
+    while (i < g_kinds_n && !(same(g_kinds[i]) && g_kinds[i].tex == k.tex))
+        ++i;
+    if (i < g_kinds_n)
+        ++g_kinds[i].n, g_kinds[i].prims += prims;
+    else if (i < 48)
+        g_kinds[g_kinds_n++] = k;
+    return g_skips && same(g_skip) && g_skip.tex == k.tex;
+}
+static int32_t __attribute__((stdcall)) our_dip(void *d, uint32_t t, int32_t base, uint32_t least, uint32_t verts, uint32_t start, uint32_t prims)
+{
+    if (g_draws && draw_seen((uint32_t)(uintptr_t)__builtin_return_address(0), prims))
+        return 0;
+    return ((int32_t(__attribute__((stdcall)) *)(void *, uint32_t, int32_t, uint32_t, uint32_t, uint32_t, uint32_t))g_dip)(d, t, base, least, verts, start, prims);
+}
+static int32_t __attribute__((stdcall)) our_dp(void *d, uint32_t t, uint32_t start, uint32_t prims)
+{
+    if (g_draws && draw_seen((uint32_t)(uintptr_t)__builtin_return_address(0), prims))
+        return 0;
+    return ((int32_t(__attribute__((stdcall)) *)(void *, uint32_t, uint32_t, uint32_t))g_dp)(d, t, start, prims);
+}
+static uint32_t shader_bytes(uint32_t s) // the length tells which shader of the exe it is
+{
+    uint32_t n = 0;
+    if (s)
+        light::method<int32_t(__attribute__((stdcall)) *)(void *, void *, uint32_t *)>((void *)(uintptr_t)s, 0x10)((void *)(uintptr_t)s, 0, &n);
+    return n;
+}
+static void draws_command(const Args &a)
+{
+    static Kind shown[48];
+    static int shown_n;
+    const char *id = a.w[0], *w = a.pos_ >= 3 ? a.w[2] : "";
+    float skip = -1, from = 0;
+    void *dev = (void *)(uintptr_t)light::rd(0x10FFA24);
+    if (!dev || a.pos_ > 3 || !(ieq(w, "on") || ieq(w, "off") || ieq(w, "list")) || !known_opts(a, "skip from") || !opt_num(a, "skip", 0, 47, &skip) || !opt_num(a, "from", 0, 47, &from))
+        return result(id, "draws", "refused", "draws on | off | list [from=0..47] [skip=0..47]   mixed draws since \"on\": number:from,bytes of the shaders,source and target factor,texture,times,triangles; on skip=K leaves out the K-th of the last list");
+    if (!g_dip)
+    {
+        void **table = *(void ***)dev;
+        const uint32_t dip = (uint32_t)(uintptr_t)&our_dip, dp = (uint32_t)(uintptr_t)&our_dp;
+        g_dip = table[0x148 / 4], g_dp = table[0x144 / 4];
+        if (!fr::poke((uintptr_t)&table[0x148 / 4], (const uint8_t *)&dip, 4) || !fr::poke((uintptr_t)&table[0x144 / 4], (const uint8_t *)&dp, 4))
+            return result(id, "draws", "error", "the table of the device cannot be changed");
+    }
+    if (ieq(w, "list"))
+    {
+        if (from < 1) // the list stands still while it is read in parts
+            for (shown_n = 0; shown_n < g_kinds_n; ++shown_n)
+                shown[shown_n] = g_kinds[shown_n];
+        Str s;
+        s.i(shown_n);
+        for (int i = (int)from; i < shown_n && s.n < 640; ++i)
+            s.s(" ").i(i).s(":").x(shown[i].from).s(",").u(shader_bytes(shown[i].vs)).s("/").u(shader_bytes(shown[i].ps)).s(",").u(shown[i].blend >> 8).s("-").u(shown[i].blend & 255).s(",").x(shown[i].tex).s(",x").u(shown[i].n).s(",").u(shown[i].prims);
+        return result(id, "draws", "done", s.b);
+    }
+    g_draws = ieq(w, "on"), g_kinds_n = 0;
+    g_skips = g_draws && skip >= 0 && (int)skip < shown_n;
+    if (g_skips)
+        g_skip = shown[(int)skip];
+    result(id, "draws", "done", g_skips ? "one kind is left out" : w);
 }
 } // namespace pilot
 #endif

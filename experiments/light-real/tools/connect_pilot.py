@@ -2,8 +2,8 @@
 import sys,os,shutil
 T=sys.argv[1]+'/experiments/'; H=os.path.dirname(os.path.abspath(__file__)); P=T+'t13-pilot/tools/pilot/'
 EDITS={P+'pilot_rate.h':[('#include "pilot_grade.h"\n','#include "pilot_grade.h"\n#include "pilot_light.h"\n#include "pilot_windows.h"\n'),
-  ('    if (ieq(verb, "place"))\n','    if (ieq(verb, "windows"))\n        return windows_command(a), true;\n    if (ieq(verb, "light"))\n        return light_command(a), true;\n    if (ieq(verb, "place"))\n'),
-  ('        host_line("S place [on | off]','        host_line("S light [0..3 | off] [grey=0..1] [black=0|1]   light of the city near to 2006; grey city of the black suit");\n        host_line("S windows [on | off | 0..200]   light of the lit windows at night");\n        host_line("S place [on | off]')],
+  ('    if (ieq(verb, "place"))\n','    if (ieq(verb, "windows"))\n        return windows_command(a), true;\n    if (ieq(verb, "light"))\n        return light_command(a), true;\n    if (ieq(verb, "fx"))\n        return fx_command(a), true;\n    if (ieq(verb, "draws"))\n        return draws_command(a), true;\n    if (ieq(verb, "place"))\n'),
+  ('        host_line("S place [on | off]','        host_line("S light [0..3 | off] [grey=0..1] [black=0|1]   light of the city near to 2006; grey city of the black suit");\n        host_line("S fx [hide=start of a name | * | none] [clouds=0|1]   effects drawn, by name");\n        host_line("S draws on | off | list [from=0..47] [skip=0..47]   mixed draws of the picture");\n        host_line("S windows [on | off | 0..200]   light of the lit windows at night");\n        host_line("S place [on | off]')],
  P+'pilot_grade.h':[('static void grade_lost() //','static void light_lost();\nstatic void light_look();\nstatic void windows_look();\nstatic bool g_light_used, g_windows_used;\nstatic void grade_lost() //'),
   ('    g_gr.asked = false;\n    g_gr.w = g_gr.h = 0;\n','    g_gr.asked = false;\n    g_gr.w = g_gr.h = 0;\n    light_lost();\n'),
   ('    place_look();\n    if (!g_gr.on)','    place_look();\n    light_look();\n    windows_look();\n    if (!g_gr.on)'),

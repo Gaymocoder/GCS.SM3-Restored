@@ -178,7 +178,7 @@ static void suit_constants(void *dev) // registers the game does not know. It is
 }
 // Before every cloud of particles: 0x46C610 multiplies its matrices, "what" is the thing to draw. Only smoke that covers (blending 2 of the game,
 // SRCALPHA INVSRCALPHA) gets darker at night; what is added to the picture, like fire and light, stays
-static uint32_t g_smokes, g_blends[6];
+static uint32_t g_smokes;
 static void *__cdecl our_particles(void *out, uint32_t what, const void *m)
 {
     LIGHT_HERE;
@@ -186,13 +186,39 @@ static void *__cdecl our_particles(void *out, uint32_t what, const void *m)
     void *dev = (void *)(uintptr_t)rd(0x10FFA24);
     const uint32_t looks = rd(what + 0xC4);
     const uint32_t blend = looks ? rd(looks + 0x5B4) : 5;
-    const bool cloud = blend == 2, covers = cloud && g_on && g_out > 0 && g_smoke[0] > 0, gone = !menu::smoke() && (cloud || blend == 3);
+    const bool cloud = blend == 2, covers = cloud && g_on && g_out > 0 && g_smoke[0] > 0;
     const float c[4] = {covers ? g_smoke[0] * g_out : 0, covers ? g_smoke[1] : 0, covers ? g_smoke[2] : 0, covers ? g_smoke[3] : 0};
-    const float none[4] = {1, cloud ? 0 : 4.0f, 1, cloud ? -1 : -0.85f}; // the thickness gets 0 at any distance. Steam and mist that are added to the picture (3) go too, but not what has a colour: fire, sparks, lamps
     if (dev)
-        constants(dev, 222, gone ? none : c, 1);
-    g_smokes += covers, ++g_blends[blend < 5 ? blend : 5];
+        constants(dev, 222, c, 1);
+    g_smokes += covers;
     return r;
+}
+// The line "smoke" of the menu. The smoke of the city are effects of the newer system (aps2), each drawn by one call of 0x9833A0; effect +0x44 = its template, which begins with its name.
+// Only what always hangs or flies over the city goes, by name: the sheets of mist that follow the camera, chimneys, grates, manholes. Dust, fire, sparks, blows and the smoke of missions have
+// other names or are drawn elsewhere (0x81BCA0). The effect lives on unseen, so it is back at once
+static const char *const SMOKE[] = {"fx_player_cam_", "fx_smk_chimney", "fx_smk_smokestack", "fx_smk_steamfunnel", "fx_smk_streetgrate", "fx_smk_coast_", "fx_smoke_manhole"};
+static uint32_t g_effects, g_hidden;
+static bool (*g_effect_asked)(uint32_t effect, const char *name); // the pilot counts and hides here
+static bool is_smoke(const char *name)
+{
+    for (const char *k : SMOKE)
+    {
+        int i = 0;
+        while (k[i] && k[i] == name[i])
+            ++i;
+        if (!k[i])
+            return true;
+    }
+    return false;
+}
+static void __attribute__((thiscall)) our_effect(uint32_t effect, uint32_t a, uint32_t list, uint32_t c)
+{
+    LIGHT_HERE;
+    const char *const name = (const char *)(uintptr_t)rd(effect + 0x44);
+    ++g_effects;
+    if (name && ((!menu::smoke() && is_smoke(name)) || (g_effect_asked && g_effect_asked(effect, name))))
+        return (void)++g_hidden;
+    ((void(__attribute__((thiscall)) *)(uint32_t, uint32_t, uint32_t, uint32_t))0x9833A0)(effect, a, list, c);
 }
 static void shader(void *dev, uint32_t cache, int method_at, uint32_t s)
 {
@@ -463,7 +489,7 @@ static void __cdecl our_post()
 
 // ---- for the owner: what to compare first, which calls and which pushes to change
 struct Site { uint32_t at, from; const void *to; };
-static const Site CALLS[] = {{0x82FCA5, 0x82E4C0, (const void *)&our_env}, {0x82FD13, 0x824620, (const void *)&our_outdoors}, {0x79858A, 0x799E70, (const void *)&our_post}, {0x526C69, 0x46C610, (const void *)&our_particles}};
+static const Site CALLS[] = {{0x82FCA5, 0x82E4C0, (const void *)&our_env}, {0x82FD13, 0x824620, (const void *)&our_outdoors}, {0x79858A, 0x799E70, (const void *)&our_post}, {0x526C69, 0x46C610, (const void *)&our_particles}, {0x7E61AB, 0x9833A0, (const void *)&our_effect}};
 static const int N_CALLS = sizeof(CALLS) / sizeof(CALLS[0]);
 static const Site ROOM_CALL = {0x80BEFA, 0x7E9BA0, (const void *)&our_frame};
 static void strength(int n) { g_p = POWER[n < 0 ? 0 : n > 3 ? 3 : n], g_on = n > 0; }

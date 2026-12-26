@@ -145,7 +145,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
 #endif
         &windows::MODULE};
     mod::start(ALL, 2 + GLASS_TOO, true);
-    check(mod::g_n == 2 + GLASS_TOO && mod::g_patches == 19 + 3 * GLASS_TOO, "on: five calls, three shaders of the suit, three of the sky, two of the smoke, six of the houses, before any step");
+    check(mod::g_n == 2 + GLASS_TOO && mod::g_patches == 20 + 3 * GLASS_TOO, "on: six calls, three shaders of the suit, three of the sky, two of the smoke, six of the houses, before any step");
     toy_device();
     for (int i = 0; i < windows::N_HOUSES; ++i)
     {
@@ -213,8 +213,17 @@ extern "C" __attribute__((used)) void real_main(long *sp)
         const auto cloud = [&](uint32_t blend) { looks[0x5B4 / 4] = blend; for (int k = 0; k < 4; ++k) g_c[222][k] = 9; light::our_particles(r, (uint32_t)(uintptr_t)thing, m[0]); return g_c[222][0]; };
         check(cloud(2) == 0, "noon: smoke stays"); hour(23), eval(g_city, g_out, o, e);
         check(cloud(2) > 0.7f && cloud(2) < 0.8f && g_c[222][1] == 2.5f && g_c[222][2] == 1 && cloud(3) == 0 && cloud(0) == 0 && g_c[222][1] == 0, "23:00: smoke gets darker, light does not");
-        menu::set_smoke(false); check(cloud(2) == 1 && g_c[222][1] == 0 && g_c[222][3] == -1 && cloud(3) == 1 && g_c[222][1] == 4 && cloud(0) == 0 && cloud(4) == 0, "without smoke: nothing of it is left, what is lit and coloured stays");
-        hour(12), eval(g_city, g_out, o, e); check(cloud(2) == 1, "by day too"); menu::set_smoke(true); check(cloud(2) == 0, "and back"); hour(23), eval(g_city, g_out, o, e);
+        { // the line of the menu, by the name of the effect
+            static uint32_t effect[0x80 / 4]; const uint32_t at = (uint32_t)(uintptr_t)effect; const uint8_t ret[3] = {0xC2, 0x0C, 0}; uint8_t was[3]; // ret 12 instead of its drawing
+            for (int k = 0; k < 3; ++k) was[k] = ((const uint8_t *)0x9833A0)[k];
+            fr::poke(0x9833A0, ret, 3);
+            const auto hidden = [&](const char *name) { effect[0x44 / 4] = (uint32_t)(uintptr_t)name; const uint32_t n = light::g_hidden; ((void(__attribute__((thiscall)) *)(uint32_t, uint32_t, uint32_t, uint32_t))(uintptr_t)(0x7E61B0 + g32(0x7E61AC)))(at, 0, 1, 2); return light::g_hidden != n; };
+            check(!hidden("fx_player_cam_hn") && !hidden("fx_smoke_manhole"), "smoke on: all of it is drawn"); menu::set_smoke(false);
+            check(hidden("fx_player_cam_hn") && hidden("fx_player_cam_ld") && hidden("fx_smk_chimneya") && hidden("fx_smk_streetgrateb") && hidden("fx_smoke_manhole") && hidden("fx_smk_steamfunnel"), "off: mist, chimneys, grates, manholes go");
+            check(!hidden("fx_player_dust_g") && !hidden("fx_explo_fuel_10m") && !hidden("fx_smk_slingshot") && !hidden("fx_steam_burst_a") && !hidden("fx_goblin_haze") && !hidden("fx_player_cam") && !hidden(""), "dust, fire, missions stay");
+            menu::set_smoke(true); check(!hidden("fx_player_cam_hn"), "and back"); fr::poke(0x9833A0, was, 3);
+        }
+        hour(12), eval(g_city, g_out, o, e); check(cloud(2) == 0, "noon again"); hour(23), eval(g_city, g_out, o, e);
         const float out = light::g_out; light::g_out = 0; check(cloud(2) == 0, "in a room it stays"); light::g_out = out;
     }
     hour(18.5f), eval(g_city, g_out, o, e);
