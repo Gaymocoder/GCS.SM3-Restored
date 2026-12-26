@@ -106,6 +106,17 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     const int bright = signs::g_bright, wide = signs::g_halo;
     signs::g_bright = signs::g_halo = 0, turn(23, 20), check(g_rn == 0 && g_c[217][0] == 1 && g_c[217][1] == 1 && signs::g_halo_now == 0, "bright=0 halo=0: factor 1 and no halo at all");
     signs::g_bright = bright, signs::g_halo = wide, turn(23, 20);
+    // the halos of the menu: on from a start with all of them at 0, and off again, without another start
+    const auto again = [&](uint32_t halo) { // the parts compare the functions that have become toys here: those are the game's own while they start
+        mod::stop(), g_nh = halo;
+        static const uint32_t TOYS[] = {0x809840, 0x798150, 0x79A150};
+        for (uint32_t t : TOYS) memcpy((void *)(uintptr_t)t, g_text + (t - 0x401000), 16);
+        mod::start(L, 3, true), check(mod::g_n == 3, "all three are on again"), jump_to(0x809840, (uintptr_t)&toy_cell), jump_to(0x798150, (uintptr_t)&toy_glow), jump_to(0x79A150, (uintptr_t)&toy_cell);
+    };
+    again(0);
+    turn(23, 20), before(), check(g_rn == 0 && g_c[217][2] == 0 && g_c[217][0] > 2.3f, "started with signs_halo=0 windows_halo=0: no halo, the signs shine all the same");
+    signs::g_tight = true, signs::g_windows = 45, signs::g_halo = 50, signs::g_wide = 0, turn(23, 2), g_rn = 0, ((void(__cdecl *)())target_of(0x798585))(), check(g_rn == 6 && signs::g_halo_now > 0.39f && signs::g_halo_now < 0.41f && g_c[217][2] == 8, "switched on while it runs: the six rectangles, half the strength");
+    signs::g_windows = signs::g_halo = 0, turn(23, 2), g_rn = 0, ((void(__cdecl *)())target_of(0x798585))(), check(g_rn == 0 && g_c[217][2] == 0 && g_c[217][0] > 2.3f, "and off: none, the signs as bright as before");
     g_nb = 0, g_nh = 100, mod::stop(), jump_to(0x809840, (uintptr_t)&toy_cell);
     say("%d checks, %d failed\n", g_checks, g_failed);
     sys(1, g_failed ? 1 : 0);

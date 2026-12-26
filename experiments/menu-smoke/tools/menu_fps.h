@@ -3,14 +3,17 @@
 // Who makes the pictures says so with g_set (fix::set_fps of the players' DLL). Without him there is no such line. mod_menu.h calls what is here.
 // And the eleventh, "haze", on / off: there when the part "haze" works (mod_haze.h) and the tenth is there.
 //
+// And the twelfth, "halos", off / weak / medium / strong (menu_halo.h): there when the haze is and somebody draws halos. With the graphics "original" it says that there are none.
+//
 // The two lists of the page have nine children each. A tenth and an eleventh are added with the game's own method right after the nine, before the first drawing. The page counts
-// its lines by a number, and 9 and 10 are taken there: "default" and "apply". So these lines are number 11 and 12 for whoever asks which line is chosen, and
-// child 9 and 10 for whoever draws. The places where the two meet: the choice of a line, down, up, the two functions that draw, the mouse.
-// Eleven lines 6.5 apart would push the buttons to 84.5; the page "sound" has them at 81.3 and nothing of the game goes lower. So with eleven they stand 6.2 apart, see spread().
+// its lines by a number, and 9 and 10 are taken there: "default" and "apply". So these lines are number 11, 12 and 13 for whoever asks which line is chosen, and
+// child 9, 10 and 11 for whoever draws. The places where the two meet: the choice of a line, down, up, the two functions that draw, the mouse.
+// Eleven lines 6.5 apart would push the buttons to 84.5; the page "sound" has them at 81.3 and nothing of the game goes lower. So with eleven they stand 6.2 apart, with twelve 5.8, see spread().
 #ifndef __GCS_MENU_FPS_H__
 #define __GCS_MENU_FPS_H__
 #include "module.h"
 #include "menu_flag.h"
+#include "menu_halo.h"
 #include "mod_haze.h"
 
 namespace menu
@@ -18,17 +21,24 @@ namespace menu
 namespace fps_line
 {
 
-static const int ROW = 11, HAZE = 12, CHILD = 9, VIDEO = 3, NOBODY = 30; // NOBODY: no child has this number
+static const int ROW = 11, HAZE = 12, HALO = 13, CHILD = 9, VIDEO = 3, NOBODY = 30; // NOBODY: no child has this number
 static const uintptr_t TEXTS = 0x6A5690, SELECT = 0x6A7630, DOWN = 0x6A76D0, UP = 0x6A7870, DRAW = 0x6BDD50, FRAME = 0x6E1EF0, STRING = 0x9CECD0, LINES = 0x6A7690, POINTER = 0x415360;
 static const uint32_t MOVE_SOUND = 0x10FDEC4;
 // "ЧАСТОТА КАДРОВ", "БЕЗ ОГРАНИЧЕНИЯ", "ДЫМКА", "ВКЛ", "ВЫКЛ" in the code page of the game's texts (1251)
 static const char NAME[] = "\xD7\xC0\xD1\xD2\xCE\xD2\xC0 " "\xCA\xC0\xC4\xD0\xCE\xC2", FREE[] = "\xC1\xC5\xC7 " "\xCE\xC3\xD0\xC0\xCD\xC8\xD7\xC5\xCD\xC8\xDF   ";
 static const char HAZE_NAME[] = "\xC4\xDB\xCC\xCA\xC0", ON[] = "\xC2\xCA\xCB   ", OFF[] = "\xC2\xDB\xCA\xCB   ";
 
+// "ОРЕОЛЫ", "ВЫКЛ", "СЛАБЫЕ", "СРЕДНИЕ", "СИЛЬНЫЕ", "НЕТ (ОРИГИНАЛ)"
+static const char HALO_NAME[] = "\xCE\xD0\xC5\xCE\xCB\xDB", WEAK[] = "\xD1\xCB\xC0\xC1\xDB\xC5   ", MEDIUM[] = "\xD1\xD0\xC5\xC4\xCD\xC8\xC5   ", STRONG[] = "\xD1\xC8\xCB\xDC\xCD\xDB\xC5   ";
+static const char NONE[] = "\xCD\xC5\xD2 (" "\xCE\xD0\xC8\xC3\xC8\xCD\xC0\xCB)   ";
+static const char *const LEVELS[] = {OFF, WEAK, MEDIUM, STRONG};
+
 static void (*g_set)(int fps); // from now on so many pictures; 0 = no limit
 static int (*g_now)();         // so many hold now
 static int g_saved, g_pending, g_own; // g_own: a number of the player's that is none of ours, or 0
-static bool g_on, g_two; // the tenth line is there; the eleventh too
+static bool g_on, g_two, g_three; // the tenth line is there; the eleventh too; the twelfth too
+static bool g_original;           // this start of the game has none of the new light: the twelfth line says so and does nothing. Set by mod_menu.h
+static int g_halo_saved, g_halo_pending;
 static bool g_haze_saved, g_haze_pending;
 static char g_value[24];
 extern "C" { __attribute__((used)) uint8_t gcs_menu_fps_differs; }
@@ -52,11 +62,11 @@ static Text12 text(const char *s)
     return t;
 }
 static uint32_t child(uint32_t list, int n = CHILD) { return list ? ((child_t)method(list, 0x1A4))(list, n) : 0; }
-static int last() { return g_two ? HAZE : ROW; }
-static bool ours(uint32_t row) { return row == (uint32_t)ROW || (g_two && row == (uint32_t)HAZE); }
+static int last() { return g_three ? HALO : g_two ? HAZE : ROW; }
+static bool ours(uint32_t row) { return row >= (uint32_t)ROW && row <= (uint32_t)last(); }
 static bool here(uint32_t panel) { return g_on && at(panel + 0x2DC) == VIDEO && child(at(panel + 0x2F4), last() - 2) && child(at(panel + 0x2F8), last() - 2); }
 
-static void differ() { gcs_menu_fps_differs = g_pending != g_saved || g_haze_pending != g_haze_saved; }
+static void differ() { gcs_menu_fps_differs = g_pending != g_saved || g_haze_pending != g_haze_saved || g_halo_pending != g_halo_saved; }
 static void pending(int fps)
 {
     g_pending = fps, differ();
@@ -69,6 +79,8 @@ static void flip(int row, bool forward) // 20, 30, 60, no limit and round again;
 {
     if (g_on && g_two && row == HAZE)
         g_haze_pending = !g_haze_pending, differ();
+    if (g_on && g_three && row == HALO && !g_original)
+        g_halo_pending = (g_halo_pending + (forward ? 1 : halo::N_LEVELS - 1)) % halo::N_LEVELS, differ();
     if (!g_on || row != ROW)
         return;
     int v[5] = {20, 30, 60, 0, 0}, n = 4, now = 0;
@@ -90,31 +102,36 @@ static void texts(uint32_t panel) // after those of the nine; the other pages ha
     if (!g_on || at(panel + 0x2DC) == 2) // "controls" shows other lists
         return;
     const bool video = at(panel + 0x2DC) == VIDEO;
+    const char *const names[] = {NAME, HAZE_NAME, HALO_NAME}, *const values[] = {g_value, g_haze_pending ? ON : OFF, g_original ? NONE : LEVELS[g_halo_pending]};
     for (int n = CHILD; n <= last() - 2; ++n)
     {
         const uint32_t name = child(at(panel + 0x2F4), n), value = child(at(panel + 0x2F8), n);
         if (!name || !value)
             return;
-        ((text_t)method(name, 0x3C))(name, text(!video ? "" : n == CHILD ? NAME : HAZE_NAME));
-        ((text_t)method(value, 0x3C))(value, text(!video ? "" : n == CHILD ? g_value : g_haze_pending ? ON : OFF));
+        ((text_t)method(name, 0x3C))(name, text(video ? names[n - CHILD] : ""));
+        ((text_t)method(value, 0x3C))(value, text(video ? values[n - CHILD] : ""));
     }
 }
 
-static const float GAP = 6.5f, NARROW = 6.2f; // of the game; ours with eleven lines
+static const float GAP = 6.5f, NARROW = 6.2f, TIGHT = 5.8f, HIGHER = 1.6f; // apart: of the game; ours with eleven lines, with twelve
+// The frame round a line (0x6E1EF0) stands at gap * (line + 1.6), the lines at y + gap * line, y = 12. So with a smaller gap the frame goes up by 1.6 times the difference, and y has to follow it
+static float gap_of(uint32_t list) { return ((float(__attribute__((thiscall)) *)(uint32_t))method(list, 0xB0))(list); }
 static float spread(uint32_t panel) // how far the lines stand apart now. The lists belong to all pages but "controls", the others get theirs back
 {
-    const bool narrow = g_two && here(panel);
+    const float ours = g_three ? TIGHT : NARROW, want = g_two && here(panel) ? ours : GAP, from = want == GAP ? ours : GAP;
     float gap = GAP;
     for (uint32_t o = 0x2F4; o <= 0x2F8; o += 4)
     {
         const uint32_t list = at(panel + o);
         if (!list)
             continue;
-        gap = ((float(__attribute__((thiscall)) *)(uint32_t))method(list, 0xB0))(list);
-        if (gap != (narrow ? GAP : NARROW)) // already so, or numbers that are not the game's: leave them
+        gap = gap_of(list);
+        if (gap != from) // already so, or numbers that are not the game's: leave them
             continue;
-        gap = narrow ? NARROW : GAP;
-        ((void(__attribute__((thiscall)) *)(uint32_t, float))method(list, 0xB4))(list, gap); // puts all children in their places too, 0x6DD540
+        gap = want;
+        const float y = ((float(__attribute__((thiscall)) *)(uint32_t))method(list, 0xCC))(list);
+        ((void(__attribute__((thiscall)) *)(uint32_t, float))method(list, 0xB4))(list, gap);
+        ((void(__attribute__((thiscall)) *)(uint32_t, float))method(list, 0xC0))(list, y + HIGHER * (want - from)); // both put all children in their places too, 0x6DD540
     }
     return gap;
 }
@@ -144,7 +161,7 @@ static void __attribute__((fastcall)) on_down(uint32_t panel, int)
         return ((go_t)DOWN)(panel);
     if (row != (uint32_t)last())
     {
-        pick(panel, row == 8 ? ROW : HAZE);
+        pick(panel, row == 8 ? ROW : (int)row + 1);
         return ((pick_t)method(panel, 0x88))(panel, (int)at(MOVE_SOUND));
     }
     at(panel + 0x2E0) = 8; // from here the game goes on to "apply" or "default"
@@ -156,9 +173,9 @@ static void __attribute__((fastcall)) on_up(uint32_t panel, int)
 {
     const uint32_t row = at(panel + 0x2E0);
     const bool video = here(panel);
-    if (video && g_two && row == (uint32_t)HAZE)
+    if (video && row > (uint32_t)ROW && ours(row))
     {
-        pick(panel, ROW);
+        pick(panel, (int)row - 1);
         return ((pick_t)method(panel, 0x88))(panel, (int)at(MOVE_SOUND));
     }
     if (video && row == ROW)
@@ -197,7 +214,7 @@ static void __attribute__((naked)) on_frame_count() // "how many lines are there
 static uint32_t __attribute__((fastcall)) mouse_lines(uint32_t panel, int)
 {
     const uint32_t n = ((uint32_t(__attribute__((thiscall)) *)(uint32_t))LINES)(panel);
-    return here(panel) ? last() - 1 : n > 9 ? 9 : n; // the search stopped at 9 by itself, now at 11
+    return here(panel) ? last() - 1 : n > 9 ? 9 : n; // the search stopped at 9 by itself, now at 12
 }
 extern "C" { __attribute__((used)) uint32_t(__attribute__((fastcall)) *gcs_menu_fps_mouse)(uint32_t, int) = &mouse_lines; }
 static void __attribute__((naked)) on_mouse_lines() // edx = the panel, the game goes on with it
@@ -212,7 +229,7 @@ static void __attribute__((naked)) on_mouse_found() // edi = the child below the
 // ---- comparison and patches
 static const uint8_t P_ADD[] = {0x6A, 0x00, 0x68, 0xD8, 0xC7, 0xA7, 0x00};  // after the call of the texts in the building of the page
 static const uint8_t P_COUNT[] = {0x8B, 0x11, 0xFF, 0x92, 0xA0, 0x01, 0x00, 0x00}; // mov edx,[ecx]; call [edx+1A0h]
-static const uint8_t P_NINE[] = {0x83, 0xFF, 0x09}, P_ELEVEN[] = {0x83, 0xFF, 0x0B};
+static const uint8_t P_NINE[] = {0x83, 0xFF, 0x09}, P_TWELVE[] = {0x83, 0xFF, 0x0C};
 static const uint8_t P_AFTER[] = {0x33, 0xFF, 0x8D, 0x8A, 0x04, 0x01, 0x00, 0x00}; // xor edi,edi; lea ecx,[edx+104h]
 static bool word(uintptr_t va, uintptr_t from, const void *to) // a method of the page
 {
@@ -228,19 +245,26 @@ static bool on() // all of it; false: the caller gives up as a whole
     fr::jump(count, 0xE8, 0x6E200D, (uintptr_t)&on_frame_count, 5);
     return mod::call(0x713BAD, TEXTS, (const void *)&on_build) && word(0xA78E00, SELECT, (const void *)&on_select) && word(0xA78E04, DOWN, (const void *)&on_down) &&
            word(0xA78E08, UP, (const void *)&on_up) && word(0xA78DE8, DRAW, (const void *)&on_draw) && word(0xA78DDC, FRAME, (const void *)&on_frame) &&
-           mod::patch(0x6E200D, P_COUNT, count, 8) && mod::call(0x70E779, LINES, (const void *)&on_mouse_lines) && mod::patch(0x70E79C, P_NINE, P_ELEVEN, 3) &&
+           mod::patch(0x6E200D, P_COUNT, count, 8) && mod::call(0x70E779, LINES, (const void *)&on_mouse_lines) && mod::patch(0x70E79C, P_NINE, P_TWELVE, 3) &&
            mod::call(0x70E7A3, POINTER, (const void *)&on_mouse_found);
+}
+static bool halos() // the level that holds now; false: nobody draws halos
+{
+    halo::Numbers n;
+    const bool there = halo::g_get && halo::g_set && halo::g_get(&n);
+    g_halo_saved = g_halo_pending = there ? halo::nearest(n) : (int)halo::MEDIUM;
+    return there;
 }
 static void enter() // the page is opened
 {
     if (g_on)
         g_saved = g_now();
-    g_haze_saved = g_haze_pending = menu::haze(), pending(g_saved);
+    g_haze_saved = g_haze_pending = menu::haze(), halos(), pending(g_saved);
 }
 static bool start()
 {
     const int fps = g_now ? g_now() : 0;
-    g_on = false, g_two = haze::g_works, g_haze_saved = g_haze_pending = menu::haze(), g_saved = fps, g_own = fps == 0 || fps == 20 || fps == 30 || fps == 60 ? 0 : fps, pending(fps);
+    g_on = false, g_two = haze::g_works, g_three = halos() || (g_original && halo::g_get), g_three = g_three && g_two, g_haze_saved = g_haze_pending = menu::haze(), g_saved = fps, g_own = fps == 0 || fps == 20 || fps == 30 || fps == 60 ? 0 : fps, pending(fps);
     return !g_set || !g_now || (g_on = on());
 }
 

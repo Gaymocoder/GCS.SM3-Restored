@@ -293,6 +293,12 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     check(g_r[4].ps == (uint32_t)(uintptr_t)light::g_ps[light::GLOW1] && g_r[4].c[8] == 1 && g_r[4].c[9] == 0 && g_r[5].c[9] < -1, "noon: first small, then the threshold");
     hour(23), eval(g_city, g_out, o, e), post(1, o, e, g_out);
     check(g_r[4].ps == (uint32_t)(uintptr_t)light::g_ps[light::LAMPS] && g_r[4].c[8] > 1.4f && g_r[4].c[9] < -0.7f && g_r[4].c[10] == 1 && g_r[4].c[11] == 0 && g_r[5].ps == (uint32_t)(uintptr_t)light::g_ps[light::GLOW1] && g_r[5].c[8] == 1 && g_r[5].c[9] == 0, "23:00: first the threshold, then small");
+    { // the halos of the menu: at night the glow has a part of its strength, at 0 there is none; by day nothing changes
+        const float far_ = g_r[10].c[12], near_ = g_r[10].c[13], tail = g_r[9].c[14];
+        light::g_lamps_halo = 0.5f, post(1, o, e, g_out); check(g_rn == 11 && g_r[10].c[13] > 0.49f * near_ && g_r[10].c[13] < 0.51f * near_ && g_r[9].c[14] > 0.49f * tail && g_r[9].c[14] < 0.51f * tail && g_r[10].c[12] == far_ && near_ > 0 && tail > 0, "lamps_halo=50: half of the glow, the ceiling is the same");
+        light::g_lamps_halo = 0, post(1, o, e, g_out); check(g_rn == 4, "lamps_halo=0: at night only the game's own, no pass of ours");
+        hour(12), eval(g_city, g_out, o, e), post(1, o, e, g_out); check(g_rn == 11, "by day the glow of the sun stays"); const float day = g_r[10].c[13]; light::g_lamps_halo = 1, post(1, o, e, g_out); check(g_r[10].c[13] == day, "and is as strong as ever");
+    }
     hour(12), eval(g_city, g_out, o, e), post(1, o, e, g_out);
     // the black suit
     const uintptr_t world = alloc(0x400), hero = alloc(0x100), parts = alloc(0x40), list = alloc(0x40), pi = alloc(0x40);

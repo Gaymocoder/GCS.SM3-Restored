@@ -8,7 +8,7 @@
 // all of them; "video" says 8 in three places and clears the ninth. So nothing is drawn by us: we say 9 and give the texts. The line behaves like the
 // others: a change is pending until "apply" is pressed, "default" sets it to on, leaving the page or an undone change of the screen drops it.
 // left, right, A, the mouse: all of them end in two functions of the game (0x6EFFD0 forward, 0x6F8CF0 back), which do nothing for line 8.
-// The tenth line, "frame rate", and the eleventh, "haze", are in menu_fps.h.
+// The tenth line, "frame rate", the eleventh, "haze", and the twelfth, "halos", are in menu_fps.h.
 // README.md has the addresses and what each of them was checked with.
 #ifndef __GCS_MOD_MENU_H__
 #define __GCS_MOD_MENU_H__
@@ -90,7 +90,7 @@ static void __attribute__((naked)) on_changed() // al = "is there anything to ap
 }
 static void __attribute__((fastcall)) on_defaults(uint32_t panel, int)
 {
-    set_pending(NEW), fps_line::g_haze_pending = true, fps_line::pending(fps_line::g_on ? 0 : fps_line::g_saved);
+    set_pending(NEW), fps_line::g_haze_pending = true, fps_line::g_halo_pending = fps_line::g_three && !fps_line::g_original ? (int)halo::MEDIUM : fps_line::g_halo_saved, fps_line::pending(fps_line::g_on ? 0 : fps_line::g_saved);
     ((plain_t)DEFAULTS)(panel);
 }
 static void __attribute__((fastcall)) on_commit(uint32_t panel, int) // applied: at once, or after "keep this picture?" when the screen has changed too
@@ -125,11 +125,24 @@ static void __attribute__((fastcall)) on_commit(uint32_t panel, int) // applied:
         if (*g_write)
             mod::say(g_write), mod::say("the haze holds until the game ends");
     }
+    if (fps_line::g_halo_pending != fps_line::g_halo_saved)
+    {
+        static const char *const SAID[] = {"halos: off", "halos: weak", "halos: medium", "halos: strong"};
+        const halo::Numbers &n = halo::LEVELS[fps_line::g_halo_saved = fps_line::g_halo_pending];
+        fps_line::differ(), halo::g_set(n); // the next picture has it
+        mod::say(SAID[fps_line::g_halo_saved]);
+        const char *bad = "";
+        for (int i = 0; i < halo::N_KEYS; ++i)
+            if (*(g_write = ini_edit::write(g_file, g_section, halo::KEYS[i], n.v[i])))
+                bad = g_write;
+        if (*(g_write = bad))
+            mod::say(g_write), mod::say("the halos hold until the game ends");
+    }
     ((plain_t)COMMIT)(panel);
 }
 static void __attribute__((fastcall)) on_revert(uint32_t panel, int)
 {
-    set_pending(gcs_menu_saved), fps_line::g_haze_pending = fps_line::g_haze_saved, fps_line::pending(fps_line::g_saved);
+    set_pending(gcs_menu_saved), fps_line::g_haze_pending = fps_line::g_haze_saved, fps_line::g_halo_pending = fps_line::g_halo_saved, fps_line::pending(fps_line::g_saved);
     ((plain_t)REVERT)(panel);
 }
 static void __attribute__((fastcall)) on_enter(uint32_t panel, int)
@@ -137,7 +150,7 @@ static void __attribute__((fastcall)) on_enter(uint32_t panel, int)
     set_pending(gcs_menu_saved = now()), fps_line::enter();
     ((plain_t)ENTER)(panel);
 }
-static void place(uint32_t panel) // the ninth line stands at y=64, the tenth at 70.5, the buttons at 65: they go one or two lines down here, and back on the other pages. With eleven lines, 6.2 apart: at 81.3
+static void place(uint32_t panel) // the ninth line stands at y=64, the tenth at 70.5, the buttons at 65: they go one or two lines down here, and back on the other pages. With eleven or twelve lines, which stand closer: at 81.3
 {
     const uint32_t list = u32(panel + 0x2F4), b[2] = {u32(panel + 0x2FC), u32(panel + 0x300)};
     if (!list || !b[0] || !b[1] || !*(volatile uint8_t *)(uintptr_t)(panel + 0x50))
@@ -215,7 +228,7 @@ static void find_file() // next to this DLL, wherever that is
 }
 static bool init()
 {
-    g_original = g_running_original = !mod::number("light_all", 1);
+    g_original = g_running_original = fps_line::g_original = !mod::number("light_all", 1);
     set_pending(gcs_menu_saved = now()); // read also when the line itself is off
     if (!mod::wanted("menu_smoke") || !mod::proven(PROOFS, sizeof(PROOFS) / sizeof(PROOFS[0])))
         return false;

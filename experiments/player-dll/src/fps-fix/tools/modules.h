@@ -19,6 +19,7 @@
 #include "mod_combo.h"
 #include "mod_haze.h"
 #include "mod_menu.h"
+#include "halo_link.h"
 
 namespace mod
 {

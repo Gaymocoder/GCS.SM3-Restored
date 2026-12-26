@@ -32,6 +32,7 @@ static Sky g_sky;
 static uint32_t g_cover; // from the tight halo of the signs (sm3signs.h) for this picture: a quarter whose alpha says where a sign shines. The glow stays off it. 0 = none
 static bool g_limit = true; // the glow has a ceiling, see SOFT of ps3.py. false = as before r9, to compare
 static bool g_glows_on = true, g_own = true; // to find what spoils a picture: our glow, the second glow of the game
+static float g_lamps_halo = 1; // how much of our glow is left at night, 0 to 1; key lamps_halo. By day the glow is that of the sun and stays
 static float g_glow = 1, g_cut = 0.62f, g_night, g_smoke[4]; // g_night: the glow keeps the colour of a lamp instead of cutting each colour by itself
 static float g_suit[8]; // light_tune.h, for_suit: what the light of this moment is changed by on the suit
 static const int N_SUITS = sizeof(SUITS) / sizeof(SUITS[0]), OF_SUIT = 3; // three of the suit, then dome by day, dome by night, clouds, smoke and its vertices
@@ -365,7 +366,7 @@ static void glow_pass(void *dev, uint32_t scene, uint32_t quarter, uint32_t quar
     const float first[16] = {px, py, px, -py, 0, 0, 0, 0, n > 0 ? 1 / 0.7f : 1, n > 0 ? -0.5f / 0.7f : 0, n, 1 - n, px * 2, py * 2, 0, 0}; // half a pixel of the quarter is two points
     const float second[16] = {w, h, w, -h, 0, 0, 0, 0, k, from, 0, 0, w, h, 0, 0};
     // the ceiling: up to 0.20 as it was, above it slowly to 0.34. By day only the smallest and brightest things glow, there it stays out
-    const float knee = 0.20f + 4 * (1 - n), room = 0.14f, top = knee + room, wide = g_out * g_show * g_glow * g_p.glow;
+    const float knee = 0.20f + 4 * (1 - n), room = 0.14f, top = knee + room, left = 1 - n * (1 - g_lamps_halo), wide = g_out * g_show * g_glow * g_p.glow * left;
     const bool limit = g_limit && n > 0 && top <= 1, cover = g_cover && n > 0;
     opaque();
     input(0, scene, true);
@@ -388,7 +389,7 @@ static void glow_pass(void *dev, uint32_t scene, uint32_t quarter, uint32_t quar
         constants(dev, 0, b, 5);
         draw(dev, small, (uint32_t)(uintptr_t)g_ps[limit && i ? GLOW4 : GLOW2]);
     }
-    const float last[16] = {w, h, w, -h, px * 0.5f, py * 0.5f, 0, 0, k, from, 0, 0, (limit ? top : wide) * 0.25f, g_out * g_show * g_glow * g_p.near_glow * (1 - 0.7f * n), 0, 0};
+    const float last[16] = {w, h, w, -h, px * 0.5f, py * 0.5f, 0, 0, k, from, 0, 0, (limit ? top : wide) * 0.25f, g_out * g_show * g_glow * g_p.near_glow * (1 - 0.7f * n) * left, 0, 0};
     input(0, small, true);
     input(1, quarter, true);
     constants(dev, 0, last, 4);
@@ -573,7 +574,7 @@ static void __cdecl our_post()
     if (!scene || !flags || *(volatile uint16_t *)(uintptr_t)(flags + 0x8840)) // the effects of the spider sense have the targets now
         return;
     const float show = g_out * g_show;
-    const bool grey = g_grey * show * g_grey_most > 0.004f && full, glow = g_on && g_glows_on && show > 0.004f && g_p.glow > 0 && quarter && quarter2 && small;
+    const bool grey = g_grey * show * g_grey_most > 0.004f && full, glow = g_on && g_glows_on && show > 0.004f && g_p.glow * (1 - g_night * (1 - g_lamps_halo)) > 0.004f && quarter && quarter2 && small;
     if ((!grey && !glow) || !shaders(dev))
         return;
     clock_begin(dev, ms);

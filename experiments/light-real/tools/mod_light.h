@@ -32,6 +32,8 @@ static bool init()
     if (!mod::call(ROOM_CALL.at, ROOM_CALL.from, ROOM_CALL.to))
         return false;
     strength((int)(n > 3 ? 3 : n));
+    const uint32_t lamps = number("lamps_halo", 100);
+    g_lamps_halo = (float)(lamps > 100 ? 100 : lamps) * 0.01f;
     g_mode = cheap > 2 ? BY_COST : (int)cheap;
     g_measure = g_mode == BY_COST ? WHEN_IN_DOUBT : NEVER;
     g_told = &told;

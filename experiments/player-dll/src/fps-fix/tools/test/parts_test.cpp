@@ -88,7 +88,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     load_exe(), add_map(HEAP, 0x400000);
     read(0, av[2]), read(1, av[3]);
     mod::g_number = &ini, mod::g_line = &line;
-    menu::fps_line::g_now = &fix::fps_now, menu::fps_line::g_set = &fix::set_fps; // as sm3fix.cpp does: the page "video" has its tenth line
+    menu::fps_line::g_now = &fix::fps_now, menu::fps_line::g_set = &fix::set_fps, menu::halo::g_get = &halo_link::get, menu::halo::g_set = &halo_link::set; // as sm3fix.cpp does: the page "video" has its tenth line
     keep(g_released);
 
     g_all_off = true;
@@ -127,6 +127,13 @@ extern "C" __attribute__((used)) void real_main(long *sp)
         n += is_on(w);
     check(n == 9 && mod::g_n == 13 && is_on("light_news") && is_on("alt_tab") && is_on("reset_retry") && is_on("steady"), "nine parts are on, the news about the light, the sound at Alt+Tab and the steady houses"), check(g_early == windows::N_HOUSES, "the windows have the calls of the houses before the first step"), check(!g_unknown, "every key that is asked for is in the new ini");
     keep(g_as_new);
+    { // the line "halos": the numbers of the ini are its MEDIUM, and the whole of it reaches those who draw
+        menu::halo::Numbers k;
+        check(menu::fps_line::g_three && !menu::fps_line::g_original && halo_link::get(&k) && k.v[0] == 100 && k.v[1] == 35 && k.v[2] == 100 && k.v[3] == 100 && menu::halo::nearest(k) == menu::halo::MEDIUM, "halos: the ini is the level MEDIUM");
+        halo_link::set(menu::halo::LEVELS[menu::halo::WEAK]), check(signs::g_windows == 45 && !signs::g_wide && signs::g_halo == 50 && light::g_lamps_halo == 0.5f && halo_link::get(&k) && menu::halo::nearest(k) == menu::halo::WEAK, "WEAK: said to the signs, the windows and the glow");
+        halo_link::set(menu::halo::LEVELS[menu::halo::MEDIUM]);
+        for (const char *key : menu::halo::KEYS) { uint32_t v = 0; check(find(g_text[0], key, &v), "its key is in the ini"); }
+    }
     // the lines about the light: the clock of the game says noon, 23:00 at once, a minute later still 23:00, then 5:00
     const uint32_t clock = (uint32_t)alloc(0x100), had_world = g32(0x10D2F20), had_clock = g32(0xDEAD88);
     w32(0x10D2F20, (uint32_t)alloc(0x400)), w32(0xDEAD88, clock);

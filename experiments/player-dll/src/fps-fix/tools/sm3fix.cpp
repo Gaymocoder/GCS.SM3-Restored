@@ -119,6 +119,7 @@ static void start()
         fix::install(fix::config(&number, &say), &say);
         if (fix::g_fit)
             menu::fps_line::g_now = &fix::fps_now, menu::fps_line::g_set = &fix::set_fps;
+        menu::halo::g_get = &halo_link::get, menu::halo::g_set = &halo_link::set;
     }
     mod::start(mod::LIST, mod::LISTED, known); // after the fixes: when both want the same place, the fixes have it
     for (int i = 0; i < mod::g_n; ++i)

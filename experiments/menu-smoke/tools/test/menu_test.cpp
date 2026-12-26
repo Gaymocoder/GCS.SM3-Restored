@@ -154,10 +154,10 @@ static const uintptr_t K_A = 0x6F8C30, K_RIGHT = 0x6F8C90, K_LEFT = 0x700540;
 static const char *const V_ON = "RESURRECTION   ", *const V_OFF = "\xC1\xC5\xC7" " " "\xC4\xDB\xCC\xC0" "   ", *const V_OLD = "\xCE\xD0\xC8\xC3\xC8\xCD\xC0\xCB" "   ", *const N_NOW = "\xC3\xD0\xC0\xD4\xC8\xCA\xC0", *const N_LATER = "\xC3\xD0\xC0\xD4\xC8\xCA\xC0" " (" "\xCF\xC5\xD0\xC5\xC7\xC0\xCF\xD3\xD1\xCA" ")";
 
 // ---- the tenth and the eleventh line (menu_fps.h): lists with children, whoever draws, the mouse
-static Widget t_tenth[2], t_eleventh[2];
+static Widget t_tenth[2], t_eleventh[2], t_twelfth[2];
 static int t_children[2], t_set = -1, t_sets, t_saw_row, t_saw_lines, t_lit2[2], t_sounds;
-static u32 FAST toy_add_child(Widget *list, int, Str12) { ++t_children[list == &t_values]; return p(&(t_children[list == &t_values] == 11 ? t_eleventh : t_tenth)[list == &t_values]); }
-static u32 FAST toy_child(Widget *list, int, int n) { const int k = list == &t_values; return n < t_children[k] ? n == 10 ? p(&t_eleventh[k]) : n == 9 ? p(&t_tenth[k]) : p(k ? &t_value[n] : &t_name[n]) : 0; }
+static u32 FAST toy_add_child(Widget *list, int, Str12) { ++t_children[list == &t_values]; const int k = list == &t_values, n = t_children[k]; return p(&(n == 12 ? t_twelfth : n == 11 ? t_eleventh : t_tenth)[k]); }
+static u32 FAST toy_child(Widget *list, int, int n) { const int k = list == &t_values; return n < t_children[k] ? n == 11 ? p(&t_twelfth[k]) : n == 10 ? p(&t_eleventh[k]) : n == 9 ? p(&t_tenth[k]) : p(k ? &t_value[n] : &t_name[n]) : 0; }
 static void FAST toy_light2(Widget *list, int, int n) { t_lit2[list == &t_values] = n; }
 static void FAST toy_sound(u32, int, u32) { ++t_sounds; }
 static int t_fps_now = 144;
@@ -295,7 +295,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     // ---- the page
     for (u32 &v : t_vt) v = p((void *)&toy_nothing);
     for (u32 &v : t_list_vt) v = p((void *)&toy_nothing);
-    t_vt[0x3C / 4] = p((void *)&toy_text), t_vt[0xC0 / 4] = p((void *)&toy_set_y), t_vt[0xCC / 4] = p((void *)&toy_get_y), t_list_vt[0xB0 / 4] = p((void *)&toy_gap), t_list_vt[0xB4 / 4] = p((void *)&toy_set_gap);
+    t_vt[0x3C / 4] = p((void *)&toy_text), t_vt[0xC0 / 4] = p((void *)&toy_set_y), t_vt[0xCC / 4] = p((void *)&toy_get_y), t_list_vt[0xB0 / 4] = p((void *)&toy_gap), t_list_vt[0xB4 / 4] = p((void *)&toy_set_gap), t_list_vt[0xC0 / 4] = p((void *)&toy_set_y), t_list_vt[0xCC / 4] = p((void *)&toy_get_y), t_list.y = t_values.y = 12;
     Widget *all[] = {&t_title, &t_default, &t_apply};
     for (Widget *w : all) w->vt = p(t_vt), w->y = 65;
     for (int i = 0; i < 9; ++i)
@@ -578,13 +578,12 @@ extern "C" __attribute__((used)) void real_main(long *sp)
         *(uint8_t *)a ^= 1;
     }
     mod::start(both, 2, true), check(mod::g_n == 2 && mod::g_patches == 31 && menu::haze(), "with the haze: 31 patches");
-    t_eleventh[0].vt = t_eleventh[1].vt = p(t_vt), open_page(), picture(), check(t_default.y == 71.5f && t_gap[0] == 6.5f, "no children yet: nine lines, 6.5 apart");
+    t_eleventh[0].vt = t_eleventh[1].vt = t_twelfth[0].vt = t_twelfth[1].vt = p(t_vt), open_page(), picture(), check(t_default.y == 71.5f && t_gap[0] == 6.5f, "no children yet: nine lines, 6.5 apart");
     call1(target(0x713BAD)), check(t_children[0] == 11 && t_children[1] == 11, "the building of the page adds two to each list");
     static const char *const HAZE11 = "\xC4\xDB\xCC\xCA\xC0", *const ON11 = "\xC2\xCA\xCB   ", *const OFF11 = "\xC2\xDB\xCA\xCB   ";
     t_spreads = 0, open_page(), picture(), picture();
     check(eq(t_eleventh[0].text, HAZE11) && eq(t_eleventh[1].text, ON11) && eq(t_tenth[0].text, NAME10) && !t_panel[0x658], "HAZE: ON, below FRAME RATE");
-    check(t_gap[0] == 6.2f && t_gap[1] == 6.2f && t_spreads == 2 && t_default.y == 81.3f && t_apply.y == 81.3f, "the lines 6.2 apart, set once; the buttons at 81.3, as on the page \"sound\"");
-    check(12 + 6.2f * 10 < 81.3f - 7 && 6.2f * 10 + 12 > 73, "the eleventh line at 74, 7.3 above the buttons (the game: 7.5)");
+    check(t_gap[0] == 6.2f && t_gap[1] == 6.2f && t_spreads == 2 && t_list.y > 11.519f && t_list.y < 11.521f && t_default.y == 81.3f && t_apply.y == 81.3f, "the lines 6.2 apart, set once; the buttons at 81.3, as on the page \"sound\"");
     for (int ap = 0; ap < 2; ++ap)
     {
         int seen[8];
@@ -636,6 +635,72 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     mod::stop(), g_key_menu = 0, menu::g_haze = -1, mod::start(both, 2, true), check(mod::g_n == 1 && mod::g_patches == 2 && air(true) == 4, "menu_smoke=0: no lines, the key counts all the same");
     mod::stop(), g_key_haze = 1, menu::g_haze = -1, mod::start(both, 2, true), check(!mod::g_n && !mod::g_patches, "menu_smoke=0 and haze=1: nothing to do, nothing changed");
     w32(0xF3999C, was_city);
+
+    // ---- the twelfth line, "halos"
+    static menu::halo::Numbers drawn_now;
+    static int h_sets;
+    static bool h_there;
+    menu::halo::g_get = [](menu::halo::Numbers *k) -> bool { return *k = drawn_now, h_there; }, menu::halo::g_set = [](const menu::halo::Numbers &k) { drawn_now = k, ++h_sets; };
+    const auto numbers = [&](int a, int b, int c, int d) { return drawn_now.v[0] == a && drawn_now.v[1] == b && drawn_now.v[2] == c && drawn_now.v[3] == d; };
+    const auto start12 = [&](bool there) { mod::stop(), g_key_menu = g_key_haze = 1, menu::g_haze = -1, h_there = there, t_children[0] = t_children[1] = 9, t_gap[0] = t_gap[1] = 6.5f, t_list.y = t_values.y = 12, mod::start(both, 2, true), call1(target(0x713BAD)), open_page(), picture(); };
+    drawn_now = {{100, 35, 100, 100}}, start12(false), check(!menu::fps_line::g_three && t_children[0] == 11 && t_gap[0] == 6.2f, "nobody draws halos: eleven lines");
+    start12(true), check(mod::g_patches == 31 && t_children[0] == 12 && t_children[1] == 12, "with halos: three more children in each list, no more patches than before");
+    static const char *const H_NAME = "\xCE\xD0\xC5\xCE\xCB\xDB", *const H_V[] = {"\xC2\xDB\xCA\xCB   ", "\xD1\xCB\xC0\xC1\xDB\xC5   ", "\xD1\xD0\xC5\xC4\xCD\xC8\xC5   ", "\xD1\xC8\xCB\xDC\xCD\xDB\xC5   "}, *const H_NONE = "\xCD\xC5\xD2 (\xCE\xD0\xC8\xC3\xC8\xCD\xC0\xCB)   ";
+    const auto value = [&](const char *v) { return picture(), eq(t_twelfth[1].text, v); };
+    check(value(H_V[2]) && eq(t_twelfth[0].text, H_NAME) && eq(t_eleventh[0].text, HAZE11) && eq(t_tenth[0].text, NAME10) && !t_panel[0x658], "HALOS: MEDIUM, below HAZE");
+    const auto near_to = [](float a, float b) { return a - b < 0.001f && b - a < 0.001f; };
+    t_spreads = 0, picture(), picture();
+    check(!t_spreads && t_gap[0] == 5.8f && t_gap[1] == 5.8f && near_to(t_list.y, 10.88f) && near_to(t_values.y, 10.88f) && t_default.y == 81.3f, "the lines 5.8 apart from 10.88 on, set once; the buttons at 81.3");
+    for (int ap = 0; ap < 2; ++ap)
+    {
+        int seen[8];
+        t_panel[0x658] = (uint8_t)ap, row(8);
+        for (int k = 0; k < 4; ++k) call1(g32(0xA78E04)), seen[k] = row();
+        for (int k = 4; k < 8; ++k) call1(g32(0xA78E08)), seen[k] = row();
+        check(seen[0] == 11 && seen[1] == 12 && seen[2] == 13 && seen[3] == (ap ? 10 : 9) && seen[4] == 13 && seen[5] == 12 && seen[6] == 11 && seen[7] == 8, "down 8, 11, 12, 13, the button; up the same way");
+    }
+    { const uint8_t was = t_panel[0x659]; t_panel[0x658] = t_panel[0x659] = 0, row(13), call1(g32(0xA78E04)), check(row() == 13, "no button there: it stays"), t_panel[0x659] = was; }
+    row(13), draw(p(&t_list)), check(t_saw_row == 11 && row() == 13, "child 11 is lit"), frame(), check(t_saw_row == 11 && t_saw_lines == 12 && row() == 13, "the frame goes round the twelfth line");
+    for (int i = 0; i < 100; ++i) at(0x104 + 4 * i) = i < 12 ? 0x700 + i : 0;
+    row(0), mouse(11, 1), check(row() == 13, "the mouse over the twelfth line"), mouse(10, 1), check(row() == 12, "over the eleventh"), mouse(12, 1), check(row() == 12, "below it: none");
+    open_page(), row(13);
+    bool ring = true;
+    static const int UPWARD[] = {3, 0, 1, 2}, DOWNWARD[] = {1, 0, 3, 2};
+    for (int i : UPWARD) press(i & 1 ? K_A : K_RIGHT), ring = ring && value(H_V[i]) && t_panel[0x658] == (i != 2);
+    for (int i : DOWNWARD) press(K_LEFT), ring = ring && value(H_V[i]) && t_panel[0x658] == (i != 2);
+    check(ring && !h_sets, "right and A: strong, off, weak, medium; left: back; nothing is changed yet");
+    mouse(11, 2), check(value(H_V[3]), "a click: the next"), mouse(11, 4), check(value(H_V[2]), "the right button: back");
+    static const char H_INI[] = "[fixes]\r\nwindows_halo=100\r\nwindows_halo_wide=35\r\nsigns_halo=100\r\nlamps_halo=100\r\nhaze=1\r\n", H_OFF[] = "[fixes]\r\nwindows_halo=0  \r\nwindows_halo_wide=0 \r\nsigns_halo=0  \r\nlamps_halo=0  \r\nhaze=1\r\n",
+                      H_WEAK[] = "[fixes]\r\nwindows_halo=45 \r\nwindows_halo_wide=0 \r\nsigns_halo=50 \r\nlamps_halo=50 \r\nhaze=1\r\n", H_STRONG[] = "[fixes]\r\nwindows_halo=100\r\nwindows_halo_wide=100\r\nsigns_halo=100\r\nlamps_halo=100\r\nhaze=1\r\n";
+    const auto file_is = [&](const char *s) { return n = slurp("sm3fix.ini", f_a), bytes_are(f_a, n, s, (int)cstrlen(s)); };
+    const auto file_ends = [&](const char *s) { n = slurp("sm3fix.ini", f_a); const int m = (int)cstrlen(s) - 9; return n >= m && bytes_are(f_a + n - m, m, s + 9, m); }; // behind [fixes]: "default" writes the frame rate and the graphics too, above ours
+    spill("sm3fix.ini", H_INI, sizeof(H_INI) - 1), g_file_writes = 0, t_sets = 0, t_resets = 0;
+    row(13), press(K_A), open_page(), check(value(H_V[2]) && !h_sets && !g_file_writes, "left without \"apply\": as before");
+    row(13), press(K_RIGHT), press(K_RIGHT), row(10), press(K_A), check(h_sets == 1 && numbers(0, 0, 0, 0) && file_is(H_OFF) && !t_sets && !t_resets && menu::haze() && !t_panel[0x658], "\"apply\": off at once, four numbers in the file, nothing else, no new screen");
+    open_page(), check(value(H_V[0]) && !t_panel[0x658], "opened again: OFF");
+    row(13), press(K_RIGHT), row(10), press(K_A), check(numbers(45, 0, 50, 50) && file_is(H_WEAK), "weak");
+    open_page(), row(9), press(K_A), check(value(H_V[2]) && h_sets == 2 && t_panel[0x658], "\"default\": MEDIUM, not applied yet"), call1(target(0x6CF24B)), check(value(H_V[1]) && h_sets == 2, "undone");
+    const auto default_ours = [] { static uint8_t own[0x100]; memcpy(own, t_panel + 0x680, 0x100), row(9), press(K_A), memcpy(t_panel + 0x680, own, 0x100), t_panel[0x658] = 1; }; // the lines of the game stay as they were: applying them needs more toys
+    default_ours(), row(10), press(K_A), check(numbers(100, 35, 100, 100) && file_ends(H_INI), "\"default\" and \"apply\": medium, the file as it was at first");
+    open_page(), row(13), press(K_A), row(3), press(K_A), row(10), press(K_A), check(h_sets == 3, "with a new screen: waits for the answer"), call1(target(0x6CF26D)), check(h_sets == 4 && numbers(100, 100, 100, 100) && file_ends(H_STRONG), "yes: strong");
+    // numbers by hand
+    static const int HAND[][5] = {{120, 40, 100, 100, 2}, {100, 60, 100, 100, 2}, {300, 90, 300, 100, 3}, {30, 0, 100, 0, 1}, {10, 35, 0, 0, 0}, {45, 35, 100, 100, 2}, {100, 0, 100, 100, 2}};
+    bool nearest = true;
+    for (const auto &h : HAND) nearest = nearest && menu::halo::nearest({{h[0], h[1], h[2], h[3]}}) == h[4];
+    for (int i = 0; i < 4; ++i) nearest = nearest && menu::halo::nearest(menu::halo::LEVELS[i]) == i;
+    check(nearest, "numbers by hand: the nearest level; each level is its own");
+    drawn_now = {{120, 40, 100, 100}}, h_sets = g_file_writes = 0, open_page(), check(value(H_V[2]) && !t_panel[0x658], "120, 40, 100, 100 by hand: MEDIUM is shown, nothing to apply");
+    row(13), press(K_RIGHT), press(K_LEFT), row(12), press(K_A), row(10), press(K_A), check(!menu::haze() && !h_sets && numbers(120, 40, 100, 100) && g_file_writes == 1, "there and back, another line applied: his numbers stay, in the file too");
+    menu::set_haze(true), g_readonly = true, g_log_text[0] = 0, open_page(), row(13), press(K_RIGHT), row(10), press(K_A), check(numbers(100, 100, 100, 100) && has_text("the halos hold until the game ends"), "the file is closed to us: the choice holds, a line in the log"), g_readonly = false;
+    t_spreads = 0, texts_silent(true), at(0x2DC) = 4, picture(), check(!t_twelfth[0].text[0] && !t_twelfth[1].text[0] && t_gap[0] == 6.5f && t_gap[1] == 6.5f && near_to(t_list.y, 12) && near_to(t_values.y, 12) && t_default.y == 65, "another page: no such line, everything back in its place"), texts_silent(false), at(0x2DC) = 3;
+    for (int i = 0; i < 1000; ++i) texts_silent(true), at(0x2DC) = 4, picture(), texts_silent(false), at(0x2DC) = 3, picture();
+    check(near_to(t_list.y, 10.88f), "a thousand times there and back: the lines have not wandered");
+    // the graphics "original": no light of ours in this start, so no halos
+    g_key_light = 0, drawn_now = {{0, 0, 0, 100}}, h_sets = 0, start12(false), check(menu::fps_line::g_three && t_children[0] == 12 && value(H_NONE) && !t_panel[0x658], "original: the line is there and says NONE (ORIGINAL)");
+    row(13), press(K_A), press(K_RIGHT), press(K_LEFT), check(value(H_NONE) && !t_panel[0x658] && !h_sets, "and can not be changed");
+    default_ours(), row(10), press(K_A), check(!h_sets && value(H_NONE), "nor by \"default\"");
+    g_key_light = 1, mod::stop(), menu::halo::g_get = 0, menu::halo::g_set = 0;
+    mod::start(both, 2, true); // for what comes below
     for (uintptr_t a : STRANGE11) check(a == 0x82FCAA || a == 0x9833A0 || *(uint8_t *)a == before[a - 0x401000], "beside the places nothing is changed"); // (both are off here)
     say("%s", g_log_text);
     // ---- off again (the toys lie over the exe: look at the places of the part only)

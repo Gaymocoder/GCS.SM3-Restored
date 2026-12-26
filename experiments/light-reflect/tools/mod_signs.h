@@ -32,10 +32,10 @@ static bool init()
     }
     if (!mod::call(WORLD_CALL.at, WORLD_CALL.from, WORLD_CALL.to))
         return false;
-    const uint32_t ours = (uint32_t)(uintptr_t)&our_glow;
-    if (g_halo && !mod::patch(GLOW_AT, &GLOW_WAS, &ours, 4))
+    const uint32_t ours = (uint32_t)(uintptr_t)&our_glow; // both places also when the halos are at 0: the menu may switch them on (menu_halo.h)
+    if (!mod::patch(GLOW_AT, &GLOW_WAS, &ours, 4))
         return false;
-    if ((g_windows || g_tight) && !mod::call(BEFORE_CALL.at, BEFORE_CALL.from, BEFORE_CALL.to))
+    if (!mod::call(BEFORE_CALL.at, BEFORE_CALL.from, BEFORE_CALL.to))
         return false;
     static uint32_t room[reflect::WORDS];
     int n = 0;
