@@ -35,13 +35,6 @@ def wall(x, y, z, far=12.0, want=None, h=1.1, wide=.25):
     t, q, n, m, g = min(best, key=lambda b: b[0]); return dict(flyer=(q + n * .03).round(3).tolist(), up=[0.0, 1.0, 0.0], face=n.round(5).tolist(), stand=[round(float(m[0] + n[0] * .6), 3), round(float(g) + 1.0, 3), round(float(m[2] + n[2] * .6), 3)])
 
 
-def lying(x, y, z):
-    """on the floor, for a place without a flat wall"""
-    f = floor(x, y + 1.5, z); g = [floor(x + a, y + 1.5, z + b) for a in (-.3, .3) for b in (-.4, .4)]
-    if f is None or None in g or max(abs(v - f) for v in g) > .03: return None
-    return dict(flyer=[x, round(float(f) + .03, 3), z], up=[0.0, 0.0, -1.0], face=[0.0, 1.0, 0.0], stand=[x, round(float(f) + 1.0, 3), z + 1.5], lying=True)
-
-
 R = {}
 CELL = {1: 'N06', 2: 'Q04', 3: 'Q05', 4: 'N23', 5: 'K05', 6: 'MD1I01', 7: 'E06', 8: 'F16', 9: 'K02', 10: 'Q20', 11: 'L14', 12: 'P05'}
 def put(k, name, src, p): R[k] = dict(name=name, cell=CELL[k], source=src, **(p or {})); print(k, name, p, flush=True)
@@ -50,7 +43,9 @@ def put(k, name, src, p): R[k] = dict(name=name, cell=CELL[k], source=src, **(p 
 print('control, the flyer of the developers in the museum: wall behind it', ray(cols((-957.56, 16.06, -370.9)), (-957.56, 16.06, -370.9), (0, 0, -1)), 'floor', floor(-957.56, 16.06, -370.5))
 print('  my own choice at the same place', wall(-957.56, 15.0, -370.0, 3))
 put(1, 'castle', 'entity n06_castle (-921.07; 38.74; -121.07) in N06', wall(-926, 22.76, -114, want=(0, 0, -1)))
-put(2, 'clock tower', 'entity q04_clocktowr (-2183; 0; -600) in Q04, floor of the belfry', wall(-2183, 59.3, -600, 9, wide=.22) or lying(-2183.0, 59.3, -602.0))
+# 180g: a page lying on the floor (59.33, the hero is at 60.31) is not taken by any button. All pages hang upright, centre 1.1 m above the floor, like page 1.
+# corner post of the belfry: faces x = -2187.0 and z = -604.0, parapet x = -2187.5; the page is between them, the hero stands 0.36 m to the side of the parapet
+put(2, 'clock tower', 'entity q04_clocktowr (-2183; 0; -600) in Q04, corner post of the belfry', dict(flyer=[-2187.26, 60.399, -603.97], up=[0.0, 1.0, 0.0], face=[0.0, 0.0, 1.0], stand=[-2186.9, 60.299, -602.6]))
 put(3, 'billboard', 'entity q05_billb_nips_25x25 (-2335; 15; -430) in Q05', wall(-2335, 16.3, -431, 14))
 put(4, 'lighthouse', 'lighthouse tower of N23 (north end of Roosevelt Island), wall at the ground', wall(-1403.5, 0, 1452, want=(0, 0, 1), wide=.2) or wall(-1412, 0, 1443, 12, wide=.2))
 put(5, 'empire state', 'entity cell K05, terrace under the mast', wall(657.5, 370, 75, 8) or wall(662, 365, 75, 8))
