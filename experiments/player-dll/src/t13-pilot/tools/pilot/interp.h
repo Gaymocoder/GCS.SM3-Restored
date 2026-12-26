@@ -141,7 +141,9 @@ struct State
     uint32_t slow_at, slow_for, well_at, slows;
     bool reset;                              // the device is new: fresh()
     int fails;                               // returns that failed with long steps, in a row
-    int longs;                               // steps of LONG_US and more since the return. Steps that are only a little late say nothing there: the beat has to be learnt again
+    bool trying;                             // the last return is less than TRY_KEEP ago. Not by the clock alone: it comes round every 71 minutes
+    int longs;                               // while trying: steps that are longer than LONG_US only because of us. Steps that are a little late say nothing there: the beat has to be learnt again
+    uint32_t own_us;                         // of this step: noting the places and drawing our pictures, without the waits in Present
     uint32_t used_at;                        // the last turn in which there was something to draw between the steps
     uint32_t single_us[WHY_COUNT];           // so long there was nothing in between
     volatile long long *watch;               // the stopwatch of on_update: when its last step began
@@ -324,10 +326,15 @@ static void note(uintptr_t ctx)
 #endif
             continue;
         }
-        const uint32_t po = there(e, 0x120) ? r(e + 0x10) : 0;
-        if (!there(po, 64))
+        if (!there(e, 0x120))
         {
             g_none[i] = e;
+            continue;
+        }
+        const uint32_t po = r(e + 0x10);
+        if (!there(po, 64))
+        {
+            g_none[i] = po >= 0x10000 && !(po & 3) ? e : 0; // no matrix yet: that costs nothing, look again in the next step
             continue;
         }
         s.handle = h, s.ptr = e, s.po = po, s.parent = r(e + 0x20), s.bones = 0, s.bone_n = 0;
@@ -851,6 +858,7 @@ static void __attribute__((fastcall)) hook_render(void *ctx)
     const uint32_t n0 = fr::clock_us();
     note(x);
     const uint32_t noted = fr::clock_us() - n0; // a part of what our pictures cost: without it a slow scan was taken for a slow video card
+    g.own_us += noted;
     g.note_us += noted, ++g.notes, g.note_max = noted > g.note_max ? noted : g.note_max;
     const uint32_t ready = fr::clock_us() - (paced() ? g.begun : g.start);
     if (ready < STEP_US) // a stall is no rule for the next steps
@@ -922,7 +930,7 @@ static void mon_frames(uintptr_t ctx) // the pictures that are seen before the n
         ++g.extra;
         g.why = WHY_NOT;
         const uint32_t us = fr::clock_us() - now - g.present_us;
-        g.draw_us += us;
+        g.draw_us += us, g.own_us += us;
         g.avg_draw_us = mean(g.avg_draw_us, us);
     }
 }
@@ -971,7 +979,7 @@ static void more_frames(uintptr_t ctx) // of the last step, until the next one i
         ++g.extra;
         g.why = WHY_NOT;
         const uint32_t us = fr::clock_us() - t0 - g.present_us;
-        g.draw_us += us;
+        g.draw_us += us, g.own_us += us;
         g.avg_draw_us = mean(g.avg_draw_us, us);
         if (g.period_us)
             g.next_draw += g.per_step ? g.gap_us : g.period_us;
@@ -993,9 +1001,10 @@ static void slower(uint32_t now, int why) // from here on the game goes by itsel
     const uint32_t gone = now - g.start; // since the last step should have begun: what we are behind goes into the next step of the game
     if (g.synced && gone < 200000)
         set_watch(gone);
-    const bool failed = g.slows && now - g.well_at < TRY_KEEP; // back again at once: ask less often
+    const bool failed = g.trying; // back again at once: ask less often
     g.fails = !failed ? 0 : g.fails + (g.longs >= LONG_TRY);
     g.slow_for = !failed ? SLOW_US : g.fails >= FAILS ? SLOW_LONG : g.slow_for < SLOW_MAX ? g.slow_for * 2 : SLOW_MAX; // stumbles that are seen three times: only after a loading or a Reset, or minutes later
+    g.trying = false;
     g.slow = true, g.slow_why = why, g.slow_at = now, g.every_us = SAMPLE_MAX;
     ++g.slows;
 }
@@ -1009,10 +1018,12 @@ static void judge(uint32_t now)
 {
     if (!g.slow)
     {
+        if (now - g.well_at >= TRY_KEEP)
+            g.trying = false;
         int n = 0;
         for (uint32_t b = g.lately; b; b &= b - 1)
             ++n;
-        if (g.cost_us > COST_SLOW || n >= BAD || (g.slows && now - g.well_at < TRY_US && g.longs >= LONG_TRY)) // or a quarter of the steps goes without a picture or comes far too late; or the return is a stumble that is seen
+        if (g.cost_us > COST_SLOW || n >= BAD || (g.trying && now - g.well_at < TRY_US && g.longs >= LONG_TRY)) // or a quarter of the steps goes without a picture or comes far too late; or the return is a stumble that is seen
             slower(now, g.cost_us > COST_WELL ? WHY_PROCESSOR : WHY_SCREEN);
         return;
     }
@@ -1023,7 +1034,7 @@ static void judge(uint32_t now)
         g.slow_why = WHY_SCREEN;
     else if (now - g.slow_at > g.slow_for)
     {
-        g.slow = false, g.lately = 0, g.well_at = now, g.longs = 0;
+        g.slow = false, g.lately = 0, g.well_at = now, g.longs = 0, g.trying = true;
         const uint32_t gone = since_watch(); // the next step keeps its distance from the last one of the game
         if (gone < STEP_US)
         {
@@ -1089,7 +1100,9 @@ static bool before(void *app)
     if (g.mon.on != mon_wanted()) // only the pace of the pictures changes: g.start goes on, or every change would give the world up to 1/30 s
         g.mon.on = !g.mon.on, g.mon.locked = false, changed = true;
     account(turn);
-    g.longs += !g.slow && turn - g.turn_at >= LONG_US;
+    const uint32_t way = turn - g.turn_at; // a stop that others have made (the game loads a piece of the city) says nothing about us
+    g.longs += g.trying && way >= LONG_US && g.own_us >= LONG_US / 2 && way - g.own_us < LONG_US;
+    g.own_us = 0;
     const bool was_slow = g.slow;
     judge(fr::clock_us());
     ++g.turns, g.slow_turns += g.slow;

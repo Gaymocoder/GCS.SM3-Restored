@@ -251,6 +251,38 @@ static size_t slow_query(const void *a, MEMORY_BASIC_INFORMATION *m, size_t n)
     return VirtualQuery(a, m, n);
 }
 static int stops(double seconds) { return g_stops = 0, run_us(seconds * 1e6), g_stops; }
+// What is not our fault must not send us away for minutes, and what was long ago must not either. The cases of the review of 26.12.2026
+static void hitch_tests()
+{
+    static const int GAP[] = {700, 1200, 2000};
+    g_fps = 0, g_jit = 300, jump_to(0x8C9980, (uintptr_t)&busy_present);
+    for (int gap : GAP) // tired once, and then the game itself stops for 100 ms again and again: a slow disk
+    {
+        interp::g_hz = 120, again(120, 9000, 3000), g_on_flip = &screen_flip, run_us(5e6), g_note_us = 90000, run_us(1.5e6), g_note_us = 0;
+        for (const double end = g_us + 30e6; g_us < end;)
+            g_base_step = 100000, one(), g_base_step = 9000, run_us(gap * 1000.0);
+        const int fails = interp::g.fails;
+        const double t0 = g_us;
+        while (interp::g.slow && g_us - t0 < 400e6)
+            run_us(1e5);
+        const int left = (int)((g_us - t0) / 1e6);
+        run_us(5e6);
+        const Pace p = pace(10);
+        say("the game stops for 100 ms every %d ms for 30 s: %d failed returns, by itself for %d s more, then %d fps, speed %d%%\n", gap, fails, left, (int)(p.fps + .5), (int)(p.speed * 100 + .5));
+        check(!fails && left < 10 && p.fps > 80 && p.speed > 0.99, "the stops of the game are not ours");
+    }
+    interp::g_hz = 120, again(120, 9000, 3000), g_on_flip = &screen_flip, run_us(5e6), g_note_us = 90000, run_us(1.5e6), g_note_us = 0, run_us(60e6);
+    const uint32_t slows = interp::g.slows;
+    check(slows > 0 && !interp::g.slow, "tired once, and well again");
+    for (int k = 0; k < 30; ++k) // two and a half hours: the clock of 32 bits comes round twice
+    {
+        g_note_us = 100000, one(), one(), g_note_us = 0, run_us(20e6);
+        const double skip = 280e6 - 20e6;
+        run_us(skip);
+    }
+    say("a long note every 5 minutes for 2.5 hours: given up %d times\n", (int)(interp::g.slows - slows));
+    check(interp::g.slows == slows, "the clock comes round: a return long ago is no return just now");
+}
 static void note_tests()
 {
     static const int HZ[] = {60, 120, 144}, LONG[] = {30, 90, 150};
@@ -309,7 +341,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     }
     if (sp[0] > 3 && av[3][0] == 'a')
     {
-        note_tests(), alttab_tests();
+        note_tests(), hitch_tests(), alttab_tests();
         say("%d checks, %d failed\n", g_checks, g_failed), sys(1, g_failed ? 1 : 0);
     }
     if (sp[0] > 3 && av[3][0] == 'q')
