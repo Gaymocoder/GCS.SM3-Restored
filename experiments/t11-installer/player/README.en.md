@@ -8,6 +8,13 @@ It needs the **Russian PC version** of 2007. On any other version it writes noth
 
 ## Install and remove
 
+**Windows: start `SM3-Resurrection-28.exe`** and show it the game folder, the one with `game.exe`, `amalga.toc` and `packs`. To remove the mod: Programs and Features,
+"Spider-Man 3 Resurrection", Uninstall; the files of the game come back byte for byte. The originals are in `C:\ProgramData\SM3-Restored\originals`, **do not delete that folder**. Where the game is, where
+the originals are and which file belongs to which is written in the registry: `HKLM\Software\SM3-Restored`. To take out only the new graphics, start the setup again and clear their box. The program is not
+signed, so Windows may show the blue window "Windows protected your PC": "More info", then "Run anyway".
+
+**Linux, or by hand: the archive `SM3-Restored-28.zip`;** the rest of this section is about it.
+
 **Unpack the archive first**, into any folder: a `.bat` does not work from inside the archive.
 
 You need 2.5 GB of free space during the install; about 1 GB stays in use. Close the game first. There is nothing to install: Python for Windows lies in the folder
@@ -50,6 +57,8 @@ automatic exposure. The main keys in `sm3fix.ini`:
   the sky in the windows stays.
 
 **Choice of graphics.** In the pause menu, Settings, Video, there is a new line, «ГРАФИКА» (graphics): `RESURRECTION` is everything new, `БЕЗ ДЫМА` the same without the smoke over the city, `ОРИГИНАЛ` the picture of the release. The smoke changes at once; going to the original picture and back takes a new start of the game, and until then the line says «(ПЕРЕЗАПУСК)».
+
+**Alt+Tab.** On Windows the game stood still while it was minimized, but its sound went on, and lines were lost. Now the sound waits together with the game (`alt_tab` in `sm3fix.ini`). Not checked on real Windows yet.
 
 It also repairs two things: the space bar that started the scene with the Goblin no longer counts as a wrong button, and the slam after the web is not cut off. And it brings back the camera on
 the wall: on a wall, in photo mode, press the left stick (Enter). Each can be turned off in `sm3fix.ini`; an update keeps your settings. The file also has two cut abilities that are off at first: blows while on a wall (`wall_combat`) and a special move for a combo (`combo_special`).

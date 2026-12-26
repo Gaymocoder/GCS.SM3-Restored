@@ -4,7 +4,8 @@
 
   python3 -B -I t11_release.py VERSION [--set DIR] [--with DIR ...] [--clean DIR] [--out DIR] [--pin] [--test] [--laptop]
 
-VERSION 28 means the set ~/.cache/claude-tools/sm3-exp/all_v28 unless --set says otherwise. The result: OUT/VERSION/SM3-Restored and OUT/VERSION/SM3-Restored-VERSION.zip.
+VERSION 28 means the set ~/.cache/claude-tools/sm3-exp/all_v28 unless --set says otherwise. The result: OUT/VERSION/SM3-Restored and OUT/VERSION/SM3-Restored-VERSION.zip,
+and from the same folder the setup for Windows, OUT/VERSION/SM3-Resurrection-VERSION.exe (setup/build.sh; tried in Wine by setup/wine_test.sh).
 Every input is compared with a list kept in the repo, any difference stops the build:
   the clean game     data/clean_ru.sha1          (no folder yet: t11_clean_copy.sh makes it from the laptop)
   the set            data/sets/all_vVERSION.sha1 (the first time: --pin copies SHA1SUMS.txt of the set there)
@@ -191,6 +192,8 @@ def main():
         dump(rec, result)
         inventory(a.version, setdir, clean, zp, parts)
     print('%s  %d bytes  %s' % (result['zip']['sha1'], result['zip']['size'], zp), flush=True)
+    exe = os.path.join(root, 'SM3-Resurrection-%s.exe' % a.version)          # not in the release file: NSIS writes the time of the build into it
+    need(subprocess.run(['bash', os.path.join(TOPIC, 'setup', 'build.sh'), dist, a.version, exe]).returncode == 0, 'the setup was not built')
     if a.test:
         need(subprocess.run([sys.executable, '-B', '-I', os.path.join(HERE, 't11_mod_acceptance.py'), '--clean', clean, '--dist', dist, '--set', setdir,
                              '--us', os.path.join(EXP, 't11', 'orig_us'), '--work', os.path.join(WORK, 'test')]).returncode == 0, 'the tests failed')
