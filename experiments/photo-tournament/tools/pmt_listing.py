@@ -46,7 +46,7 @@ def drop(obj, names):
 
 # ---- slots
 SLOT = dict(LIST=68, INIT=72, GOAL=76, BUGLE=300, LINES=332, FOG=340, TMAN=364); n = 572
-for k in ('PEDS', 'TIMER', 'ANN', 'NULLO', 'POI', 'STAGE', 'TOKEN', 'ROUND', 'FIGHT', 'HB', 'HR', 'WB', 'WR', 'CONN', 'CTOK', 'TOTAL', 'PIC', 'BONUS', 'ACT', 'T', 'READY', 'ZONE', 'SAID', 'LEAD', 'HITS', 'WON', 'DEAD', 'LATE', 'SCOLD', 'GRACE', 'VIOL', 'SELF', 'DUEL', 'IDX', 'TAKEN', 'ZT') + tuple('F%d' % i for i in range(8)) + tuple('E%d' % i for i in range(8)) + ('CODES', 'BT', 'STRUCK', 'BK0', 'BK1'): SLOT[k] = n; n += 4
+for k in ('PEDS', 'TIMER', 'ANN', 'NULLO', 'POI', 'STAGE', 'TOKEN', 'ROUND', 'FIGHT', 'HB', 'HR', 'WB', 'WR', 'CONN', 'CTOK', 'TOTAL', 'PIC', 'BONUS', 'ACT', 'T', 'READY', 'ZONE', 'SAID', 'LEAD', 'HITS', 'WON', 'DEAD', 'LATE', 'SCOLD', 'GRACE', 'VIOL', 'SELF', 'DUEL', 'IDX', 'TAKEN', 'ZT') + tuple('F%d' % i for i in range(8)) + tuple('E%d' % i for i in range(8)) + ('CODES', 'BT', 'STRUCK', 'BK0', 'BK1', 'BQ0', 'BQ1'): SLOT[k] = n; n += 4
 DATA = n; S = {k: 'sdr(%s, %d)' % (M, v) for k, v in SLOT.items()}
 T = re.sub(r'(?<![A-Za-z0-9_])_photo_beauty_contest(?![A-Za-z0-9_])', M, T); T = re.sub(r'(?<![A-Za-z0-9_])photo_beauty_contest(?![A-Za-z0-9_])', 'photo_mission_1', T, flags=re.I); assert 'photo_beauty_contest' not in T.lower()
 drop(M, ['create_lolitas()', '#7363c88d', '#b6730d82', '#ad70b80d', 'attack_spidey()', '#0db3d904', 'warn()', '#8da1f6de', 'lolita_rush()', '#42d6d985', '#24f355bd', 'prep_beauty_three()', 'go_beauty_two()', 'go_beauty_three()', 'winners_walk()', 'go_beauty_one()', 'and_the_winner_is()', 'got_pictures()', '#dedee945', '#95a4c350', 'oh_noes()', 'end_mission()',
@@ -161,22 +161,38 @@ def walk(name, speed, limit, tail, stop=''):          # X360: puppet_goto, and s
         + '+PSH sp(-32)\nPSH.12 sp(-20)\n+BSL entity::set_abs_xz_facing(vector3d)\n' + tail + '@Lgone:\nRETS -32', 28)
 walk('to_ring(entity,vector3d,vector3d)', 0.5, 20, inc('READY'), iff(is_('DUEL'), 'RETS -32\n'))
 walk('go_home(entity,vector3d,vector3d)', 1.0, 20, ent('+PSH sp(-32)\n', 'set_immobile', 1))
-for k in (0, 1): walk('back_%d(entity,vector3d,vector3d)' % k, 1.0, 8, inc('BK%d' % k), iff(isnt('FIGHT'), 'RETS -32\n'))
+for k in (0, 1): walk('back_%d(entity,vector3d,vector3d)' % k, 1.0, 5, inc('BK%d' % k), iff(isnt('FIGHT'), 'RETS -32\n'))
 to = lambda f, i, a, b: F(i) + 'PSH_NL %s\nPSH_NL %s\n+BST sfr(%s, %s(entity,vector3d,vector3d))\nSPA -4\n' % (v3(a), v3(b), M, f)
 calm = lambda i: team(F(i), 'SPIDERMAN') + target(F(i), NOBODY)
 gt = lambda a, b: '+PSH %s\nPSH %s\nGT\n' % (S[a], S[b])
-# OURS: a pair with a man more than 15 m from the middle of the ring breaks off, both run back to their places and go on
-def keep(name, k, i, j):
-    b = 'BK%d' % k; far = lambda a: iff(valid(F(a)), iff(F(a) + pos + 'PSH_NL %s\n+BSR sfr(%s, distance2d(vector3d,vector3d))\nGT_K 15.0\n' % (v3(CENTER), M), put(1, b)))
-    back = ''.join(live(F(a), calm(a)) for a in (i, j)) + put(0, b) + ''.join(to('back_%d' % k, a, SPOT[a], SPOT[PAIR[a]]) for a in (i, j)) + '+PSH_NUM 0.0\n' + loop(iff(isnt('FIGHT'), 'SPA -4\nRET\n') + iff(num(b, 'GT_K', 1), 'BREAK\n') + '+BSL global::get_time_inc()\nPSH sp(-8)\nADD\nPOP sp(-8)\n' + iff('+PSH sp(-4)\nGT_K 9.0\n', 'BREAK\n')) + 'SPA -4\n'
-    back += ''.join(live(F(a), wake(F(a), 'SPECIAL_B' if a in BLUES else 'SPECIAL_A', E('F%d' % PAIR[a]).lstrip('+'))) for a in (i, j)) + put(0, b)
-    add(name, put(0, b) + loop(delay(0.5) + iff(isnt('FIGHT'), 'RET\n') + far(i) + far(j) + iff(is_(b), back)) + 'RET')
+# OURS: the exchange of blows.  Runs 150c, 150e: the AI alone lands a hit in 20 s.  Every 2.5 s of the AI's own fight (or at once when a man is more than 15 m away) the pair runs to the middle of the ring,
+# 1.6 m apart and face to face, and gives three or four blows in turn; one of five is blocked.  puppet_play_anim_by_filename() is the call of STORY_KINGPIN_2 and LOCATION_DEWOLFE_3; the state AI_Puppet_Play_Filename is in the graph of ch_asianlight,
+# the animations are those the AI attacks and is hit with.  Such a state does no damage by itself: struck() takes the 20 points, counts the hit and opens the 0.25 s of the bonus
+KP = funcs(open(os.path.join(os.path.dirname(A[0]), 'STORY_KINGPIN_2.sxa')).read(), '_story_kingpin_2')['puppet_play_anim_by_filename(entity,str,num,num,num,num)']
+add_raw(M, 'puppet_play_anim_by_filename(entity,str,num,num,num,num)', KP[0], KP[1].replace('_story_kingpin_2', M).replace('clv(6, 54)', 'clv(6, 71)'))
+play = lambda e, a: e + 'PSH_STR "%s"\nPSH_NL [0.0, 1.0, 0.0, 0.0]\n+BSR sfr(%s, puppet_play_anim_by_filename(entity,str,num,num,num,num))\nSPA -4\n' % (a, M)
+noise = lambda e, a: e + 'PSH_STR "%s"\n+BSL global::sound_event(entity,str)\n' % a
+HP = P1 + 'PSH_STR "HIT_POINTS"\n+BSL entity::get_ifc_num(str)\n'
+add('struck(entity)', P1 + 'PSH_STR "HIT_POINTS"\nPSH sp(-12)\nPSH_STR "HIT_POINTS"\n+BSL entity::get_ifc_num(str)\nPSH_NUM -20.0\nADD\n+BSL entity::set_ifc_num(str,num)\n' + run('contact()') + isblue(inc('HR'), inc('HB')) + delay(0.6) + live(P1, iff(HP + 'LT_K 60.0\n', REFILL)) + 'RETS -4', 4)          # refilled later: the log of the pilot sees every hit
+BLOWS = (('ltpaunatckjabr', 'ltpaunhitlevf1'), ('ltpaunatckjabl', 'ltpaunhitlevf2'), ('ltpaunatckhookr', 'ltpaunhitlevr2'), ('ltpaunatckhookl', 'ltpaunhitlevl2'), ('ltpaunatckkckr', 'ltpaunhitlevf2'))
+AT, VI = '+PSH sp(-12)\n', '+PSH sp(-8)\n'; kind = lambda n: '+PSH sp(-4)\nEQ_K %d.0\n' % n
+add('blow(entity,entity,num)', live(AT, live(VI, iff(AT + pos + '+PSH sp(-20)\n' + pos + '+BSR sfr(%s, distance2d(vector3d,vector3d))\nGT_K 3.0\n' % M, 'RETS -12\n') + iff(is_('FIGHT'), ''.join(iff(kind(n), play(AT, a)) for n, (a, _) in enumerate(BLOWS)) + noise(AT, 'Attack_Whoosh') + delay(0.3)
+    + iff(isnt('FIGHT'), 'RETS -12\n') + iff('+PSH_NUM 1.0\n+BSL global::float_random(num)\nLT_K 0.2\n', play(VI, 'ltpaunblockhit') + noise(VI, 'All_Block_01') + delay(0.6), ''.join(iff(kind(n), play(VI, h)) for n, (_, h) in enumerate(BLOWS)) + noise(VI, 'IMP_CARL_BODYHIT_LIGHT') + e_call(VI, 'struck(entity)')) + delay(0.25)))) + 'RETS -12', 12)
+def keep(name, k, i, j, z):
+    b, q = 'BK%d' % k, 'BQ%d' % k; far = lambda a: iff(valid(F(a)), iff(F(a) + pos + 'PSH_NL %s\n+BSR sfr(%s, distance2d(vector3d,vector3d))\nGT_K 15.0\n' % (v3(CENTER), M), put(9, q)))
+    at = {i: (CENTER[0] - 0.8, CENTER[1], z), j: (CENTER[0] + 0.8, CENTER[1], z)}; stop = lambda: iff(isnt('FIGHT'), 'RET\n')
+    hit = lambda a, c: F(a) + 'PSH %s\nPSH_NUM %d.0\n+BSL global::random(num)\n+BSR sfr(%s, blow(entity,entity,num))\n' % (S['F%d' % c], len(BLOWS), M) + stop()
+    half = '+PSH_NUM 1.0\n+BSL global::float_random(num)\nLT_K 0.5\n'; turn = lambda a, c: hit(a, c) + hit(c, a) + hit(a, c) + iff(half, hit(c, a))
+    x = ''.join(live(F(a), calm(a)) for a in (i, j)) + put(0, b) + ''.join(to('back_%d' % k, a, at[a], at[PAIR[a]]) for a in (i, j)) + '+PSH_NUM 0.0\n' + loop(iff(isnt('FIGHT'), 'SPA -4\nRET\n') + iff(num(b, 'GT_K', 1), 'BREAK\n') + '+BSL global::get_time_inc()\nPSH sp(-8)\nADD\nPOP sp(-8)\n' + iff('+PSH sp(-4)\nGT_K 6.0\n', 'BREAK\n')) + 'SPA -4\n' + delay(0.4) + stop()
+    x += ''.join(live(F(a), F(a) + 'PSH_NL %s\n+BSL entity::set_rel_position(vector3d)\n' % v3(at[a]) + F(a) + 'PSH_NL %s\n+BSL entity::set_abs_xz_facing(vector3d)\n' % v3(at[PAIR[a]])) for a in (i, j)) + iff(half, turn(i, j), turn(j, i))
+    x += ''.join(live(F(a), wake(F(a), 'SPECIAL_B' if a in BLUES else 'SPECIAL_A', E('F%d' % PAIR[a]).lstrip('+'))) for a in (i, j)) + put(0, q)
+    add(name, put(3, q) + loop(delay(0.5) + stop() + inc(q) + far(i) + far(j) + iff(num(q, 'GT_K', 4), x)) + 'RET')
 for r, who in enumerate(ROUNDS):
     red = [i for i in who if i not in BLUES]; blue = [i for i in who if i in BLUES]; lim = LIMIT[r]; rest = [i for i in ALL if i not in who]
     code = put(r, 'ROUND') + ''.join(put(0, k) for k in ('HB', 'HR', 'FIGHT', 'READY', 'SAID', 'T')) + ''.join(to('to_ring', i, SPOT[i], SPOT[PAIR[i]]) for i in who)
     code += loop(over() + tick('T') + iff(num('READY', 'GT_K', len(who) - 1), 'BREAK\n') + iff(num('T', 'GT_K', 25), 'BREAK\n')) + ''.join(live(F(i), anim(F(i), 'asian_light_cheer')) for i in who) + dl(2.5)
     code += ''.join(live(F(i), wake(F(i), 'SPECIAL_B' if i in BLUES else 'SPECIAL_A', E('F%d' % PAIR[i]).lstrip('+')) + e_call(F(i), 'enable_photo(entity)')) for i in who) + put(1, 'FIGHT') + put(0, 'T')
-    for k, i in enumerate(blue): keep('keep_%d()' % i, k, i, PAIR[i]); code += run('keep_%d()' % i)
+    for k, i in enumerate(blue): keep('keep_%d()' % i, k, i, PAIR[i], CENTER[2] if len(blue) == 1 else CENTER[2] + (2.5, -2.5)[k]); code += run('keep_%d()' % i)
     # lines of the announcer by what happens: 1-3 the red attack, 4 a hit of the blue, 5-6 the blue attack (banks CM02 and CM03)
     first = (iff(gt('HR', 'HB'), TOAN(1), TOAN(4)), iff(gt('HB', 'HR'), TOAN(5)), iff(gt('HB', 'HR'), TOAN(6)))[r]; second = (iff(gt('HR', 'HB'), TOAN(3)), iff(gt('HB', 'HR'), TOAN(6)), iff(gt('HB', 'HR'), TOAN(5)))[r]
     if r == 0: second = iff(gt('HR', 'HB'), TOAN(3), TOAN(4))
@@ -243,7 +259,7 @@ add('mission_job()', job + 'RET')
 START = E('BUGLE') + '+BSR sfr(bugle_mission, #38812dd8)\n+PSH.12 sp(-12)\nPSH.12 sp(-24)\nPSH_NL [1.0, 0.0, 0.0]\n+BSL vector3d::operator_plus(vector3d)\nPSH_NUM 1.0\n+BSL global::save_checkpoint(vector3d,vector3d,num)\n'
 add('robbie_done()', '+PSH_NL [20.0, 0.0]\n+BSL global::game_time_advance(num,num)\n' + START + run('mission_job()') + 'RETS -12')
 
-init = ''.join(put(0, k) for k in ('STAGE', 'TOKEN', 'ROUND', 'FIGHT', 'HB', 'HR', 'WB', 'WR', 'CONN', 'CTOK', 'TOTAL', 'PIC', 'BONUS', 'ACT', 'T', 'READY', 'SAID', 'DUEL', 'TAKEN', 'VIOL', 'CODES', 'BT', 'STRUCK', 'BK0', 'BK1') ) + zero + '+PSH obj(local_timer)\nPOP %s\n' % S['TIMER']
+init = ''.join(put(0, k) for k in ('STAGE', 'TOKEN', 'ROUND', 'FIGHT', 'HB', 'HR', 'WB', 'WR', 'CONN', 'CTOK', 'TOTAL', 'PIC', 'BONUS', 'ACT', 'T', 'READY', 'SAID', 'DUEL', 'TAKEN', 'VIOL', 'CODES', 'BT', 'STRUCK', 'BK0', 'BK1', 'BQ0', 'BQ1') ) + zero + '+PSH obj(local_timer)\nPOP %s\n' % S['TIMER']
 fresh = E('LINES') + 'PSH_STR "CM2_G02A_001B_ROBB"\nDPS\n' + E('BUGLE') + 'PSH %s\nPSH_NUM 0.0\n+BSR sfr(bugle_mission, #361dd427)\n' % S['LINES'] + order('0xc95d6021', 'robbie_done()')
 again = '+BSL global::is_blackscreen()\nBF @Lseen\n' + E('BUGLE') + '+BSR sfr(bugle_setup, #3aa9ecb7)\n+PSH_NL [20.0, 0.0]\n+BSL global::game_time_advance(num,num)\n+PSH_NUM 0.0\n+BSL global::blackscreen_off(num)\n@Lseen:\n' + START + 'SPA -12\n' + run('mission_job()')
 rewrite(M, M + '(num)', init + call('initialize_hood_mission()') + '+PSH_STR "voice_CM02"\nPSH_NUM 1.0\n+BSL global::load_voice_pack(str,num)\n' + (run('mission_job()') if QUICK else '+PSH gv(28, 0)\nEQ_K 0.0\nBF @Lagain\n' + fresh + 'BRA @Lplay\n@Lagain:\n' + again + '@Lplay:\n')

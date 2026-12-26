@@ -17,6 +17,12 @@ for pack, names in (('CITY_ASIAN_LIGHT', ('asian_light_cheer', 'asian_light_cowe
     d = open(P + pack + '.PCPACK', 'rb').read(); g = [d[o:o + s] for h, t, o, s in packx.read_dir(d)[2] if t == 3]
     for n in names: check(any(struct.pack('<I', sh(n)) in b for b in g), 'animation %-20s in a graph of %s%s' % (n, pack, '' if n in used else ' (not used)'))
     del d, g
+d = open(P + 'CITY_ASIAN_LIGHT.PCPACK', 'rb').read(); g = [d[o:o + s] for h, t, o, s in packx.read_dir(d)[2] if t == 3 and h == sh('ch_asianlight')]
+check(any(struct.pack('<I', sh('AI_Puppet_Play_Filename')) in b for b in g), 'state AI_Puppet_Play_Filename in the graph ch_asianlight')
+for n in sorted(u for u in used if u.startswith('ltpaun')): check(any(n.encode() + b'\0' in b for b in g), 'animation file %s of a state of ch_asianlight' % n)
+for v in (1, 4):
+    q = open(P + 'ASIAN_LIGHT_VAR%d.PCPACK' % v, 'rb').read()
+    for n in ('Attack_Whoosh', 'IMP_CARL_BODYHIT_LIGHT', 'All_Block_01'): check(n in used and (n.encode() in q or n.encode() in d), 'sound %s for variant %d' % (n, v))
 for n in ('city_asian_light', 'asian_light_var1', 'asian_light_var4'): check(n in used and os.path.exists(P + n.upper() + '.PCPACK'), 'thug pack ' + n)
 for n in ('v1', 'v2'): check(any(u.endswith('ch_pal_' + n) for u in used), 'body ch_pal_' + n)
 print('RESULT: %s' % ('ALL OK' if not bad else '%d BAD' % bad)); sys.exit(bool(bad))

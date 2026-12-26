@@ -14,7 +14,7 @@
 
 Снять самого себя можно только камерой на стене из `photo-hero` (модуль `wall_camera` в DLL). Без неё концовки из пункта 6 не будет.
 
-## Файлы (`~/.cache/claude-tools/sm3-exp/res/photo-tournament/build_fix2/`)
+## Файлы (`~/.cache/claude-tools/sm3-exp/res/photo-tournament/build_fix3/`)
 
 | Папка | Что в ней |
 |---|---|
@@ -22,12 +22,12 @@
 | `quick/` | пак с началом сразу перед вызовом желающих; `MEGACITY.PCPACK` брать из `normal/` |
 | `with-carthief/` | то же вместе с «Автоугонщиком»; его пак брать из `res/photo-carthief/build/normal/` |
 
-Прежние `build/` (бойцы не попадают на ринг), `build_v2/` и `build_fix/` (вялый бой, пары уходят с ринга) не ставить. sha1 — `data/sha1.txt`. Номер миссии 65 (`experiments/mission-ids/REGISTRY.md`).
+Прежние `build/` (бойцы не попадают на ринг), `build_v2/` и `build_fix/` (вялый бой, пары уходят с ринга), `build_fix2/` (удар раз в 20 с) не ставить. sha1 — `data/sha1.txt`. Номер миссии 65 (`experiments/mission-ids/REGISTRY.md`).
 
 ## Числа, которые легко поменять
 
 В начале `tools/pmt_listing.py`, одной строкой: `NEED` 300 — порог очков, `PLAIN` 15 — очки за бойца без кода приёма, `ROUND_MIN` 20 с,
-`BRAWL` 30 с. Рядом `VIOLENT` 3 — сколько кадров с Пауком уже «слишком много». Темп, расстояние и набор приёмов бойцов — `PACE` там же, возврат на ринг — `keep`. После правки — `tools/pmt_build.sh`.
+`BRAWL` 30 с. Рядом `VIOLENT` 3 — сколько кадров с Пауком уже «слишком много». Темп, расстояние и набор приёмов бойцов — `PACE` там же, обмен ударами и возврат на ринг — `keep`, сами удары — `BLOWS`. После правки — `tools/pmt_build.sh`.
 
 ## Как поставить правку на другой набор
 

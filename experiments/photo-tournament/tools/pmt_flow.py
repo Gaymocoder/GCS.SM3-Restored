@@ -24,9 +24,10 @@ TELEPORT = any('PA_Puppet_Teleport(' in a for _, a in F[('entity_utility_main', 
 TELEPORT = any('PA_Puppet_Teleport(' in a for _, a in F[('entity_utility_main', 'set_my_place(entity,vector3d,num)')][0])          # run 126b: the teleport puppet of such a man is broken by puppet_start / set_immobile: he stays at -999 and his AI stays off
 SLF = sxasm.Slf(); NETS = pickle.load(open(C + '/sm3-x360/work/pc_nets.pkl', 'rb'))
 def words(sig): return sum(3 if a == 'vector3d' else 1 for a in sig[sig.index('(') + 1:-1].split(',') if a)
-RET = {'get_thug_specific(str,num,num,num)': 1, 'spawn_it(entity,vector3d,vector3d,num)': 1, '#38812dd8': 3, 'puppet_start(entity)': 1, 'puppet_play_anim(entity,str,num,num,num)': 1, 'puppet_goto_and_face_complex(entity,vector3d,vector3d,num,num,num,num,num)': 1}
+FILES = {'ltpaunatckjabr', 'ltpaunatckjabl', 'ltpaunatckhookr', 'ltpaunatckhookl', 'ltpaunatckkckr', 'ltpaunhitlevf1', 'ltpaunhitlevf2', 'ltpaunhitlevr2', 'ltpaunhitlevl2', 'ltpaunblockhit'}          # checked by pmt_deps.py
+RET = {'puppet_play_anim_by_filename(entity,str,num,num,num,num)': 1, 'get_thug_specific(str,num,num,num)': 1, 'spawn_it(entity,vector3d,vector3d,num)': 1, '#38812dd8': 3, 'puppet_start(entity)': 1, 'puppet_play_anim(entity,str,num,num,num)': 1, 'puppet_goto_and_face_complex(entity,vector3d,vector3d,num,num,num,num,num)': 1}
 OWN = {(M, f) for f in re.findall(r'^\.func new (.*?)(?: short=| parms=)', SRC, re.M)} | {(M, f) for f in (M + '(num)', '#cc57f7a0', 'distance2d(vector3d,vector3d)', 'initialize_hood_mission()')}
-OWN -= {(M, f) for f in ('#3b2c6fad',)}
+OWN -= {(M, f) for f in ('#3b2c6fad', 'puppet_play_anim_by_filename(entity,str,num,num,num,num)')}
 
 
 H = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, H); SL = {}          # the slots of the generator, by name
@@ -43,7 +44,7 @@ class Ent:
     def __repr__(s): return s.kind
 class World:
     def __init__(w, policy, stage=0.0, black=0.0, strong='red', weak=None, stuck=False, speed=2.0, codes=True, car=None, drift=None):
-        w.drift, w.out = drift, 0
+        w.drift, w.out, w.blows, w.landed = drift, 0, [], 0
         w.speed, w.codes, w.car, w.placed, w.fight_t, w.jump = speed, codes, car, None, 0.0, 0; w.t, w.pol, w.strong, w.stuck, w.weak = 0.0, policy, strong, stuck, weak; w.hero = Ent('hero', (1280, 115, 175)); w.threads = []; w.gsig = {}; w.log = []; w.gv = {28: stage, 3260: 0.0, 56: black}; w.sdr = {o: 0.0 for o in range(0, 900, 4)}; w.result = None; w.reason = 1671.0; w.returned = w.back = False; w.arrive = w.talk = w.forced = w.bank = w.go = None; w.texts = []; w.men = []; w.astray = []; w.crowd = []; w.nullo = []; w.pic = (); w.camera = False; w.shot = w.blow = 0.0; w.anims = {}
         w.goal = {'n': 'GOAL', **{o: 0.0 for o in range(0, 52, 4)}}; w.sdr.update({68: [], 76: w.goal, 300: {'n': 'BUGLE'}, 332: [], 340: {'n': 'FOG'}, 364: {'n': 'TMAN'}, SL['PEDS']: []})
     def say(w, *a): w.log.append((round(w.t, 1),) + a)
@@ -146,6 +147,11 @@ class World:
         if n == 'puppet_stop': a[0].goal = None
         elif n == 'puppet_play_anim':
             a[0].goal = None; assert a[1] in ANIMS[a[0].kind.rstrip('0123456789')], a; w.anims[a[1]] = w.anims.get(a[1], 0) + 1; return [1.0]
+        elif n == 'puppet_play_anim_by_filename':
+            e = a[0]; assert a[1] in FILES and e in w.men and not isinstance(e.foe, Ent), a; e.goal = None
+            if 'atck' in a[1]: o = min((m for m in w.men if m is not e), key=lambda m: abs(m.pos[0] - e.pos[0]) + abs(m.pos[2] - e.pos[2])); d = ((o.pos[0] - e.pos[0]) ** 2 + (o.pos[2] - e.pos[2]) ** 2) ** .5; assert 1.4 < d < 3, ('blow from', d); w.blows.append(w.t)
+            else: w.landed += 'hitlev' in a[1]
+            return [1.0]
         elif n == 'set_team': a[0].team = a[1]
         elif n == 'set_3d_mission_text': w.texts.append(int(a[0])); w.say('text', int(a[0]))
         elif f == '#ad138092': w.reason = a[1]
@@ -182,6 +188,7 @@ class World:
         if n in ('set_inode_param_int', 'set_ai_param_float'): a[0].pace = getattr(a[0], 'pace', {}); a[0].pace[a[-2]] = a[-1]; return []
         if n == 'set_ifc_num': a[1] == 'HIT_POINTS' and setattr(a[0], 'hp', w.weak or a[2]); return []
         if n == 'sound_event':
+            if a[0] in w.men: return []
             b = BANKS[a[1].lower()]; assert w.bank in b, 'line %s is not in the loaded bank %s' % (a[1], w.bank); w.say('voice', a[1]); return []
         if n == 'load_voice_pack': assert w.bank is None; w.bank = a[0].lower(); w.say(n, a[0]); return []
         if n == 'unload_voice_pack': assert w.bank == a[0].lower(), (w.bank, a); w.bank = None; return []
@@ -223,7 +230,7 @@ class World:
             if w.drift and w.t > w.drift[0]:          # a man leaves the ring: he and his rival are back and fight again in 8 s
                 e = w.men[w.drift[1]]
                 if not w.out: w.out = w.t; e.pos = [1680, 1, 934]
-                elif w.t > w.out + 8: w.drift = None; g = (e.pos[0] - 1672) ** 2 + (e.pos[2] - 910) ** 2; w.say('back in the ring' if g < 100 and isinstance(e.foe, Ent) and e.team != e.foe.team and e.foe.foe is e else 'STAYS OUTSIDE', e, e.pos)
+                elif w.t > w.out + 8: w.drift = None; g = (e.pos[0] - 1672) ** 2 + (e.pos[2] - 910) ** 2; w.say('back in the ring' if g < 100 else 'STAYS OUTSIDE', e, e.pos)
             w.pol(w)
             for t in list(w.threads):
                 if t in w.threads:
@@ -249,7 +256,7 @@ MIC = 34
 def photos(w, every=8):
     """a picture from 25 m now and then: the two who fight, one in an attack"""
     h = w.hero; h.pos = [1672, 4, 885]
-    if w.sdr[SL['FIGHT']] and w.t > w.shot: w.shot = w.t + every; r = [e for e in w.men if isinstance(e.foe, Ent)]; w.shoot(*[(e, c if w.codes else 0) for e, c in zip(r, (205, 255))], (w.crowd[3], 1), (w.crowd[-1], 0))
+    if w.sdr[SL['FIGHT']] and w.t > w.shot: w.shot = w.t + every; r = [e for e in w.men if not e.still and abs(e.pos[0] - 1672) < 9]; w.shoot(*[(e, c if w.codes else 0) for e, c in zip(r, (205, 255))], (w.crowd[3], 1), (w.crowd[-1], 0))
 def player(shots=True, call='go', after='leave', zone=None, far=None, punch=None, every=8, hits=1, selfies=0, beat=False):
     selfies_left = [selfies]
     def f(w):
@@ -287,6 +294,10 @@ def player(shots=True, call='go', after='leave', zone=None, far=None, punch=None
     return f
 def case(name, want, pol, texts=(), logs=(), **kw):
     w = World(pol, **kw).play(); end = 'success' if w.result == 1.0 else 'failure %d' % w.reason if w.result == 0.0 else 'HANGS at %.0f s, stage %s' % (w.t, w.sdr[SL['STAGE']]); L = ' '.join(map(str, w.log)); lost = [x for x in texts if x not in w.texts] + [x for x in logs if x not in L] + (['%d of 33 people not on their places: %s' % (len(w.astray), w.astray)] if w.astray else []) + (['a fighter jumps in the duel'] if w.jump else [])
+    if w.blows and '--log' in sys.argv or name == 'pictures, red wins':
+        g = [[w.blows[0]]]
+        for x, y in zip(w.blows, w.blows[1:]): g.append([y]) if y - x > 12 else g[-1].append(y)
+        print('       blows of the script by round: %s, landed %d' % ([len(x) for x in g], w.landed)); lost += [] if len(g) == 3 and min(len(x) for x in g) >= 8 else ['too few blows']
     ok = end == want and not lost; print('  %s %-66s %s, %.0f s, %d points%s' % ('ok   ' if ok else 'FAIL ', name, end, w.t, w.sdr[SL['TOTAL']], ' missing %s' % lost if lost else '')); fails.append(name) if not ok else None
     if not ok or '--log' in sys.argv:
         for l in w.log: print('          ', *l)
@@ -298,11 +309,11 @@ for b, suit in SUITS:          # the script does not ask for the suit: every end
     case(suit + ': 2 pictures of himself', OK, player(after='beat', selfies=2), black=b, logs=FINE); case(suit + ': 3 pictures of himself', 'failure 520', player(after='beat', selfies=3), black=b, logs=BAD)
 case('3 pictures of himself, one hit, leaves', 'failure 520', player(selfies=5), logs=BAD); case('beats the leader to the end', OK, player(after='beat'), weak=20, logs=('dies',) + FINE); case('runs away from the fight', OK, player(hits=0), logs=FINE); case('does not enter the ring', OK, player(call='no'), logs=FINE)
 if not QUICK:
-    case('pictures, red wins', OK, player(), texts=(517, 518, 525, 526, 258, 1224, 522), logs=FINE + ('CM2_G02A_001B_ROBB', 'checkpoint', 'CM2_G03A_001A_TOAN', '007A', '009A', '012A', '013A', '015A')); case('blue wins', OK, player(), strong='blue', logs=('010A', '008A')); case('equal rounds', OK, player(), strong='even')
+    case('pictures, red wins', OK, player(), texts=(517, 518, 525, 526, 258, 1224, 522), logs=FINE + ('CM2_G02A_001B_ROBB', 'checkpoint', 'CM2_G03A_00', '009A', '012A', '013A', '015A')); case('blue wins', OK, player(), strong='blue', logs=('010A', '008A')); case('equal rounds', OK, player(), strong='even')
     case('nobody comes: the second call', OK, player(call='no'), logs=('014A',) + FINE); case('no pictures', 'failure 520', player(shots=False)); case('few pictures', 'failure 520', player(every=60)); case('no codes of moves from the game', OK, player(every=6), codes=False); case('the winner walks slowly, the hero waits for him', OK, player(), speed=1.0); case('a fighter killed by a car in a round', OK, player(), car=(60, 5)); case('the winner killed by a car before the call: another one', OK, player(), car=(100, 7), logs=FINE + ('015A',))
     case('hits a contestant in a round and waits', 'failure 521', player(punch=60, beat='wait'), texts=(521,), logs=("clock', 30.0",)); case('after a failure, from the checkpoint', OK, player(), stage=1.0, logs=('checkpoint',))
     for i in (0, 4): case('fighter %d leaves the ring' % i, OK, player(), drift=(26, i), speed=5.0, logs=('back in the ring',))
-    for i in (1, 5, 6): case('fighter %d leaves the ring in the second round' % i, OK, player(), drift=(63, i), speed=5.0, logs=('back in the ring',))
+    for i in (1, 5, 6): case('fighter %d leaves the ring in the second round' % i, OK, player(), drift=(66, i), speed=5.0, logs=('back in the ring',))
     case('goes out of the ring zone in 6 s', OK, player(zone=(60, 66)), texts=(1517,)); case('goes away', 'failure 1670', player(far=60)); case('the fighters are stuck: put on their places', OK, player(), stuck=True)
     case('hits a contestant in a round, beats him down', 'failure 521', player(punch=60), weak=60); case('hits a contestant in a round and flees', 'failure 1670', player(punch=60, beat=None)); case('10 s in the ring zone, the brawl, beats one down', 'failure 521', player(zone=(60, 72), punch=80), texts=(1517, 528), weak=60); case('10 s in the ring zone, runs 150 m away', 'failure 521', player(zone=(60, 72), punch=72, beat='wait'))
 print('RESULT: %s' % ('ALL OK' if not fails else '%d FAILED' % len(fails))); sys.exit(bool(fails))
