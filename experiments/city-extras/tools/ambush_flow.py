@@ -17,9 +17,10 @@ class W(V.VM):
     def run_all(w, o, f, a): [None for _ in w.run((o, f), a)]
     def stub(w, q, a):
         f = q[1]
-        if f.startswith('get_thug_specific'): return [Ent('thug%d' % len(w.foes))]
+        if f.startswith('get_thug_specific'):
+            e = Ent('thug%d' % len(w.foes)); e.valid = len(w.foes) < w.__dict__.get('pool', 99); return [e]
         if f.startswith('spawn_it'):
-            w.placed = w.t if not w.foes else w.placed; e = a[1]; e.pos = list(a[2:5]); e.floor = e.pos[1] > -5 or w.loaded(w); assert not w.black, 'placed behind the black screen'; w.foes.append(e); w.sdr[68][20] += 1; w.sdr[64].append(e); return [e]
+            w.placed = w.t if not w.foes else w.placed; e = a[1]; e.pos = list(a[2:5]); e.floor = e.pos[1] > -5 or w.loaded(w); assert not w.black, 'placed behind the black screen'; w.foes.append(e); e.counted = not e.valid; w.sdr[68][20] += e.valid; w.sdr[64].append(e); return [e]
         if f == '#a9238550': w.won = True
         if f == '#48a3d69f': w.won = False
         if f.startswith('set_shen_tracker'): w.marks += 1
@@ -123,4 +124,12 @@ def spots(w):
 case('the places of run 145k on build_fix6, one under the city, four on the stairs: all below within 12 s', at((10, to(HALL)), (11, spots), (23, low), (30, to(FAR))), lambda w: w.end is not None and len(w.ys) == 5 and max(w.ys) < -12 and min(w.ys) > -60)
 case('one fell while the hero is in the street: back at the entrance', at((8, fall), (12, low), (13, to(FAR))), lambda w: min(w.ys) > -5)
 case('one cannot be helped, the rest is beaten: over by the score', at((8, lambda w: w.__dict__.update(cursed=1)), (12, to(HALL)), (20, to(DOOR)), (50, lambda w: w.kill(where=lambda e: e is not w.foes[0]))), lambda w: E(75, 95, True, 20)(w))
+def deaf(w):          # dead, but the count does not hear of it
+    e = [e for e in w.foes if not e.counted][0]; e.hp = 0.0; e.counted = True
+case('run 145l: one death is not heard, all are down: over 5 s later', at((5, to(HALL)), (10, to(DOOR)), (40, deaf), (50, lambda w: w.kill())), E(54, 58, True, 20))
+case('the stage is never set back, all are down', at((5, to(HALL)), (10, to(DOOR)), (40, lambda w: w.sdr[68].__setitem__(4, 1.0)), (50, lambda w: w.kill())), E(50, 58, True, 20))
+case('the train has nobody to bring (no bandit can be made), one death not heard', at((3, lambda w: w.__dict__.update(pool=16)), (5, to(HALL)), (10, to(DOOR)), (40, deaf), (50, lambda w: w.kill())), E(54, 58, True))
+case('all sixteen down before the train is in: it is waited for', at((5, to(HALL)), (10, to(DOOR)), (12, deaf), (13, lambda w: w.kill()), (60, lambda w: w.kill())), E(59, 66, True, 20), stuck=True)
+case('no door passed, one death of the twelve not heard', at((5, to(HALL)), (10, deaf), (20, lambda w: w.kill())), E(24, 28, True, 12))
+case('no train at all, one death not heard: 90 s after the door', at((5, to(HALL)), (10, to(DOOR)), (14, deaf), (15, lambda w: w.kill())), E(98, 112, True), train=None)
 print('RESULT: %s' % ('ALL OK' if not bad else '%d FAILED' % bad)); sys.exit(bad > 0)
