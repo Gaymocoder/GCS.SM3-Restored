@@ -23,7 +23,7 @@ if [ "$2" = long ]; then
   run heap_check bash "$P/test/run_heap_tests.sh" $S/heap_check check; run return bash "$F" $S/return mon return ) &
 wait
 else
-( run dll bash "$F" $S/dll dll; run wall_combat wall ) & # three at a time; addresses reads the log of parts, glass_and_windows the output of light
+( run dll bash "$F" $S/dll dll; run wall_combat wall; run alttab bash "$F" $S/alttab mon alttab ) & # three at a time; addresses reads the log of parts, glass_and_windows the output of light
 ( run parts parts; run addresses addresses; run wall_camera wallcam; run combo env BASE="$B" bash "$X/combat-extras/tools/test/run_combo_test.sh" $S/combo
   run light_modules env LIGHT="$X/light-real" bash "$X/light-reflect/tools/test/run_module_test.sh" "$B" $S/light_modules ) &
 ( run light bash "$X/light-real/tools/test/run_light_tests.sh" "$B" $S/light

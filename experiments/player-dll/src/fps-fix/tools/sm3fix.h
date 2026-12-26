@@ -56,6 +56,7 @@ struct Meter
     uint32_t world_us;                                // the lengths of the steps: at full speed as much as play_us
     uint32_t single0[interp::WHY_COUNT];              // interp::g.single_us at that line
     uint32_t slows0;                                  // interp::g.slows at that line
+    uint32_t stood0;                                  // interp::g.late at that line: time of the world was given up, that is slow motion
     uint32_t missed0, late0;                          // interp::g.mon at that line
 };
 static Meter g_meter;
@@ -82,8 +83,8 @@ static void meter_line()
         g_say("rate", t, 0);
         interp::State &g = interp::g; // what a step costs, in microseconds: which of these is long says who is slow
         const uint32_t steps = m.steps ? m.steps : 1;
-        wsprintfA(t, "mean us: step and picture %u, places noted %u, Present %u; memory asked %u times, %u us a step; by the game itself %u of %u turns, given up %u times", g.costed ? g.cost_sum / g.costed : 0,
-            g.notes ? g.note_us / g.notes : 0, g.shown ? g.shown_us / g.shown : 0, fr::g_asked, fr::g_asked_us / steps, g.slow_turns, g.turns, g.slows - m.slows0);
+        wsprintfA(t, "mean us: step and picture %u, places noted %u, Present %u; memory asked %u times, %u us a step; by the game itself %u of %u turns, given up %u times, world stood still %u times", g.costed ? g.cost_sum / g.costed : 0,
+            g.notes ? g.note_us / g.notes : 0, g.shown ? g.shown_us / g.shown : 0, fr::g_asked, fr::g_asked_us / steps, g.slow_turns, g.turns, g.slows - m.slows0, g.late - m.stood0);
         if (g.on)
             g_say("costs", t, 0);
     }
@@ -93,7 +94,7 @@ static void meter_line()
     memset(&m, 0, sizeof(m));
     m.any = true, m.last = m.line = last;
     memcpy(m.single0, interp::g.single_us, sizeof(m.single0));
-    m.slows0 = g.slows;
+    m.slows0 = g.slows, m.stood0 = g.late;
     m.missed0 = interp::g.mon.missed, m.late0 = interp::g.mon.late;
 }
 static void picture() // one more is on its way to the screen

@@ -36,7 +36,9 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     const uint32_t site = reflect::make_site(0), was = g32(site + 1);
     *(uint32_t *)(uintptr_t)(site + 1) = was + 16; // light-real's windows stand at the call instead of us
     check(reflect::taken(), "the windows of light-real make it from our words: the sides are drawn"), *(uint32_t *)(uintptr_t)(site + 1) = was;
+    check(!reflect::g_reset, "no Reset yet: the sides are drawn");
     mod::lost(), mod::lost();
+    check(reflect::g_reset && !reflect::g_made && reflect::g_live == 2, "after a Reset: no sides any more, the rest of the part goes on");
     mod::stop();
     check(!mod::g_patches && untouched(), "switched off: the bytes of the game are back");
     say("%d checks, %d failed\n", g_checks, g_failed);

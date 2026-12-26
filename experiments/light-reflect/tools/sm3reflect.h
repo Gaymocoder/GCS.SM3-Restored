@@ -446,6 +446,7 @@ static void side_scene(uint32_t world, int face, const Vec &eye)
 // ---- once a picture, before the world is put together
 static uint32_t g_last, g_side_at, g_turn, g_when[6], g_skipped;
 static Vec g_from[6];
+static bool g_reset;                           // the device was reset: no sides from then on, see mod_reflect.h
 static const char *g_why = "not started";       // why no side is drawn now
 static bool in_a_room(uint32_t world, const Vec &eye)
 {
@@ -500,6 +501,8 @@ static void picture()
         g_why = "list memory", ++g_skipped;
     else if (in_a_room(world, eye))
         g_why = "room";
+    else if (g_reset)
+        g_why = "after a Reset";
     else if (!ready(dev))
         g_why = "no cube";
     else

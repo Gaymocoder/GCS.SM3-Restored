@@ -171,6 +171,37 @@ static void life(bool second)
     say("   two hours at 75 Hz: uneven beats %u of %u\n", g_s.uneven, g_s.beats);
     check(g_s.uneven <= 30, "even for two hours");
 }
+// Alt+Tab on the machines of two players of beta 1: before it 30 pictures, after the Reset 8 to 13 a second and the world at 27 to 34 % for minutes. Whatever takes
+// that long: how soon does the game go by itself, which gives the world up to 50 ms a step, and does all come back when the time is there again?
+static void alttab_tests()
+{
+    static const double HZ[] = {0, 60, 120, 143.98};
+    static const int LONG[] = {60000, 75000, 95000, 126000, 200000};
+    g_fps = 0, g_jit = 300, jump_to(0x8C9980, (uintptr_t)&busy_present);
+    for (double hz : HZ)
+        for (int us : LONG)
+            for (int who = hz > 0 ? 0 : 1; who < 2; ++who) // the video card or the processor. Without a monitor the toy has no Present that waits
+            {
+                interp::g_hz = (uint32_t)hz, again(hz, 9500, 4400), g_on_flip = hz > 0 ? &screen_flip : 0, run_us(8e6);
+                interp::g.mon.missed = 5000, interp::g.mon.late = 70;
+                const uint32_t line = interp::g.mon.missed;
+                interp::monitor((uint32_t)hz); // the Reset
+                check(interp::g.mon.missed == line && interp::g.mon.late == 70, "the counters of the log go on over a Reset");
+                who ? (void)(g_base_step = us - 4400) : (void)(g_gpu_us = us);
+                const double t0 = g_us, w0 = g_world_s;
+                while (!interp::g.slow && g_us - t0 < 20e6)
+                    one();
+                const double took = (g_us - t0) * 1e-6, went = g_world_s - w0;
+                const Pace p = pace(30);
+                const double full = 50000.0 / us;
+                say("%d Hz, %d us by the %s: by itself after %d ms (the world: %d ms), then speed %d%% of at most %d%%, slows %u\n", (int)hz, us, who ? "processor" : "video card", (int)(took * 1000), (int)(went * 1000),
+                    (int)(p.speed * 100 + .5), (int)(full * 100 + .5), interp::g.slows);
+                check(took < (us > 150000 ? 2.1 : 1.3), "slow motion of ours ends within about a second"), check(p.speed > full * 0.95, "from then on as fast as the game itself can");
+                g_gpu_us = 0, g_base_step = 9500, run_us(hz > 0 ? 70e6 : 16e6);
+                const Pace q = pace(5);
+                check(q.speed > 0.99 && q.speed < 1.01 && (hz > 0 ? q.fps > hz * 0.98 : q.fps > 90), "and all the pictures are back when there is time again");
+            }
+}
 extern "C" __attribute__((used)) void real_main(long *sp)
 {
     char **av = (char **)(sp + 1);
@@ -189,6 +220,11 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     if (sp[0] > 3 && av[3][0] == 'l')
     {
         g_mode = 0, run_us(1e6), g_short = av[3][4] == 's', life(av[3][4] == '2');
+        say("%d checks, %d failed\n", g_checks, g_failed), sys(1, g_failed ? 1 : 0);
+    }
+    if (sp[0] > 3 && av[3][0] == 'a')
+    {
+        alttab_tests();
         say("%d checks, %d failed\n", g_checks, g_failed), sys(1, g_failed ? 1 : 0);
     }
     if (sp[0] > 3 && av[3][0] == 'p')

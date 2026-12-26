@@ -33,6 +33,15 @@ static bool init()
     g_live = (int32_t)live < 0 ? 0 : live > 3 ? 3 : (int)live, g_sun = (int32_t)sun < 0 ? 0 : sun > 300 ? 300 : (int)sun;
     return true;
 }
-static const mod::Module MODULE = {"reflect", false, &init, 0, 0, &lost, &lost};
+// After Alt+Tab on Windows every picture with a side of the cube in it came without all that is not transparent: houses, people, the hero (video of a player, beta 1:
+// twelve pictures by turns, a rest, again after 1.5 s, as next_side() does it). Why is not known. So the houses keep the picture of the game until the next start
+static void gone()
+{
+    lost();
+    if (!g_reset && g_live > 0)
+        mod::say("the device was reset: no live city in the glass until the next start");
+    g_reset = true;
+}
+static const mod::Module MODULE = {"reflect", false, &init, 0, 0, &gone, &lost};
 } // namespace reflect
 #endif
