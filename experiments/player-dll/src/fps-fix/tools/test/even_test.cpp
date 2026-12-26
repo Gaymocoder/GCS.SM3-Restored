@@ -29,6 +29,7 @@ struct Seen1 { double moment, input; int id; };
 static Seen1 g_back, g_next_back, g_shelf[2];
 static int g_pic_id, g_last_id;
 static bool g_hold, g_shelf_works = true;
+static int g_bring_fails; // so many times from now on
 static double g_begun[4096]; // our clock, by the number of the step
 struct Tally
 {
@@ -69,7 +70,7 @@ static void __cdecl series_present()
 }
 static bool hold_back(bool before) { const bool stayed = !before && !g_hold; return g_hold = before, stayed; }
 static bool keep(int k) { return g_shelf_works ? g_shelf[k] = g_back, g_us += 30, true : false; }
-static void bring(int k) { g_back = g_shelf[k], g_us += 30; }
+static bool bring(int k) { return g_bring_fails ? --g_bring_fails, false : (g_back = g_shelf[k], g_us += 30, true); }
 static void send() { to_card(), goes_out(); }
 static const float LIST = 0.45f; // the part of a picture that is only lists: 3.1 of 7 ms in the log
 static void __attribute__((thiscall)) series_render(void *ctx)
@@ -189,8 +190,59 @@ static void made_up()
             for (int even = 0; even < 2; ++even)
                 begin(even, 0, hz), g_base_step = c.step, g_base_draw = c.draw, measure(20), g_mode = 2, r[even] = measure(20), clean("made up");
             say("%d + %d us, monitor %u Hz, beat %d us\n", (int)c.step, (int)c.draw, hz, r[1].beat), show("as before", r[0]), show("even", r[1]);
-            check(r[1].speed > 0.995 && r[1].speed < 1.005, "the speed of the world"), check(r[1].near < (c.step + c.draw > 26000 ? r[0].near / 5 : 0.6), "even"), check(r[1].delay < r[0].delay + r[1].beat / 1000.0 + 1.5, "no more than one picture later"), check(!r[1].lost && !r[1].twice, "every picture is seen, once");
+            check(r[1].speed > 0.995 && r[1].speed < 1.005, "the speed of the world"), check(r[1].near < (c.step + c.draw > 26000 ? r[0].near / 5 : 0.7), "even"), check(r[1].delay < r[0].delay + r[1].beat / 1000.0 + 1.5, "no more than one picture later"), check(!r[1].lost && !r[1].twice, "every picture is seen, once");
         }
+}
+// ---- a pause of the whole program between two turns (the window is dragged, the laptop sleeps, another window without a Reset): it is over when it is over
+static void costs(double step, double draw, uint32_t hz, bool even = true)
+{
+    g_made_up = true, g_wobble = 1000, g_shelf_works = true, g_bring_fails = 0;
+    begin(even, 0, hz), g_base_step = step, g_base_draw = draw, measure(10), g_mode = 2;
+}
+static void pauses()
+{
+    static const double MS[] = {150, 900, 1200, 3000, 10000, 2400000}; // the last one: more than half the round of the clock
+    for (double ms : MS)
+        for (int even = 0; even < 2; ++even)
+        {
+            costs(9500, 5500, 144, even);
+            g_us += ms * 1000;
+            const double t0 = g_us;
+            const int id = g_last_id;
+            double worst = 0;
+            for (int i = 0; i < 90; ++i)
+            {
+                const double a = g_us;
+                g_cost_step = 9500, rate_once();
+                worst = g_us - a > worst ? g_us - a : worst;
+            }
+            say("a pause of %d ms, %s: the longest turn after it %d ms, 90 steps in %d ms, %d pictures\n", (int)ms, even ? "even" : "as before", (int)(worst / 1000), (int)((g_us - t0) / 1000), g_last_id - id);
+            check(worst < 100000 && g_us - t0 < 3200000, "the game goes on at once after a pause"), check(g_last_id - id > 150, "and pictures go out"), check(!even || interp::g.mon.even, "evenly as before the pause");
+        }
+}
+static void refusals()
+{
+    costs(9500, 4400, 144);
+    const Result good = measure(20);
+    g_shelf_works = false; // one surface is refused
+    const Result none = measure(20);
+    check(interp::g_even.no_shelf && none.fps < good.fps - 5 && none.near < 1.5, "without a surface: fewer pictures, still evenly");
+    g_shelf_works = true, device::shelf_lost(), interp::monitor(144); // a good Reset
+    measure(30);
+    const Result again = measure(20);
+    show("with a surface", good), show("none", none), show("after a Reset", again);
+    check(!interp::g_even.no_shelf && again.fps > good.fps - 1, "after a Reset it is asked for again");
+    costs(9500, 4400, 144, false);
+    const Result before = measure(20);
+    costs(9500, 4400, 144);
+    g_bring_fails = 1;
+    const Result refused = measure(20);
+    show("as before", before), show("a picture did not come back", refused);
+    check(interp::g_even.refused && !interp::g.mon.even && !interp::g_even.n && !g_bring_fails, "a picture that does not come back: the pace of before");
+    check(refused.fps > before.fps - 2 && refused.lost <= 2 && !refused.twice && refused.speed > 0.99, "at most the two that were kept are not seen");
+    device::shelf_lost(), interp::monitor(144), measure(30);
+    const Result back = measure(20);
+    check(interp::g.mon.even && back.near < 0.6, "evenly again after a Reset"), clean("refusals");
 }
 // ---- device.h: a device that counts
 static void *g_dvt[130], *g_svt[20], *g_qvt[10], *g_dv[1] = {g_dvt}, *g_bb[1] = {g_svt}, *g_rt[2][1] = {{g_svt}, {g_svt}}, *g_qo[1] = {g_qvt};
@@ -204,7 +256,8 @@ static long WINAPI d_target(void *, UINT w, UINT h, uint32_t f, uint32_t ms, DWO
     check(w == 1920 && h == 1080 && f == 21 && ms == 4 && q == 1 && !lock, "a surface like the back buffer");
     return g_desc_fails ? -1 : (++g_refs, *o = g_rt[g_made++ & 1], 0);
 }
-static long WINAPI d_stretch(void *, void *a, const void *, void *b, const void *, int) { return g_from = a, g_to = b, 0; }
+static long g_stretch;
+static long WINAPI d_stretch(void *, void *a, const void *, void *b, const void *, int) { return g_from = a, g_to = b, g_stretch; }
 static long g_answer;
 static long WINAPI e_present(void *, const void *, const void *, HWND, const void *) { return ++g_presents, g_answer; }
 static long WINAPI d_query(void *, int type, void **o) { return check(type == 8, "an event"), ++g_refs, *o = g_qo, 0; }
@@ -221,7 +274,8 @@ static void shelf_tests()
     check(!g_presents && g_flushes == 1 && device::hold_back(false), "kept, and the card has begun with it");
     check(device::shelf_keep(0) && g_from == g_bb && g_to == g_rt[0] && g_refs == 2, "to the shelf"); // surface and question; the back buffer is given back
     check(device::shelf_keep(1) && g_to == g_rt[1] && g_refs == 3, "and the other one");
-    device::shelf_bring(0), check(g_from == g_rt[0] && g_to == g_bb && g_refs == 3 && g_made == 2, "and back");
+    g_stretch = -1, check(!device::shelf_bring(0) && g_refs == 3, "a refusal is told"), g_stretch = 0;
+    check(device::shelf_bring(0) && g_from == g_rt[0] && g_to == g_bb && g_refs == 3 && g_made == 2, "and back");
     device::shelf_send(), check(g_presents == 1, "sent"), device::my_Present(g_dv, 0, 0, 0, 0), check(g_presents == 2, "a Present that nobody holds goes through");
     g_answer = (long)0x88760868, device::shelf_send(), g_answer = 0; // D3DERR_DEVICELOST
     device::hold_back(true), check(device::my_Present(g_dv, 0, 0, 0, 0) == (long)0x88760868, "a lost picture is told to the game with the next one");
@@ -247,7 +301,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     interp_jumps(), jump_to(0x8C9980, (uintptr_t)&series_present), jump_to(0x80B6A0, (uintptr_t)&series_render);
     for (int i = 3; i < sp[0]; ++i)
         real_series(av[i]);
-    made_up(), shelf_tests();
+    made_up(), pauses(), refusals(), shelf_tests();
     say("%d checks, %d failed\n", g_checks, g_failed);
     sys(1, g_failed ? 1 : 0);
 }

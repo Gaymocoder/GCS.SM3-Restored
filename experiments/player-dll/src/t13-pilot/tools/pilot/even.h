@@ -24,6 +24,8 @@ struct Even
     struct Kept { uint32_t due; int where; } kept[2]; // drawn, not sent yet, the older one first. where: -1 the back buffer, 0 and 1 the shelf
     int n;
     bool drawing;          // the picture that is drawn now has a time
+    bool refused;          // a picture did not come back from the shelf: the pace of before (even=0) until the next Reset
+    int spare = 4;         // even_spare=4 of sm3fix.ini: percent of the time that a faster rung has to leave. Not touched by start()
     bool no_shelf;         // the device has no surface for us: one picture waits in the back buffer, nothing is drawn meanwhile
     uint32_t aside;        // us, sum: waiting for the time of a picture and Present, inside of what is measured as drawing
     uint32_t step, step_dev, draw, draw_dev; // means and mean distances from them
@@ -102,7 +104,7 @@ static void even_start() // it sets the pace from now on
         e.step = 10000, e.step_dev = 1000, e.draw = 5000, e.draw_dev = 500;
     e.calm = EVEN_CALM, e.up_at = 0, e.n = 0, e.drawing = false;
     int k = 0;
-    while (k < e.rungs - 1 && !even_fits(e.rung[k], e.rung[k] < 16000 ? 8 : -10))
+    while (k < e.rungs - 1 && !even_fits(e.rung[k], e.rung[k] < 16000 ? e.spare + 4 : e.spare - 14))
         ++k;
     even_go(k);
     g.mon.known = g.mon.learn = false;
@@ -111,7 +113,7 @@ static void even_judge() // once in every step: another beat?
 {
     Even &e = g_even;
     const uint32_t now = fr::clock_us();
-    e.fits += e.at && even_fits(e.rung[e.at - 1], e.rung[e.at - 1] < 16000 ? 4 : -10) ? 1 : e.fits > 1 ? -2 : -e.fits;
+    e.fits += e.at && even_fits(e.rung[e.at - 1], e.rung[e.at - 1] < 16000 ? e.spare : e.spare - 14) ? 1 : e.fits > 1 ? -2 : -e.fits;
     if (now - e.from >= EVEN_WINDOW)
     {
         // a picture that is a little late is hardly seen. Below 60 there is more to lose than to win: only when most of them are
@@ -128,7 +130,8 @@ static void even_judge() // once in every step: another beat?
     if ((uint32_t)e.fits * STEP_US >= e.calm)
         ++e.ups, e.up_at = now ? now : 1, even_go(e.at - 1);
 }
-static void even_drop() { g_even.n = 0, g_even.drawing = false; } // Reset, menu, loading: what was kept is never shown
+static void even_drop() { g_even.n = 0, g_even.drawing = false; } // Reset, a long pause: what was kept is never shown
+static void even_new_device() { even_drop(), g_even.no_shelf = g_even.refused = false; } // made or reset: what it refused before says nothing about now
 static void even_send() // the oldest one goes to the screen now
 {
     Even &e = g_even;
@@ -137,7 +140,8 @@ static void even_send() // the oldest one goes to the screen now
     {
         if (e.n == 2 && e.kept[1].where < 0) // the newer one lies in the back buffer: out of the way
             e.kept[1].where = g_host.keep(k.where ^ 1) ? k.where ^ 1 : -1;
-        g_host.bring(k.where);
+        if (!g_host.bring(k.where)) // nothing whole to show: what is kept is lost, the one that is drawn now goes out from the back buffer
+            return (void)(e.n = 0, e.refused = e.no_shelf = true);
     }
     const uint32_t t0 = fr::clock_us();
     g_host.send();
@@ -160,7 +164,7 @@ static void even_send() // the oldest one goes to the screen now
 static void even_wait(uint32_t t)
 {
     const uint32_t t0 = fr::clock_us();
-    if ((int32_t)(t - t0) > 0)
+    if ((int32_t)(t - t0) > 0 && t - t0 < 250000) // further ahead there is nothing: half the round of the clock has gone by, 36 minutes
         wait_until(t);
     g_even.aside += fr::clock_us() - t0;
 }

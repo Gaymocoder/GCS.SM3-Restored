@@ -89,7 +89,7 @@ static void release(void *&o)
         ((free_t)(*(void ***)o)[2])(o);
     o = 0;
 }
-static void shelf_lost() { release(g_shelf.s[0]), release(g_shelf.s[1]), release(g_shelf.q), g_shelf.no_query = false, g_shelf.last = 0, interp::even_drop(); } // before a Reset
+static void shelf_lost() { release(g_shelf.s[0]), release(g_shelf.s[1]), release(g_shelf.q), g_shelf.no_query = false, g_shelf.last = 0, interp::even_new_device(); } // before a Reset
 static bool hold_back(bool before) // see interp::Host
 {
     const bool stayed = !before && !g_shelf.hold;
@@ -119,7 +119,14 @@ static bool shelf_keep(int k)
         said = true, line("the card has no surface for a finished picture: no picture is drawn ahead, there will be fewer of them");
     return ok;
 }
-static void shelf_bring(int k) { copy_picture(k, false); }
+static bool shelf_bring(int k)
+{
+    static bool said;
+    const bool ok = copy_picture(k, false);
+    if (!ok && !said)
+        said = true, line("the card does not give a finished picture back: until the next Reset each picture goes out as soon as it is drawn, as with even=0");
+    return ok;
+}
 static void shelf_send() // the real Present
 {
     if (!g_dev)

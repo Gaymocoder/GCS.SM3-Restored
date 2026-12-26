@@ -112,6 +112,8 @@ static void start()
     {
         if (number("even", 1) == 1)
         {
+            const uint32_t spare = number("even_spare", 4);
+            interp::g_even.spare = (int)(spare < 30 ? spare : 30);
             interp::g_even.wanted = device::g_even = true;
             fix::g_host.hold_back = &device::hold_back, fix::g_host.keep = &device::shelf_keep, fix::g_host.bring = &device::shelf_bring, fix::g_host.send = &device::shelf_send;
         }

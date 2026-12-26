@@ -167,14 +167,14 @@ struct Host // what the one who includes this wants to know or to say, 0 = nothi
     void (*drawn)(uint32_t cam, float t); // a picture is about to be drawn, our places are in the game
     void (*sent)(bool ours);              // the flip of a picture is over; ours: with places in between
     // even.h, all four or none. true: the next Present of the game is not to be done, its picture stays in the back buffer; false, after it: has it stayed?
-    // Back buffer to surface k (false: that does not work here); surface k to the back buffer; Present
+    // Back buffer to surface k (false: that does not work here); surface k to the back buffer (false: refused); Present
     bool (*hold_back)(bool) = 0;
     bool (*keep)(int k) = 0;
-    void (*bring)(int k) = 0;
+    bool (*bring)(int k) = 0;
     void (*send)() = 0;
 };
 static Host g_host;
-static void even_drop();
+static void even_drop(), even_new_device();
 static const InterpProof *g_bad_proof;
 static const char *const STALL[5] = {"step", "flip", "game", "pilot", "loop"}; // game: from the flip to the pilot; loop: from the pilot to our next turn
 static void stall(int at, uint32_t us)
@@ -615,7 +615,7 @@ static void monitor(uint32_t hz) // from the device: made anew or reset
     if (!hz_beat())
         g.mon.idle = 60, g.mon.probe_rest = 0; // ask at once
     g.reset = true;
-    even_drop();
+    even_new_device();
 }
 static void mon_probe(uint32_t now) // in every turn: begin with it, or enough of it?
 {
@@ -1014,7 +1014,7 @@ static void mon_frames(uintptr_t ctx) // the pictures that are seen before the n
 }
 static bool even_wanted() // the clock of the monitor comes first
 {
-    return g_even.wanted && g_host.send && !g.slow && r(VA_INTERVAL) != 1 && g.period_us < STEP_US - 100;
+    return g_even.wanted && !g_even.refused && g_host.send && !g.slow && r(VA_INTERVAL) != 1 && g.period_us < STEP_US - 100;
 }
 static void even_frames(uintptr_t ctx) // the pictures of this step, one ahead, and then what has to go out before the next step
 {
@@ -1215,7 +1215,11 @@ static bool before(void *app)
     g.flipped = 0;
     mon_probe(turn);
     if (g.mon.on ? g.synced && fr::clock_us() - g.sent_at > 1000000 : g.synced && until(g.start) > 0) // that was in the past: half the round of the clock is over, 36 minutes in another window. Never wait for it
+    {
         g.synced = false;
+        if (g.mon.even) // the picture that was kept is of before: sent now it would move all after it by the whole pause. And the pause is not to be found again in the next turn
+            even_drop(), g.sent_at = turn;
+    }
     if (g.ours && !g.noted) // the last step was not drawn
         timed_note(ctx);
     if (g.ours && g.noted && !g.hidden && g.synced)
