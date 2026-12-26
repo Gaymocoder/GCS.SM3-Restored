@@ -431,6 +431,20 @@
     "STORY_LIZARD_3_GENERAL_PACK.PCPACK",
     "STORY_LIZARD_3_KRAVEN_PACK.PCPACK"
    ]
+  },
+  {
+   "why": "doors: the screen opens again (the fixed city, same functions as built above)",
+   "run": [
+    "python3",
+    "-B",
+    "-I",
+    "{repo}/experiments/all_v28/take_fixed_city.py",
+    "{set}",
+    "{out}"
+   ],
+   "gives": [
+    "MEGACITY.PCPACK"
+   ]
   }
  ]
 }
