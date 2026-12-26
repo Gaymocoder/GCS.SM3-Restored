@@ -86,6 +86,7 @@ static HR WINAPI my_Present(void *dev, const void *a, const void *b, HWND w, con
     }
     return t->present(dev, a, b, w, c);
 }
+static void hold(void *dev);
 static HR WINAPI my_Reset(void *dev, uint32_t *pp)
 {
     const Table *t = under(dev);
@@ -103,7 +104,7 @@ static HR WINAPI my_Reset(void *dev, uint32_t *pp)
         line(s);
     }
     else
-        look(dev, pp);
+        hold(dev), look(dev, pp); // Windows may have written its own table anew
     return hr;
 }
 static void hold(void *dev) // our words in the table of this device, now and after it was renewed
