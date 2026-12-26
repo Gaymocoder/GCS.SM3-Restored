@@ -190,7 +190,7 @@ def report(log, tr):
     if crash:
         bad.append((10, "вылет на %s: %s" % (clock(crash[0][0]), clean(crash[0][1][1], 120))))
     st_lines = log.find(r"^(?:\w+: )?stumble:? (\d+) ms")
-    times, blur = [t / 1000 for t, m in st_lines], 0.25
+    times, blur = [t / 1000 for t, m in st_lines if int(m[1]) >= 50], 0.25 # the shorter ones come at random
 
     if tr:
         T = [int(r["t_ms"]) for r in tr]

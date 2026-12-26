@@ -82,6 +82,7 @@ enum Why // no picture in between: the step and the drawing take the time; the f
 struct Mon
 {
     bool on;              // it is the clock now
+    bool even;            // not the monitor, but the beat of even.h; its pictures are counted in the same way
     bool locked;          // seen and shown are good
     uint32_t beat;        // way between two beats, us * 256
     uint32_t seen, frac;  // of the last picture that was sent, as far as we can tell; frac: 1/256 us of it
@@ -127,9 +128,11 @@ struct State
     uint32_t pool_n[2];
     // counters since "tick"
     uint32_t steps, drawn, extra, snaps, flips, cuts, late, native, pool_full, moved_max, bones_max, t0;
+    uint32_t call_us;                                      // sum: the call of the game around Present, with our drawing and the messages of the window
     uint32_t note_us, note_max, notes, shown_us, shown, slow_turns, turns, cost_sum, costed, cost_step, cost_draw; // for the log: noting the places, Present, turns, costs of a step with a picture
     uint32_t work_us, draw_us, lost, changed; // changed: words that were no longer ours after the drawing
     uint32_t avg_draw_us;                    // a picture and its flip, without what the monitor makes us wait
+    uint32_t list_us;                        // the part of it before the flip
     uint32_t present_us, sent_at, beat_us;   // of the last flip: how long Present took; when it was over. Between two beats of the monitor
     int waits;                               // > 0: Present has waited lately
     uint32_t beat_n, beat_keep;              // pictures since beat_us was last measured; so many later it is forgotten and tried again
@@ -163,8 +166,15 @@ struct Host // what the one who includes this wants to know or to say, 0 = nothi
     bool (*hold)();                       // true: no pictures in between now
     void (*drawn)(uint32_t cam, float t); // a picture is about to be drawn, our places are in the game
     void (*sent)(bool ours);              // the flip of a picture is over; ours: with places in between
+    // even.h, all four or none. true: the next Present of the game is not to be done, its picture stays in the back buffer; false, after it: has it stayed?
+    // Back buffer to surface k (false: that does not work here); surface k to the back buffer; Present
+    bool (*hold_back)(bool) = 0;
+    bool (*keep)(int k) = 0;
+    void (*bring)(int k) = 0;
+    void (*send)() = 0;
 };
 static Host g_host;
+static void even_drop();
 static const InterpProof *g_bad_proof;
 static const char *const STALL[5] = {"step", "flip", "game", "pilot", "loop"}; // game: from the flip to the pilot; loop: from the pilot to our next turn
 static void stall(int at, uint32_t us)
@@ -518,6 +528,7 @@ static void shadows(bool first) // the drawing takes them off its list; the next
         for (int i = 0; i < g.shadows; ++i)
             memcpy((void *)(uintptr_t)(list + (uint32_t)i * 0x60 + 0x54), g_shadow[i], 4);
 }
+static uint32_t mean(uint32_t old, uint32_t now);
 static void picture(uintptr_t ctx, float t, bool first)
 {
     const uint32_t cam = camera_of(ctx);
@@ -529,7 +540,11 @@ static void picture(uintptr_t ctx, float t, bool first)
     if (g_host.drawn)
         g_host.drawn(cam, t);
     ((camera_t)VA_SET_CAMERA)((void *)(uintptr_t)(r(fr::VA_WORLD) + 0xE0), (void *)(uintptr_t)cam); // and starts the job again
+    const uint32_t t0 = fr::clock_us();
     ((render_t)VA_RENDER)((void *)ctx);
+    const uint32_t us = fr::clock_us() - t0;
+    if (us < SAMPLE_MAX)
+        g.list_us = mean(g.list_us ? g.list_us : us, us);
     (void)CHECK_HEADS(S_DRAWN);
     ++g.drawn;
 }
@@ -600,11 +615,12 @@ static void monitor(uint32_t hz) // from the device: made anew or reset
     if (!hz_beat())
         g.mon.idle = 60, g.mon.probe_rest = 0; // ask at once
     g.reset = true;
+    even_drop();
 }
 static void mon_probe(uint32_t now) // in every turn: begin with it, or enough of it?
 {
     Mon &m = g.mon;
-    if (g.period_us || r(VA_INTERVAL) != 1 || hz_beat()) // what the system says is believed: when nobody waits, that is more likely a hidden window than a faster monitor
+    if (g.mon.even || g.period_us || r(VA_INTERVAL) != 1 || hz_beat()) // what the system says is believed: when nobody waits, that is more likely a hidden window than a faster monitor
         return;
     if (!m.probe && (m.idle >= 60 || m.blind) && now - m.probe_at >= m.probe_rest)
     {
@@ -659,13 +675,14 @@ static bool mon_wanted() // synchronised by the game, or by the driver all the s
     m.away = m.blind = m.known = false, m.learn = true, m.idle = 0;
     return true;
 }
+static bool even_wanted(); // even.h
 static void mon_lock(uint32_t now, uint32_t world) // from here on: the next picture is seen after now and shows what comes after world
 {
     Mon &m = g.mon;
     if (!m.beat)
         m.beat = hz_beat() ? hz_beat() : 256000000u / 60;
     m.seen = now, m.shown = world, m.frac = 0;
-    m.known = false, m.learn = true, m.less = m.more = 0;
+    m.known = false, m.learn = !m.even, m.less = m.more = 0;
     m.locked = true;
 }
 struct Next
@@ -699,7 +716,7 @@ static Next mon_next(uint32_t ready) // the picture after the last one, when it 
 static void mon_take(const Next &n, uint32_t shown) // this picture is drawn now
 {
     g.mon.seen = n.seen, g.mon.frac = n.frac, g.mon.shown = shown, g.mon.missed += n.missed;
-    if (n.missed) // the queue was empty, so the moment is exact, and the next waiting tells how long the queue is
+    if (n.missed && !g.mon.even) // the queue was empty, so the moment is exact, and the next waiting tells how long the queue is
         g.mon.learn = true;
 }
 static void mon_way(uint32_t way) // two pictures have waited one after the other
@@ -781,21 +798,13 @@ static void set_watch(uint32_t us) // as if it had begun so long ago
 }
 static const uint32_t PRESENT_WAIT = 1000; // us: longer than that it waits for the monitor (or for a full queue of pictures)
 static const int WAITS = 120;              // pictures: so long after the last wait the monitor still counts as the slower clock
-static void __cdecl hook_present() // inside of the flip
+static void presented(uint32_t now) // a picture has gone to the screen, g.present_us
 {
-    const uint32_t t0 = fr::clock_us();
-    ((flip_t)VA_PRESENT)();
-    g.present_us = fr::clock_us() - t0;
-}
-static void flip()
-{
-    g.present_us = 0;
-    ((flip_t)VA_FLIP)();
-    const uint32_t now = fr::clock_us(), way = now - g.sent_at;
+    const uint32_t way = now - g.sent_at;
     g.shown_us += g.present_us, ++g.shown;
     if (g.present_us > PRESENT_WAIT && g.waits == WAITS && way < 100000 && !g.period_us)
         mon_way(way);
-    if (g.mon.on)
+    if (g.mon.on && !g.mon.even)
         mon_sent(now, g.present_us > PRESENT_WAIT);
     ++g.beat_n;
     if (g.present_us > PRESENT_WAIT)
@@ -814,6 +823,40 @@ static void flip()
         g.beat_us = 0, g.beat_n = 0;
     }
     g.sent_at = now;
+}
+#include "even.h"
+static void __cdecl hook_present() // inside of the flip
+{
+    if (g.mon.even && g_even.drawing) // it has its time: it stays in the back buffer until then
+    {
+        g_host.hold_back(true);
+        const uint32_t t0 = fr::clock_us();
+        ((flip_t)VA_PRESENT)(); // our drawing over the picture, and the messages of the window
+        g.call_us += fr::clock_us() - t0;
+        if (g_host.hold_back(false))
+            g_even.kept[g_even.n++] = Even::Kept{g.mon.seen, -1};
+        else // somebody else stands at the device: it is out already
+            g_even.wanted = false, presented(fr::clock_us());
+        g_even.drawing = false;
+        return;
+    }
+    g_even.n = 0;
+    const uint32_t t0 = fr::clock_us();
+    ((flip_t)VA_PRESENT)();
+    g.present_us = fr::clock_us() - t0, g.call_us += g.present_us;
+}
+static bool flip() // false: the picture is kept, it goes out later
+{
+    even_look(g_even.draw > g.list_us ? g_even.draw - g.list_us : 1000);
+    const bool kept = g.mon.even && g_even.drawing;
+    g.present_us = 0;
+    ((flip_t)VA_FLIP)();
+    if (!kept)
+        presented(fr::clock_us());
+    else
+        g.present_us = 0;
+    g_even.drawing = false;
+    return !kept;
 }
 static bool paced() // by the monitor: the device was made with one beat for every picture, or Present has waited all the same
 {
@@ -881,12 +924,23 @@ static void __attribute__((fastcall)) hook_render(void *ctx)
     const uint32_t step = fr::clock_us() - g.begun;
     g.step_us += step;
     stall(0, step);
+    even_look(1000);
     const uint32_t noted = timed_note(x);
     const uint32_t ready = fr::clock_us() - (paced() ? g.begun : g.start);
     if (ready < STEP_US) // a stall is no rule for the next steps
         g.ready_us = g.ready_us ? (uint32_t)((int32_t)g.ready_us + ((int32_t)ready - (int32_t)g.ready_us) / 8) : ready;
     float t;
-    if (g.period_us)
+    if (g.mon.even && g.mon.locked)
+    {
+        even_mean(g_even.step, g_even.step_dev, step + noted);
+        even_look(g.list_us);
+        even_room();
+        const Next n = mon_next(fr::clock_us() + g_even.draw);
+        mon_take(n, mon_shown(n));
+        g_even.drawing = true;
+        t = part(g.mon.shown);
+    }
+    else if (g.period_us)
     {
         if (!g.per_step && until(g.next_draw) < -(int32_t)g.period_us) // far behind: from here on
             g.next_draw = fr::clock_us();
@@ -913,15 +967,17 @@ static void __attribute__((fastcall)) hook_render(void *ctx)
 }
 static void __cdecl hook_flip()
 {
-    const uint32_t t0 = fr::clock_us();
-    flip();
+    const uint32_t t0 = fr::clock_us(), a0 = g_even.aside;
+    const bool even = g.mon.even && g_even.drawing, gone = flip();
     g.flipped = fr::clock_us();
-    g.flip_now = g.flipped - t0 - g.present_us;
+    g.flip_now = g.flipped - t0 - (even ? g_even.aside - a0 : g.present_us);
+    if (even)
+        even_mean(g_even.draw, g_even.draw_dev, g.draw_now + g.flip_now);
     if (g.ours)
         stall(1, g.flipped - t0);
     if (g.saved)
         g.flip_us += g.flipped - t0;
-    if (g_host.sent)
+    if (g_host.sent && gone)
         g_host.sent(g.saved);
     put_back(); // not before: what has been drawn may still point into the game
 }
@@ -956,8 +1012,51 @@ static void mon_frames(uintptr_t ctx) // the pictures that are seen before the n
         g.avg_draw_us = mean(g.avg_draw_us, us);
     }
 }
+static bool even_wanted() // the clock of the monitor comes first
+{
+    return g_even.wanted && g_host.send && !g.slow && r(VA_INTERVAL) != 1 && g.period_us < STEP_US - 100;
+}
+static void even_frames(uintptr_t ctx) // the pictures of this step, one ahead, and then what has to go out before the next step
+{
+    g.why = WHY_OTHER;
+    for (int n = 1; g.mon.locked && usable(ctx) && device_ok(); ++n) // a Reset in the flip opens the lock
+    {
+        even_look(g.list_us);
+        if (g_even.n == 2 || (g_even.n && g_even.no_shelf)) // before the moment of the next one is chosen: its time may move
+        {
+            if ((int32_t)(g.mon.shown + (g.mon.beat >> 8) - g.start) > (int32_t)STEP_US && g_even.n == 1) // the step comes next, that decides by itself
+                ;
+            else
+                even_wait(g_even.kept[0].due), even_send();
+        }
+        const uint32_t now = fr::clock_us(), a0 = g_even.aside;
+        const Next x = mon_next(now + g_even.draw);
+        if ((int32_t)(x.shown - g.start) > (int32_t)STEP_US)
+        {
+            even_before_step();
+            g.why = n > 1 || (g.mon.beat >> 8) > STEP_US - 100 ? g.why : short_of();
+            return;
+        }
+        even_room();
+        mon_take(x, mon_shown(x));
+        g_even.drawing = true;
+        picture(ctx, part(g.mon.shown), false);
+        g.extra_now = true;
+        flip();
+        g.extra_now = false;
+        put_back();
+        ++g.extra;
+        g.why = WHY_NOT;
+        const uint32_t us = fr::clock_us() - now - (g_even.aside - a0);
+        g.draw_us += us, g.own_us += us;
+        g.avg_draw_us = mean(g.avg_draw_us, us);
+        even_mean(g_even.draw, g_even.draw_dev, us);
+    }
+}
 static void more_frames(uintptr_t ctx) // of the last step, until the next one is due
 {
+    if (g.mon.even)
+        return even_frames(ctx);
     if (g.mon.on)
         return mon_frames(ctx);
     g.why = WHY_OTHER;
@@ -1121,8 +1220,21 @@ static bool before(void *app)
         timed_note(ctx);
     if (g.ours && g.noted && !g.hidden && g.synced)
         more_frames(ctx);
-    if (g.mon.on != mon_wanted()) // only the pace of the pictures changes: g.start goes on, or every change would give the world up to 1/30 s
-        g.mon.on = !g.mon.on, g.mon.locked = false, changed = true;
+    const bool by_mon = mon_wanted(), even = !by_mon && even_wanted();
+    if (even && (g_even.for_hz != g_hz || g_even.for_period != g.period_us)) // another monitor, another number
+        g.mon.even = false;
+    if (g.mon.on != (by_mon || even) || g.mon.even != even) // only the pace of the pictures changes: g.start goes on, or every change would give the world up to 1/30 s
+    {
+        while (g_even.n)
+            even_wait(g_even.kept[0].due), even_send();
+        if (g.mon.even && by_mon)
+            g.mon.beat = hz_beat() ? hz_beat() : 256000000u / 60;
+        g.mon.on = by_mon || even, g.mon.even = even, g.mon.locked = false, changed = true;
+        if (even)
+            even_start();
+    }
+    if (g.mon.even)
+        even_judge();
     account(turn);
     const bool was_slow = g.slow;
     judge(fr::clock_us());

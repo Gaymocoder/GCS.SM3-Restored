@@ -64,6 +64,7 @@ struct Meter
     uint32_t slows0;                                  // interp::g.slows at that line
     uint32_t stood0;                                  // interp::g.late at that line: time of the world was given up, that is slow motion
     uint32_t missed0, late0;                          // interp::g.mon at that line
+    uint32_t downs0, ups0, lates0, sends0;            // interp::g_even at that line
 };
 static Meter g_meter;
 static say_t g_say;
@@ -81,7 +82,13 @@ static void meter_line()
             s[i] = (interp::g.single_us[i] - m.single0[i] + 500000) / 1000000, all += s[i];
         if (interp::g.on && all)
             n += wsprintfA(t + n, "; at most 30 fps for %u s: processor %u, video card or monitor %u, menu or loading %u", all, s[interp::WHY_PROCESSOR], s[interp::WHY_SCREEN], s[interp::WHY_OTHER]);
-        if (interp::g.on && interp::g.mon.on && interp::g.mon.beat)
+        const interp::Even &e = interp::g_even;
+        if (interp::g.on && interp::g.mon.even && interp::g.mon.beat)
+        {
+            const uint32_t b = 2560000000u / interp::g.mon.beat;
+            wsprintfA(t + n, "; evenly, %u.%u a second (slower %u times, faster %u times), late %u of %u", b / 10, b % 10, e.downs - m.downs0, e.ups - m.ups0, e.lates - m.lates0, e.sends - m.sends0);
+        }
+        else if (interp::g.on && interp::g.mon.on && interp::g.mon.beat)
         {
             const uint32_t b = 2560000000u / interp::g.mon.beat; // tenths of a Hz
             wsprintfA(t + n, "; one picture for each beat of the monitor, %u.%u Hz, left out %u, late %u", b / 10, b % 10, interp::g.mon.missed - m.missed0, interp::g.mon.late - m.late0);
@@ -101,6 +108,7 @@ static void meter_line()
     memcpy(m.single0, interp::g.single_us, sizeof(m.single0));
     m.slows0 = g.slows, m.stood0 = g.late;
     m.missed0 = interp::g.mon.missed, m.late0 = interp::g.mon.late;
+    m.downs0 = interp::g_even.downs, m.ups0 = interp::g_even.ups, m.lates0 = interp::g_even.lates, m.sends0 = interp::g_even.sends;
 }
 static void picture() // one more is on its way to the screen
 {
@@ -121,6 +129,7 @@ static void picture() // one more is on its way to the screen
         meter_line();
 }
 static void sent(bool) { picture(), diary::shown(g_meter.last), pace_sent(); } // from interp.h, after every flip
+static interp::Host g_host = {0, 0, &sent, 0, 0, 0, 0}; // sm3fix.cpp adds the four of device.h when even=1
 
 // ---- the two calls
 static uint32_t word(uintptr_t a) { return a > 0x10000 && fr::there(a, 4) ? *(volatile uint32_t *)a : 0; }

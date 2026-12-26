@@ -216,7 +216,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     void *&dev = *(void **)0x400800; // the game has a variable of its own for it
     dev = 0;
     typedef long(W * make_t)(void *, uint32_t, int, void *, uint32_t, uint32_t *, void **);
-    check(((make_t)g_td3d_vt[16])(g_td3d, 0, 1, 0, 0, pp, &dev) == 0 && dev == g_tdev && g_tdev_vt[16] != (void *)&t_reset && !g_tdev_vt[17], "the device: Reset goes through us, Present is left alone");
+    check(((make_t)g_td3d_vt[16])(g_td3d, 0, 1, 0, 0, pp, &dev) == 0 && dev == g_tdev && g_tdev_vt[16] != (void *)&t_reset && g_tdev_vt[17], "the device: Reset and Present go through us");
     const bool reset = ((long(W *)(void *, uint32_t *))g_tdev_vt[16])(g_tdev, pp) == 0 && g_reset_n == 1;
     check(g_faults > 5 && !g_teb[0], "what is not there was read and refused, and the chain of handlers is as it was");
     // a crash: written down with everything before it, and passed on to the filter that stood there. Nobody handles it for the game

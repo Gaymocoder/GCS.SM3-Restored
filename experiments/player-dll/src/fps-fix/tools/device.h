@@ -19,7 +19,7 @@ typedef HR(WINAPI *reset_t)(void *, uint32_t *);
 typedef HR(WINAPI *present_t)(void *, const void *, const void *, HWND, const void *);
 typedef HR(WINAPI *mode_t)(void *, UINT, uint32_t *);
 typedef HR(WINAPI *scene_t)(void *);
-enum { M_CREATE = 16, M_ADAPTER_MODE = 8, M_RESET = 16, M_PRESENT = 17, M_MODE = 8, M_BEGIN = 41, M_END = 42 }; // numbers of methods
+enum { M_CREATE = 16, M_ADAPTER_MODE = 8, M_RESET = 16, M_PRESENT = 17, M_MODE = 8, M_BACK = 18, M_TARGET = 28, M_STRETCH = 34, M_BEGIN = 41, M_END = 42, M_QUERY = 118 }; // numbers of methods
 struct Table // one for each class of device there is; the same class has the same table
 {
     void **vt;
@@ -35,6 +35,7 @@ static uintptr_t g_exe_lo, g_exe_hi;
 static create_t g_create;
 static void (*g_card)(void *d3d, UINT ad); // told which card it is, before the device is made
 static bool g_frames; // some part wants frame()
+static bool g_even;   // pictures are kept until their time, so Present goes through us as well
 static int g_resets;
 static bool g_circle; // said once, see my_Reset
 static uint32_t g_told, g_asked; // Hz at the last look; when it was asked last
@@ -72,10 +73,78 @@ static const Table *under(void *dev) // whom to call. Our function stands only i
     const Table *t = table_of(dev);
     return t ? t : &g_table[0];
 }
+// ---- pictures that are kept until their time (interp.h, even.h): two surfaces like the back buffer
+typedef HR(WINAPI *back_t)(void *, UINT, UINT, int, void **);
+typedef HR(WINAPI *target_t)(void *, UINT, UINT, uint32_t, uint32_t, DWORD, BOOL, void **, HANDLE *);
+typedef HR(WINAPI *stretch_t)(void *, void *, const void *, void *, const void *, int);
+typedef HR(WINAPI *query_t)(void *, int, void **);
+typedef HR(WINAPI *issue_t)(void *, DWORD);
+typedef HR(WINAPI *data_t)(void *, void *, DWORD, DWORD);
+typedef HR(WINAPI *desc_t)(void *, uint32_t *);
+typedef uint32_t(WINAPI *free_t)(void *);
+static struct { void *s[2], *q; bool hold, no_query; HR last; } g_shelf; // last: a refusal of our Present that the game has not heard of yet
+static void release(void *&o)
+{
+    if (o)
+        ((free_t)(*(void ***)o)[2])(o);
+    o = 0;
+}
+static void shelf_lost() { release(g_shelf.s[0]), release(g_shelf.s[1]), release(g_shelf.q), g_shelf.no_query = false, g_shelf.last = 0, interp::even_drop(); } // before a Reset
+static bool hold_back(bool before) // see interp::Host
+{
+    const bool stayed = !before && !g_shelf.hold;
+    return g_shelf.hold = before, stayed;
+}
+static bool copy_picture(int k, bool in) // the back buffer to our surface, or the other way
+{
+    void **vt = g_dev ? *(void ***)g_dev : 0, *b = 0;
+    if (!vt || ((back_t)vt[M_BACK])(g_dev, 0, 0, 0, &b) < 0 || !b)
+        return false;
+    if (!g_shelf.s[k])
+    {
+        uint32_t d[8] = {}; // D3DSURFACE_DESC: format, type, usage, pool, samples, their quality, width, height
+        if (((desc_t)(*(void ***)b)[12])(b, d) < 0 || ((target_t)vt[M_TARGET])(g_dev, d[6], d[7], d[0], d[4], d[5], 0, &g_shelf.s[k], 0) < 0)
+            g_shelf.s[k] = 0;
+    }
+    void *const s = g_shelf.s[k];
+    const bool ok = s && ((stretch_t)vt[M_STRETCH])(g_dev, in ? b : s, 0, in ? s : b, 0, 0) >= 0;
+    release(b);
+    return ok;
+}
+static bool shelf_keep(int k)
+{
+    static bool said;
+    const bool ok = copy_picture(k, true);
+    if (!ok && !said)
+        said = true, line("the card has no surface for a finished picture: no picture is drawn ahead, there will be fewer of them");
+    return ok;
+}
+static void shelf_bring(int k) { copy_picture(k, false); }
+static void shelf_send() // the real Present
+{
+    if (!g_dev)
+        return;
+    const uint32_t t0 = fr::clock_us();
+    const HR hr = under(g_dev)->present(g_dev, 0, 0, 0, 0);
+    if (hr < 0)
+        g_shelf.last = hr;
+    diary::present_time(fr::clock_us() - t0);
+}
+static void begin_work(void *dev) // the picture is complete: the card starts with it now and not at Present, or it would be seen later by what the card needs
+{
+    void **vt = *(void ***)dev;
+    if (!g_shelf.q && !g_shelf.no_query && ((query_t)vt[M_QUERY])(dev, 8, &g_shelf.q) < 0) // D3DQUERYTYPE_EVENT
+        g_shelf.q = 0, g_shelf.no_query = true;
+    if (!g_shelf.q)
+        return;
+    void **q = *(void ***)g_shelf.q;
+    ((issue_t)q[6])(g_shelf.q, 1), ((data_t)q[7])(g_shelf.q, 0, 0, 1); // END; FLUSH, the answer does not matter
+}
 static HR WINAPI my_Present(void *dev, const void *a, const void *b, HWND w, const void *c)
 {
     const Table *t = under(dev);
-    if (dev == g_dev) // the game has ended its scene long ago (0x8C4A2F), and nothing may be drawn outside of one
+    const bool hold = g_shelf.hold && dev == g_dev;
+    if (dev == g_dev && g_frames) // the game has ended its scene long ago (0x8C4A2F), and nothing may be drawn outside of one
     {
         void **vt = *(void ***)dev;
         if (((scene_t)vt[M_BEGIN])(dev) >= 0)
@@ -85,7 +154,16 @@ static HR WINAPI my_Present(void *dev, const void *a, const void *b, HWND w, con
             diary::frame_time(fr::clock_us() - t0);
         }
     }
-    return t->present(dev, a, b, w, c);
+    if (hold)
+    {
+        const HR last = g_shelf.last; // the picture is lost: said with the next one
+        return g_shelf.hold = false, g_shelf.last = 0, begin_work(dev), last;
+    }
+    const uint32_t t0 = fr::clock_us();
+    const HR hr = t->present(dev, a, b, w, c);
+    if (dev == g_dev)
+        diary::present_time(fr::clock_us() - t0);
+    return hr;
 }
 static void hold(void *dev);
 static HR WINAPI my_Reset(void *dev, uint32_t *pp)
@@ -100,7 +178,7 @@ static HR WINAPI my_Reset(void *dev, uint32_t *pp)
             g_circle = true, line("Reset goes round in a circle: another program (an overlay, a recorder) has hooked it twice");
         return (HR)0x8876086C; // D3DERR_INVALIDCALL
     }
-    mod::lost();
+    mod::lost(), shelf_lost();
     const uint32_t t0 = fr::clock_us();
     inside = true;
     const HR hr = t->reset(dev, pp);
@@ -132,7 +210,7 @@ static void hold(void *dev) // our words in the table of this device, now and af
     }
     if (vt[M_RESET] == (void *)t->reset && !hang(&vt[M_RESET], (void *)&my_Reset))
         line("Reset could not be hooked");
-    if (g_frames && vt[M_PRESENT] == (void *)t->present && !hang(&vt[M_PRESENT], (void *)&my_Present))
+    if ((g_frames || g_even || diary::g_level) && vt[M_PRESENT] == (void *)t->present && !hang(&vt[M_PRESENT], (void *)&my_Present))
         line("Present could not be hooked");
 }
 static void check() // now and then, from the thread of the game
@@ -144,7 +222,7 @@ static void check() // now and then, from the thread of the game
     {
         if (!mod::there((uintptr_t)dev, 4) || !mod::there((uintptr_t)*(void ***)dev, 43 * 4))
             return;
-        mod::lost();
+        mod::lost(), shelf_lost();
         g_dev = dev, hold(dev), look(dev, 0);
     }
     hold(g_dev);
@@ -170,7 +248,7 @@ static HR WINAPI my_CreateDevice(void *d3d, UINT ad, int type, HWND focus, DWORD
     if ((uintptr_t)out < g_exe_lo || (uintptr_t)out >= g_exe_hi) // not for the game
         return g_create(d3d, ad, type, focus, flags, pp, out);
     if (g_dev)
-        mod::lost(), g_dev = 0; // a new one: what belongs to the old one goes
+        mod::lost(), shelf_lost(), g_dev = 0; // a new one: what belongs to the old one goes
     uint32_t was[4] = {0, 0, 0, 0};
     if (((mode_t)(*(void ***)d3d)[M_ADAPTER_MODE])(d3d, ad, was) < 0)
         was[2] = 0;

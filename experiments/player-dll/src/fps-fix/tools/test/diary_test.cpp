@@ -128,15 +128,15 @@ static void split_tests()
 {
     uint32_t v[diary::PIECES];
     interp::g.on = true;
-    diary::split(100000, 60000, 3000, 7000, 12000, 1000, 2000, true, false, v);
+    diary::split(100000, 60000, 3000, 7000, 12000, 0, 1000, 2000, true, false, v);
     check(v[diary::P_WORLD] == 60000 && v[diary::P_NOTES] == 3000 && v[diary::P_DRAW] == 7000 && v[diary::P_PRESENT] == 12000 && v[diary::P_OURS] == 1000 && v[diary::P_WAIT] == 2000 && v[diary::P_REST] == 15000, "the pieces and the rest");
     T t;
     diary::pieces(t, v, 1000);
     check(has(t.b, "world step 60, other 15, Present 12, drawing 7.0, noting places 3.0, waiting for its time 2.0, our parts 1.0"), "the longest first");
-    diary::split(80000, 0, 0, 5000, 70000, 0, 0, false, false, v);
+    diary::split(80000, 0, 0, 5000, 70000, 0, 0, 0, false, false, v);
     check(v[diary::P_DRAW] == 10000 && !v[diary::P_REST], "between two steps the rest is the drawing");
-    diary::split(80000, 0, 0, 0, 0, 0, 0, false, true, v), check(v[diary::P_LOAD] == 80000, "loading");
-    diary::split(50000, 90000, 9, 9, 9, 9, 9, true, false, v);
+    diary::split(80000, 0, 0, 0, 0, 0, 0, 0, false, true, v), check(v[diary::P_LOAD] == 80000, "loading");
+    diary::split(50000, 90000, 9, 9, 9, 9, 9, 9, true, false, v);
     uint32_t all = 0;
     for (uint32_t x : v)
         all += x;

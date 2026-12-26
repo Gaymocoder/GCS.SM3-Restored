@@ -48,7 +48,7 @@ static const char *pictures(int fps) // from 30 to another number, from another 
     if (*e)
         return e;
     fr::g_no_fall = true; // the multi launcher does not break off when an enemy moves away under the hero
-    interp::g_host = interp::Host{0, 0, &sent};
+    interp::g_host = g_host;
     e = interp::start(2, (float)fps);
     if (!*e && !frame_hook(true))
         e = "the main loop could not be written";

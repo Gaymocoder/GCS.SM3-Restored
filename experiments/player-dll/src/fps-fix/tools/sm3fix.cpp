@@ -110,6 +110,11 @@ static void start()
     mod::g_number = &number, mod::g_line = &say, mod::g_behind = &fix::behind;
     if (known)
     {
+        if (number("even", 1) == 1)
+        {
+            interp::g_even.wanted = device::g_even = true;
+            fix::g_host.hold_back = &device::hold_back, fix::g_host.keep = &device::shelf_keep, fix::g_host.bring = &device::shelf_bring, fix::g_host.send = &device::shelf_send;
+        }
         fix::g_fine = &fine_sleep; // when pictures between the steps are wanted, now or later
         fix::install(fix::config(&number, &say), &say);
         if (fix::g_fit)
