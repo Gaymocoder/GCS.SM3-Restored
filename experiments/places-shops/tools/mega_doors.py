@@ -219,7 +219,7 @@ def main():
     s, e = L.func_span('distance2d(vector3d,vector3d)'); assert 'parms=24' in L.L[s] and [x.split()[-1] for x in L.L[e - 2:e]] == ['sp(-52)', '-48'], L.L[e - 2:e]
     ret = {n: (p, 0) for n, p in PARMS.items()}; ret['enable_controller(num)'] = (4, 0); ret['distance2d(vector3d,vector3d)'] = (24, 4)
     for n, b in B.items(): print('   stack balanced: %-26s %d states' % (n, sx_stack.walk([l for l in N.for_walker(b) if not l.startswith('KIL')], PARMS[n], ret, bounded=1 if n.endswith(('look()', 'map()')) else 0)))
-    L.L[ob[0]] = L.L[ob[0]].replace('data=%d ' % (data if extra is None else extra), 'data=%d ' % end)
+    L.L[ob[0]], k1 = re.subn(r'data=\d+ ', 'data=%d ' % end, L.L[ob[0]]); assert k1 == 1      # whatever it says now: the sets up to build_set2 declare less than the doors use
     if again: return finish(d, t, L, before, out, replace(L, B, beat), 'data of _megacity -> %d' % end)
     L.L[k[0] + 2:k[0] + 2] = [x for f in [P + 'thread()', 'gcs_voice()', 'gcs_suit()'] + [BEAT] * beat for x in ('    BST            sfr(%s, %s)' % (OBJ, f), '    SPA            -4')]
     for n, b in B.items(): L.add_func_to_object(OBJ, '.func new %s parms=%d flags=0x9' % (n, PARMS[n]), [x if x.startswith('@') else '    ' + x for x in b])
