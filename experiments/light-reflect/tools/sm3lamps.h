@@ -19,7 +19,7 @@ static reflect::Clock g_clock;
 struct Vertex { float x, y, z, u, v, k; };
 static const int CARS = 160, PARTS = 4;
 static Vertex g_v[CARS * PARTS * 6], g_l[CARS * 4 * 6]; // the patches; the lamps themselves, two in front, two behind
-static float g_nearest;
+static float g_nearest, g_ahead; // metres; g_ahead: of those in the middle of the picture
 static bool g_through; // the pilot only: without the test of the depth, to see where they are
 static const uint32_t VS[] = {0xFFFE0300, 0x0200001F, 0x80000000, 0x900F0000, 0x0200001F, 0x80000005, 0x900F0001, 0x0200001F, 0x80000000, 0xE00F0000, 0x0200001F, 0x80000005, 0xE00F0001,
     0x03000005, 0x800F0000, 0x90000000, 0xA0E40000,             // mul r0, v0.x, c0
@@ -97,10 +97,14 @@ static int lights(uint32_t list, int cars, const float *eye, const float *right,
 {
     static const int ORDER[6] = {0, 1, 2, 2, 1, 3};
     int out = 0;
+    g_ahead = 9999;
     for (int i = 0; i < cars; ++i)
     {
         const uint32_t o = rd(list + 4) + 64 * (uint32_t)g_car[i][0];
         const float d = g_car[i][1] > 1 ? g_car[i][1] : 1, facing = ((eye[0] - rf(o + 48)) * rf(o + 32) + (eye[1] - rf(o + 52)) * rf(o + 36) + (eye[2] - rf(o + 56)) * rf(o + 40)) / d;
+        const float fx = right[1] * up[2] - right[2] * up[1], fy = right[2] * up[0] - right[0] * up[2], fz = right[0] * up[1] - right[1] * up[0]; // where the camera looks
+        if (((rf(o + 48) - eye[0]) * fx + (rf(o + 52) - eye[1]) * fy + (rf(o + 56) - eye[2]) * fz) > 0.85f * d && d < g_ahead)
+            g_ahead = d;
         const bool front = facing > 0;
         const float seen = (front ? facing : -facing) * 2.5f, k = (seen > 1 ? 1 : seen) * g_car[i][2], a = front ? -0.75f : -5.3f, h = front ? 0.68f : 0.82f; // of a saloon car; a longer one
         const float size = (front ? 0.30f : 0.20f) + d * (front ? 0.0045f : 0.003f), pull = d > 4 ? 0.9f / d : 0;                                    // hides them less, as they are drawn 0.9 m nearer
@@ -154,7 +158,7 @@ static void draw(void *dev, uint32_t list)
     reflect::method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, const float *, uint32_t)>(dev, 0x178)(dev, 0, m, 4);
     for (int p = 0; p < 3; ++p) // twice "the road, lit": picture * (1 + light); once a little light of its own, a black road would stay black
     {
-        const float c[4] = {p < 2 ? 1.f * k : 0.30f * k, p < 2 ? 0.93f * k : 0.265f * k, p < 2 ? 0.78f * k : 0.205f * k, 0};
+        const float c[4] = {p < 2 ? 2.f * k : 0.60f * k, p < 2 ? 1.86f * k : 0.53f * k, p < 2 ? 1.56f * k : 0.41f * k, 0};
         state(dev, 19, p < 2 ? 9 : 2), state(dev, 20, 2);
         reflect::constants(dev, 0, c, 1);
         reflect::method<int32_t(__attribute__((stdcall)) *)(void *, int, uint32_t, const void *, uint32_t)>(dev, 0x14C)(dev, 4, (uint32_t)n / 3, g_v, sizeof(Vertex));

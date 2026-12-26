@@ -41,7 +41,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     check(!g_passes && !g_kept, "noon: nothing");
     wfl(world + 0x118, -10), turn(23, 2);
     check(g_passes == 4 && g_verts[0] == 48 && g_verts[3] == 24 && g_kept == 1 && g_back == 1, "night, two cars: three passes on the road, one of lamps, the device is put back");
-    check(g_m[5] == 5 && g_col[0][0] == 1 && g_col[2][0] < 0.4f && g_rs[7] == 1 && !g_rs[14] && g_rs[27] == 1 && g_rs[19] == 2 && g_rs[20] == 2, "the matrix of the scene, tested against the depth, not written");
+    check(g_m[5] == 5 && g_col[0][0] == 2 && g_col[2][0] < 0.7f && g_rs[7] == 1 && !g_rs[14] && g_rs[27] == 1 && g_rs[19] == 2 && g_rs[20] == 2, "the matrix of the scene, tested against the depth, not written");
     check(g_road[0].x < -1.2f && g_road[1].x > 1.2f && g_road[0].z < -0.9f && g_road[0].y > 0.04f && g_road[0].y < 0.1f && g_road[0].v == 0 && g_road[11].v > g_road[0].v, "on the ground, ahead of the car");
     wfl(world + 0x110, 5), wfl(world + 0x114, 2), wfl(world + 0x118, 30), turn(23, 1);
     check(g_verts[3] == 12 && g_first[0].k > 0.9f && g_first[0].z > -0.8f && g_first[0].z < 1, "from ahead: two white lamps");

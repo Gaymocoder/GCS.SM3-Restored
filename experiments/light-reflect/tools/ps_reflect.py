@@ -6,10 +6,11 @@ HERE=os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0,os.path.join(
 import ps3 as P; D=P.D
 P.OPS.update(rsq=(7,2),log=(15,2),exp=(14,2))
 # c210 = live on, strength of the city, 1-alpha -> glass, 1-on      c211 = sky at the horizon      c212 = parallax: most, 1/distance; .z = a look down is thrown up again, this much: from a roof every pane would show the dark street, now it has the sky and the roofs
-# c213 = 1, smallest 1-colour, how fast the sky gets its upper colour               c214 = sky above     c215 = alpha of the cube -> "this is sky"
+# c213 = 1, smallest 1-colour, how fast the sky gets its upper colour               c214 = sky above     c215 = alpha of the cube -> "this is sky": the houses write their distance there, metres / 3000, the empty cube has 1. So far houses fade into the sky as in the air of the game.
+# c212.z below 0 (the live city): nothing is thrown up, looks down are only pressed towards the horizon, so the panes of a roof view show the houses across and the edge of the sky, not the street
 # c216 = the sun in the facade: on glass, its power, on the whole wall, its power. All 0 (c210.w = 1) = the release
 # v3 = eye - point, R = the reflected view of the release (with the relief of the glass), c29.x = the exposure, below 0: colour on the screen = 1 - 2^(light * c29.x)
-# Each room has its own number (v8.w, light-real's windows put it there; without them make_glass writes c213.w in its place): the panes lean a little, c211.w, and take 0..c215.w of the picture,
+# Each room has its own number (v8.w, light-real's windows put it there; without them make_glass writes c214.w in its place): the panes lean a little, c211.w, and take c213.w .. c213.w + c215.w of the picture,
 # so neighbours differ and some stay dark. r24.w = this times the edge law of glass: c212.w seen straight on, 2.6 times as much along the wall (1 + c213.z). c214.w = 0.5, c215.z = the hash
 # r20 = what the glass reflects, as light before the exposure; r23.w = how much of the point is glass; r24 = the sun
 def look(R): return '''dp3 r20.x, v3, v3
@@ -32,6 +33,7 @@ mul r20.y, r20.y, r20.y
 mad r20.y, r20.y, c213.z, c213.x
 mul r20.y, r20.y, c212.w
 mul r21.y, r21.y, c215.w
+add r21.y, r21.y, c213.w
 mul r24.w, r20.y, r21.y
 texld r20, r23, s6
 add r21.xyz, -r20, c213.x

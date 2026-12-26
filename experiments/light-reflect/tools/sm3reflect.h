@@ -68,7 +68,7 @@ static int32_t __attribute__((stdcall)) make_glass(void *dev, const uint32_t *co
             *out = 0;
             static uint32_t alone[WORDS]; // we are called only when light-real's windows do not make this shader: then nobody gives the pixel the number of its room
             for (int k = 0; k < WORDS; ++k)
-                alone[k] = g_code[i][k] == 0x90FF0008 ? 0xA0FF00D5 : g_code[i][k]; // v8.w -> c213.w
+                alone[k] = g_code[i][k] == 0x90FF0008 ? 0xA0FF00D6 : g_code[i][k]; // v8.w -> c214.w
             if (make(dev, alone, out) >= 0 && *out)
                 return ++g_taken, g_made_ps = GLASS[i].code == 0xAD87D0 ? (uint32_t)(uintptr_t)*out : g_made_ps, 0;
             ++g_refused, g_error = "a shader of the houses was refused, the game's own is used";
@@ -226,7 +226,9 @@ static void glass(float h, float out, float *c) // seven constants, c210..c216
     static const float TOP[3] = {0.050f, 0.048f, 0.056f}, SIDE[3] = {0.130f, 0.108f, 0.095f}; // the sky of the night, as light
     const float day = day_at(h), low = low_sun(h), sun = (float)g_sun * 0.01f * (day * (0.35f + 0.65f * low));
     const float *top = (const float *)0xDE87E0, *side = (const float *)0xDE8280; // what the release lets the glass reflect by day; light-real has changed them already
-    const float v[28] = {live, (float)g_city * 0.01f, 1.25f, 1 - live, 0, 0, 0, 0.25f, 0.6f, 1 / 60.f, 0.8f, 0.4f, 1, 0.004f, 1.6f, 0.37f, 0, 0, 0, 0.5f, 10 * out, 1 - 9.5f * out, 11.3f, 1.2f,
+    // The live city is one picture over the whole wall, so there the rooms lean less and differ less, or it would fall to pieces. By day they differ half as much as at night: at noon the wall was a chessboard
+    const float in = 1 - out, night = 1 - day, tilt = (0.25f - 0.125f * day) * in + 0.04f * out, least = 0.3f * day * in + (0.5f - 0.15f * night) * out, more = (1.2f - 0.6f * day) * in + (0.35f + 0.35f * night) * out;
+    const float v[28] = {live, (float)g_city * 0.01f, 1.25f, 1 - live, 0, 0, 0, tilt, 0.6f, 1 / 60.f, 0.8f * in - 0.25f * out, 0.4f + 0.2f * out, 1, 0.004f, 1.6f, least, 0, 0, 0, 0.5f, 4.5f * out, in, 11.3f, more,
         1.6f * sun, 160, 0.38f * sun, 9};
     for (int i = 0; i < 28; ++i)
         c[i] = v[i];

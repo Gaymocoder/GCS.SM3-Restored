@@ -69,7 +69,7 @@ for i,s in enumerate(GLASS):
             if st==6: return [.7,.5,.3,.4] if city else [.45,.45,.45,1.]
             return T[st]
         return C,V,tex
-    off={210:[0,1,0,1],211:[1,1,1,.25],212:[.6,1/60,.8,.4],213:[1,.004,1.6,.37],214:[1,1,1,.5],215:[10,-8.5,11.3,1.2],216:[0,160,0,9]}; worst=0
+    off={210:[0,1,0,1],211:[1,1,1,.25],212:[.6,1/60,.8,.4],213:[1,.004,1.6,0],214:[1,1,1,.5],215:[10,-8.5,11.3,1.2],216:[0,160,0,9]}; worst=0
     for q in range(300):
         world.n=q; world.room=q/300; world.pane=q%3; world.v3=[random.Random(q).uniform(-60,60) for _ in range(3)]; C,V,t=world(1,q&1,q&2); C.update(off); a=run(old,C,V,t); c=run(new,C,V,t); worst=max(worst,max(abs(x-y) for x,y in zip(a,c)))
     print('   off: the largest difference to the release on 300 points: %.1e'%worst); bad+=worst>1e-9
@@ -85,12 +85,12 @@ for i,s in enumerate(GLASS):
             print('     %s %-24s %-5s'%(hour,nm,'pane' if world.pane else 'wall'),' | '.join(o))
 # the panes of many rooms: from a roof 20 degrees down (nearly straight on), and along the wall. They catch the sky, differ, some stay dark, none is white; the wall stays as it is
 D.d=b[:8800]; _,new,_=D.dis(0); world.n=3; mean={}
-NOON={**off,210:[1,1,1.25,0],211:[1.29,1.38,1.5,.25],214:[.72,.86,1.1,.5],215:[0,1,11.3,1.2]}; EVE={**NOON,211:[1.25,.9,.77,.25],214:[.38,.25,.32,.5]}
+NOON={**off,210:[1,1,1.25,0],211:[1.29,1.38,1.5,.125],213:[1,.004,1.6,.3],214:[.72,.86,1.1,.5],215:[0,1,11.3,.6]}; EVE={**NOON,211:[1.25,.9,.77,.125],214:[.38,.25,.32,.5]}
 for name,v3 in (('straight on, 20 down',[5,29.,-80.]),('60 degrees aside',[139,29.,-80.]),('78 degrees aside',[380,29.,-80.])):
     for hour,upd in (('noon',NOON),('18:30',EVE)):
         world.v3=v3; world.pane=1; R=[]
         for q in range(120): world.room=(q*.6180339)%1; C,V,tx=world(1,1); C[33]=[.4359,.3482,-.8299,0]; C[32]=[2.2,1.47,.99,0]; V[2]=[0,0,-1,0]; C.update(off); dark=run(new,C,V,tx)[:3]; C.update(upd); R.append(max(run(new,C,V,tx)[:3]))
-        R.sort(); mean[name,hour]=sum(R)/120; print('panes %-22s %s: release %.2f, ours: darkest %.2f, quarter %.2f, middle %.2f, three quarters %.2f, brightest %.2f'%(name,hour,max(dark),R[0],R[30],R[60],R[90],R[-1])); bad+=R[-1]>.85 or R[90]-R[30]<.05
+        R.sort(); mean[name,hour]=sum(R)/120; print('panes %-22s %s: release %.2f, ours: darkest %.2f, quarter %.2f, middle %.2f, three quarters %.2f, brightest %.2f'%(name,hour,max(dark),R[0],R[30],R[60],R[90],R[-1])); bad+=R[-1]>.85 or R[90]-R[30]<.03
 bad+=mean['straight on, 20 down','noon']>.45 or mean['78 degrees aside','noon']<mean['straight on, 20 down','noon']+.1
 world.pane=0; o=[]
 for upd in (off,NOON): C,V,tx=world(1,1); C.update(upd); o.append(run(new,C,V,tx)[:3])

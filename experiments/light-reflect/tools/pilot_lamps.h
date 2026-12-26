@@ -33,7 +33,7 @@ static void lamps_command(const Args &a)
         lamps::g_clock.us = lamps::g_clock.n = 0;
     lamps::g_strength = (int)n, lamps::g_through = through > 0.5f;
     Str s;
-    s.i(lamps::g_strength).s(" cars=").u(lamps::g_cars).s(" nearest=").i((int)lamps::g_nearest).s(" drawn=").u(lamps::g_drawn).s(" gpu_us=").i(lamps::g_clock.mean());
+    s.i(lamps::g_strength).s(" cars=").u(lamps::g_cars).s(" nearest=").i((int)lamps::g_nearest).s(" ahead=").i((int)lamps::g_ahead).s(" drawn=").u(lamps::g_drawn).s(" gpu_us=").i(lamps::g_clock.mean());
     if (lamps::g_error)
         s.s(" ERROR ").s(lamps::g_error);
     result(id, "headlights", "done", s.b);
