@@ -42,6 +42,7 @@ import t11_formats as F
 
 TOOL = 'sm3_t11'
 STATE_DIRNAME = '.sm3mod'
+STATE_DIR = None                                      # another place for it, set by the program that uses this module (--state goes first)
 TMP_SUFFIX = '.t11tmp'
 PATCH_FORMAT = 1
 
@@ -375,7 +376,7 @@ class Store:
 
     def __init__(self, root, state_dir=None):
         self.root = root
-        self.dir = state_dir or os.path.join(root, STATE_DIRNAME)
+        self.dir = state_dir or STATE_DIR or os.path.join(root, STATE_DIRNAME)
         self.state_path = os.path.join(self.dir, 'state.json')
 
     def load_state(self):

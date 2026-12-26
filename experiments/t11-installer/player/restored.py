@@ -9,7 +9,7 @@
   restored.py fps-off [GAME]     only the optional part out
 
 GAME is the folder with game.exe; it may be left out if the mod folder lies inside the game folder.
--v shows everything, --force goes on over files changed after the install. The work is done by sm3_t11.py."""
+-v shows everything, --force goes on over files changed after the install, --state=DIR keeps the originals in DIR and not in GAME/.sm3mod. The work is done by sm3_t11.py."""
 import os
 import re
 import sys
@@ -121,6 +121,7 @@ class Say:
         ru = []
         for x in [y for x in eng for y in re.split(r'(?<=was rolled back): ', x)]:      # what happened and why are two messages
             hit = word(RU, x, self.bare(x))
+            hit = hit and T.STATE_DIR and hit.replace('.sm3mod', T.STATE_DIR) or hit
             if hit and hit not in ru:
                 ru.append(hit)
         self.real('')
@@ -214,6 +215,9 @@ def main():
     argv = sys.argv[1:]
     flags = {x for x in argv if x.startswith('-')}
     words = [x for x in argv if not x.startswith('-')]
+    for x in [x for x in flags if x.startswith('--state=') and x != '--state=']:
+        T.STATE_DIR = os.path.abspath(x[8:])
+        flags.remove(x)
     known = {'-v', '--force', '--break-lock', '--assume-game-closed'}
     if not words or words[0] not in ('install', 'remove', 'check', 'fps-on', 'fps-off') or len(words) > 2 or flags - known:
         T.print(__doc__)
