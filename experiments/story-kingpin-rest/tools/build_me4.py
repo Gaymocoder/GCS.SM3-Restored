@@ -31,10 +31,10 @@ def me4_dist(e: entity) -> num:
 
 def me4_put_down():                                # the hero takes the man to the nearest floor
     t = 0
-    while t < 10.0 and hero().ai_is_carrying() == 1:
+    while t < 25.0 and hero().ai_is_carrying() == 1:
         t += get_time_inc()
-        if t > 2.0:
-            if spiderman_is_swinging() == 0 and spiderman_is_jumping() == 0: t = 20.0
+        if t > 2.0 and spiderman_is_truly_on_the_ground() == 1:      # falling is neither swinging nor jumping
+            if spiderman_is_swinging() == 0 and spiderman_is_jumping() == 0: t = 30.0
         WF()
     if hero().ai_is_carrying() == 1: hero().ai_carry_putdown(D[@1])
     delay(2.5)
@@ -43,7 +43,7 @@ def me4_put_down():                                # the hero takes the man to t
         entity_fade_away(D[@1], 1.0)
         destroy_entity(D[@1])
 
-def me4_fall(n: num, p: vec):                      # OUR PLACES: edges of the site without floor plates (ME4I03)
+def me4_fall(n: num, p: vec):                      # OUR PLACES: 3 to 4 m outside the walls of the tower (F14, a solid box up to 104.9), nothing below but the yard
     r = 0
     t = 0
     while D[@7] == 1 or D[@6] > 0: WF()            # not during a scene of the release or the taxi
@@ -86,8 +86,8 @@ def me4_fall(n: num, p: vec):                      # OUR PLACES: edges of the si
             D[@1].set_rel_position(V(p.x(), y, p.z()))
             WF()
         if me4_dist(D[@1]) < 25.0: r = 1
-        if D[@1].get_abs_position().y() < 107.0: r = 2
-        if y - D[@1].get_abs_position().y() > 0.02: t = 0        # stands on a floor for a second: nothing to save him from
+        if D[@1].get_abs_position().y() < 4.0: r = 2             # down in the yard, about 11 s; before he fell inside the site and vanished 1 m above its floor (107)
+        if y - D[@1].get_abs_position().y() > 0.3 * get_time_inc(): t = 0        # by speed, not by picture: at 100 pictures a second 0.02 took a falling man for a standing one; stands on a floor for a second: nothing to save him from
         else: t += get_time_inc()
         y = D[@1].get_abs_position().y()
         if t > 1.0: r = 3
@@ -108,11 +108,11 @@ def me4_fall(n: num, p: vec):                      # OUR PLACES: edges of the si
 def me4_falls():
     me4_mark(0.9, T1)
     spawn(me4_keep(0.9))
-    me4_fall(0, V(2850.2, 133.0, -117.0))
+    me4_fall(0, V(2857.5, 133.0, -122.0))
     kill(me4_keep)
     me4_mark(0.735, T1)
     spawn(me4_keep(0.735))
-    me4_fall(1, V(2828.6, 133.0, -104.4))
+    me4_fall(1, V(2819.0, 133.0, -102.0))
     kill(me4_keep)
 
 def me4_shot():                                    # triangle = web; within 15 m of the taxi it is one more web on it

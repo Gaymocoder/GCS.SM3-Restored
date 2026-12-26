@@ -257,7 +257,9 @@ new('ap_stop()', ''.join('+KIL %s\n' % F(f) for f in ['mission_events(num)', 'ap
 new('ap_clean()', IFN(CLEAN, '@Lend') + SETV(CLEAN, 1) + CALL('ap_unpath()') + STOPCUT
     + ''.join(VALID(thug(i), '@Lt%d' % i) + thug(i) + CALL('puppet_stop(entity)') + thug(i) + E('unsuspend()') + '+PSH %s\nPSH %s\n+BSR sfr(eu_bonus_enemy, need_to_go_away(entity))\n@Lt%d:\n' % (S(EU + 4 * i), S(THUG + 4 * i), i) for i in range(12))
     + ''.join(VALID('+PSH %s\n' % S(o), '@Lo%d' % o) + '+PSH %s\n' % S(o) + G('destroy_entity(entity)') + '@Lo%d:\n' % o for o in (FLYER, FLY, FLY + 4)) + '@Lend:\nRET')
-UNFORCE = IF(FORCED, '@Lforced') + SETV(FORCED, 0) + ''.join(HASH(c) + G('unforce_region(uint)') for c in CELLS) + ''.join(HASH(c) + G('lock_district(uint)') for c in CELLS) + '@Lforced:\n'
+# After malor(), which shuts every airlock group that is not at the new place (0x810360): the works are open to the free city in the release (hideout of _J15I01),
+# so they must stay unlocked, or the open door leads into an empty shell.
+UNFORCE = IF(FORCED, '@Lforced') + SETV(FORCED, 0) + ''.join(HASH(c) + G('unforce_region(uint)') for c in CELLS) + ''.join(HASH(c) + G('unlock_district(uint)') for c in CELLS) + '@Lforced:\n'
 # the hero is taken out of the factory in the dark
 new('ap_end()', SETV(DARK, 1) + SETP('blackscreen_on(num)', .5) + WAITS(.6) + CALL('ap_clean()') + '+WF\nWF\nWF\n' + go(OUT['pos']) + SETV(INSIDE, 0) + '+WF\n' + SETV(CITY, 0) + SETV(J, 0) + THREAD('ap_streamer()') + '@Lloop:\n+PSH %s\nLNT\nBF @Lout\n+PSH %s\nLT_K 200.0\nBF @Lout\n' % (CITY, J) + ADDT(J, 1) + WAITS(.1) + '+BRA @Lloop\n@Lout:\n+KIL %s\n' % F('ap_streamer()')
     + HERO + 'PSH_NL %s\n' % vec(OUT['facing']) + E('set_xz_facing(vector3d)') + UNFORCE + OPEN + 'RET')
