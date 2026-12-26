@@ -83,9 +83,14 @@ extern "C" __attribute__((used)) void real_main(long *sp)
         int ours = 0;
         for (int i = 0; i < mod::g_n; ++i)
             for (const mod::Module *m : ALL) ours += mod::g_on[i] == m;
+        for (int i = 0; i < mod::g_patches; ++i) // not of the light: their own bytes do not count
+            if (mod::g_patch[i].who == &alttab::MODULE || mod::g_patch[i].who == &steady::MODULE)
+                fr::poke(mod::g_patch[i].va, mod::g_patch[i].was, mod::g_patch[i].len);
         uint32_t differ = 0;
         for (uint32_t i = 0; i < sizeof(before); ++i) differ += before[i] != ((const uint8_t *)0x401000)[i];
         say("light_all=%d: %d parts of the light on, %d bytes changed\n", key, ours, differ);
+        for (int i = 0; i < mod::g_patches; ++i)
+            fr::poke(mod::g_patch[i].va, mod::g_patch[i].ours, mod::g_patch[i].len);
         check(mod::LIST[0] == &light_all::MODULE && ours == (key ? 6 : 0) && (key ? differ > 0 : differ == 0), key ? "light_all=1: every part by its own key" : "light_all=0: all of it off, not a byte changed");
         check(mod::number("fps", 77) == 77, "the other keys are read as before"), mod::stop();
     }
