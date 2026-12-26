@@ -10,12 +10,18 @@ OURS:
  1. After a shot the next choice is one of the release's own attacks, then he may shoot again. In December only the charge, once in 10 s, broke the
     shooting; but there he kept 15-40 m away, in the release 5-20 m, and the pistol would have pushed out his running attacks.
     AI parameter "pistol" of Kraven: 0 has not fired yet, 1 the last choice was a shot, 2 it was not. STORY_LIZARD_3 reads it for two lines of the hero.
- 2. The two attack scripts take the rage of the black suit (20 points, then all of it) only if the shot has hurt the hero: for 1.5 s after it the
-    hit points are watched, and the one who has hurt him last must be Kraven. The developers' scripts take it with every shot, hit or miss.
+ 2. The shot itself. In runs 207-212 the engine played the attack, but no shot from afar took any health and no flash was seen. So the script of the
+    attack gives the engine 0.12 s for its own shot, and if the hero is not hurt, fires the same weapon at him with entity::fire_weapon, as the
+    release does with the other weapon of Kraven. The damage is the one of the weapon, ITM_KRAVENGUN: 200, the same as ITM_PISTOL of the thugs. If that
+    bullet does not hurt him either within 0.2 s, and Kraven has a clear line of fire, the same 200 points are taken without a bullet. Not in
+    spider reflexes: there the engine lets him dodge bullets.
+ 3. The two attack scripts take the rage of the black suit (20 points, then all of it) only if the shot has hurt the hero and the one who has hurt
+    him last is Kraven. The developers' scripts take it with every shot, hit or miss.
 
-Usage: kraven_gun.py IN_DIR OUT_DIR AMALGA.TOC      IN_DIR has STORY_LIZARD_3_GENERAL_PACK.PCPACK and STORY_LIZARD_3_KRAVEN_PACK.PCPACK
+Usage: kraven_gun.py IN_DIR OUT_DIR AMALGA.TOC [--probe]      IN_DIR has STORY_LIZARD_3_GENERAL_PACK.PCPACK and STORY_LIZARD_3_KRAVEN_PACK.PCPACK
 An overlay: other changes of these packs (the traps of story-kingpin-rest) stay. Writes both packs and amalga.toc into OUT_DIR. Refuses if the place
-in the script is not the one of the release or is taken.
+in the script is not the one of the release or is taken. --probe, for test builds only: the damage without a bullet is 190, so that a run tells the two
+apart by the number.
 """
 import hashlib
 import os
@@ -83,34 +89,70 @@ GUN = '''@L0734:
 @LGUN2:
 '''
 # what the two attack scripts do to the rage, in their constructors: (this, attacker) are on the stack
-RAGE = {'Ch_Krav_Rage_Tranq': ('20.0', 'blacksuit_dec_rage_points'), 'Ch_Krav_Tranq': ('0.0', 'blacksuit_set_rage_points')}
+RAGE = {'Ch_Krav_Rage_Tranq': ('20.0', 'blacksuit_dec_rage_points', 'pistol_shot(entity)'),
+        'Ch_Krav_Tranq': ('0.0', 'blacksuit_set_rage_points', 'pistol_holster(entity)')}
 RAGE_IS = '''   +PSH_NUM        %s
    +BSL            global::%s(num)
     RETS           -8
 '''
 RAGE_NEW = '''   +PSH            sp(-4)
-    PSH_NUM        %s
-    BST            sfr(_ch_kraven, pistol_rage(entity,num))
+    BST            sfr(_ch_kraven, %s)
     SPA            -4
     RETS           -8
 '''
 WATCH = '''
-def pistol_rage(who: entity, points: num):         # points to take, 0 = all
-    left = 1.5
-    was = hero().get_ifc_num("HIT_POINTS")
+def pistol_hurt(who: entity, was: num, left: num) -> num:         # has he hurt the hero within so many seconds
     now = 0
     while left > 0:
         WF()
         left -= get_time_inc()
         now = hero().get_ifc_num("HIT_POINTS")
         if was > now:
-            if N("entity::operator_equals_equals(entity)", hero().get_last_entity_that_damaged_me(), who):
-                if points > 0: blacksuit_dec_rage_points(points)
-                else: blacksuit_set_rage_points(0)
-                return
+            if N("entity::operator_equals_equals(entity)", hero().get_last_entity_that_damaged_me(), who): return 1
         was = now
+    return 0
+
+def pistol_shot(who: entity):                                     # Gun_Pistol_Mid_Fire has begun, the arm is up
+    was = hero().get_ifc_num("HIT_POINTS")
+    if pistol_hurt(who, was, 0.12):                               # the shot of the engine
+        blacksuit_dec_rage_points(20)
+        return
+    if not who.is_valid(): return
+    if hero().is_in_reflexes(): return
+    was = hero().get_ifc_num("HIT_POINTS")                        # before the shot: a bullet hits at once
+    who.fire_weapon("kravengun", 0, hero(), hero().get_abs_position())
+    if pistol_hurt(who, was, 0.2):
+        blacksuit_dec_rage_points(20)
+        return
+    if not who.is_valid(): return
+    if hero().is_in_reflexes(): return
+    if who.ai_has_clear_line_of_fire(hero()):
+        was = hero().get_ifc_num("HIT_POINTS")
+        hero().apply_melee_damage(%d, who)
+        if pistol_hurt(who, was, 0.2): blacksuit_dec_rage_points(20)
+
+def pistol_holster(who: entity):                                  # Gun_Pistol_End_Fire, 0.6 s
+    if pistol_hurt(who, hero().get_ifc_num("HIT_POINTS"), 0.6): blacksuit_set_rage_points(0)
 '''
 
+
+class Script(Chuck):
+    """ai_has_clear_line_of_fire(entity) takes a number more: how many arguments there are (Ch_Cop of the release: 1.0)"""
+    LINE = 'entity::ai_has_clear_line_of_fire(entity)'
+
+    def native(self, sig, recv, args):
+        n = super().native(sig, recv, args)
+        if sig == self.LINE:
+            self.code.insert(-1, '    PSH_NUM        1.0')
+        return n
+
+    def check(self, funcs=()):          # the stack walk does not know about that number
+        full = self.text
+        self.text = re.sub(r' *PSH_NUM +1\.0\n( *BSL +%s)' % re.escape(self.LINE), r'\1', full)
+        try:
+            return super().check(funcs)
+        finally:
+            self.text = full
 
 def tool(*args):
     r = subprocess.run([sys.executable, SXASM, *args], capture_output=True, text=True, env=dict(os.environ, PYTHONDONTWRITEBYTECODE='1'),
@@ -120,7 +162,7 @@ def tool(*args):
     return r.stdout
 
 
-def edit(text):
+def edit(text, plain):
     if re.search(r'PSH_NUM\s+91\.0', text):
         raise SystemExit('refused: attack 91 is already asked for')
     if text.count(PLACE) != 1:
@@ -133,29 +175,31 @@ def edit(text):
     for name, what in RAGE.items():
         a = text.index('.object %s ' % name)
         b = text.index('\n.object ', a)
-        if text[a:b].count(RAGE_IS % what) != 1:
+        if text[a:b].count(RAGE_IS % what[:2]) != 1:
             raise SystemExit('refused: %s is not the one of the release' % name)
-        text = text[:a] + text[a:b].replace(RAGE_IS % what, RAGE_NEW % what[0]) + text[b:]
-    if 'pistol_rage' in text.replace('sfr(_ch_kraven, pistol_rage(', ''):
-        raise SystemExit('refused: pistol_rage is taken')
-    c = Chuck(text, '_ch_kraven')
-    c.add(WATCH)
+        text = text[:a] + text[a:b].replace(RAGE_IS % what[:2], RAGE_NEW % what[2]) + text[b:]
+    if re.search(r'^\.func \S+ pistol_', text, re.M):
+        raise SystemExit('refused: a function pistol_... is taken')
+    c = Script(text, '_ch_kraven')
+    c.add(WATCH % plain)
     for x in c.check():
         print('  stack:', x)
     return c.text
 
 
 def main():
-    if len(sys.argv) != 4:
+    probe = '--probe' in sys.argv
+    args = [a for a in sys.argv[1:] if a != '--probe']
+    if len(args) != 3:
         raise SystemExit(__doc__)
-    src, dst, toc = sys.argv[1:]
+    src, dst, toc = args
     tmp = os.path.join(dst, 'tmp')
     os.makedirs(tmp, exist_ok=True)
     shutil.copyfile(toc, tmp + '/amalga.toc')
     for pack in PACKS:
         a, b = '%s/%s.PCPACK' % (src, pack), '%s/%s.PCPACK' % (dst, pack)
         tool('get', a, 'Ch_Kraven', tmp + '/old.sx')
-        open(tmp + '/new.sxa', 'w').write(edit(tool('dis', tmp + '/old.sx')))
+        open(tmp + '/new.sxa', 'w').write(edit(tool('dis', tmp + '/old.sx'), 190 if probe else 200))
         tool('asm', tmp + '/new.sxa', '-o', tmp + '/new.sx')
         tool('put', a, 'Ch_Kraven', tmp + '/new.sx', b, '--toc', tmp + '/amalga.toc', tmp + '/amalga2.toc')
         os.replace(tmp + '/amalga2.toc', tmp + '/amalga.toc')
