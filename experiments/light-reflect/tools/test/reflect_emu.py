@@ -171,6 +171,11 @@ root=cam(0); e.wd(0x11098c4,LIST+0x680000); e.call(T('t_before'),0); e.call(T('t
 cell[0]=here; e.wf(world+0x110,CAM[0]+3); [step(100) for _ in range(8)]; n=info(14); check(cstr(info(6))=='list memory' and n==9,'and for a second after it'); r,s=step(300); check(cstr(info(6))=='' and info(14)==n and e.rd(r+0x2d8)!=s,'then one is drawn again and looks how much there is')
 e.wd(0x11098c4,LIST+0x680000); e.call(T('t_before'),0); e.call(T('t_after'),0); step(); check(cstr(info(6))=='list memory' and info(14)==n+1,'still little: out for another second'); T('t_lost'); step(1100); check(cstr(info(6))=='','a Reset in between: it comes back too'); e.wf(world+0x110,CAM[0]); cam(0); e.call(T('t_before'),0); e.call(T('t_after'),0)
 for _ in range(12): step(100)
+# ---- where the side stands in the picture
+T('t_first',1); keep=bytes(u.mem_read(sym_have:=T('t_have'),4)); u.mem_write(sym_have,b'\0'*4); root=cam(0); e.call(0x8cf330,0); clear=e.rd(0x11098ac); e.call(0x8cd3b0); e.call(begin,0); s=e.rd(0x11098ac); side=e.rd(root+0x2d8)
+check(side not in (clear,s) and e.rd(side+0x2d4)==clear and e.rd(clear+0x2d4)==s and not e.rd(s+0x2d4) and e.rd(root+0x2dc)==s and e.rd(side+0x2d0)==root,'the side, the clearing of the screen, the city: nothing stands between the last two')
+T('t_first',0); u.mem_write(sym_have,b'\0'*4); root=cam(0); e.call(0x8cf330,0); clear=e.rd(0x11098ac); e.call(0x8cd3b0); e.call(begin,0); s=e.rd(0x11098ac); side=e.rd(clear+0x2d4)
+check(e.rd(root+0x2d8)==clear and side!=s and e.rd(side+0x2d4)==s,'and as in beta 1, for tests: the side is between them'); T('t_first',1); u.mem_write(sym_have,keep)
 # ---- Reset, off, no cube
 e.wd(0x1100A60+12,info(7)); log.clear(); T('t_lost'); T('t_lost'); check(e.rd(0xDE7D14)==pic[0] and e.rd(0xDE7D18)==pic[1] and log.count(('release','cube'))==1 and log.count(('release','depth'))==1 and ('release','TWICE') not in log and not any(k in('cube','depth') or k[0]=='q' for k in alive.values()) and e.rd(0x1100A60+12)==0,'lost: everything given back once, the pictures of the game are back')
 for _ in range(80): e.wf(world+0x110,CAM[0]+_*.5,CAM[1],CAM[2]); step()

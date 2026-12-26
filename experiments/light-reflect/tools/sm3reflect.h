@@ -426,7 +426,7 @@ static void __cdecl after_side(void *)
     g_send_us += us_now() - g_send_at;
     ++g_drawn;
 }
-static void side_scene(uint32_t world, int face, const Vec &eye)
+static uint32_t side_scene(uint32_t world, int face, const Vec &eye)
 {
     float m[16] __attribute__((aligned(16)));
     typedef void(__cdecl * One)(uint32_t);
@@ -448,12 +448,15 @@ static void side_scene(uint32_t world, int face, const Vec &eye)
     if (g_test != 2)
         houses(world, face, eye), meshes(world, face, eye), things(world, face, eye);
     ((void(__cdecl *)())0x8CD3B0)();
+    return s;
 }
 
 // ---- once a picture, before the world is put together
 static uint32_t g_last, g_side_at, g_turn, g_when[6], g_skipped;
 static Vec g_from[6];
 static bool g_reset;                           // the device was reset: no sides from then on, see mod_reflect.h
+static bool g_first = true;                    // the side is drawn before everything else of the picture. false: between the clearing and the world, as beta 1 did
+static void (*g_world)(uint32_t scene, bool side); // for the log of mod_reflect.h: the scene of the world has begun
 static const char *g_why = "not started";       // why no side is drawn now
 static bool in_a_room(uint32_t world, const Vec &eye)
 {
@@ -475,6 +478,22 @@ static int next_side(const Vec &eye, uint32_t now) // -1: all of them are still 
     }
     return -1;
 }
+// The game draws "game::render (clear)", which clears the screen and its depth, and right after it "(world)" on the same two, which clears nothing: it stands on what is there.
+// A side that begins just before the world would come between them with a target and a depth of its own. So the scene that has just ended goes from the end of the children of
+// the scene around it to their beginning
+static void to_the_front(uint32_t s)
+{
+    const uint32_t up = scene_now(), head = up ? rd(up + 0x2D8) : 0;
+    if (!head || head == s || rd(up + 0x2DC) != s)
+        return;
+    uint32_t before = head;
+    while (before && rd(before + 0x2D4) != s)
+        before = rd(before + 0x2D4);
+    if (!before)
+        return;
+    *(volatile uint32_t *)(uintptr_t)(before + 0x2D4) = 0, *(volatile uint32_t *)(uintptr_t)(up + 0x2DC) = before;
+    *(volatile uint32_t *)(uintptr_t)(s + 0x2D4) = head, *(volatile uint32_t *)(uintptr_t)(up + 0x2D8) = s;
+}
 static uint32_t us_now()
 {
     LARGE_INTEGER t, f;
@@ -482,7 +501,7 @@ static uint32_t us_now()
     return (uint32_t)((double)t.QuadPart * 1e6 / (double)f.QuadPart - 4294967296.0 * (double)(uint32_t)((double)t.QuadPart * 1e6 / (double)f.QuadPart / 4294967296.0));
 }
 static void (*g_each)(); // the counter of the pilot: a new picture begins
-static void picture()
+static bool picture() // true: with a side
 {
     if (g_each)
         g_each();
@@ -491,7 +510,7 @@ static void picture()
     const uint32_t world = rd(0x10D2F20), now = GetTickCount(), ms = now - g_last;
     const float h = hour_now(), step = (float)(ms > 100 ? 100 : ms) * 0.002f;
     if (!dev)
-        return;
+        return false;
     g_last = now;
     if (*(volatile uint8_t *)0xDEA140 && !g_day) // the game has loaded its pictures
         g_day = rd(0xDE7D14), g_night = rd(0xDE7D18);
@@ -531,17 +550,22 @@ static void picture()
     pictures(g_out > 0);
     constants(dev, 210, g_now, 7);
     if (face < 0)
-        return;
+        return false;
     const uint32_t t = us_now();
-    side_scene(world + 0xE0, face, eye);
+    const uint32_t s = side_scene(world + 0xE0, face, eye);
+    if (g_first)
+        to_the_front(s);
     g_cpu_us += us_now() - t, ++g_cpu_n;
     g_have |= 1u << face, g_when[face] = g_side_at = now, g_from[face] = eye;
+    return true;
 }
 static void __cdecl our_begin(uint32_t how) // instead of the call of 0x8CF330 at 0x80BD21: the scene "(world)" begins
 {
     REFLECT_HERE;
-    picture();
+    const bool side = picture();
     ((void(__cdecl *)(uint32_t))0x8CF330)(how);
+    if (g_world)
+        g_world(scene_now(), side);
 }
 struct Site { uint32_t at, from; const void *to; };
 static const Site WORLD_CALL = {0x80BD21, 0x8CF330, (const void *)&our_begin};

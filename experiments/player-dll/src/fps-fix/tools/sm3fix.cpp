@@ -293,6 +293,6 @@ extern "C" BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID)
         MoveFileExW(g_logpath, before, MOVEFILE_REPLACE_EXISTING);
     }
     g_log = CreateFileW(g_logpath, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-    logf("sm3fix 7.2 loaded");
+    logf("sm3fix 1.0.0-beta2 loaded");
     return TRUE;
 }

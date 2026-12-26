@@ -3,9 +3,9 @@
 #include "../../../t13-pilot/tools/pilot/test/interp_test.cpp"
 #undef real_main
 #include "../modules.h"
-static uint32_t g_n_live = 2, g_n_sun = 100, g_n_quality = 1;
+static uint32_t g_n_live = 2, g_n_sun = 100, g_n_quality = 1, g_n_after = 0;
 static bool same_text(const char *a, const char *b) { for (; *a && *a == *b; ++a, ++b) {} return *a == *b; }
-static uint32_t ini(const char *k, uint32_t o) { return same_text(k, "reflect_houses") ? g_n_live : same_text(k, "reflect_sun") ? g_n_sun : same_text(k, "reflect_sky") ? 0 : same_text(k, "light_quality") ? g_n_quality : o; }
+static uint32_t ini(const char *k, uint32_t o) { return same_text(k, "reflect_houses") ? g_n_live : same_text(k, "reflect_sun") ? g_n_sun : same_text(k, "reflect_sky") ? 0 : same_text(k, "light_quality") ? g_n_quality : same_text(k, "reflect_after_reset") ? g_n_after : o; }
 static void say_l(const char *what, const char *t, uint32_t at) { char b[300]; wsprintfA(b, "%s: %s (0x%X)\n", what, t, at); say("%s", b); }
 static uint8_t g_text[0x642000];
 static bool untouched() { for (uint32_t i = 0; i < sizeof(g_text); ++i) if (g_text[i] != ((const uint8_t *)0x401000)[i]) return say("differs at %x\n", 0x401000 + i), false; return true; }
@@ -14,6 +14,41 @@ static bool g_late;
 static bool toy_behind() { return g_late; }
 static bool g_loading; // the world goes on, nothing is drawn
 static void steps(int n) { while (n--) reflect::g_pictures += !g_loading, mod::step(1.0f / 30); }
+// a toy device for look(): two surfaces, states as the game believes but one, a count of pixels that is ready at the second question
+static int g_alive, g_issued, g_asks, g_heard;
+static char g_lines[8][300];
+static void **g_vt_dev[1], **g_vt_surf[1], **g_vt_q[1];
+static uint32_t __attribute__((stdcall)) card_release(void *) { return (uint32_t)--g_alive; }
+static int32_t __attribute__((stdcall)) card_target(void *, uint32_t, void **o) { return *o = g_vt_surf, ++g_alive, 0; }
+static int32_t __attribute__((stdcall)) card_depth(void *, void **o) { return *o = g_vt_surf, ++g_alive, 0; }
+static int32_t __attribute__((stdcall)) card_desc(void *, uint32_t *d) { return d[0] = 75, d[4] = 4, d[6] = 1920, d[7] = 1080, 0; }
+static int32_t __attribute__((stdcall)) card_state(void *, uint32_t s, uint32_t *v) { return *v = s == 27 ? 9 : g32(0x1100638 + 4 * s), 0; }
+static int32_t __attribute__((stdcall)) card_query(void *, int type, void **o) { return check(type == 9, "it counts pixels"), *o = g_vt_q, ++g_alive, 0; }
+static int32_t __attribute__((stdcall)) card_issue(void *, uint32_t how) { return g_issued = g_issued * 10 + (int)how, 0; }
+static int32_t __attribute__((stdcall)) card_data(void *, uint32_t *to, uint32_t, uint32_t) { return ++g_asks < 2 ? 1 : (*to = 777, 0); }
+static void hear(const char *, const char *t, uint32_t) { if (g_heard < 8) { int i = 0; for (; t[i] && i < 299; ++i) g_lines[g_heard][i] = t[i]; g_lines[g_heard++][i] = 0; } }
+static void look_at_a_picture()
+{
+    static void *dev[128], *surf[16], *q[16];
+    static uint8_t scene[0x3E0];
+    dev[0x98 / 4] = (void *)&card_target, dev[0xA0 / 4] = (void *)&card_depth, dev[0xE8 / 4] = (void *)&card_state, dev[0x1D8 / 4] = (void *)&card_query;
+    surf[2] = q[2] = (void *)&card_release, surf[12] = (void *)&card_desc, q[6] = (void *)&card_issue, q[7] = (void *)&card_data;
+    g_vt_dev[0] = dev, g_vt_surf[0] = surf, g_vt_q[0] = q;
+    const uint32_t was = g32(0x10FFA24), at = (uint32_t)(uintptr_t)scene;
+    *(volatile uint32_t *)0x10FFA24 = (uint32_t)(uintptr_t)g_vt_dev;
+    reflect::g_have = 63, reflect::g_left[1] = 1, mod::g_line = &hear;
+    reflect::look(at, true);
+    typedef void(__cdecl * Call)(void *);
+    ((Call)(uintptr_t)*(uint32_t *)(scene + 0x2E4))(0), ((Call)(uintptr_t)*(uint32_t *)(scene + 0x2EC))(0);
+    check(g_issued == 21 && g_alive == 1, "the count begins and ends, the surfaces are given back");
+    reflect::look(at, false), check(!g_heard, "no answer yet: no waiting"), reflect::look(at, false);
+    mod::g_line = &say_l;
+    for (int i = 0; i < g_heard; ++i)
+        say("   %s\n", g_lines[i]);
+    check(g_heard == 3 && !reflect::g_asked, "three lines for one picture");
+    reflect::lost(), reflect::gone(), check(!g_alive && !reflect::g_count, "nothing of it is left at a Reset");
+    *(volatile uint32_t *)0x10FFA24 = was;
+}
 extern "C" __attribute__((used)) void real_main(long *sp)
 {
     char **av = (char **)(sp + 1);
@@ -62,6 +97,47 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     g_n_quality = 0, mod::start(L, 1, true);
     check(mod::g_n == 1 && reflect::g_live == 0 && reflect::g_sun == 100, "light_quality=0: sun and sky only"), mod::stop();
     check(!mod::g_patches && untouched(), "and the bytes of the game are back again");
+    g_n_quality = 1, g_late = false, mod::g_behind = 0;
+    // the order of the scenes, and after a Reset
+    static uint8_t scene[8][0x3E0]; // up, then its children
+    const auto field = [](int i, int at) -> uint32_t & { return *(uint32_t *)(scene[i] + at); };
+    const auto at = [](int i) { return (uint32_t)(uintptr_t)scene[i]; };
+    for (int n = 1; n <= 4; ++n) // the side is the last of n children
+    {
+        memset(scene, 0, sizeof(scene));
+        field(0, 0x2D8) = at(1), field(0, 0x2DC) = at(n);
+        for (int i = 1; i < n; ++i)
+            field(i, 0x2D4) = at(i + 1);
+        *(volatile uint32_t *)0x11098AC = at(0);
+        reflect::to_the_front(at(n));
+        int count = 0;
+        uint32_t s = field(0, 0x2D8), last = 0;
+        bool order = s == at(n);
+        for (; s && count < 9; last = s, s = *(uint32_t *)(uintptr_t)(s + 0x2D4), ++count)
+            order = order && s == (count ? at(count) : at(n));
+        check(order && count == n && last == field(0, 0x2DC), "the side goes before the others, they keep their order, the last one is the last");
+        const uint32_t head = field(0, 0x2D8);
+        reflect::to_the_front(head), reflect::to_the_front(at(7));
+        check(field(0, 0x2D8) == head && field(0, 0x2DC) == last, "the first one and a stranger: nothing is moved");
+    }
+    *(volatile uint32_t *)0x11098AC = 0, reflect::to_the_front(at(1));
+    for (g_n_after = 1; g_n_after <= 2; ++g_n_after) // the keys for tests
+    {
+        mod::start(L, 1, true);
+        check(mod::g_n == 1 && reflect::g_first == (g_n_after == 1) && reflect::g_world, "1: the side first, 2: as in beta 1");
+        reflect::g_have = 0, memset(scene, 0, sizeof(scene)), reflect::look(at(1), true);
+        check(!field(1, 0x2E4) && !field(1, 0x2EC), "no look before the cube is whole");
+        mod::lost();
+        check(!reflect::g_reset && reflect::g_left[0] == 4 && reflect::g_left[1] == 4, "after a Reset the sides go on");
+        reflect::g_have = 63, field(2, 0x2E4) = 5, reflect::look(at(2), true);
+        check(field(2, 0x2E4) == 5 && reflect::g_left[1] == 4, "a scene with a function of the game is left alone");
+        for (int i = 0; i < 6; ++i)
+            memset(scene[1], 0, sizeof(scene[1])), reflect::look(at(1), true);
+        check(!field(1, 0x2E4) && !reflect::g_left[1] && reflect::g_left[0] == 4, "four looks with a side, no more");
+        if (g_n_after == 1)
+            look_at_a_picture();
+        mod::stop(), check(untouched(), "and off again");
+    }
     say("%d checks, %d failed\n", g_checks, g_failed);
     sys(1, g_failed ? 1 : 0);
 }

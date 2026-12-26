@@ -25,6 +25,76 @@ static void watch(float)
         return g_every = 4, mod::say("the processor is behind: the city in the glass is drawn half as often. light_quality=2 keeps it");
     g_live = 0, mod::say("the processor is still behind: no live city in the glass until the next start. light_quality=2 keeps it");
 }
+// ---- for the search of the picture without houses: what the world is drawn with, and how much of it reaches the screen. Four pictures with a side and four without after each Reset
+static void *g_count; // of the pixels that have passed the depth, all that is not transparent
+static bool g_asked, g_open, g_with;
+static int g_left[2];
+static char g_text[2][250];
+static int surface(void *dev, uint32_t get, char *to) // "1920x1080 format 75 samples 4"
+{
+    void *s = 0;
+    uint32_t d[8] = {};
+    const int32_t r = get == 0x98 ? method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, void **)>(dev, get)(dev, 0, &s) : method<int32_t(__attribute__((stdcall)) *)(void *, void **)>(dev, get)(dev, &s);
+    if (r < 0 || !s)
+        return wsprintfA(to, "none");
+    method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t *)>(s, 0x30)(s, d);
+    release(s);
+    return wsprintfA(to, "%ux%u format %u samples %u/%u", d[6], d[7], d[0], d[4], d[5]);
+}
+static void __cdecl world_before(void *)
+{
+    void *dev = (void *)(uintptr_t)rd(0x10FFA24);
+    if (!dev || (!g_count && (method<int32_t(__attribute__((stdcall)) *)(void *, int, void **)>(dev, 0x1D8)(dev, 9, &g_count) < 0 || !g_count)))
+        return;
+    char *t = g_text[0];
+    t += wsprintfA(t, "%s: target ", g_with ? "with a side" : "no side"), t += surface(dev, 0x98, t);
+    t += wsprintfA(t, ", depth "), surface(dev, 0xA0, t);
+    static const uint8_t S[] = {7, 14, 15, 22, 23, 27, 52, 168, 174};
+    uint32_t v = 0, wrong = 0, which = 0;
+    t = g_text[1], t += wsprintfA(t, "states");
+    for (uint32_t s = 7; s < 210; ++s) // what the game believes to be set, 0x1100638, and what is
+    {
+        v = 0xFFFFFFFF;
+        const uint32_t is = rd(0x1100638 + 4 * s);
+        const bool ok = method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, uint32_t *)>(dev, 0xE8)(dev, s, &v) >= 0;
+        for (uint8_t k : S)
+            if (k == s)
+                t += wsprintfA(t, ok ? " %u=%u" : " %u=?", s, v);
+        if (ok && is != 0xFFFFFFFF && is != v)
+            which = wrong++ ? which : s;
+    }
+    wsprintfA(t, ", not as the game believes: %u, the first %u", wrong, which);
+    issue(g_count, 2), g_open = true;
+}
+static void __cdecl world_after(void *)
+{
+    if (g_open)
+        issue(g_count, 1), g_open = false, g_asked = true;
+}
+static void look(uint32_t scene, bool side)
+{
+    if (g_asked)
+    {
+        uint32_t n = 0;
+        if (!answer(g_count, &n, 4))
+            return;
+        g_asked = false;
+        char t[60];
+        wsprintfA(t, "%s: %u pixels of the world", g_with ? "with a side" : "no side", n);
+        const mod::Module *was = mod::g_now;
+        mod::g_now = (const mod::Module *)g_whose, mod::say(g_text[0]), mod::say(g_text[1]), mod::say(t), mod::g_now = was;
+    }
+    if (g_have != 63 || g_left[side] <= 0 || !scene || rd(scene + 0x2E4) || rd(scene + 0x2EC))
+        return;
+    --g_left[side], g_with = side;
+    *(volatile uint32_t *)(uintptr_t)(scene + 0x2E4) = (uint32_t)(uintptr_t)&world_before, *(volatile uint32_t *)(uintptr_t)(scene + 0x2EC) = (uint32_t)(uintptr_t)&world_after;
+}
+// After Alt+Tab on Windows every picture with a side of the cube in it came without all that is not transparent: houses, people, the hero (video of a player, beta 1: twelve
+// pictures by turns, a rest, again after 1.5 s, as next_side() does it). DXVK does not show it. The side stood between the clearing of the screen and the world (to_the_front());
+// now it does not, but nobody has seen that on Windows yet. Until then: AFTER_RESET. The key reflect_after_reset is for tests and not in the ini of the players:
+// 0 the houses keep the picture of the game until the next start, 1 the sides go on, 2 they go on and stand where they stood in beta 1. 1 and 2 write look() into the log
+static const uint32_t AFTER_RESET = 0;
+static uint32_t g_after;
 static bool init()
 {
     g_whose = mod::g_now;
@@ -54,16 +124,17 @@ static bool init()
     g_clock.every = 16; // the summary in the log wants a number now and then
     g_sky = (int32_t)sky < 0 ? 0 : sky > 100 ? 100 : (int)sky;
     g_live = (int32_t)live < 0 || !g_quality ? 0 : live > 3 ? 3 : (int)live, g_sun = (int32_t)sun < 0 ? 0 : sun > 300 ? 300 : (int)sun;
+    g_after = mod::number("reflect_after_reset", AFTER_RESET), g_first = g_after != 2, g_reset = false;
+    if (g_after)
+        g_world = &look, g_left[0] = g_left[1] = 4, mod::say("reflect_after_reset, for tests", g_after);
     return true;
 }
-// After Alt+Tab on Windows every picture with a side of the cube in it came without all that is not transparent: houses, people, the hero (video of a player, beta 1:
-// twelve pictures by turns, a rest, again after 1.5 s, as next_side() does it). Why is not known. So the houses keep the picture of the game until the next start
 static void gone()
 {
-    lost();
-    if (!g_reset && g_live > 0)
+    lost(), release(g_count), g_asked = g_open = false;
+    if (!g_reset && g_live > 0 && !g_after)
         mod::say("the device was reset: no live city in the glass until the next start");
-    g_reset = true;
+    g_reset = !g_after, g_left[0] = g_left[1] = g_after ? 4 : 0;
 }
 static const mod::Module MODULE = {"reflect", false, &init, &watch, 0, &gone, &lost};
 } // namespace reflect

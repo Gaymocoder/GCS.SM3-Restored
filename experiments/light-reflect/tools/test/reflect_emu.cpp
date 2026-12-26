@@ -44,6 +44,8 @@ extern "C" __attribute__((used)) int t_save() { g_save = true, probe(); return *
 extern "C" __attribute__((used)) int t_file_at() { return (int)(uintptr_t)t_file; }
 extern "C" __attribute__((used)) void t_cost(int every, int far_) { g_every = every, g_far = far_; }
 extern "C" __attribute__((used)) void t_street(int face, float h, float high) { street((void *)(uintptr_t)rd(0x10FFA24), face, h, high); }
+extern "C" __attribute__((used)) void t_first(int first) { g_first = first; }
+extern "C" __attribute__((used)) uint32_t t_have() { return (uint32_t)(uintptr_t)&g_have; }
 extern "C" __attribute__((used)) void t_lost() { lost(); }
 extern "C" __attribute__((used)) void t_view(int face, const Vec *at, float *m) { view_of(face, *at, m); }
 extern "C" __attribute__((used)) int t_sight(int face, const Vec *eye, const float *p, float r, float far_) { return in_sight(face, *eye, p, r, far_); }

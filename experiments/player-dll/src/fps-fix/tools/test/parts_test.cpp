@@ -49,7 +49,7 @@ static uint32_t ini(const char *k, uint32_t o)
     }
     if (g_everything && (same_text(k, "wall_combat") || same_text(k, "combo_special") || same_text(k, "example")))
         return 1;
-    if (g_ini == 0 && (same_text(k, "combo_special_count") || same_text(k, "example"))) // for tests only: not in the ini, a player had one of them on
+    if (g_ini == 0 && (same_text(k, "combo_special_count") || same_text(k, "example") || same_text(k, "reflect_after_reset"))) // for tests only: not in the ini, a player had one of them on
         return check(!find(g_text[0], k, &v) && !o, "a key for tests is off and not in the ini"), o;
     if (!find(g_text[g_ini], k, &v))
         return ++g_unknown, o;
