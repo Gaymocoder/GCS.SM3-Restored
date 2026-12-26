@@ -12,6 +12,12 @@
 #include "framerate.h"
 namespace reflect
 {
+#ifdef __GCS_MODULE_H__ // in the players' DLL a function that the game calls says whose it is, see mod::Here in module.h
+static const mod::Module *g_whose; // set by our init()
+#define REFLECT_HERE mod::Here here(g_whose)
+#else
+#define REFLECT_HERE ((void)0)
+#endif
 struct Insert { int at; const uint32_t *words; int n; };
 struct Splice { uint32_t push, code; int n; uint32_t sum; Insert add[6]; };
 #include "reflect_ps.inc"
@@ -60,6 +66,7 @@ static bool splice(const Splice &s, uint32_t *to)
 static uint32_t g_made_ps; // our shader of the houses with shadows, for the counter of the pilot
 static int32_t __attribute__((stdcall)) make_glass(void *dev, const uint32_t *code, void **out)
 {
+    REFLECT_HERE;
     typedef int32_t(__attribute__((stdcall)) * Make)(void *, const uint32_t *, void **);
     const Make make = (Make)(*(void ***)dev)[0x1A8 / 4];
     for (int i = 0; i < N_GLASS; ++i)
@@ -521,6 +528,7 @@ static void picture()
 }
 static void __cdecl our_begin(uint32_t how) // instead of the call of 0x8CF330 at 0x80BD21: the scene "(world)" begins
 {
+    REFLECT_HERE;
     picture();
     ((void(__cdecl *)(uint32_t))0x8CF330)(how);
 }

@@ -5,6 +5,12 @@
 #include "sm3signs.h"
 namespace stars
 {
+#ifdef __GCS_MODULE_H__ // in the players' DLL a function that the game calls says whose it is, see mod::Here in module.h
+static const mod::Module *g_whose; // set by our init()
+#define STARS_HERE mod::Here here(g_whose)
+#else
+#define STARS_HERE ((void)0)
+#endif
 using reflect::rd;
 #include "stars_ps.inc"
 static const int N_DOMES = 2;
@@ -44,6 +50,7 @@ static int with_stars(const Dome &d, const uint32_t *w, int n, uint32_t *to, int
 }
 static int32_t __attribute__((stdcall)) make_dome(void *dev, const uint32_t *code, void **out)
 {
+    STARS_HERE;
     typedef int32_t(__attribute__((stdcall)) * Make)(void *, const uint32_t *, void **);
     static uint32_t was[2048], room[2560];
     const Make make = (Make)(*(void ***)dev)[0x1A8 / 4];

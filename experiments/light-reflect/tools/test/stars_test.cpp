@@ -5,7 +5,7 @@ static uint32_t g_percent = 100;
 static uint32_t ini4(const char *k, uint32_t o) { return same_text(k, "stars") ? g_percent : same_text(k, "signs") || same_text(k, "signs_halo") ? 0 : same_text(k, "light") ? 2 : o; }
 static uint32_t ini6(const char *k, uint32_t o) { return same_text(k, "light") ? 2 : o; }
 static uint32_t g_all;
-static uint32_t ini7(const char *k, uint32_t o) { return same_text(k, "light_all") ? g_all : same_text(k, "example") ? 0 : o; }
+static uint32_t ini7(const char *k, uint32_t o) { return same_text(k, "light_all") ? g_all : same_text(k, "example") || same_text(k, "wall_camera") ? 0 : o; }
 static uint32_t g_codes[8][2560], g_len[8], g_of[8];
 static int g_made, g_no_stars;
 static uint32_t words(const uint32_t *c) { uint32_t n = 0; while (c[n] != 0xFFFF) ++n; return n + 1; }

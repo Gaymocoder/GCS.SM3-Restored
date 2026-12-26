@@ -7,6 +7,12 @@
 #include "sm3reflect.h"
 namespace signs
 {
+#ifdef __GCS_MODULE_H__ // in the players' DLL a function that the game calls says whose it is, see mod::Here in module.h
+static const mod::Module *g_whose; // set by our init()
+#define SIGNS_HERE mod::Here here(g_whose)
+#else
+#define SIGNS_HERE ((void)0)
+#endif
 using reflect::rd;
 using reflect::Splice;
 #include "signs_ps.inc"
@@ -23,6 +29,7 @@ static void *g_ps[3];
 static reflect::Clock g_clock;
 static int32_t __attribute__((stdcall)) make_sign(void *dev, const uint32_t *code, void **out)
 {
+    SIGNS_HERE;
     typedef int32_t(__attribute__((stdcall)) * Make)(void *, const uint32_t *, void **);
     static uint32_t room[reflect::WORDS];
     const Make make = (Make)(*(void ***)dev)[0x1A8 / 4];
@@ -61,6 +68,7 @@ static float g_halo_now;
 static void (*g_each)(void *dev, float hour); // more work for every picture: the stars
 static void __cdecl our_world() // instead of the call of 0x8CD420 at 0x80BD26, right after the scene of the world has begun
 {
+    SIGNS_HERE;
     ((void(__cdecl *)())0x8CD420)();
     void *dev = (void *)(uintptr_t)rd(0x10FFA24);
     if (!dev)
@@ -140,6 +148,7 @@ static void halo(void *dev)
 }
 static void __cdecl our_glow(uint32_t a) // in place of 0x798150, which draws the glow of the game and calls light-real's
 {
+    SIGNS_HERE;
     ((void(__cdecl *)(uint32_t))0x798150)(a);
     void *dev = (void *)(uintptr_t)rd(0x10FFA24);
     if (dev && g_halo_now > 0.004f && *(volatile uint8_t *)0xDE30E8) // without the automatic exposure the game skips its glow and has not set the states

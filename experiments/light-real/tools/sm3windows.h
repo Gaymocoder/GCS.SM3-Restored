@@ -11,6 +11,12 @@
 #endif
 namespace windows
 {
+#ifdef __GCS_MODULE_H__ // in the players' DLL a function that the game calls says whose it is, see mod::Here in module.h
+static const mod::Module *g_whose; // set by our init()
+#define WINDOWS_HERE mod::Here here(g_whose)
+#else
+#define WINDOWS_HERE ((void)0)
+#endif
 enum { AFTER, INSTEAD, FIRST };
 struct Edit { uint32_t sum; int len, how; const uint32_t *words; int n; }; // one instruction of the game, known by the sum of its words, and ours
 struct House { uint32_t push, code; int n; uint32_t sum; bool pixel; int edits; Edit e[6]; };
@@ -89,6 +95,7 @@ static const uint32_t *base(int i, int *most)
 static uint32_t g_before[N_HOUSES]; // who had the call before us, 0 = the game
 static int32_t make(void *dev, const uint32_t *code, void **out, int method_at, bool pixel)
 {
+    WINDOWS_HERE;
     const Make own = (Make)(*(void ***)dev)[method_at / 4];
     for (int i = 0; i < N_HOUSES; ++i)
         if (HOUSES[i].code == (uint32_t)(uintptr_t)code && HOUSES[i].pixel == pixel)

@@ -12,6 +12,7 @@ static int percent(const char *key)
 }
 static bool init()
 {
+    g_whose = mod::g_now;
     g_bright = percent("signs"), g_halo = percent("signs_halo");
     if (!g_bright && !g_halo)
         return mod::say("off in sm3fix.ini"), false;

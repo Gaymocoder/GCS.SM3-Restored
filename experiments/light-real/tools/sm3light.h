@@ -16,6 +16,12 @@
 #include "light_tune.h"
 namespace light
 {
+#ifdef __GCS_MODULE_H__ // in the players' DLL a function that the game calls says whose it is, see mod::Here in module.h
+static const mod::Module *g_whose; // set by our init()
+#define LIGHT_HERE mod::Here here(g_whose)
+#else
+#define LIGHT_HERE ((void)0)
+#endif
 struct Insert { int at; const uint32_t *words; int n, skip; }; // skip: so many words of the game are left out behind it
 struct Splice { uint32_t push, code; int n; uint32_t sum; Insert add[8]; };
 #include "light_ps.inc"
@@ -57,6 +63,7 @@ static uint32_t city() { return rd(0xF3999C); }
 typedef void(__attribute__((thiscall)) *Eval)(uint32_t rec, float *out);
 static void __attribute__((fastcall)) our_outdoors(uint32_t rec, int, float *o)
 {
+    LIGHT_HERE;
     ((Eval)0x824620)(rec, o);
     const uint32_t env = city();
     const float h = hour_now();
@@ -79,6 +86,7 @@ static void __attribute__((fastcall)) our_outdoors(uint32_t rec, int, float *o)
 }
 static void __attribute__((fastcall)) our_env(uint32_t rec, int, float *e)
 {
+    LIGHT_HERE;
     ((Eval)0x82E4C0)(rec, e);
     const float h = hour_now();
     if ((!g_on && g_grey <= 0) || rec != city() || h < 0)
@@ -124,6 +132,7 @@ static int g_suits, g_skies;   // how many of ours were taken
 static uint32_t g_suits_said;  // bit i: number i was refused
 static int32_t __attribute__((stdcall)) make_suit(void *dev, const uint32_t *code, void **out)
 {
+    LIGHT_HERE;
     typedef int32_t(__attribute__((stdcall)) * Make)(void *, const uint32_t *, void **);
     const bool vertex = *code == 0xFFFE0300;
     const Make make = (Make)(*(void ***)dev)[(vertex ? 0x16C : 0x1A8) / 4];
@@ -168,6 +177,7 @@ static void suit_constants(void *dev) // registers the game does not know. It is
 static uint32_t g_smokes;
 static void *__cdecl our_particles(void *out, uint32_t what, const void *m)
 {
+    LIGHT_HERE;
     void *const r = ((void *(__cdecl *)(void *, uint32_t, const void *))0x46C610)(out, what, m);
     void *dev = (void *)(uintptr_t)rd(0x10FFA24);
     const uint32_t looks = rd(what + 0xC4);
@@ -296,6 +306,7 @@ static void room_look()
 }
 static int __attribute__((fastcall)) our_frame(void *self) // instead of the call of 0x7E9BA0 at 0x80BEFA
 {
+    LIGHT_HERE;
     const int r = ((int(__attribute__((thiscall)) *)(void *))0x7E9BA0)(self);
     room_look();
     return r;
@@ -397,6 +408,7 @@ static void step() // before every step of the world. With the automatic exposur
 static float glide(float x, float to, float step) { return x < to ? (x + step < to ? x + step : to) : (x - step > to ? x - step : to); }
 static void __cdecl our_post()
 {
+    LIGHT_HERE;
     ((void(__cdecl *)())0x799E70)();
     void *dev = (void *)(uintptr_t)rd(0x10FFA24);
     if (!dev)

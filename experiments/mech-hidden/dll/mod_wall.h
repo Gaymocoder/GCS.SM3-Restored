@@ -9,8 +9,15 @@
 namespace wallmod
 {
 
+static const mod::Module *g_whose;
+static void __attribute__((fastcall)) entry(uint32_t *out, int a, int b, const char *text, uint32_t name)
+{
+    mod::Here here(g_whose);
+    wall::entry(out, a, b, text, name);
+}
 static bool init()
 {
+    g_whose = mod::g_now;
     if (!mod::wanted("wall_combat", 0))
         return false;
     mod::Proof p[wall::N];
@@ -21,7 +28,7 @@ static bool init()
     for (const wall::Edit &e : wall::EDITS)
         if (!mod::patch(e.va, e.was, e.ours, e.len))
             return false; // what has been done is taken back by the frame of the parts
-    return mod::call(wall::ENTRY, wall::ENTRY_WAS, (const void *)&wall::entry);
+    return mod::call(wall::ENTRY, wall::ENTRY_WAS, (const void *)&entry);
 }
 
 static const mod::Module MODULE = {"wall_combat", false, &init, 0, 0, 0, 0};

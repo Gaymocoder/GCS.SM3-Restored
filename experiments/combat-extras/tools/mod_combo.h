@@ -109,8 +109,10 @@ static void line(const char *what, int hits, int move)
     wsprintfA(t, "%s: %d hits, attack %d", what, hits, move);
     mod::say(t);
 }
+static const mod::Module *g_whose;
 static void __attribute__((fastcall)) our_choose(uint32_t self, void *, float dt)
 {
+    mod::Here here(g_whose);
     const uint32_t pad = u32(self + 0x418);
     const int real = ((count_t)COUNT)(self), hits = real > 0 && g_test > 0 ? g_test : real, meter = (int)u32(self + 0x36C);
     if (g.move) // still on its way? The game forgets a press that has waited too long (time at +8 below 0); a super attack takes what has been collected
@@ -165,10 +167,11 @@ static void __attribute__((fastcall)) our_choose(uint32_t self, void *, float dt
     }
     ((choose_t)CHOOSE)(self, dt);
 }
-static float __attribute__((fastcall)) our_norm(uint32_t self, void *) { return g.move ? 1.0f : ((norm_t)NORM)(self); }
+static float __attribute__((fastcall)) our_norm(uint32_t self, void *) { mod::Here here(g_whose); return g.move ? 1.0f : ((norm_t)NORM)(self); }
 
 static bool init()
 {
+    g_whose = mod::g_now;
     if (!mod::wanted("combo_special", 0) || !mod::proven(PROOFS, sizeof(PROOFS) / sizeof(PROOFS[0])))
         return false;
     g = State(), g_lines = 0;

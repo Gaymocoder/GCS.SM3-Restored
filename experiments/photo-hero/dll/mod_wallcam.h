@@ -181,13 +181,16 @@ static void think(u32 ph)
     else if ((pressed & L3) && b(ph + 0xB8) && ((ask_t)VA_ALLOWED)(ph))
         look(cameras, cam, true), ((pose_t)VA_POSE)(cam, s.m), ((do_t)VA_MOVED)(cam), s.shot = 1;
 }
+static const mod::Module *g_whose;
 static void __attribute__((fastcall)) update(u32 ph, int, float dt)
 {
+    mod::Here here(g_whose);
     think(ph);
     ((update_t)VA_UPDATE)(ph, dt);
 }
 static int __attribute__((fastcall)) native(void *, int, u32 stack, u32) // get_photo_auto_aim(), 0x434780
 {
+    mod::Here here(g_whose);
     const float r = 2.0f + (b(w(w(VA_GAME) + 0x64) + 0xB7) ? 1.0f : 0.0f);
     ((return_t)VA_RETURN)(stack, &r, 4);
     return 1;
@@ -232,6 +235,7 @@ static const mod::Proof PROOFS[] = {
 
 static bool init()
 {
+    g_whose = mod::g_now;
     if (!mod::wanted("wall_camera") || !mod::proven(PROOFS, sizeof(PROOFS) / sizeof(PROOFS[0])))
         return false;
     memset(&s, 0, sizeof(s));

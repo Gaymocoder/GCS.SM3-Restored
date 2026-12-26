@@ -8,6 +8,7 @@ namespace windows
 static bool g_put;
 static bool init()
 {
+    g_whose = mod::g_now;
     const uint32_t part = mod::number("windows", 100);
     if ((int32_t)part <= 0)
         return mod::say("off in sm3fix.ini"), false;

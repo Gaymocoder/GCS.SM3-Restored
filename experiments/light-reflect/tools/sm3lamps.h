@@ -6,6 +6,12 @@
 #include "sm3signs.h"
 namespace lamps
 {
+#ifdef __GCS_MODULE_H__ // in the players' DLL a function that the game calls says whose it is, see mod::Here in module.h
+static const mod::Module *g_whose; // set by our init()
+#define LAMPS_HERE mod::Here here(g_whose)
+#else
+#define LAMPS_HERE ((void)0)
+#endif
 using reflect::rd;
 using reflect::rf;
 #include "lamps_ps.inc"
@@ -175,6 +181,7 @@ static void draw(void *dev, uint32_t list)
 }
 static void __cdecl our_node(uint32_t list)
 {
+    LAMPS_HERE;
     void *dev = (void *)(uintptr_t)rd(0x10FFA24);
     if (dev && list && g_strength > 0)
         draw(dev, list);

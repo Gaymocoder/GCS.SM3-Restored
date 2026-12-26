@@ -18,6 +18,7 @@ static bool bytes_ok()
 static void told(uint32_t cost, uint32_t period);
 static bool init()
 {
+    g_whose = mod::g_now;
     const auto number = [](const char *key, uint32_t otherwise) { const uint32_t v = mod::number(key, otherwise); return (int32_t)v < 0 ? 0u : v; };
     const uint32_t n = number("light", 2), black = number("light_black", 55), cheap = number("light_cheap", 2);
     if (!n && !black)
