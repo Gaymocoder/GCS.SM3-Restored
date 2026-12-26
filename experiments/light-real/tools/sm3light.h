@@ -243,12 +243,15 @@ static void draw(void *dev, uint32_t target, uint32_t ps)
     method<int32_t(__attribute__((stdcall)) *)(void *, int, uint32_t, uint32_t)>(dev, 0x144)(dev, 5, 0, 2);
 }
 static void opaque() { ((void(__cdecl *)())0x471070)(); }
+static bool g_no_ps; // one was refused: not again in every picture, only after a Reset
 static bool shaders(void *dev)
 {
+    if (g_no_ps)
+        return false;
     static const uint32_t *const CODE[N_PS] = {PS_COPY, PS_GLOW1, PS_GLOW2, PS_GLOW3, PS_GREY, PS_LAMPS, PS_GLOW4, PS_LAMPS5, PS_GLOW5};
     for (int i = 0; i < N_PS; ++i)
         if (!g_ps[i] && (method<int32_t(__attribute__((stdcall)) *)(void *, const uint32_t *, void **)>(dev, 0x1A8)(dev, CODE[i], &g_ps[i]) < 0 || !g_ps[i]))
-            return g_ps[i] = 0, g_error = "a shader was refused", false;
+            return g_ps[i] = 0, g_no_ps = true, g_error = "a shader of the glow was refused", false;
     return true;
 }
 // Every pass gets half a pixel of its own target, see ps3.py: without it each of them moves the picture to the right and down
@@ -420,7 +423,7 @@ static void clock_end()
 static bool g_sent_off; // step() has told the device that the suit and the city are as released
 static void lost() // before a Reset and before another device: everything that was made with this one
 {
-    g_sent_off = false; // a Reset forgets all constants
+    g_sent_off = g_no_ps = false; // a Reset forgets all constants
     const uint32_t bound = rd(0x1100AE4); // the pixel shader the game believes to be set
     for (void *&p : g_ps)
     {

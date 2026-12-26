@@ -138,12 +138,15 @@ static void pass(void *dev, uint32_t from, uint32_t to, void *ps, const float *c
     ((void(__cdecl *)(uint32_t, uint32_t, int, int))0x470E30)(0xE92BA0, 0xE92C1C, 0, 0);
     reflect::method<int32_t(__attribute__((stdcall)) *)(void *, int, uint32_t, uint32_t)>(dev, 0x144)(dev, 5, 0, 2);
 }
+static bool g_no_ps; // one was refused: not again in every picture, only after a Reset
 static bool shaders(void *dev)
 {
+    if (g_no_ps)
+        return false;
     static const uint32_t *const CODE[N_PS] = {PS_BRIGHT, PS_BLUR, PS_LAST, PS_ADD, PS_WINDOWS, PS_TMASK, PS_TMIX, PS_VIEW};
     for (int i = 0; i < N_PS; ++i)
         if ((i < WINDOWS || (i == WINDOWS ? g_windows > 0 : i == VIEW ? g_view : g_tight)) && !g_ps[i] && (reflect::method<int32_t(__attribute__((stdcall)) *)(void *, const uint32_t *, void **)>(dev, 0x1A8)(dev, CODE[i], &g_ps[i]) < 0 || !g_ps[i]))
-            return g_ps[i] = 0, g_error = "a shader of the halo was refused", false;
+            return g_ps[i] = 0, g_no_ps = true, g_error = "a shader of the halo was refused", false;
     return true;
 }
 struct Targets { uint32_t scene, quarter, quarter2, small; };
@@ -286,7 +289,7 @@ static void lost()
             *(volatile uint32_t *)0x1100AE4 = 0; // another shader may get this address
         reflect::release(p);
     }
-    light::g_cover = 0, g_no_cover = false;
+    light::g_cover = 0, g_no_cover = g_no_ps = false;
     reflect::release(g_cover);
     g_clock.lost(), g_window_clock.lost();
 }

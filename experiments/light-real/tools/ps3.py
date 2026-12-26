@@ -292,7 +292,8 @@ mad_sat r1.z, r1.z, c1.y, c1.z
 max r1.y, r1.y, r1.z
 mad r1.y, r1.y, -c0.w, c0.w
 mul r2.xyz, r1.x, c2
-lrp r0.xyz, r1.y, r2, r0
+add r2.xyz, r2, -r0
+mad r0.xyz, r1.y, r2, r0
 mov oC0, r0'''
 def make():
     sh=[]

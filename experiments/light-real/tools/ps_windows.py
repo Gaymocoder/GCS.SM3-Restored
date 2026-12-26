@@ -3,7 +3,7 @@
 # (a random number of the place against m_lamp, c50.x), and the light of the room is cut at 1 before the exposure, so at night a window is not brighter than a wall
 # under a street lamp. Ours: light of its own for each lit room, with a colour and a strength that belong to the place.
 # The places are found by the instruction itself (its FNV sum), not by its number: light-reflect may have put its own words between them, see SHARED.md.
-import sys,os,struct
+import sys,os,struct,re
 sys.path[:0]=[os.path.dirname(os.path.abspath(__file__)),os.path.join(os.path.dirname(os.path.abspath(__file__)),'../../../research/lighting/tools')]
 import d3dbc as D, ps3 as P
 # --- which rooms are lit. Near houses are walls of tiles of 5 x 5 m, a room each; far ones (a district that is not loaded) are one coarse mesh with a shader of its own,
@@ -156,8 +156,10 @@ texldd r28, r9, s4, r28, r29'''
 LODMARK='''mul r31.x, r23.y, r29.x
 mul r31.x, r31.x, r29.w
 mul r31.x, r31.x, r24.y
-lrp r31.y, r31.x, c214.z, r1.w
-min r1.w, r1.w, r31.y'''
+lrp r30.y, r31.x, c214.z, r1.w
+min r1.w, r1.w, r30.y'''
+# sge is for vertex shaders only, Windows refuses a pixel shader with it. c211.yz = 1, 0
+def pixel(s): return re.sub(r'sge (\S+), (\S+), (\S+)',r'add \1, \2, -\3\ncmp \1, \1, c211.y, c211.z',s)
 def lod(): return '''mov r21.x, v4.w
 mov r21.y, v6.w
 frc r21.zw, r21.xxxy
@@ -167,7 +169,7 @@ mov r22.xyz, v0
 mad r22.x, v2.z, r21.z, r22.x
 mad r22.z, -v2.x, r21.z, r22.z
 add r22.y, r22.y, r21.w
-'''+when('r22','r23','r24',206,('v1.z','v1.w'))+'''
+'''+pixel(when('r22','r23','r24',206,('v1.z','v1.w')))+'''
 add r24.x, c200.x, -v1.w
 mul_sat r24.x, r24.x, v1.z
 mad_sat r24.y, v0.w, c205.z, c205.w

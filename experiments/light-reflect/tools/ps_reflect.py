@@ -13,6 +13,7 @@ P.OPS.update(rsq=(7,2),log=(15,2),exp=(14,2))
 # Each room has its own number (v8.w, light-real's windows put it there; without them make_glass writes c214.w in its place): the panes lean a little, c211.w, and take c213.w .. c213.w + c215.w of the picture,
 # so neighbours differ and some stay dark. r24.w = this times the edge law of glass: c212.w seen straight on, 2.6 times as much along the wall (1 + c213.z). c214.w = 0.5, c215.z = the hash
 # r20 = what the glass reflects, as light before the exposure; r23.w = how much of the point is glass; r24 = the sun
+# Windows refuses lrp into its own first or third source, and sge in a pixel shader; DXVK takes both
 def look(R): return '''dp3 r20.x, v3, v3
 rsq r20.x, r20.x
 mul r21.x, r20.x, c212.x
@@ -49,7 +50,8 @@ mov r22.xyz, c214
 add r22.xyz, r22, -c211
 mad r22.xyz, r22, r22.w, c211
 mad_sat r20.w, r20.w, c215.x, c215.y
-lrp r20.xyz, r20.w, r22, r21'''%(R,R)
+add r22.xyz, r22, -r21
+mad r20.xyz, r20.w, r22, r21'''%(R,R)
 def sun(rs,colour,shadow=None): return '''pow r24.x, %s, c216.y
 mul r24.x, r24.x, r23.w
 mul r24.x, r24.x, c216.x
