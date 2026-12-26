@@ -4,6 +4,7 @@
 | Part | Key | What the player gets |
 |---|---|---|
 | `dll/mod_goblin.h` | `goblin=1` | New Goblin in "Extras → Available heroes" after story mission 17, and his 15 races on the map, as with the downloadable pack of the Xbox 360 version |
+| `dll/mod_goblin_cam.h`, `dll/goblin_math.h` | `goblin_camera=1` | A modern control for mouse and keyboard; 0: as in the game. In the menu: Options, Game, "Camera of the goblin" |
 
 Three bytes in memory, `0x7C61EB`; the exe on the disk stays as it is. Background: `../mechanics4/README.md`, played on 14.12.2026 with the same bytes in the exe.
 The camera upgrades (`photo_upgrade` in `../city-extras/dll`) are not in the players' DLL: nobody has seen them work in the game.
@@ -12,3 +13,37 @@ The camera upgrades (`photo_upgrade` in `../city-extras/dll`) are not in the pla
 `dll/test/goblin_test.cpp` runs the game's own code (`0x808A3C`, `0x551A90`, `0x5426C0`, `0x7C6190`): no pack → the game asks for hero 0 (`+0x3E4` = 0, bits `0x40000080` in `+0x1D4`),
 sets `gv_playthrough_as_goblin` to 0 and shows text 256. That is the way of the release itself, written for a deleted pack.
 Read in the code, not run: the check is made only for the first save loaded since the start of the program (`0x808A05`: flag 4 of the variables). When another save was loaded before it, he stays the goblin, whose pack is in every installation.
+
+## The modern control (`goblin_camera=1`). Not seen in the game yet
+| Input | As in the game | Modern |
+|---|---|---|
+| mouse | his left stick: steers him, the camera hangs behind him | turns the camera round him, with the game's own sensitivity and inversion; 84 degrees up and down |
+| W S A D | W down, S up (while he flies ahead: his nose), A D turn | fly where the camera looks: ahead, back, left, right. A look up and W climbs; from 14 degrees down to 2 degrees up he flies level |
+| R, C | nothing (d-pad up and down: his bindings in `0x652E20` have none, Spider-Man's in `0x64CFD0` do) | straight up, straight down |
+| Space | flies ahead | the same, where the camera looks |
+| all others, the gamepad | | as in the game |
+
+1.5 s after the last movement of the mouse the camera comes round behind him, softly, the more the faster he flies; not when he hovers or flies towards it.
+A gamepad stick half way puts the release's control back until the mouse moves. So does the game when it forbids flying ahead (`0xE86808`).
+
+| Place | What |
+|---|---|
+| `0x8AF41E`, `0x8AF468`, `0x8AF4C6`, `0x8AF512` | "is he the goblin?" in the reading of mouse and sticks: asks our byte |
+| `0xA6DA48` | his step (`0x669230`) in the table of goblin_player_interface: runs with our stick and our "fly" button, both are given back |
+| `0x669E4E` | the turn of his way (`0x577240`) towards the wanted one: gets our way |
+
+Input is read and he is moved in steps of the world, 30 a second at any frame rate, so a turn is the same with 30, 60 or 144 pictures: `dll/test/goblin_cam_test.cpp` runs the game's own reading of the mouse,
+turn, limits and camera mode; his step itself is a stand-in there. With `goblin_camera=0` nothing is changed. The keys for his bindings can be changed in the menu; the default ones that are taken: W A S D, arrows, Space, LShift, LCtrl, CapsLock, Tab, F, Q, E, 1, Enter, M, Esc.
+The two schemes in the menu ("standard", "custom") are only sets of key bindings (Default, Laptop, Custom); neither changes how he flies.
+
+## How high can one get
+Nothing stops him: no comparison of the height of a hero or a camera with a constant, apart from the city map (`0x6DAE69`: its camera starts at 500 m at the most; it also fades with 500 to 3000 m).
+**The world ends at 1185.5 m.** The boxes of all 361 regions of the city in MEGACITY.PCPACK reach from -15.5 to 1185.5 m (the Empire State Building: 370 m). Above that `0x7EFF70` finds no region.
+Read in the code, not run: the collecting of the scene (`0x8A53D0`) takes the region of the camera, then the one of the hero, and without either returns with nothing collected (`0x8A5499`), so the city should vanish there;
+the choice of what is loaded (`0x80FE40`) is left without a region too. What the player really sees at 1200 m, a run has to show.
+
+What the game leaves out by distance (`0x414770`, limit in `0xCF5044` by the quality of the graphics): 300, 600, 1500 m, compared as distance² with limit² × 10, that is 949, 1897, 4743 m; at the highest quality × height of the camera instead of × 10, so it never falls behind a climb.
+
+## The pilot
+`dll/connect_pilot.py TREE` puts the command `goblin` (`dll/pilot_goblin.h`) into a copy of the pilot: `goblin on|off`, `goblin camera 0|1`, `goblin mouse DX DY MS`, `goblin key w+shift MS`, `goblin still`, `goblin` (state).
+Its mouse and keys are written where the game has just read the real ones (`0x4114CA`), so all of the game's own way from there on is used.

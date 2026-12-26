@@ -161,6 +161,9 @@ static u32 FAST toy_child(Widget *list, int, int n) { const int k = list == &t_v
 static void FAST toy_light2(Widget *list, int, int n) { t_lit2[list == &t_values] = n; }
 static void FAST toy_sound(u32, int, u32) { ++t_sounds; }
 static int t_fps_now = 144;
+static bool t_flies, t_modern = true;
+static int t_picks;
+static void FAST toy_pick(u32, int, int) { ++t_picks; }
 static void toy_set(int fps) { t_fps_now = t_set = fps, ++t_sets; }
 static u32 FAST toy_draw(u32 panel, int, u32, u32, u32, u32, u32) { t_saw_row = *(int *)(panel + 0x2E0); return 0; }
 static u32 FAST toy_frame(u32 panel, int, u32, u32, u32, u32, u32, u32) { t_saw_row = *(int *)(panel + 0x2E0), t_saw_lines = ((int(*)())target(0x6E200D))(); return 0; }
@@ -727,6 +730,29 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     g_key_light = 1, mod::stop(), menu::halo::g_get = 0, menu::halo::g_set = 0;
     mod::start(both, 2, true); // for what comes below
     for (uintptr_t a : STRANGE11) check(a == 0x82FCAA || a == 0x9833A0 || *(uint8_t *)a == before[a - 0x401000], "beside the places nothing is changed"); // (both are off here)
+    // ---- the page "game": the seventh line, the camera of the goblin
+    {
+        namespace gl = menu::goblin_line;
+        const auto lines = [] { return ((int(__attribute__((thiscall)) *)(u32))0x6A7690)(p(t_panel)); };
+        at(0x2DC) = 1, check(lines() == 6, "nobody flies him: six lines, as in the game");
+        mod::stop(), gl::g_works = [] { return t_flies; }, gl::g_get = [] { return t_modern; }, gl::g_set = [](bool m) { t_modern = m; };
+        t_flies = false, mod::start(both, 2, true), at(0x2DC) = 1;
+        const int without = mod::g_patches;
+        check(lines() == 6, "his part is off: six lines"), mod::stop(), t_flies = true, mod::start(both, 2, true), at(0x2DC) = 1;
+        check(mod::g_patches == without + 6 && lines() == 7, "his part is on: seven lines, six places more");
+        for (u32 pg = 2; pg <= 4; ++pg) if (pg != 3) { at(0x2DC) = pg; const int n = lines(); say("   page %d: %d lines\n", (int)pg, n), check(n == (pg == 2 ? 6 : 22) || n > 0, "the other pages have what they had"); }
+        at(0x2DC) = 1, g_file_writes = 0, spill("sm3fix.ini", "[fixes]\r\ngoblin_camera=1\r\n", 26), t_name[6].text[0] = t_value[6].text[0] = 0, picture();
+        check(eq(t_name[6].text, gl::NAME) && eq(t_value[6].text, gl::MODERN), "its name and MODERN");
+        jump_to(0x6BEBA0, (uintptr_t)&toy_pick), jump_to(0x6BECA0, (uintptr_t)&toy_pick), t_picks = 0;
+        row(6), press(K_LEFT), picture();
+        int n = slurp("sm3fix.ini", f_a);
+        check(!t_modern && !t_picks && eq(t_value[6].text, gl::RELEASE) && bytes_are(f_a, n, "[fixes]\r\ngoblin_camera=0\r\n", 26), "left: AS IN THE GAME, at once, in the file");
+        press(K_A), n = slurp("sm3fix.ini", f_a), check(t_modern && bytes_are(f_a, n, "[fixes]\r\ngoblin_camera=1\r\n", 26), "A: MODERN"), press(K_RIGHT), check(!t_modern, "right: back again");
+        row(9), press(K_A), check(t_modern && t_picks == 1, "\"default\": MODERN, and the game does its own part"), g_file_writes = 0, press(K_A), check(!g_file_writes && t_picks == 2, "again: the file is left alone");
+        row(2), press(K_A), press(K_LEFT), check(t_picks == 4 && t_modern, "the other lines go to the game");
+        mod::stop(), check(at(0x2DC) == 1 && lines() == 6, "off: six"), gl::g_works = 0;
+        mod::start(both, 2, true);
+    }
     say("%s", g_log_text);
     // ---- off again (the toys lie over the exe: look at the places of the part only)
     mod::stop();

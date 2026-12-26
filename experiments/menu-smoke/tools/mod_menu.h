@@ -9,6 +9,7 @@
 // others: a change is pending until "apply" is pressed, "default" sets it to on, leaving the page or an undone change of the screen drops it.
 // left, right, A, the mouse: all of them end in two functions of the game (0x6EFFD0 forward, 0x6F8CF0 back), which do nothing for line 8.
 // The tenth line, "frame rate", the eleventh, "haze" or "haze, blur", and the twelfth, "halos", are in menu_fps.h.
+// The page "game" has a seventh line, "camera of the goblin": menu_goblin.h.
 // README.md has the addresses and what each of them was checked with.
 #ifndef __GCS_MOD_MENU_H__
 #define __GCS_MOD_MENU_H__
@@ -16,6 +17,7 @@
 #include "menu_flag.h"
 #include "ini_edit.h"
 #include "menu_fps.h"
+#include "menu_goblin.h"
 
 namespace menu
 {
@@ -184,6 +186,7 @@ static void __attribute__((fastcall)) on_texts(uint32_t panel, int) // in every 
     g_panel = panel;
     ((plain_t)TEXTS)(panel);
     fps_line::texts(panel);
+    goblin_line::texts(panel);
     place(panel);
 }
 
@@ -235,6 +238,14 @@ static void find_file() // next to this DLL, wherever that is
             break;
     }
 }
+static void write_goblin(bool modern)
+{
+    mod::Here here(&MODULE);
+    mod::say(modern ? "goblin camera: modern" : "goblin camera: as in the game");
+    g_write = ini_edit::write(g_file, g_section, "goblin_camera", modern);
+    if (*g_write)
+        mod::say(g_write), mod::say("the choice holds until the game ends");
+}
 static bool init()
 {
     g_original = g_running_original = fps_line::g_original = !mod::number("light_all", 1);
@@ -251,7 +262,8 @@ static bool init()
     for (const Call &c : CALLS)
         if (!mod::call(c.site, c.from, c.to))
             return false;
-    return fps_line::start();
+    goblin_line::g_write = &write_goblin;
+    return fps_line::start() && goblin_line::start();
 }
 
 const mod::Module MODULE = {"menu", false, &init, 0, 0, 0, 0};

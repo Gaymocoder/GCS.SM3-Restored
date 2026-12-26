@@ -124,6 +124,7 @@ static void start()
         if (fix::g_fit)
             menu::fps_line::g_now = &fix::fps_now, menu::fps_line::g_set = &fix::set_fps;
         menu::halo::g_get = &halo_link::get, menu::halo::g_set = &halo_link::set;
+        menu::goblin_line::g_works = &goblin_cam::works, menu::goblin_line::g_get = &goblin_cam::now, menu::goblin_line::g_set = &goblin_cam::set;
     }
     mod::start(mod::LIST, mod::LISTED, known); // after the fixes: when both want the same place, the fixes have it
     for (int i = 0; i < mod::g_n; ++i)
