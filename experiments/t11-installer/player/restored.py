@@ -21,14 +21,16 @@ import sm3_t11 as T                              # noqa: E402
 
 MOD = os.path.join(HERE, 'mod')
 FPS = os.path.join(HERE, 'fps')
-FPS_LOG, FPS_INI = 'sm3fix.log', 'sm3fix.ini'      # the log is written by the DLL itself while the game runs
+FPS_INI = 'sm3fix.ini'
+FPS_LOGS = ('sm3fix.log', 'sm3fix_previous.log', 'sm3fix_trace.csv')      # written by the DLL itself while the game runs
+MINE = 'sm3fix.mine'                             # beside the originals during an update: what the player had set
 FORCE_HINT = re.compile(r'--force|"?rollback|--profile|--enable')
 # what the installer says -> what it means for a Russian reader (first match for every line without the paths in it, each meaning once)
 RU = [
     (r'^could not be put back: (\S.*?) \(', 'Не удалось вернуть: {0}.'),
     (r'every other file is back', 'Остальные файлы на месте. Копии оригиналов целы в .sm3mod, не удаляйте её. Поставьте игру заново поверх этой папки и запустите удаление ещё раз.'),
     (r'the module is in the game, but the state folder',
-     'Мод уже стоит, но папку .sm3mod с оригиналами удалили. Ничего не изменено. Поставьте игру заново поверх этой папки (удалять ничего не надо) и запустите установку ещё раз.'),
+     'Мод уже стоит, но папку .sm3mod с оригиналами удалили. Ничего не изменено. Если ставили установщиком SM3-Resurrection, обновляйте и удаляйте им же: оригиналы у него. Если нет, поставьте игру заново поверх этой папки (удалять ничего не надо) и запустите установку ещё раз.'),
     (r'the new files of the module are out, but the state folder',
      'Папку .sm3mod с оригиналами удалили, поэтому вернуть файлы ниже нечем. Новые файлы мода убраны. Поставьте игру заново поверх этой папки, тогда она будет чистой.'),
     (r'^the state file |^journal .* is missing or damaged|the state folder is damaged',
@@ -198,6 +200,15 @@ def read_settings(path):
     return {m.group(1).lower(): m.group(2) for m in re.finditer(r'(?m)^[ \t]*(\w+)[ \t]*=[ \t]*([^;\r\n]*?)[ \t]*(?=;|\r?$)', text)}
 
 
+def release_name(version):
+    """The name of the whole download for people; the parts inside keep versions of their own."""
+    try:
+        with open(os.path.join(HERE, 'release.txt'), encoding='utf-8') as f:
+            return f.read().strip() or version
+    except OSError:
+        return version
+
+
 def carry_settings(path, old):
     """The values the player had set go into the ini of the new version, for the keys it still has."""
     now = read_settings(path)
@@ -287,22 +298,34 @@ def main():
             say.real('Установленная версия осталась на месте. / The installed version was left in place.')
         return free >= need
 
-    def drop_log():
+    def drop(path):
         try:
-            os.remove(os.path.join(game, FPS_LOG))
+            os.remove(path)
         except OSError:
             pass
+
+    def drop_log():
+        for n in FPS_LOGS:
+            drop(os.path.join(game, n))
 
     def put(patch, name):
         """Install one part, or replace another version of it. 0 = done, 1 = refused, None = it was there already."""
         old = installed(patch.id)
-        ini = read_settings(os.path.join(game, FPS_INI)) if patch.id == fps_id else {}
+        ini, mine = {}, os.path.join(T.Store(game).dir, MINE)
+        if patch.id == fps_id:                           # only what the player changed: a new default must not lose to an old one
+            usual = read_settings(os.path.join(T.Store(game).patch_copy(old[1]), 'files', FPS_INI)) if old else {}
+            ini = {k: v for k, v in read_settings(os.path.join(game, FPS_INI)).items() if usual.get(k) != v}
+            ini = dict(read_settings(mine), **ini)       # an update that was killed halfway left them there
         out = False                                      # is an earlier version out already?
         if old and old[1] == patch.fingerprint and '--force' not in flags:
             say.real('Проверяю, всё ли на месте... / Checking what is there...')
             rc = T.main(head + ['install', game, patch.dir] + lock)
             if not rc:
-                return None
+                if patch.id != fps_id or not os.path.isfile(mine):
+                    return None
+                carry_settings(os.path.join(game, FPS_INI), ini)     # the last update was killed right before this
+                drop(mine)
+                return 0
             if not untouched_by_others(patch.id):
                 say.refused()
                 return 1
@@ -310,6 +333,8 @@ def main():
         if old:
             if not room_for(patch):
                 return 1
+            if patch.id == fps_id:                       # it is there = this part was being updated
+                T.write_atomic(mine, ''.join('%s=%s\n' % x for x in sorted(ini.items())).encode('utf-8', 'surrogateescape'))
             say.real('Снимаю прежнюю версию %s... / Taking out version %s...' % (old[0], old[0]))
             if run('remove', game, patch.id, '--salvage', *tail):
                 return 1
@@ -326,11 +351,14 @@ def main():
             return 1
         if ini:
             carry_settings(os.path.join(game, FPS_INI), ini)
+        if patch.id == fps_id:
+            drop(mine)
         return None if any('already applied' in x for x in say.lines[n:]) else 0
 
     def work():
         if cmd == 'remove':
             say.real('Возвращаю файлы игры... / Restoring the game files...')
+            drop(os.path.join(T.Store(game).dir, MINE))
             if run('uninstall', game, '--salvage', *tail):
                 return 1
             out = any(x.startswith('removed: ') and not x.startswith('removed: nothing') for x in say.lines)
@@ -355,13 +383,15 @@ def main():
                          if new or changed else 'Мод не установлен. / The mod is not installed.')
                 return 1
             rc = T.main(head + ['check', game, '--full'])
-            say.real('Мод %s на месте, файлы целы. / Version %s is installed and whole.' % (had_mod[0], had_mod[0]) if rc == 0 else
+            here = name if had_mod[1] == mod.fingerprint and (not had_fps or fps and installed(fps_id)[1] == fps.fingerprint) else had_mod[0]
+            say.real('Мод %s на месте, файлы целы. / Version %s is installed and whole.' % (here, here) if rc == 0 else
                      'Есть расхождения, подробности с ключом -v. / Something differs, see -v.')
             return rc
         if cmd == 'fps-on' and not fps:
             say.real('В этой папке мода нет части «60 кадров». / This download has no 60 fps part.')
             return 1
         if cmd == 'fps-off':
+            drop(os.path.join(T.Store(game).dir, MINE))
             if os.path.isdir(T.Store(game).dir) and run('recover', game, '--salvage', *lock):
                 return 1
             if not installed(fps_id):
@@ -382,11 +412,16 @@ def main():
         if os.path.isdir(T.Store(game).dir) and run('recover', game, '--salvage', *lock):
             return 1
         if cmd == 'install':
-            rc = put(mod, 'SM3-Restored %s' % mod.version)
-            done = 'Готово: мод %s установлен. / Done: version %s is installed.' % (mod.version, mod.version)
+            rc = put(mod, 'SM3-Restored %s' % name)
+            done = 'Готово: мод %s установлен. / Done: version %s is installed.' % (name, name)
             now = fps and installed(fps_id)
-            if rc != 1 and now and now[1] != fps.fingerprint and put(fps, '60 fps %s' % fps.version) == 1:
-                return 1
+            half = fps and os.path.isfile(os.path.join(T.Store(game).dir, MINE))
+            if rc != 1 and (now and now[1] != fps.fingerprint or half):
+                part = put(fps, '60 fps %s' % fps.version)
+                if part == 1:
+                    return 1
+                if rc is None and part == 0:             # the packs are the same, only the DLL is new
+                    rc, done = 0, 'Готово: мод обновлён до %s, ваши настройки сохранены. / Done: updated to %s, your settings are kept.' % (name, name)
         else:
             rc = put(fps, '60 fps %s' % fps.version)
             done = 'Готово: часть «60 кадров» установлена, настройки в %s. / Done: the 60 fps part is installed, its settings are in %s.' % (FPS_INI, FPS_INI)
@@ -410,7 +445,7 @@ def main():
         mod, fps = parts
         there = journal(lambda j: any(f['path'] == FPS_INI for f in j['files']))
         fps_id = fps.id if fps else there['patch']['id'] if there else None
-        had_mod, had_fps = mod and installed(mod.id), there is not None
+        had_mod, had_fps, name = mod and installed(mod.id), there is not None, release_name(mod.version if mod else '')
         return work()
     except T.Refuse as e:
         say.refuse(*e.problems)

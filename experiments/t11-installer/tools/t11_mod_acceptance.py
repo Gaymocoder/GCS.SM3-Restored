@@ -315,7 +315,7 @@ def part_fps(a, clean, want):
     check('fps-on on a clean game: only the two files are added', rc == 0 and tree(g) == dict(clean, **files), out)
     rc, out = front(a.dist, 'fps-on', g)
     check('fps-on again changes nothing', rc == 0 and 'nothing changed' in out and tree(g) == dict(clean, **files), out)
-    mine = L.rd(g, ini).replace(b'fps=60', b'fps=30')
+    mine = L.rd(g, ini).replace(b'\nfps=0', b'\nfps=30')
     put(ini, mine)
     put('sm3fix.log', b'log')
     rc, out = front(a.dist, 'install', g)
@@ -334,7 +334,8 @@ def part_fps(a, clean, want):
     check('fps-off: the mod stays, the ini and the log are gone', rc == 0 and tree(g) == want, out + str(differ(tree(g), want)))
     front(a.dist, 'fps-on', g)
     put(ini, mine)
-    put('sm3fix.log', b'log')
+    for x in ('sm3fix.log', 'sm3fix_previous.log', 'sm3fix_trace.csv'):
+        put(x, b'log')
     rc, out = front(a.dist, 'remove', g)
     check('remove takes out both: the clean game', rc == 0 and tree(g, state=True) == clean, out + str(differ(tree(g, state=True), clean)))
 
@@ -361,13 +362,13 @@ def part_fps(a, clean, want):
     new = os.path.join(a.work, 'dist_new')
     shutil.copytree(a.dist, new, copy_function=os.link)
     p2 = json.loads(json.dumps(pj))
-    text = L.rd(a.dist, 'fps', 'files', ini).replace(b'fps=60', b'; new text\r\nfps=60\r\nnew_key=7')
+    text = L.rd(a.dist, 'fps', 'files', ini).replace(b'\nfps=0', b'\n; new text\r\nfps=0\r\nnew_key=7')
     L.replace_text(os.path.join(new, 'fps', 'files', ini), text)
     p2['version'], p2['payload_sha1']['files/' + ini] = '99', T.sha1_bytes(text)
     L.replace_text(os.path.join(new, 'fps', 'patch.json'), json.dumps(p2).encode())
     put(ini, mine.replace(b'web_slam=1', b'web_slam = 0 ; mine'))
     rc, out = front(new, 'fps-on', g)
-    want_ini = text.replace(b'\nfps=60', b'\nfps=30').replace(b'web_slam=1', b'web_slam=0')
+    want_ini = text.replace(b'\nfps=0', b'\nfps=30').replace(b'web_slam=1', b'web_slam=0')
     check('a new version keeps the values of the player', rc == 0 and L.rd(g, ini) == want_ini, out + repr(L.rd(g, ini)[-300:]))
 
     # killed at every step
@@ -396,12 +397,13 @@ def part_upgrade(a, clean, want):
         return
     g = link(a.clean, os.path.join(a.work, 'u'))
     w2 = expected(clean, a.set2)
+    same = os.path.realpath(a.set) == os.path.realpath(a.set2)      # only the DLL or the texts are new
     rc, out = front(a.dist, 'install', g)
     check('the older version is in', rc == 0 and tree(g) == want, out)
     old = link(g, os.path.join(a.work, 'old'))
     rc, out = front(a.dist2, 'install', g)
     t = tree(g)
-    check('a newer version over the old one: the clean game plus the new set, byte for byte', rc == 0 and t == w2 != want, out + str(differ(t, w2)))
+    check('a newer version over the old one: the clean game plus the new set, byte for byte', rc == 0 and t == w2 and (w2 != want or same), out + str(differ(t, w2)))
     rc, out = front(a.dist2, 'check', g)
     check('... check: whole', rc == 0, out)
     rc, out = front(a.dist2, 'remove', g)
@@ -410,7 +412,7 @@ def part_upgrade(a, clean, want):
         call = front_in(a.dist2)
         link(old, g)
         n = steps_of(lambda: call('install', g))
-        for k, at in enumerate([n // 40, n // 12, n // 5, n // 2, n - 250, n - 100, n - 12]):
+        for k, at in enumerate(sorted({x for x in (n // 40, n // 12, n // 5, n // 2, n - 250, n - 100, n - 12) if x > 0})):
             link(old, g)
             ok = killed(lambda: call('install', g), at)
             cmd = ('install', w2) if k % 3 != 2 else ('remove', clean)

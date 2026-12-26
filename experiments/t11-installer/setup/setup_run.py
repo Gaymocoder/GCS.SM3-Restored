@@ -9,7 +9,7 @@ TALK is a new folder: 1.txt, 2.txt... hold one line each (UTF-16, moved into pla
 while this runs, so the window sees a killed process. Results: 0 done, 1 refused, 3 the mod is in but the graphics are not, 4 files were changed since (--force goes on),
 5 the game folder is gone (--gone drops the records and the originals).
 The originals are in %ProgramData%/SM3-Restored/originals/<name of the game folder and a sum of its path>; an install made from the .zip keeps its GAME/.sm3mod.
-HKLM/Software/SM3-Restored: GamePath, OriginalsPath, Version and, under Files, which original belongs to which file. The registry is for the uninstaller and for
+HKLM/Software/SM3-Restored: GamePath, OriginalsPath, Release, Version (of the parts) and, under Files, which original belongs to which file. The registry is for the uninstaller and for
 people to read; what is put back, and whether it is whole, is decided by the journal beside the originals."""
 import hashlib
 import json
@@ -92,8 +92,13 @@ def remember(game, root):
     import winreg
     forget()
     old = list(journals(root))
+    try:
+        with open(os.path.join(HERE, 'release.txt'), encoding='utf-8') as f:
+            release = f.read().strip()
+    except OSError:
+        release = ''
     with winreg.CreateKeyEx(winreg.HKEY_LOCAL_MACHINE, KEY, 0, winreg.KEY_WRITE | winreg.KEY_WOW64_64KEY) as k:
-        for n, v in (('GamePath', game), ('OriginalsPath', root), ('Version', ', '.join('%s %s' % (j['patch']['id'], j['patch']['version']) for j in old))):
+        for n, v in (('GamePath', game), ('OriginalsPath', root), ('Release', release), ('Version', ', '.join('%s %s' % (j['patch']['id'], j['patch']['version']) for j in old))):
             winreg.SetValueEx(k, n, 0, winreg.REG_SZ, v)
     with winreg.CreateKeyEx(winreg.HKEY_LOCAL_MACHINE, KEY + r'\Files', 0, winreg.KEY_WRITE | winreg.KEY_WOW64_64KEY) as k:
         for j in old:

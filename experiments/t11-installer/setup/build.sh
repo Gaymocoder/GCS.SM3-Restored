@@ -3,4 +3,5 @@
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd); [ -n "$3" ] || { echo "build.sh DIST VERSION OUT.exe"; exit 1; }
 R=${NSIS_ROOT:-$HOME/.cache/claude-tools/nsis}; [ -x "$R/usr/bin/makensis" ] && export NSISDIR=$R/usr/share/nsis PATH=$R/usr/bin:$PATH
-makensis -V2 -WX -DDIST="$(realpath "$1")" -DHERE="$HERE" -DVER="$2" -DOUT="$(realpath -m "$3")" "$HERE/sm3_setup.nsi"; sha1sum "$3"
+NUM=$(sed -E 's/^([0-9]+)\.([0-9]+)\.([0-9]+)$/\1.\2.\3.1000/; s/^([0-9]+\.[0-9]+\.[0-9]+)-beta$/\1.1/; s/^([0-9]+\.[0-9]+\.[0-9]+)-beta([0-9]+)$/\1.\2/; s/^([0-9]+)$/0.\1.0.0/' <<<"$2")   # Windows wants four numbers
+makensis -V2 -WX -DDIST="$(realpath "$1")" -DHERE="$HERE" -DVER="$2" -DNUM="$NUM" -DOUT="$(realpath -m "$3")" "$HERE/sm3_setup.nsi"; sha1sum "$3"
