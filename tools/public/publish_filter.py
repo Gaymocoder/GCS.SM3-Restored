@@ -4,7 +4,7 @@
 Keeps code and the readmes of the topics, drops notes, logs, tables and listings of the game. Every commit keeps its date and message; a commit left with no files goes."""
 import re, sys, os
 I, O = sys.stdin.buffer, sys.stdout.buffer
-CODE = r'\.(py|sh|h|cpp|c|inc|ini|bat|S)$'
+CODE = r'\.(py|sh|h|cpp|c|inc|ini|bat|S|nsi)$'
 KEEP = [r'^\.gitignore$', r'^tools/(?!archive/|manifest/)[^"]*' + CODE, r'^docs/MODELS\.md$', r'^docs/models/',
         r'^experiments/(?!claude)[^"]*' + CODE, r'^experiments/[^"]*README(\.\w+)?\.md$', r'^experiments/t11-installer/data/(parts|recipe_\d+|release_\d+)\.json$',
         r'^experiments/t11-installer/data/(clean_ru\.sha1|sets/)', r'^experiments/(player-dll|t13-pilot)/[^"]*\.patch$',
