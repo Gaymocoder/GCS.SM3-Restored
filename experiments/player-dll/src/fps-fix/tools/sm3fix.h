@@ -15,6 +15,7 @@
 #include "keyfix.h"
 #include "interp.h"
 #include "module.h"
+#include "diary.h"
 
 namespace fix
 {
@@ -114,7 +115,7 @@ static void picture() // one more is on its way to the screen
     if (now - m.line >= LINE_US)
         meter_line();
 }
-static void sent(bool) { picture(); } // from interp.h, after every flip
+static void sent(bool) { picture(), diary::shown(g_meter.last); } // from interp.h, after every flip
 
 // ---- the two calls
 static uint32_t word(uintptr_t a) { return a > 0x10000 && fr::there(a, 4) ? *(volatile uint32_t *)a : 0; }
@@ -129,11 +130,15 @@ static void __attribute__((fastcall)) step(void *game, int, float dt)
     dt = g_ours ? 1.0f / 30 : dt;
     ++g_meter.steps, g_meter.world_us += (uint32_t)(int)(dt * 1e6f);
     if (!interp::g.on)
-        picture(); // one picture for every step
+        picture(), diary::shown(g_meter.last); // one picture for every step
     if (g_each)
         g_each();
+    diary::tick();
+    const uint32_t t0 = fr::clock_us();
     mod::step(dt);
+    const uint32_t t1 = fr::clock_us();
     ((void(__attribute__((thiscall)) *)(void *, float))VA_ADVANCE)(game, dt);
+    diary::parts_time(t1 - t0), diary::step_time(fr::clock_us() - t1);
 }
 static void __attribute__((fastcall)) update(void *app)
 {

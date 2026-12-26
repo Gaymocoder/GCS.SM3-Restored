@@ -8,6 +8,7 @@
 #define __GCS_DEVICE_H__
 #include "module.h"
 #include "interp.h"
+#include "diary.h"
 
 namespace device
 {
@@ -32,6 +33,7 @@ static void *g_dev; // of the game: other people make devices as well (an overla
 // of an overlay lies on its stack or in its DLL. Set by sm3fix.cpp from the header of the exe
 static uintptr_t g_exe_lo, g_exe_hi;
 static create_t g_create;
+static void (*g_card)(void *d3d, UINT ad); // told which card it is, before the device is made
 static bool g_frames; // some part wants frame()
 static int g_resets;
 static uint32_t g_told, g_asked; // Hz at the last look; when it was asked last
@@ -76,7 +78,11 @@ static HR WINAPI my_Present(void *dev, const void *a, const void *b, HWND w, con
     {
         void **vt = *(void ***)dev;
         if (((scene_t)vt[M_BEGIN])(dev) >= 0)
+        {
+            const uint32_t t0 = fr::clock_us();
             mod::frame(dev, interp::g.extra_now), ((scene_t)vt[M_END])(dev);
+            diary::frame_time(fr::clock_us() - t0);
+        }
     }
     return t->present(dev, a, b, w, c);
 }
@@ -86,7 +92,9 @@ static HR WINAPI my_Reset(void *dev, uint32_t *pp)
     if (dev != g_dev)
         return t->reset(dev, pp);
     mod::lost();
+    const uint32_t t0 = fr::clock_us();
     const HR hr = t->reset(dev, pp);
+    diary::was_reset(pp, hr, fr::clock_us() - t0);
     ++g_resets;
     if (hr < 0)
     {
@@ -153,6 +161,8 @@ static HR WINAPI my_CreateDevice(void *d3d, UINT ad, int type, HWND focus, DWORD
     uint32_t was[4] = {0, 0, 0, 0};
     if (((mode_t)(*(void ***)d3d)[M_ADAPTER_MODE])(d3d, ad, was) < 0)
         was[2] = 0;
+    if (g_card)
+        g_card(d3d, ad);
     const HR hr = g_create(d3d, ad, type, focus, flags, pp, out);
     if (hr < 0 || !out || !*out)
         return hr;

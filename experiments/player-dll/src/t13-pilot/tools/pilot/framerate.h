@@ -135,6 +135,7 @@ extern "C" __attribute__((naked, used, noinline)) uint32_t __cdecl fr_probe(uint
         "6:\tmovl %ecx, 0xB0(%edx)\n\tmovl $5b, 0xB8(%edx)\n\tmovl 8(%esp), %eax\n\tmovl %eax, 0xC4(%edx)\n\txorl %eax, %eax\n\tret\n" // eax, eip, esp
         "7:\tmovl $1, %eax\n\tret");
 }
+static bool readable(const MEMORY_BASIC_INFORMATION &m) { return m.State == MEM_COMMIT && m.Protect && !(m.Protect & (PAGE_NOACCESS | PAGE_GUARD)); }
 static uint32_t g_asked, g_refused; // for the log: how often, and how often it was not there
 static bool probe(uintptr_t a, size_t n)
 {
@@ -151,7 +152,7 @@ static bool there(uintptr_t a, size_t n)
     const bool yes = probe(a, n);
 #else // the tests: toys say with their VirtualQuery what is there. fr_probe itself: fps-fix/tools/test/probe_test.cpp
     MEMORY_BASIC_INFORMATION m;
-    const bool yes = VirtualQuery((const void *)a, &m, sizeof(m)) && m.State == MEM_COMMIT && m.Protect && !(m.Protect & (PAGE_NOACCESS | PAGE_GUARD)) && a + n <= (uintptr_t)m.BaseAddress + m.RegionSize;
+    const bool yes = VirtualQuery((const void *)a, &m, sizeof(m)) && readable(m) && a + n <= (uintptr_t)m.BaseAddress + m.RegionSize;
 #endif
     g_refused += !yes;
     return yes;

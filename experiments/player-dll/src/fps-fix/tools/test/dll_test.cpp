@@ -13,8 +13,9 @@ static int strcmp_(const char *a, const char *b)
         ;
     return *a != *b;
 }
+static int times(const char *t, const char *what) { int n = 0; for (; *t; ++t) { int k = 0; while (what[k] && t[k] == what[k]) ++k; n += !what[k]; } return n; }
 static const WCHAR FOLDER[] = {'C', ':', '\\', 0x0418, 0x0433, 0x4E2D, '\\', 0}; // Cyrillic and Chinese letters
-static char g_log_text[12000];
+static char g_log_text[40000];
 static int g_opened, g_ini_read, g_loads;
 static bool starts(const WCHAR *s, const char *tail) // FOLDER + tail?
 {
@@ -38,12 +39,12 @@ static uint32_t W f_GetModuleFileNameA(void *, char *o, uint32_t) { cstrcpy(o, 3
 static uint32_t W f_GetPrivateProfileIntW(const WCHAR *, const WCHAR *k, int d, const WCHAR *f) { return starts(f, "sm3fix.ini") ? ++g_ini_read, k[0] == 'f' ? 50 : k[0] == 'e' : (uint32_t)d; }
 static uint32_t W f_GetPrivateProfileStringW(const WCHAR *, const WCHAR *k, const WCHAR *, WCHAR *o, uint32_t, const WCHAR *f) { return o[0] = !starts(f, "sm3fix.ini") ? 0 : k[0] == 'f' ? '9' : k[0] == 'q' ? '0' : k[0] == 'e' ? '1' : 'x', o[1] = 0, 1; }
 static uint32_t W f_GetPrivateProfileIntA(const char *, const char *, int d, const char *) { return (uint32_t)d; }
-static int W f_WriteFile(void *, const char *t, uint32_t n, uint32_t *w, void *) { int l = (int)cstrlen(g_log_text); for (uint32_t i = 0; i < n && l < 11900; ++i) g_log_text[l++] = t[i]; g_log_text[l] = 0; return *w = n, 1; }
+static int W f_WriteFile(void *, const char *t, uint32_t n, uint32_t *w, void *) { int l = (int)cstrlen(g_log_text); for (uint32_t i = 0; i < n && l < 39900; ++i) g_log_text[l++] = t[i]; g_log_text[l] = 0; return *w = n, 1; }
 static uint32_t W f_GetSystemDirectoryW(WCHAR *o, uint32_t) { o[0] = 'S', o[1] = 0; return 1; }
 static uint32_t W f_GetSystemDirectoryA(char *o, uint32_t) { o[0] = 'S', o[1] = 0; return 1; }
 static uint32_t W f_GetFileAttributesW(const WCHAR *) { return 0xFFFFFFFF; } // no d3d9_dxvk.dll there
-static void *W f_LoadLibraryW(const WCHAR *) { return ++g_loads, (void *)0x5000; }
-static void *W f_LoadLibraryA(const char *) { return ++g_loads, (void *)0x5000; }
+static void *W f_LoadLibraryW(const WCHAR *) { return ++g_loads, (void *)0x400000; }
+static void *W f_LoadLibraryA(const char *) { return ++g_loads, (void *)0x400000; }
 static uint32_t g_ex_a, g_ex_b;
 static uint32_t W real_ex(uint32_t a, uint32_t b) { return g_ex_a = a, g_ex_b = b, 0x1234; }
 static uint32_t g_sdk;
@@ -69,13 +70,33 @@ static int W f_one(void *) { return 1; }
 static uint32_t W f_zero() { return 0; }
 static int W f_counter(long long *q) { return *q = 1000, 1; }
 static void W f_Sleep(uint32_t) {}
+// for the diary: the thread is only remembered, the crash filter is called by the test
+static void *g_thread;
+static int g_filtered;
+static long W f_before(void *) { return ++g_filtered, 77; } // a filter that stood there before ours
+static void *g_filter = (void *)&f_before, *g_first;
+static void *W f_SetFilter(void *f) { void *was = g_filter; return g_filter = f, was; }
+static void *W f_AddHandler(uint32_t, void *f) { return g_first = f, (void *)1; }
+static void *W f_CreateThread(void *, uint32_t, void *f, void *, uint32_t, uint32_t *) { return g_thread = f, (void *)9; }
+static int W f_SetThreadPriority(void *, int) { return 1; }
+static void W f_GetSystemInfo(uint32_t *s) { for (int i = 0; i < 9; ++i) s[i] = 0; s[5] = 12; }
+static int W f_GlobalMemoryStatusEx(uint32_t *m) { return m[2] = 0, m[3] = 4, m[4] = 0, m[5] = 1, m[10] = 0x80000000u, m[11] = 0, 1; } // 16 GB, 4 free, 2 for the game
+static uint32_t W f_SetFilePointer(void *, long o, long *, uint32_t) { return (uint32_t)o; }
+static int W f_ReadFile(void *, void *, uint32_t, uint32_t *n, void *) { return *n = 0, 1; }
+static long W t_ident(void *, uint32_t, uint32_t, char *o) // the folder of the driver must not get into the log
+{
+    for (int i = 0; i < 1100; ++i) o[i] = 0;
+    cstrcpy(o, 60, "C:\\Users\\Somebody\\nvd3dum.dll"), cstrcpy(o + 512, 60, "NVIDIA GeForce RTX 3050");
+    return *(uint32_t *)(o + 1056) = 15 << 16 | 1234, *(uint32_t *)(o + 1060) = 32 << 16, 0;
+}
 static void *find(const char *n)
 {
     static const struct { const char *n; void *f; } F[] = {{"CreateFileW", (void *)&f_CreateFileW}, {"GetFileAttributesExW", (void *)&f_GetFileAttributesExW}, {"MoveFileExW", (void *)&f_MoveFileExW}, {"CreateFileA", (void *)&f_CreateFileA}, {"GetModuleFileNameW", (void *)&f_GetModuleFileNameW}, {"GetModuleFileNameA", (void *)&f_GetModuleFileNameA},
         {"GetPrivateProfileStringW", (void *)&f_GetPrivateProfileStringW}, {"GetPrivateProfileIntW", (void *)&f_GetPrivateProfileIntW}, {"GetPrivateProfileIntA", (void *)&f_GetPrivateProfileIntA}, {"WriteFile", (void *)&f_WriteFile}, {"GetSystemDirectoryW", (void *)&f_GetSystemDirectoryW},
         {"GetSystemDirectoryA", (void *)&f_GetSystemDirectoryA}, {"LoadLibraryW", (void *)&f_LoadLibraryW}, {"GetFileAttributesW", (void *)&f_GetFileAttributesW}, {"LoadLibraryA", (void *)&f_LoadLibraryA}, {"GetProcAddress", (void *)&f_GetProcAddress}, {"GetModuleHandleA", (void *)&f_GetModuleHandle},
         {"DisableThreadLibraryCalls", (void *)&f_one}, {"GetTickCount", (void *)&f_zero}, {"GetLastError", (void *)&f_zero}, {"GetCurrentProcess", (void *)&f_zero}, {"QueryPerformanceCounter", (void *)&f_counter},
-        {"QueryPerformanceFrequency", (void *)&f_counter}, {"Sleep", (void *)&f_Sleep}, {"VirtualQuery", (void *)&f_query}, {"VirtualProtect", (void *)&f_protect}, {"FlushInstructionCache", (void *)&f_flush}, {"wsprintfA", (void *)&wsprintfA}, {"wvsprintfA", 0}};
+        {"QueryPerformanceFrequency", (void *)&f_counter}, {"Sleep", (void *)&f_Sleep}, {"VirtualQuery", (void *)&f_query}, {"VirtualProtect", (void *)&f_protect}, {"FlushInstructionCache", (void *)&f_flush}, {"wsprintfA", (void *)&wsprintfA}, {"wvsprintfA", 0}, {"SetUnhandledExceptionFilter", (void *)&f_SetFilter}, {"AddVectoredExceptionHandler", (void *)&f_AddHandler}, {"CreateThread", (void *)&f_CreateThread}, {"SetThreadPriority", (void *)&f_SetThreadPriority},
+        {"GetSystemInfo", (void *)&f_GetSystemInfo}, {"GlobalMemoryStatusEx", (void *)&f_GlobalMemoryStatusEx}, {"SetFilePointer", (void *)&f_SetFilePointer}, {"ReadFile", (void *)&f_ReadFile}, {"SetEndOfFile", (void *)&f_one}, {"CloseHandle", (void *)&f_one}, {"FlushFileBuffers", (void *)&f_one}};
     for (const auto &f : F)
         if (!strcmp_(n, f.n))
             return f.f;
@@ -152,7 +173,8 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     struct { uint32_t a, len, prot, flags; int fd; uint32_t off; } m = {0x400000, 0x1000, 7, 0x32, -1, 0}; // the header of the exe
     sys(90, (long)&m);
     w32(0x400000, sp[0] > 2 ? 0 : 0x5A4D), w32(0x40003C, 0x100), w32(0x400108, 0x46D2EBDD), w32(0x400150, 0xDF8000);
-    g_tdev_vt[8] = g_td3d_vt[8] = (void *)&t_mode, g_tdev_vt[16] = (void *)&t_reset, g_td3d_vt[16] = (void *)&t_create;
+    g_tdev_vt[8] = g_td3d_vt[8] = (void *)&t_mode, g_tdev_vt[16] = (void *)&t_reset, g_td3d_vt[16] = (void *)&t_create, g_td3d_vt[5] = (void *)&t_ident;
+    g_teb[1] = (uint32_t)(uintptr_t)sp; // fs:4 = the end of the stack
     load(av[1]);
     check(g_moved == 1, "the log of the game before is kept"), check(g_opened == 1 && has(g_log_text, "sm3fix 1.0.0-beta2 loaded"), "the log is written in a folder with foreign letters");
     if (!exported("Direct3DCreate9Ex") || !exported("Direct3DCreate9"))
@@ -166,9 +188,21 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     dev = 0;
     typedef long(W * make_t)(void *, uint32_t, int, void *, uint32_t, uint32_t *, void **);
     check(((make_t)g_td3d_vt[16])(g_td3d, 0, 1, 0, 0, pp, &dev) == 0 && dev == g_tdev && g_tdev_vt[16] != (void *)&t_reset && !g_tdev_vt[17], "the device: Reset goes through us, Present is left alone");
-    check(((long(W *)(void *, uint32_t *))g_tdev_vt[16])(g_tdev, pp) == 0 && g_reset_n == 1 && has(g_log_text, "screen: 2560x1440, full screen, monitor 144 Hz, vsync on"), "and Reset works");
-    check(g_ini_read == 3 && has(g_log_text, "only 30, 60 or 0, taken: 60") && has(g_log_text, "exe: the Russian one") && has(g_log_text, "fps: off, the exe differs") && has(g_log_text, "example: off, the exe differs"), "sm3fix.ini is read from there too");
+    const bool reset = ((long(W *)(void *, uint32_t *))g_tdev_vt[16])(g_tdev, pp) == 0 && g_reset_n == 1;
     check(g_faults > 5 && !g_teb[0], "what is not there was read and refused, and the chain of handlers is as it was");
+    // a crash: written down with everything before it, and passed on to the filter that stood there. Nobody handles it for the game
+    uint32_t record[20] = {0xC0000005u, 0, 0, 0x401234, 2, 0, 0x18}, context[179] = {}, *both[2] = {record, context};
+    context[49] = (uint32_t)(uintptr_t)context, context[46] = 0x401234; // esp, eip
+    typedef long(W * filter_t)(void *);
+    check(g_thread && g_first && !has(g_log_text, "Reset 1 done"), "the lines wait for the thread");
+    check(((filter_t)g_first)(both) == 0 && !has(g_log_text, "CRASH"), "the first look at an exception handles nothing and writes nothing");
+    check(((filter_t)g_filter)(both) == 77 && g_filtered == 1 && ((filter_t)g_filter)(both) == 77 && g_filtered == 2, "the filter that was there before is asked, its answer goes on");
+    check(times(g_log_text, "=== CRASH") == 1 && has(g_log_text, "code C0000005 at no module (00401234) reads 00000018") && has(g_log_text, "END OF THE CRASH"), "one block about the crash");
+    check(has(g_log_text, "12 threads, memory 16384 MB, free 4096 MB, address space of the game 2048 MB") && has(g_log_text, "RTX 3050, driver nvd3dum.dll 32.0.15.1234") && !has(g_log_text, "Somebody") && has(g_log_text, "fps=50 (usual 0)"), "the head: computer, card, keys, no folders");
+    ((int(W *)(void *, uint32_t, void *))(g_dll + *(uint32_t *)(g_dll + *(uint32_t *)(g_dll + 0x3C) + 0x28)))(g_dll, 0, 0);
+    check(has(g_log_text, "end: the game is closed"), "the last line");
+    check(reset && has(g_log_text, "screen: 2560x1440, full screen, monitor 144 Hz, vsync on"), "and Reset works");
+    check(g_ini_read >= 3 && has(g_log_text, "only 30, 60 or 0, taken: 60") && has(g_log_text, "exe: the Russian one") && has(g_log_text, "fps: off, the exe differs") && has(g_log_text, "example: off, the exe differs"), "sm3fix.ini is read from there too");
     for (const char *t = g_log_text; *t;) // line by line: the log of all the parts is longer than the room of say()
     {
         char l[300];

@@ -27,6 +27,7 @@ extern "C" void *memcpy(void *d, const void *s, size_t n)
 #include "sm3fix.h"
 #include "device.h"
 #include "modules.h"
+#include "diary_win.h"
 
 static size_t cstrlen(const char *s)
 {
@@ -43,33 +44,23 @@ static void copy(WCHAR *d, size_t cap, const WCHAR *s)
     d[i] = 0;
 }
 static WCHAR g_logpath[MAX_PATH + 16], g_inipath[MAX_PATH + 16]; // wide: the folder may have letters that the code page of the system has not
-static DWORD g_t0;
-
-static HANDLE g_log = INVALID_HANDLE_VALUE; // stays open: opening it in the middle of the game may take a frame
-
-static void log_raw(const char *line)
-{
-    DWORD w;
-    if (g_log != INVALID_HANDLE_VALUE)
-        WriteFile(g_log, line, (DWORD)cstrlen(line), &w, NULL);
-}
-
 static void logf(const char *fmt, ...)
 {
-    char msg[600], line[700];
+    char msg[1100]; // wvsprintfA gives up to 1024
     __builtin_va_list ap;
     __builtin_va_start(ap, fmt);
     wvsprintfA(msg, fmt, ap);
     __builtin_va_end(ap);
-    wsprintfA(line, "[%8lu] %s\r\n", (unsigned long)(GetTickCount() - g_t0), msg);
-    log_raw(line);
+    diary::write(diary::T().s(msg), diary::g_module != NULL); // an event once the start is over
+    if (!diary::g_level) // else a thread of its own writes: the disk may take a frame
+        diary::flush(0);
 }
 
 static void say(const char *what, const char *text, uint32_t at)
 {
     at ? logf("%s: %s (0x%X)", what, text, (unsigned)at) : logf("%s: %s", what, text);
 }
-static uint32_t number(const char *key, uint32_t otherwise)
+static uint32_t number_of(const char *key, uint32_t otherwise)
 {
     WCHAR k[32], v[16];
     size_t i = 0;
@@ -81,6 +72,7 @@ static uint32_t number(const char *key, uint32_t otherwise)
         return otherwise;
     return GetPrivateProfileIntW(L"fixes", k, (int)otherwise, g_inipath);
 }
+static uint32_t number(const char *key, uint32_t otherwise) { return diary::key(key, otherwise, number_of(key, otherwise)); }
 static void fine_sleep() // Sleep(1) has to take 1 ms, not 15: the pictures are waited for with it. The game itself asks for that only in part
 {
     HMODULE m = LoadLibraryA("winmm.dll");
@@ -102,6 +94,7 @@ static bool known_exe()
     logf(ru ? "exe: the Russian one of 27.08.2007" : made == 0x460E863B ? "exe: the American one of 31.03.2007. The fixes are made for the Russian exe only, they stay off (%08X, %X)" : "exe: not known, the fixes stay off (%08X, %X)", made, size);
     return ru;
 }
+static HMODULE g_real_d3d9;
 static void start()
 {
     static bool done;
@@ -122,6 +115,9 @@ static void start()
     if (known && mod::wants_steps())
         fix::steps_for_parts(&say);
     fix::g_each = &device::check;
+    device::g_card = [](void *d3d, UINT ad) { diary::card(d3d, ad, g_real_d3d9); };
+    const uint32_t level = number("log", 1), mark = number("log_mark", 8);
+    diary::begin(known, level > 2 ? 1 : (int)level, (int)mark);
 }
 
 extern "C"
@@ -148,7 +144,6 @@ extern "C"
     };
     FARPROC g_fwd[17];
 }
-static HMODULE g_real_d3d9;
 
 // Without Vulkan 1.3 DXVK does not say no: it ends the program inside Direct3DCreate9. So ask first
 static bool vulkan()
@@ -273,11 +268,11 @@ SM3_STUB(Direct3D9EnableMaximizedWindowedModeShim, 16, 4, 0)
 extern "C" BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID)
 {
     if (reason == DLL_PROCESS_DETACH)
-        fix::meter_line(); // the last part of a minute
+        fix::meter_line(), diary::end(); // the last part of a minute
     if (reason != DLL_PROCESS_ATTACH)
         return TRUE;
     DisableThreadLibraryCalls(inst);
-    g_t0 = GetTickCount();
+    diary::g_t0 = GetTickCount();
     WCHAR dir[MAX_PATH];
     size_t n = GetModuleFileNameW(inst, dir, MAX_PATH);
     while (n && dir[n - 1] != L'\\' && dir[n - 1] != L'/')
@@ -292,7 +287,7 @@ extern "C" BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID)
         copy(before, MAX_PATH, dir), copy(before + n, 24, L"sm3fix_previous.log");
         MoveFileExW(g_logpath, before, MOVEFILE_REPLACE_EXISTING);
     }
-    g_log = CreateFileW(g_logpath, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    diary::g_file = CreateFileW(g_logpath, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     logf("sm3fix 1.0.0-beta2 loaded");
     return TRUE;
 }
