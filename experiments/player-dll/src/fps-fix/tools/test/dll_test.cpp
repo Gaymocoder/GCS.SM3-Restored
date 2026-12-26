@@ -124,6 +124,49 @@ static void on_fault(int, void *, uint32_t *u)
 }
 static uint8_t *g_dll;
 void *g_td3d_out = g_td3d;
+static void *exported(const char *n)
+{
+    const uint8_t *e = g_dll + *(uint32_t *)(g_dll + *(uint32_t *)(g_dll + 0x3C) + 0x78);
+    for (uint32_t i = 0; i < *(uint32_t *)(e + 24); ++i)
+        if (!strcmp_((const char *)g_dll + ((uint32_t *)(g_dll + *(uint32_t *)(e + 32)))[i], n))
+            return g_dll + ((uint32_t *)(g_dll + *(uint32_t *)(e + 28)))[((uint16_t *)(g_dll + *(uint32_t *)(e + 36)))[i]];
+    return 0;
+}
+static uint32_t call2(void *f, uint32_t a, uint32_t b, int32_t *left) // left: how much the stack is off afterwards
+{
+    uint32_t r;
+    int32_t d;
+    __asm__ volatile("movl %%esp, %%esi\n\tpushl %4\n\tpushl %3\n\tcall *%2\n\tmovl %%esi, %%edx\n\tsubl %%esp, %%edx\n\tmovl %%esi, %%esp" : "=a"(r), "=&d"(d) : "D"(f), "b"(a), "c"(b) : "esi", "memory", "cc");
+    return *left = d, r;
+}
+static void *numbered(uint32_t n) // GetProcAddress(dll, number)
+{
+    const uint8_t *e = g_dll + *(uint32_t *)(g_dll + *(uint32_t *)(g_dll + 0x3C) + 0x78);
+    const uint32_t i = n - *(uint32_t *)(e + 16);
+    return i < *(uint32_t *)(e + 20) ? g_dll + ((uint32_t *)(g_dll + *(uint32_t *)(e + 28)))[i] : 0;
+}
+static void before_start() // the DLL is in memory, its DllMain has not run. In the mode "Windows XP" AcLayers.dll of Windows 10 asks for number 17 and 22 now, and calls what it gets
+{
+    int32_t off = 0;
+    if (void *const f = numbered(17))
+        call2(f, 0, 1, &off), say("number 17 is there, and leaves the stack %d bytes off\n", off);
+    check(!numbered(17) && !off, "AcLayers: number 17 with two arguments");
+    static const char *const REAL[15] = {"Direct3DShaderValidatorCreate9", "PSGPError", "PSGPSampleTexture", "D3DPERF_BeginEvent", "D3DPERF_EndEvent", "D3DPERF_GetStatus", "D3DPERF_QueryRepeatFrame",
+        "D3DPERF_SetMarker", "D3DPERF_SetOptions", "D3DPERF_SetRegion", "DebugSetLevel", "DebugSetMute", "Direct3D9EnableMaximizedWindowedModeShim", "Direct3DCreate9", "Direct3DCreate9Ex"}; // 24 to 38 in Windows 10
+    bool none = true, same = true;
+    for (uint32_t n = 0; n < 24; ++n)
+        none = none && !numbered(n);
+    for (uint32_t n = 24; n < 39; ++n)
+        same = same && numbered(n) && numbered(n) == exported(REAL[n - 24]);
+    check(none, "nothing under a number that has no name in the real d3d9.dll"), check(same, "the others have the numbers of the real one"), check(numbered(39) && numbered(40) && !numbered(41), "the two On12 behind them");
+    if (!none || !same)
+        return;
+    static const struct { uint8_t n; int8_t left; } STUB[] = {{27, 0}, {28, 8}, {31, 0}, {32, 4}, {33, 0}, {34, 8}, {36, 4}, {37, 4}, {38, 0}}; // of two arguments so many bytes stay
+    bool ok = true;
+    for (const auto &f : STUB)
+        call2(numbered(f.n), 32, 0, &off), ok = ok && off == f.left;
+    check(ok && !g_loads && !g_opened && !g_log_text[0], "whatever is called so early gives its arguments back, loads nothing and writes nothing");
+}
 static void load(const char *path)
 {
     static uint8_t file[400000];
@@ -146,22 +189,8 @@ static void load(const char *path)
             const char *w = (const char *)g_dll + *names + 2;
             *at = !strcmp_(w, "wvsprintfA") ? (uint32_t)(uintptr_t)&f_wv : find(w) ? (uint32_t)(uintptr_t)find(w) : 0xDEAD0000u;
         }
+    before_start();
     ((int(W *)(void *, uint32_t, void *))(g_dll + *(uint32_t *)(pe + 0x28)))(g_dll, 1, 0);
-}
-static void *exported(const char *n)
-{
-    const uint8_t *e = g_dll + *(uint32_t *)(g_dll + *(uint32_t *)(g_dll + 0x3C) + 0x78);
-    for (uint32_t i = 0; i < *(uint32_t *)(e + 24); ++i)
-        if (!strcmp_((const char *)g_dll + ((uint32_t *)(g_dll + *(uint32_t *)(e + 32)))[i], n))
-            return g_dll + ((uint32_t *)(g_dll + *(uint32_t *)(e + 28)))[((uint16_t *)(g_dll + *(uint32_t *)(e + 36)))[i]];
-    return 0;
-}
-static uint32_t call2(void *f, uint32_t a, uint32_t b, int32_t *left) // left: how much the stack is off afterwards
-{
-    uint32_t r;
-    int32_t d;
-    __asm__ volatile("movl %%esp, %%esi\n\tpushl %4\n\tpushl %3\n\tcall *%2\n\tmovl %%esi, %%edx\n\tsubl %%esp, %%edx\n\tmovl %%esi, %%esp" : "=a"(r), "=&d"(d) : "D"(f), "b"(a), "c"(b) : "esi", "memory", "cc");
-    return *left = d, r;
 }
 extern "C" __attribute__((used)) void real_main(long *sp)
 {

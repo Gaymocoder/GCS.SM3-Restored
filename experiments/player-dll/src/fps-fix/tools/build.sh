@@ -4,6 +4,6 @@ set -e
 export PATH=~/.cache/claude-tools/llvm-mingw/bin:$PATH; HERE=$(cd "$(dirname "$0")" && pwd); [ -n "$1" ] || { echo "build.sh OUTDIR"; exit 1; }
 mkdir -p "$1"
 i686-w64-mingw32-clang++ -std=c++17 -O2 -Wall -Wextra -Wno-unused-function -Wno-unused-variable -Wno-unused-const-variable -fno-exceptions -fno-rtti -fno-builtin -fno-stack-protector \
-    -fno-threadsafe-statics -fno-strict-aliasing -ffreestanding -msse2 -mstackrealign -shared -I"$HERE" -I"$HERE/../../t13-pilot/tools/pilot" -o "$1/d3d9.dll" "$HERE/sm3fix.cpp" \
+    -fno-threadsafe-statics -fno-strict-aliasing -ffreestanding -msse2 -mstackrealign -shared -I"$HERE" -I"$HERE/../../t13-pilot/tools/pilot" -o "$1/d3d9.dll" "$HERE/sm3fix.cpp" "$HERE/d3d9.def" \
     -nostdlib -lkernel32 -luser32 -Wl,--entry,DllMain@12 -Wl,--no-insert-timestamp -Wl,--kill-at -s
 cp "$HERE/sm3fix.ini" "$1/"; sha1sum "$1"/*

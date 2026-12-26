@@ -232,14 +232,22 @@ static void ensure_real_d3d9()
     g_real_d3d9 = m;
     logf("real d3d9 loaded at %08X", (unsigned)(uintptr_t)m);
 }
-extern "C" FARPROC __cdecl sm3_forward(int i) // for the stubs: somebody (an overlay, a recorder) may call one of them before the game calls anything
+// For the stubs: somebody (an overlay, a recorder) may call one of them before the game calls anything. Windows itself may do it even before our DllMain, inside the loader,
+// where no library can be loaded: then only the answer of the stub. Only those that make something are worth loading the real one for, the rest says nothing new without it
+static bool g_attached;
+extern "C" FARPROC __cdecl sm3_forward(int i)
 {
-    ensure_real_d3d9();
+    if (!g_attached)
+        return NULL;
+    if (i <= 4)
+        ensure_real_d3d9();
     return g_fwd[i];
 }
 
 extern "C" __declspec(dllexport) void *__stdcall Direct3DCreate9(UINT sdk)
 {
+    if (!g_attached)
+        return NULL;
     start(); // before the first step of the game, in its thread; a packed exe has unpacked itself by now
     ensure_real_d3d9();
     if (!g_fwd[0])
@@ -279,6 +287,7 @@ extern "C" BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID)
     if (reason != DLL_PROCESS_ATTACH)
         return TRUE;
     DisableThreadLibraryCalls(inst);
+    g_attached = true;
     diary::g_t0 = GetTickCount();
     WCHAR dir[MAX_PATH];
     size_t n = GetModuleFileNameW(inst, dir, MAX_PATH);
