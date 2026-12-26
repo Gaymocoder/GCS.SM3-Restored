@@ -92,17 +92,15 @@ STAGE = lambda v: '+PSH %s\nPSH_NUM %d.0\n+BSR sfr(goal_tracker, set_multi_stage
 # The five of the street stand in H04, which is there.  The station lies 28 m lower and is a region of its own (SUB_A02): its seven, the train and the triggers come when the game has
 # loaded it, at the latest when the hero goes down the stairs.  Until then the event is held open.      # ours; the original places all twelve at once
 rewrite(O, 'set_entities()', STAGE(1) + place(4, 5, KEY, 10, 1, 1) + '+PSH sp(-4)\nPSH sp(-8)\nBTH sfr(%s, watch_for_time_to_run())\nSPA -4\nRETS -4' % O)
-# every 0.5 s from watch().  No station (the subway is closed at this point of the story) and nobody left in the street: 20 s later the event is over
+# every 0.5 s from watch().  Every jump of the hero by a script (malor, set_rel_position) locks the subway behind him, so it is opened here until the station has come.  The street alone never
+# ends the event: create_entities() of the original counts 5 + 4 + 3 + 4 + 4 bandits, the train included          # ours: unlocking
 add(O, 'station()', '+PSH_IM pair(-4, 52)\nBF @Lask\nRETS -4\n@Lask:\n+PSH_STR "SUB_A02"\n+BSL global::to_string_hash(str)\n+BSL global::is_district_loaded(uint)\nBF @Lnot\n'
     + place(4, 4, MID, 10, 2, 1) + place(4, 3, DOWN, 4, 3, 0) + '+PSH sp(-4)\n+BSR sfr(%s, set_train())\n+PSH sp(-4)\n+BSR sfr(%s, set_triggers())\n' % (O, O) + STAGE(0) + 'RETS -4\n@Lnot:\n'
-    + HERO + '+BSL vector3d::y()\nGT_K -5.0\nBF @Lend\n+PSH_NUM 0.0\n@Lnext:\n+PSH_NUM 5.0\nLE_L sp(-8)\nBF @Lempty\n' + alive(el(-8, -8), 'Ldown') + 'SPA -4\n+PSH_NUM 0.0\nPOP_IM pair(-8, 60)\nRETS -4\n@Ldown:\nINC_L sp(-4)\n+BRA @Lnext\n@Lempty:\nSPA -4\n'
-    + '+PSH_IM pair(-4, 60)\nPSH_NUM 0.5\nADD\nPOP_IM pair(-8, 60)\n+PSH_IM pair(-4, 64)\nPSH_IM pair(-8, 60)\nLT\nBF @Lend\n' + STAGE(0) + '@Lend:\nRETS -4', 4)
+    + '+PSH_STR "subway"\n+BSL global::to_string_hash(str)\n+BSL global::is_airlock_group_locked(uint)\nBF @Lend\n+PSH_STR "subway"\n+BSL global::to_string_hash(str)\n+BSL global::unlock_airlock_group(uint)\n@Lend:\nRETS -4', 4)
 
-# Three are left and the station is not there: the marker of the event, which stands at the head of the stairs, comes on the screen, with a line of Spider-Man for 6 s; the hero has 90 s
-# after the fight to go down.  Not when the story keeps the subway shut.      # ours: line, place and time
+# Three are left and the station is not there: the marker of the event, which stands at the head of the stairs, comes on the screen, with a line of Spider-Man for 6 s.      # ours: line, place and time
 STAIRS, LINE = '[1873.75, 0.5, 4.47]', 1935          # "looks like they want to get away by subway"; row 2950 of the text table of set 27
-add(O, 'invite()', '+PSH_STR "subway"\n+BSL global::to_string_hash(str)\n+BSL global::is_airlock_group_locked(uint)\nBF @Lopen\nRETS -4\n@Lopen:\n+PSH_NUM 90.0\nPOP_IM pair(-8, 64)\n'
-    + ''.join('+PSH %s\nPSH_NUM 1.0\n+BSL entity_tracker::%s(num)\n' % (SM(96), q) for q in ('set_poi_show_distance_info', 'set_poi_active'))
+add(O, 'invite()', ''.join('+PSH %s\nPSH_NUM 1.0\n+BSL entity_tracker::%s(num)\n' % (SM(96), q) for q in ('set_poi_show_distance_info', 'set_poi_active'))
     + '+PSH_NUM %d.0\nPSH_NUM 1.0\n+BSL global::set_mission_text(num)\n+PSH_NUM 6.0\n+BSL global::delay(num)\n+BSL global::turn_off_mission_text()\nRETS -4' % LINE, 4)
 
 add(O, 'watch_for_time_to_run()', '''
@@ -236,7 +234,7 @@ rewrite(O, '#fad3d9ef', '+PSH_IM pair(-4, 16)\n+BSL entity::is_valid()\nBF @Lend
 f = M + '(num)'; b = body(M, f); tail = b[b.index('@L0162:'):]; assert 1 <= tail.count('terminate_script') <= 2
 # A start from an icon comes with a black screen that the script has to lift, as crime_spree_3_drive_by does.      # ours
 # Then watch(): the release ends such an event only when every enemy is down or 300 m away.  It also ends when the hero dies, stays away from the entrance for 60 s,
-# stays in the street for 180 s without going down, or after 600 s; show_score() of the release decides between won and failed as it does for enemies left behind.     # ours
+# stays in the street for 300 s without going down, or after 600 s.  Lost when the train was never called; else show_score() of the release decides as it does for enemies left behind.     # ours
 far = lambda at, d: HERO + 'PSH_NL %s\n+BSR sfr(%s, distance2d(vector3d,vector3d))\nGT_K %s\n' % (at, M, d)
 tick = lambda d: 'PSH sp(-%d)\nPSH_NUM 0.5\nADD\nPOP sp(-%d)\n' % (d, d + 4)
 OVER = lambda d, most: '+PSH sp(-%d)\nGT_K %s\nBF @Lstill%d\nBRA @Lenough\n@Lstill%d:\n' % (d, most, d, d)
@@ -247,7 +245,7 @@ add(M, 'watch()', '+PSH_NL [0.0, 0.0, 0.0]\n@Lplay:\n+PSH gv(44, 0)\nEQ_K 1.0\nB
     + '@Lunder:\n' + far(MID, 120.0) + 'BF @Lstation\n+' + tick(4) + 'BRA @Lcheck\n@Lstation:\n' + SPLIT % 8 + SPLIT % 12 + HERO + '+BSL vector3d::y()\nLT_K -36.0\nBF @Lcheck\n'
     # down on the platform by a way without a door of the original: the train is called all the same
     + '+PSH %s\nPSH_IM pair(-4, 56)\nBF @Lcall\nBRA @Lcheck2\n@Lcall:\n+PSH_IM pair(-4, 52)\nBF @Lcheck2\n+PSH %s\nPSH_NUM 0.0\nPSH sp(-12)\nBTH sfr(%s, train_arrives(num))\nSPA -4\n@Lcheck2:\nSPA -4\n@Lcheck:\n' % (SM(128), 'sp(-4)', O)
-    + OVER(12, 600.0) + OVER(8, 180.0) + OVER(4, 60.0) + 'BRA @Lplay\n@Lenough:\n' + STAGE(0) + '+PSH %s\n+BSR sfr(goal_tracker, show_score())\n+PSH gv(44, 0)\nEQ_K 1.0\nBF @Lend\n@Ldead:\n+PSH_NUM 3.0\nPOP gv(44, 0)\n@Lend:\nSPA -12\nRET' % SM(68), 0)
+    + OVER(12, 600.0) + OVER(8, 300.0) + OVER(4, 60.0) + 'BRA @Lplay\n@Lenough:\n+PSH %s\nPSH_IM pair(-4, 56)\nBF @Lleft\nSPA -4\n' % SM(128) + STAGE(0) + '+PSH %s\n+BSR sfr(goal_tracker, show_score())\n+PSH gv(44, 0)\nEQ_K 1.0\nBF @Lend\nBRA @Ldead\n@Lleft:\nSPA -4\n@Ldead:\n+PSH_NUM 3.0\nPOP gv(44, 0)\n@Lend:\nSPA -12\nRET' % SM(68), 0)
 T, n = re.subn(r'^(\.func new watch\(\) parms=0 flags=)0x8', r'\g<1>0x9', T, flags=re.M); assert n == 1          # a function of the main object
 rewrite(M, f, fmt('+BSR sfr(%(M)s, initialize_shenanigan())\n+BSL global::is_blackscreen()\nBF @Llit\n+PSH_NUM 0.5\n+BSL global::blackscreen_off(num)\n+PSH_NUM 0.5\n+BSL global::delay(num)\n@Llit:\n+PSH_NL %(K)s\nPOP.12 %(pos)s\n+PSH_NUM 1.0\nPOP %(ok)s\n'
     '+PSH_STR "data\\\\items\\\\nullo"\n+BSL global::create_entity(str)\n+PSH sp(-4)\nPSH_NUM 0.0\n+BSL entity::set_visible(num)\n+PSH sp(-4)\nPSH_NL %(S)s\n+BSL entity::set_rel_position(vector3d)\n+PSH sp(-4)\n+BSR sfr(%(M)s, set_shen_tracker(entity))\n+PSH_NUM 1.0\nPOP gv(756, 0)\n'

@@ -18,6 +18,7 @@ Every item stands alone. Files: `~/.cache/claude-tools/sm3-exp/res/city-extras/b
 `release/` holds `csi health praise icecream pole ambush` on set 27. `trial_icon82/` holds only the files that differ when a test icon (number 82) stands at the subway entrance: lay it over `release/` for a trial, **never into the mod**. `build_fix/` (after run 145b) holds the same two folders with the icon of the pole lesson moved to the pavement, (1382, 1, 257); only `MEGACITY.PCPACK` differs from `build/`.
 `build_fix4/` (after run 145e) is `build_fix3/` with a new SHSW05_TRAIN_AMBUSH: no cube, a marker and a line call the hero down. Trial: `tools/run_145f.sh`.
 `build_fix5/` (after runs 145g and 145h): the train of the ambush is braked by hand, three gunmen start on the platform; the pole lesson keeps its hint for a player on the ground. Trial: `tools/run_145i.sh`.
+`build_fix6/` (after run 145j): the street alone does not win the ambush, the subway is unlocked and the marker leads down. Trial: `tools/run_145k.sh`.
 `build_fix3/` (after run 145d) replaces `build_fix/`: `release/` {MEGACITY, POLESWINGING_TUTORIAL, SHSW05_TRAIN_AMBUSH} and `trial_icon82/MEGACITY` over `build/release/`. The ambush lifts the black screen, does not wait for the station and may use the subway; both icons have the right captions. Trial: `tools/run_145e.sh`.
 
 ## Build

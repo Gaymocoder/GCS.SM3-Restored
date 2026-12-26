@@ -28,6 +28,7 @@ class W(V.VM):
     def native(w, c, n, a):
         if n == 'hero': return [w.hero]
         if n == 'is_airlock_group_locked': return [float(w.shut)]
+        if n == 'unlock_airlock_group': w.shut = False
         if n == 'set_poi_active': w.poi = a[-1]
         if n == 'set_mission_text': w.text = a[0]; w.shown.append((w.t, a[0]))
         if n == 'turn_off_mission_text': w.text = 0
@@ -93,7 +94,7 @@ case('everybody down before a door is passed', at((5, lambda w: w.kill(2)), (20,
 case('came to the entrance and went 700 m away', at((10, to(FAR))), E(10, 80, False))
 case('beat two in the street and went 700 m away: won as in the release, but it ends', at((5, lambda w: w.kill(2)), (10, to(FAR))), E(10, 80, True))
 case('went 150 m away and stands there', at((10, to((1750, 2, 90)))), E(60, 90, False))
-case('beat the five in the street, never goes down', at((10, lambda w: w.kill(where=UP))), E(150, 200, True))
+case('beat the five in the street, never goes down: lost', at((10, lambda w: w.kill(where=UP))), E(290, 330, False))
 case('died in the street, woke up 190 m away', at((10, die), (14, back)), E(10, 12, False))
 case('died in the hall before a door, woke up 190 m away', at((5, to(HALL)), (10, die), (14, back)), E(10, 12, False))
 case('died after the train was called', at((5, to(HALL)), (10, to(DOOR)), (15, die), (19, back)), E(15, 17, False))
@@ -108,10 +109,10 @@ case('from an icon: the black screen is lifted at once, five stand in the street
 case('the station comes after 20 s: seven more then, all down', at((40, lambda w: w.kill())), lambda w: E(39, 45, True, 12)(w) and floor(w), loaded=lambda w: w.t > 20)
 case('the station comes with the hero on the stairs, the street is empty already', at((5, lambda w: w.kill()), (15, to((1906, -15, -20))), (30, lambda w: w.kill())), lambda w: E(29, 35, True, 12)(w) and floor(w), loaded=DEEP)
 case('three left in the street run only when there is a station', at((5, lambda w: w.kill(2)), (10, lambda w: w.__dict__.update(ran=w.runs)), (30, lambda w: w.kill())), lambda w: w.end is not None and w.ran == 0 and w.runs == 3, loaded=lambda w: w.t > 20)
-case('the station never comes, the street is beaten, he stays: over 90 s later, called down', at((5, lambda w: w.kill())), lambda w: E(94, 102, True, 5)(w) and len(w.shown) == 1 and w.poi and not w.text, loaded=lambda w: False)
-case('the subway is shut by the story: over 20 s later, not called down', at((5, lambda w: w.kill())), lambda w: E(24, 30, True, 5)(w) and not w.shown and not w.poi, loaded=lambda w: False, shut=True)
+case('the station never comes, the street is beaten, he stays: called down, lost', at((5, lambda w: w.kill())), lambda w: E(290, 330, False, 5)(w) and len(w.shown) == 1 and w.poi and not w.text, loaded=lambda w: False)
+case('the subway is locked (run 145j), the street is beaten: called down, the station comes, the train too', at((5, lambda w: w.kill()), (60, lambda w: w.__dict__.update(mid=(w.end, w.poi, len(w.shown)))), (100, to((1906, -15, -20))), (110, to(PLAT)), (150, lambda w: w.kill()), (155, lambda w: w.kill())), lambda w: E(149, 160, True, 20)(w) and w.mid == (None, 1.0, 1), loaded=lambda w: not w.shut and DEEP(w), shut=True)
 case('called down with three left, goes, finds the station', at((5, lambda w: w.kill(2)), (12, to((1906, -15, -20))), (30, lambda w: w.kill())), lambda w: E(29, 35, True, 12)(w) and w.shown and floor(w), loaded=DEEP)
 case('the station never comes, the hero went away', at((10, to(FAR))), E(10, 80, False, 5), loaded=lambda w: False)
-case('the station never comes, the hero does nothing', at(), E(170, 200, False, 5), loaded=lambda w: False)
-case('the station never comes, the hero sits on the stairs', at((5, lambda w: w.kill()), (8, to((1906, -15, -20)))), lambda w: w.end is not None and w.t < 620, loaded=lambda w: False)
+case('the station never comes, the hero does nothing', at(), E(290, 330, False, 5), loaded=lambda w: False)
+case('the station never comes, the hero sits on the stairs', at((5, lambda w: w.kill()), (8, to((1906, -15, -20)))), lambda w: w.end is not None and w.t < 620 and w.won is False, loaded=lambda w: False)
 print('RESULT: %s' % ('ALL OK' if not bad else '%d FAILED' % bad)); sys.exit(bad > 0)
