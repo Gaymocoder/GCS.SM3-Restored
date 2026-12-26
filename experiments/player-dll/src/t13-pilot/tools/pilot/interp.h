@@ -45,7 +45,7 @@ static const float JUMP = 4.0f;       // metres in one step, 120 m/s: a teleport
 static const uintptr_t VA_JOBS_A = 0x88CB40, VA_JOBS_B = 0x5873F0; // the waits at the start of on_update; nothing to wait for: they return at once
 static const uintptr_t VA_PLAYER = 0x886CC0, VA_PLAYING = 0x883890;                  // a scene runs: on_update allows a step of 0.2 s then, not 0.05
 static const uint32_t COST_SLOW = 31000, COST_WELL = 28500, SAMPLE_MAX = 50000;     // us, a step and a picture: too much for 1/30 s; it fits again
-static const uint32_t SLOW_US = 2000000, SLOW_MAX = 8000000, BEAT_KEEP = 60;        // the shortest and the longest time without us; pictures
+static const uint32_t SLOW_US = 2000000, SLOW_MAX = 64000000, BEAT_KEEP = 60;        // the shortest and the longest time without us; pictures
 static const float TURN = 0.5f;       // cosine of the turn of an axis in one step, 60 degrees
 static const float CAM_TURN = 0.906f; // the same for the camera, 25 degrees; more is a cut or a very fast mouse, drawn as at 30 fps
 
@@ -124,6 +124,7 @@ struct State
     uint32_t pool_n[2];
     // counters since "tick"
     uint32_t steps, drawn, extra, snaps, flips, cuts, late, native, pool_full, moved_max, bones_max, t0;
+    uint32_t note_us, notes, shown_us, shown, slow_turns, turns, cost_sum, costed; // for the log: noting the places, Present, turns, costs of a step with a picture
     uint32_t work_us, draw_us, lost, changed; // changed: words that were no longer ours after the drawing
     uint32_t avg_draw_us;                    // a picture and its flip, without what the monitor makes us wait
     uint32_t present_us, sent_at, beat_us;   // of the last flip: how long Present took; when it was over. Between two beats of the monitor
@@ -174,7 +175,7 @@ static uint8_t g_shadow[SHADOWS][4];
 
 static uint32_t r(uintptr_t a) { return *(volatile uint32_t *)a; }
 
-// ---- memory: the regions seen in this scan, so that the system is asked a few times and not thousands
+// ---- memory: the regions that are not there, seen in this scan; those that are: fr::there
 struct Region
 {
     uintptr_t a, b;
@@ -186,18 +187,18 @@ static bool there(uintptr_t a, size_t n)
     if (a < 0x10000 || (a & 3))
         return false;
     for (int i = 0; i < g_region_n; ++i)
-        if (a >= g_region[i].a && a + n <= g_region[i].b)
-            return true;
-    if (!fr::there(a, n))
-        return false;
-    MEMORY_BASIC_INFORMATION m;
-    if (!VirtualQuery((const void *)a, &m, sizeof(m)))
+        if (a >= g_region[i].a && a < g_region[i].b)
+            return false;
+    MEMORY_BASIC_INFORMATION m = {};
+    if (fr::there(a, n, &m))
+        return true;
+    if (!m.RegionSize)
         return false;
     g_region[g_region_next] = Region{(uintptr_t)m.BaseAddress, (uintptr_t)m.BaseAddress + m.RegionSize};
     g_region_next = (g_region_next + 1) & 15;
     if (g_region_n < 16)
         ++g_region_n;
-    return true;
+    return false;
 }
 static bool entity(uint32_t e) // e can be read
 {
@@ -568,8 +569,9 @@ static void monitor(uint32_t hz) // from the device: made anew or reset
 {
     g_hz = hz;
     const bool on = g.mon.on;
+    const uint32_t missed = g.mon.missed, late = g.mon.late;
     memset(&g.mon, 0, sizeof(g.mon));
-    g.mon.on = on;
+    g.mon.on = on, g.mon.missed = missed, g.mon.late = late;
     g.mon.beat = hz_beat() ? hz_beat() : 256000000u / 60;
     if (g.mon.beat < BEAT_MIN)
         g.mon.beat = BEAT_MIN;
@@ -769,6 +771,7 @@ static void flip()
     g.present_us = 0;
     ((flip_t)VA_FLIP)();
     const uint32_t now = fr::clock_us(), way = now - g.sent_at;
+    g.shown_us += g.present_us, ++g.shown;
     if (g.present_us > PRESENT_WAIT && g.waits == WAITS && way < 100000 && !g.period_us)
         mon_way(way);
     if (g.mon.on)
@@ -849,7 +852,10 @@ static void __attribute__((fastcall)) hook_render(void *ctx)
     const uint32_t step = fr::clock_us() - g.begun;
     g.step_us += step;
     stall(0, step);
+    const uint32_t n0 = fr::clock_us();
     note(x);
+    const uint32_t noted = fr::clock_us() - n0; // a part of what our pictures cost: without it a slow scan was taken for a slow video card
+    g.note_us += noted, ++g.notes;
     const uint32_t ready = fr::clock_us() - (paced() ? g.begun : g.start);
     if (ready < STEP_US) // a stall is no rule for the next steps
         g.ready_us = g.ready_us ? (uint32_t)((int32_t)g.ready_us + ((int32_t)ready - (int32_t)g.ready_us) / 8) : ready;
@@ -876,7 +882,7 @@ static void __attribute__((fastcall)) hook_render(void *ctx)
     const uint32_t us = fr::clock_us() - t0;
     g.draw_us += us;
     g.avg_draw_us = mean(g.avg_draw_us, us);
-    g.step_now = step ? step : 1, g.draw_now = us;
+    g.step_now = step + noted ? step + noted : 1, g.draw_now = us;
     ++g.pics;
 }
 static void __cdecl hook_flip()
@@ -980,7 +986,10 @@ static bool scene() { return ((playing_t)VA_PLAYING)(((player_t)VA_PLAYER)()) !=
 static void costs(uint32_t now) // of the picture that has just been sent by the game's own flip
 {
     if (g.step_now && g.flipped)
-        g.cost_us = mean(g.cost_us, g.step_now + g.draw_now + g.flip_now + (now - g.flipped));
+    {
+        const uint32_t cost = g.step_now + g.draw_now + g.flip_now + (now - g.flipped);
+        g.cost_us = mean(g.cost_us, cost), g.cost_sum += cost, ++g.costed;
+    }
     g.step_now = 0;
 }
 static void slower(uint32_t now, int why) // from here on the game goes by itself
@@ -1040,6 +1049,7 @@ static bool before(void *app)
     check::turn();
 #endif
     const uint32_t turn = fr::clock_us();
+    fr::g_remember = true;
     bool changed = false; // the pace of the pictures
     g.watch = (volatile long long *)(a + 0x10);
     costs(turn);
@@ -1047,7 +1057,7 @@ static bool before(void *app)
     {
         account(turn);
         g.turn_at = turn, g.why = WHY_OTHER;
-        forget();
+        forget(), fr::forget_memory(true);
         g.ours = g.synced = false;
         g.hidden = 0, g.flipped = 0;
         ++g.native;
@@ -1075,6 +1085,7 @@ static bool before(void *app)
     account(turn);
     const bool was_slow = g.slow;
     judge(fr::clock_us());
+    ++g.turns, g.slow_turns += g.slow;
     g.turn_at = turn, g.why = g.slow ? g.slow_why : (int)WHY_OTHER;
     if (g.slow)
     {
@@ -1108,19 +1119,20 @@ static bool before(void *app)
     if (was_slow || !g.mon.on)
         g.mon.locked = false;
     int32_t behind = 0;
+    bool lost = false; // time of the world was given up here: judge() has to know, or a machine that loses some in every step goes on in slow motion for ever
     if (!g.mon.on)
         behind = -until(g.start);
     else if (!g.mon.locked)
     {
         const uint32_t now = fr::clock_us();
         if ((int32_t)(now - g.start) > (scene() ? 200000 : 100000))
-            ++g.late, g.start = now;
+            ++g.late, g.start = now, lost = true;
         mon_lock(now, g.start);
     }
     else if ((int32_t)(g.mon.seen - g.mon.shown) > (scene() ? 200000 : 100000)) // a film or loading inside of the last step: that time is over
     {
         const uint32_t gone = g.mon.seen - g.mon.shown;
-        ++g.late, g.start += gone, g.mon.shown += gone;
+        ++g.late, g.start += gone, g.mon.shown += gone, lost = true;
     }
     else // how far behind the end of this step is the picture that comes after it?
         behind = (int32_t)(mon_next(fr::clock_us() + g.cost_us).shown - g.start) - (int32_t)STEP_US;
@@ -1138,7 +1150,7 @@ static bool before(void *app)
         *skip = 1, g.hidden = 1;
     else
         g.hidden = 0;
-    g.lately = g.lately << 1 | (uint32_t)(g.hidden || behind > most);
+    g.lately = g.lately << 1 | (uint32_t)(g.hidden || lost || behind > most);
     if (g.hidden)
         g.why = short_of();
     // the game measures the time itself for some of its clocks: its stopwatch says 1/30 s, so it does not wait either
@@ -1173,6 +1185,7 @@ static const char *start(int mode, float fps) // fps 0 = no limit; "" = done
         return "in the middle of a frame";
     if (!hooked && !hooks(true))
         return hooks(false), "the calls of the drawing are not the expected ones";
+    fr::forget_memory(false);
     memset(&g, 0, sizeof(g));
     g.avg_draw_us = 4000, g.cost_us = 14000; // until they are measured
     g.on = true;
@@ -1189,7 +1202,7 @@ static bool stop() // false: a call could not be put back
 {
     if (!g.on)
         return true;
-    put_back();
+    put_back(), fr::forget_memory(false);
     g.on = false;
     return hooks(false);
 }

@@ -115,11 +115,55 @@ static bool same(uintptr_t a, const uint8_t *b, int n)
             return false;
     return true;
 }
-static bool there(uintptr_t a, size_t n)
+// Windows walks the whole region page by page for every VirtualQuery, and the heap of the game is one region of hundreds of MB. So an answer is kept for
+// 0.3 s; forget_memory() when the game loads. The region begins at the page that was asked for: ask for its whole block too, or lower addresses ask again
+struct Known
 {
-    MEMORY_BASIC_INFORMATION m;
-    return VirtualQuery((const void *)a, &m, sizeof(m)) && m.State == MEM_COMMIT && m.Protect && !(m.Protect & (PAGE_NOACCESS | PAGE_GUARD)) &&
-           a + n <= (uintptr_t)m.BaseAddress + m.RegionSize;
+    uintptr_t a, b;
+    DWORD at;
+};
+static Known g_known[64];
+static int g_known_n, g_known_next, g_known_last;
+static bool g_remember; // only while the game runs: before that everything is asked anew
+static uint32_t g_asked, g_asked_us; // how often the system was asked, how long that took: for the log
+static bool readable(const MEMORY_BASIC_INFORMATION &m) { return m.State == MEM_COMMIT && m.Protect && !(m.Protect & (PAGE_NOACCESS | PAGE_GUARD)); }
+static bool ask(uintptr_t a, MEMORY_BASIC_INFORMATION *m)
+{
+    LARGE_INTEGER t0, t1;
+    QueryPerformanceCounter(&t0);
+    const bool ok = VirtualQuery((const void *)a, m, sizeof(*m)) != 0;
+    QueryPerformanceCounter(&t1);
+    ++g_asked, g_asked_us += counter::us_between(t0.QuadPart, t1.QuadPart);
+    return ok;
+}
+static void forget_memory(bool keep) { g_remember = keep, g_known_n = g_known_next = g_known_last = 0; }
+static bool there(uintptr_t a, size_t n, MEMORY_BASIC_INFORMATION *no = 0) // no: what the system says about a place that is not there
+{
+    const DWORD now = GetTickCount();
+    for (int k = -1; g_remember && k < g_known_n; ++k)
+    {
+        const int i = k < 0 ? g_known_last : k;
+        if (i < g_known_n && a >= g_known[i].a && a < g_known[i].b && n <= g_known[i].b - a && now - g_known[i].at < 300)
+            return g_known_last = i, true;
+    }
+    MEMORY_BASIC_INFORMATION m, w;
+    if (!ask(a, &m))
+        return false;
+    if (!readable(m))
+        return no ? (void)(*no = m) : (void)0, false;
+    const uintptr_t end = (uintptr_t)m.BaseAddress + m.RegionSize, block = (uintptr_t)m.AllocationBase;
+    uintptr_t from = (uintptr_t)m.BaseAddress;
+    if (block && block < from && ask(block, &w) && readable(w) && (uintptr_t)w.BaseAddress + w.RegionSize >= end)
+        from = block;
+    int i = 0;
+    while (i < g_known_n && !(g_known[i].a >= from && g_known[i].b <= end)) // an old answer about the same place goes
+        ++i;
+    if (i == g_known_n && g_known_n < 64)
+        ++g_known_n;
+    else if (i == g_known_n)
+        i = g_known_next, g_known_next = (g_known_next + 1) & 63;
+    g_known[i] = Known{from, end, now}, g_known_last = i;
+    return a + n <= end;
 }
 static bool poke(uintptr_t a, const uint8_t *b, int n)
 {
