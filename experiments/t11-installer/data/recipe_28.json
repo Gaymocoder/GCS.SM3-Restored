@@ -450,6 +450,20 @@
    "why": "Bomber 1 is the pack of the release again",
    "pack": "~/.cache/claude-tools/sm3-exp/res/t11-installer/clean_ru/packs/STORY_MAD_BOMBER_1.PCPACK",
    "sha1": "19fbaba01c6c5ed8a41ad1185a4e3e1a53676eda"
+  },
+  {
+   "why": "the subway station of East Village by its name, row 1158",
+   "run": [
+    "python3",
+    "-B",
+    "-I",
+    "{repo}/experiments/all_v28/fix_station.py",
+    "{set}/GLOBALTEXT_RUSSIAN.PCPACK",
+    "{out}/GLOBALTEXT_RUSSIAN.PCPACK"
+   ],
+   "gives": [
+    "GLOBALTEXT_RUSSIAN.PCPACK"
+   ]
   }
  ]
 }
