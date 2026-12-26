@@ -115,55 +115,46 @@ static bool same(uintptr_t a, const uint8_t *b, int n)
             return false;
     return true;
 }
-// Windows walks the whole region page by page for every VirtualQuery, and the heap of the game is one region of hundreds of MB. So an answer is kept for
-// 0.3 s; forget_memory() when the game loads. The region begins at the page that was asked for: ask for its whole block too, or lower addresses ask again
-struct Known
+// May this memory be read? VirtualQuery is no answer for something that is asked thousands of times in a step: Windows walks the whole region page by page for
+// it, and the heap of the game is hundreds of MB (beta 1: 80 to 110 ms a step). So one byte of every page is read, and what Windows says about a page that is
+// not there comes to a handler of our own (fs:[0], as every __try of a 32-bit program). A good page costs nothing, a bad one some microseconds.
+// probe: 1 = all of it can be read; 0 = no; else the page of a stack that has not grown so far: the reading has taken its guard away, that is put back
+extern "C" __attribute__((naked, used, noinline)) uint32_t __cdecl fr_probe(uintptr_t, size_t)
 {
-    uintptr_t a, b;
-    DWORD at;
-};
-static Known g_known[64];
-static int g_known_n, g_known_next, g_known_last;
-static bool g_remember; // only while the game runs: before that everything is asked anew
-static uint32_t g_asked, g_asked_us; // how often the system was asked, how long that took: for the log
-static bool readable(const MEMORY_BASIC_INFORMATION &m) { return m.State == MEM_COMMIT && m.Protect && !(m.Protect & (PAGE_NOACCESS | PAGE_GUARD)); }
-static bool ask(uintptr_t a, MEMORY_BASIC_INFORMATION *m)
-{
-    LARGE_INTEGER t0, t1;
-    QueryPerformanceCounter(&t0);
-    const bool ok = VirtualQuery((const void *)a, m, sizeof(*m)) != 0;
-    QueryPerformanceCounter(&t1);
-    ++g_asked, g_asked_us += counter::us_between(t0.QuadPart, t1.QuadPart);
-    return ok;
+    __asm__(
+        "movl 4(%esp), %ecx\n\tmovl 8(%esp), %edx\n\taddl %ecx, %edx\n\tjc 8f\n\tdecl %edx\n\t" // edx: the last byte
+        "pushl $2f\n\tpushl %fs:0\n\tmovl %esp, %fs:0\n"
+        "1:\tmovb (%ecx), %al\n\torl $0xFFF, %ecx\n\tincl %ecx\n\tjz 4f\n\tcmpl %edx, %ecx\n\tjbe 1b\n" // the first byte of each page
+        "4:\tmovl $1, %eax\n"
+        "5:\tpopl %fs:0\n\taddl $4, %esp\n\tret\n"
+        "8:\txorl %eax, %eax\n\tret\n"
+        // the handler: (record, frame, context, _), cdecl. 0 = go on with the changed context, 1 = not mine
+        "2:\tmovl 4(%esp), %ecx\n\ttestl $0x66, 4(%ecx)\n\tjnz 7f\n\tmovl (%ecx), %eax\n\tmovl 12(%esp), %edx\n\t"
+        "movl 0xAC(%edx), %ecx\n\tandl $0xFFFFF000, %ecx\n\tcmpl $0x80000001, %eax\n\tje 6f\n\t" // ecx of the loop: the guarded page
+        "xorl %ecx, %ecx\n\tcmpl $0xC0000005, %eax\n\tje 6f\n\tcmpl $0xC0000006, %eax\n\tjne 7f\n"
+        "6:\tmovl %ecx, 0xB0(%edx)\n\tmovl $5b, 0xB8(%edx)\n\tmovl 8(%esp), %eax\n\tmovl %eax, 0xC4(%edx)\n\txorl %eax, %eax\n\tret\n" // eax, eip, esp
+        "7:\tmovl $1, %eax\n\tret");
 }
-static void forget_memory(bool keep) { g_remember = keep, g_known_n = g_known_next = g_known_last = 0; }
-static bool there(uintptr_t a, size_t n, MEMORY_BASIC_INFORMATION *no = 0) // no: what the system says about a place that is not there
+static uint32_t g_asked, g_refused; // for the log: how often, and how often it was not there
+static bool probe(uintptr_t a, size_t n)
 {
-    const DWORD now = GetTickCount();
-    for (int k = -1; g_remember && k < g_known_n; ++k)
-    {
-        const int i = k < 0 ? g_known_last : k;
-        if (i < g_known_n && a >= g_known[i].a && a < g_known[i].b && n <= g_known[i].b - a && now - g_known[i].at < 300)
-            return g_known_last = i, true;
-    }
-    MEMORY_BASIC_INFORMATION m, w;
-    if (!ask(a, &m))
-        return false;
-    if (!readable(m))
-        return no ? (void)(*no = m) : (void)0, false;
-    const uintptr_t end = (uintptr_t)m.BaseAddress + m.RegionSize, block = (uintptr_t)m.AllocationBase;
-    uintptr_t from = (uintptr_t)m.BaseAddress;
-    if (block && block < from && ask(block, &w) && readable(w) && (uintptr_t)w.BaseAddress + w.RegionSize >= end)
-        from = block;
-    int i = 0;
-    while (i < g_known_n && !(g_known[i].a >= from && g_known[i].b <= end)) // an old answer about the same place goes
-        ++i;
-    if (i == g_known_n && g_known_n < 64)
-        ++g_known_n;
-    else if (i == g_known_n)
-        i = g_known_next, g_known_next = (g_known_next + 1) & 63;
-    g_known[i] = Known{from, end, now}, g_known_last = i;
-    return a + n <= end;
+    const uint32_t is = fr_probe(a, n);
+    DWORD old;
+    if (is > 1)
+        VirtualProtect((void *)(uintptr_t)is, 1, PAGE_READWRITE | PAGE_GUARD, &old);
+    return is == 1;
+}
+static bool there(uintptr_t a, size_t n)
+{
+    ++g_asked;
+#ifdef _WIN32
+    const bool yes = probe(a, n);
+#else // the tests: toys say with their VirtualQuery what is there. fr_probe itself: fps-fix/tools/test/probe_test.cpp
+    MEMORY_BASIC_INFORMATION m;
+    const bool yes = VirtualQuery((const void *)a, &m, sizeof(m)) && m.State == MEM_COMMIT && m.Protect && !(m.Protect & (PAGE_NOACCESS | PAGE_GUARD)) && a + n <= (uintptr_t)m.BaseAddress + m.RegionSize;
+#endif
+    g_refused += !yes;
+    return yes;
 }
 static bool poke(uintptr_t a, const uint8_t *b, int n)
 {

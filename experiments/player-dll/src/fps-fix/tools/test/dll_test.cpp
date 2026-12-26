@@ -82,6 +82,25 @@ static void *find(const char *n)
     return 0;
 }
 static int W f_wv(char *o, const char *f, __builtin_va_list a) { return wvsprintfA(o, f, a); }
+// What Windows does when a program reads where nothing is: it asks the handlers of the chain at fs:[0], here only the first. The code of the finished DLL runs with it
+static int g_faults;
+static void on_fault(int, void *, uint32_t *u)
+{
+    uint32_t *c = u + 5, rec[20] = {0xC0000005u, 0, 0, c[14], 2, 0, 0}; // the registers of Linux: 4 edi, esi, ebp, esp, ebx, edx, ecx, 11 eax, 14 eip
+    static uint32_t ctx[200];
+    static const uint8_t AT[8] = {0x9C / 4, 0xA0 / 4, 0xB4 / 4, 0xC4 / 4, 0xA4 / 4, 0xA8 / 4, 0xAC / 4, 0xB0 / 4};
+    const uint32_t frame = g_teb[0];
+    if (!frame || ++g_faults > 100000)
+        say("a fault at %X that nobody handles\n", c[14]), sys(1, 3);
+    for (int i = 0; i < 8; ++i)
+        ctx[AT[i]] = c[4 + i];
+    ctx[0xB8 / 4] = c[14];
+    if (((int(__cdecl *)(uint32_t *, uint32_t, uint32_t *, void *))(uintptr_t)((uint32_t *)(uintptr_t)frame)[1])(rec, frame, ctx, 0) != 0)
+        say("the handler does not want the fault at %X\n", c[14]), sys(1, 3);
+    for (int i = 0; i < 8; ++i)
+        c[4 + i] = ctx[AT[i]];
+    c[14] = ctx[0xB8 / 4];
+}
 static uint8_t *g_dll;
 void *g_td3d_out = g_td3d;
 static void load(const char *path)
@@ -126,6 +145,10 @@ static uint32_t call2(void *f, uint32_t a, uint32_t b, int32_t *left) // left: h
 extern "C" __attribute__((used)) void real_main(long *sp)
 {
     char **av = (char **)(sp + 1);
+    static uint32_t desc[4] = {0xFFFFFFFFu, (uint32_t)(uintptr_t)g_teb, 0xFFFFF, 0x51}, act[5] = {(uint32_t)(uintptr_t)&on_fault, 0x40000004u, 0, 0, 0}; // SA_SIGINFO, SA_NODEFER
+    if (sys(243, (long)desc) == 0)
+        __asm__ volatile("movw %w0,%%fs" : : "r"(desc[0] * 8 + 3));
+    sys(174, 11, (long)act, 0, 8);
     struct { uint32_t a, len, prot, flags; int fd; uint32_t off; } m = {0x400000, 0x1000, 7, 0x32, -1, 0}; // the header of the exe
     sys(90, (long)&m);
     w32(0x400000, sp[0] > 2 ? 0 : 0x5A4D), w32(0x40003C, 0x100), w32(0x400108, 0x46D2EBDD), w32(0x400150, 0xDF8000);
@@ -145,6 +168,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     check(((make_t)g_td3d_vt[16])(g_td3d, 0, 1, 0, 0, pp, &dev) == 0 && dev == g_tdev && g_tdev_vt[16] != (void *)&t_reset && !g_tdev_vt[17], "the device: Reset goes through us, Present is left alone");
     check(((long(W *)(void *, uint32_t *))g_tdev_vt[16])(g_tdev, pp) == 0 && g_reset_n == 1 && has(g_log_text, "screen: 2560x1440, full screen, monitor 144 Hz, vsync on"), "and Reset works");
     check(g_ini_read == 3 && has(g_log_text, "only 30, 60 or 0, taken: 60") && has(g_log_text, "exe: the Russian one") && has(g_log_text, "fps: off, the exe differs") && has(g_log_text, "example: off, the exe differs"), "sm3fix.ini is read from there too");
+    check(g_faults > 5 && !g_teb[0], "what is not there was read and refused, and the chain of handlers is as it was");
     for (const char *t = g_log_text; *t;) // line by line: the log of all the parts is longer than the room of say()
     {
         char l[300];

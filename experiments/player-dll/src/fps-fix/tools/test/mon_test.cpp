@@ -2,6 +2,16 @@
 // fps=0 against fps=60 on toy monitors, counted for every beat of the monitor: how far has the picture on the screen moved in this beat, against
 // how long the beat is. A picture that is seen twice counts as uneven. Arguments: game.exe, scratch folder with a trailing slash
 #define MON_TEST
+#include <windows.h>
+#include <stdint.h>
+#include <stddef.h>
+extern "C" void *memset(void *, int, size_t);
+extern "C" void *memcpy(void *, const void *, size_t);
+static size_t slow_query(const void *a, MEMORY_BASIC_INFORMATION *m, size_t n);
+#define VirtualQuery slow_query // the questions of these two files go through the test, see slow_query()
+#include "../../../t13-pilot/tools/pilot/framerate.h"
+#include "../../../t13-pilot/tools/pilot/interp.h"
+#undef VirtualQuery
 #include "fix_test.cpp"
 #undef real_main
 #include "../device.h"
@@ -228,6 +238,52 @@ static void ask_tests()
     }
     w32(0x10FFA24, was);
 }
+// What it was in beta 1. Noting the places of a step (interp::note) asked Windows thousands of times about the heap, and that time was counted nowhere. Before the Reset
+// the monitor did not set the pace (Mon::away: the game by itself sends a picture every 33 ms, that is no beat of 120 Hz), and there steps that come too late send us to
+// the slow way within a second: a burst of 4 to 8 stops, again every 8 s. A Reset forgets "away", and by the beats of the monitor lost time was no sign of a slow machine:
+// slow motion for ever. The player: 27.6 fps at 94 %, after the Reset 9.9 fps at 34 %. This toy with beta 1 and 90 ms: 27.6 fps at 94 %, then 9.3 fps at 31 %
+static double g_note_us, g_note_at;
+static int g_stops;
+static size_t slow_query(const void *a, MEMORY_BASIC_INFORMATION *m, size_t n)
+{
+    if (g_note_us > 0 && (uintptr_t)a == g32(0xE8CB08) && g_us - g_note_at > 5000) // the table of the entities: once in a note()
+        g_us += g_note_us, g_note_at = g_us, ++g_stops;
+    return VirtualQuery(a, m, n);
+}
+static int stops(double seconds) { return g_stops = 0, run_us(seconds * 1e6), g_stops; }
+static void note_tests()
+{
+    static const int HZ[] = {60, 120, 144}, LONG[] = {30, 90, 150};
+    static const struct { int step, draw, gpu; } C[] = {{12000, 5000, 10000}, {9000, 4000, 26000}};
+    g_fps = 0, g_jit = 300, jump_to(0x8C9980, (uintptr_t)&busy_present);
+    for (const auto &c : C)
+        for (int hz : HZ)
+            for (int ms : LONG)
+            {
+                interp::g_hz = (uint32_t)hz, again(hz, c.step, c.draw), g_on_flip = &screen_flip, g_gpu_us = c.gpu;
+                run_us(20e6);
+                const double light = pace(10).fps; // 30 with the dear video card, the game goes by itself there, in the versions before as well
+                g_note_us = ms * 1000.0;
+                const int first = stops(30), second = stops(60);
+                const Pace p = pace(10);
+                g_us += 9e6, interp::monitor((uint32_t)hz); // Alt+Tab and the Reset
+                g_stops = 0;
+                const Pace q = pace(5);
+                const int third = g_stops + stops(25), fourth = stops(60);
+                const Pace r = pace(10);
+                g_note_us = 0, g_us += 3e6, run_us(12e6); // a loading, and noting is quick again
+                const Pace l = pace(10);
+                say("%d Hz, %d+%d us, video card %d us, places noted in %d ms: stops %d in 30 s, then %d in 60 s, %d fps, speed %d%%; the Reset: %d fps, speed %d%%, stops %d in 30 s, then %d in 60 s, %d fps, speed %d%%; quick again: %d fps, speed %d%%\n", hz, c.step, c.draw, c.gpu, ms, first, second,
+                    (int)(p.fps + .5), (int)(p.speed * 100 + .5), (int)(q.fps + .5), (int)(q.speed * 100 + .5), third, fourth, (int)(r.fps + .5), (int)(r.speed * 100 + .5), (int)(l.fps + .5), (int)(l.speed * 100 + .5));
+                check(first <= 32 && third <= 32 && (ms < 60 || (first <= 24 && third <= 24)), "three returns that fail, a few stops each"), check(ms < 60 ? second <= 10 && fourth <= 10 : !second && !fourth, "and then no stops any more; short ones, that are hardly seen, once a minute");
+                check(p.speed > 0.99 && p.fps > 29.5 && r.speed > 0.99 && r.fps > 29.5, "the game goes by itself, before a Reset and after it"), check(q.speed > 0.85, "and soon after the Reset");
+                check(l.speed > 0.99 && l.speed < 1.01 && l.fps > light * 0.97, "after a loading it is tried again");
+            }
+    // nobody loads and nothing is reset: some minutes later all the same
+    interp::g_hz = 60, again(60, 9500, 4400), g_on_flip = &screen_flip, run_us(5e6), g_note_us = 90000, run_us(60e6), g_note_us = 0, run_us(310e6);
+    const Pace p = pace(5);
+    check(p.fps > 59 && p.speed > 0.99, "without a loading it is tried again after five minutes");
+}
 extern "C" __attribute__((used)) void real_main(long *sp)
 {
     char **av = (char **)(sp + 1);
@@ -250,7 +306,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     }
     if (sp[0] > 3 && av[3][0] == 'a')
     {
-        alttab_tests();
+        note_tests(), alttab_tests();
         say("%d checks, %d failed\n", g_checks, g_failed), sys(1, g_failed ? 1 : 0);
     }
     if (sp[0] > 3 && av[3][0] == 'q')

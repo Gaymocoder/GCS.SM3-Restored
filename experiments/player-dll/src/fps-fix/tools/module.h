@@ -70,7 +70,7 @@ static bool wanted(const char *key, uint32_t otherwise = 1) // key=1 in the ini?
     say("off in sm3fix.ini");
     return false;
 }
-static bool there(uintptr_t a, size_t n) { return a >= 0x10000 && fr::there(a, n); } // may this memory be read? Slow (asks the system): not in loops over thousands
+static bool there(uintptr_t a, size_t n) { return a >= 0x10000 && fr::there(a, n); } // may this memory be read? Cheap: it is read
 static bool proven(const Proof *p, int n) // all of them, or a line in the log with the first that differs
 {
     for (int i = 0; i < n; ++i)

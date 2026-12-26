@@ -67,7 +67,7 @@ static void meter_line()
     Meter &m = g_meter;
     if (g_say && m.play_us >= BREAK_US)
     {
-        char t[360];
+        char t[480];
         const uint32_t ms = m.play_us / 1000, fps = (m.pics * 10000 + ms / 2) / ms, hz = (m.steps * 10000 + ms / 2) / ms;
         int n = wsprintfA(t, "%u.%u fps, world %u.%u Hz at %u%% speed, dips %u (worst %u ms), breaks %u, %u s", fps / 10, fps % 10, hz / 10, hz % 10, (m.world_us / 1000 * 100 + ms / 2) / ms, m.dips, m.worst / 1000, m.breaks, ms / 1000);
         uint32_t s[interp::WHY_COUNT], all = 0; // seconds without a picture between two steps, and why
@@ -82,14 +82,13 @@ static void meter_line()
         }
         g_say("rate", t, 0);
         interp::State &g = interp::g; // what a step costs, in microseconds: which of these is long says who is slow
-        const uint32_t steps = m.steps ? m.steps : 1;
-        wsprintfA(t, "mean us: step and picture %u (step %u, drawing %u), places noted %u, Present %u; memory asked %u times, %u us a step; by the game itself %u of %u turns, given up %u times, world stood still %u times", g.costed ? g.cost_sum / g.costed : 0, g.costed ? g.cost_step / g.costed : 0, g.costed ? g.cost_draw / g.costed : 0,
-            g.notes ? g.note_us / g.notes : 0, g.shown ? g.shown_us / g.shown : 0, fr::g_asked, fr::g_asked_us / steps, g.slow_turns, g.turns, g.slows - m.slows0, g.late - m.stood0);
+        wsprintfA(t, "mean us: step and picture %u (step %u, drawing %u), places noted %u (longest %u), Present %u; memory looked at %u times, not there %u; by the game itself %u of %u turns, given up %u times, world stood still %u times", g.costed ? g.cost_sum / g.costed : 0, g.costed ? g.cost_step / g.costed : 0, g.costed ? g.cost_draw / g.costed : 0,
+            g.notes ? g.note_us / g.notes : 0, g.note_max, g.shown ? g.shown_us / g.shown : 0, fr::g_asked, fr::g_refused, g.slow_turns, g.turns, g.slows - m.slows0, g.late - m.stood0);
         if (g.on)
             g_say("costs", t, 0);
     }
     interp::State &g = interp::g;
-    g.costed = g.cost_sum = g.cost_step = g.cost_draw = g.notes = g.note_us = g.shown = g.shown_us = g.slow_turns = g.turns = fr::g_asked = fr::g_asked_us = 0;
+    g.costed = g.cost_sum = g.cost_step = g.cost_draw = g.notes = g.note_us = g.note_max = g.shown = g.shown_us = g.slow_turns = g.turns = fr::g_asked = fr::g_refused = 0;
     const uint32_t last = m.last;
     memset(&m, 0, sizeof(m));
     m.any = true, m.last = m.line = last;
