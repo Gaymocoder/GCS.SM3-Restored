@@ -42,7 +42,7 @@ static line_t g_line;
 static bool (*g_behind)(); // true: the processor could not make 45 pictures a second now, whatever the monitor and the video card do. 0 = nobody measures
 
 static bool g_again; // a Reset that has failed is being tried again: device.h says nothing about each of the tries
-static const int MAX = 20, PATCHES = 192, PATCH_LEN = 64;
+static const int MAX = 32, PATCHES = 192, PATCH_LEN = 64;
 struct Patch
 {
     const Module *who;
