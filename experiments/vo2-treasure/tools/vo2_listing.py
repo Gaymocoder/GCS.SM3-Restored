@@ -241,4 +241,7 @@ Z = Y.Script(T, MAIN); Y.base(Z); Z.used = [('line', 0)]
 off = '+KIL %s\n' % F('say_line(num,num)') + CALL('say_off()')
 for f in ('hood_mission_success()', 'hood_mission_failure()', 'hood_mission_abandon()', '#f1b50ebd'): a, _ = Z.span(f); Z.t = Z.t[:a] + fmt(off) + Z.t[a:]
 a, _ = Z.span(MAIN + '(num)'); Z.t = Z.t[:a] + fmt(''.join(Y.SET(Z.S(k), 0) for k in range(Y.NSLOT))) + Z.t[a:]; T = Z.t
+# words +30..+3C of an object: +34 is the head of its thread list in memory, the game never clears it (0x9101A6, 0x90FA10).  The converter (street-events/convert4.py, made for objects with three
+# words) puts word +30 of this script there: 28 was taken for a thread, crash of runs 180a and 180b.  Zeros, as in the converted scripts that work
+T, n = re.subn(r'^(\.object .*? w=)0,\d+,0,0 ', r'\g<1>0,0,0,0 ', T, flags=re.M); assert n == len(re.findall(r'^\.object ', T, re.M)) == 89, n
 assert P5M not in T; open(A[2], 'w').write(T); print('ok: %s, %d lines' % ('fast' if FAST else 'main', T.count('\n')))

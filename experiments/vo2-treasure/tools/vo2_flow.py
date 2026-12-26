@@ -271,6 +271,9 @@ else:
     w = World(30, answers=[0]); w.go(8); to_giver(w); case('hint refused', ('log %s' % w.names(), w.names() == [RID(30), ('?', (1352,))]), ('slot', w.gv[SLOT] == 30)); w.walk(PL[3]['stand'], 2); w.walk((0, 0, 0), 2); case('flyer goes when the hero is far', ('n', not flyer(w))); case('  and comes back', ('take', take(w, 3)))
     w = World(0, giver=False); w.go(45); case('nobody at the desk: the clue appears after 30 s', ('clue', any(e.valid and e.kind == 'nullo' for e in w.ents)), ('bad %s' % w.bad, not w.bad))
     for v in (1, 5, 131, 777): w = World(v); w.go(8); case('foreign value %g in the slot = a new hunt' % v, ('slot', w.gv[SLOT] == 0), ('run', not w.over))
+# the first frame of the script in the game: 0x910170 walks the objects and takes the word at +34 (second of w=) for a thread; only 0 is safe in the file
+LST = [x for x in sys.argv[1:] if x.endswith('.sxa')][0]; OW = re.findall(r'^\.object (\S+) .*? w=(\S+) ', open(LST).read(), re.M); WRONG = [n for n, x in OW if any(int(q) for q in x.split(',')[1:])]
+case('thread lists of the %d objects are empty in the file' % len(OW), ('not empty: %d %s' % (len(WRONG), WRONG[:4]), OW and not WRONG))
 # every way to start from the icon (dark screen): the script itself opens it, before the first window and without the help of one
 WAYS = [('no choice', 0, [0] * 12), ('riddle 1', 0, [1]), ('riddle 6, a room', 0, [0] * 5 + [1])] if FAST else [('new hunt', 0, []), ('riddle 1', 10, []), ('riddle 5 with a hint', 51, []), ('riddle 6, a room', 60, []), ('riddle 12', 120, []), ('a foreign value', 777, [])]
 for name, v, a in WAYS + [('congratulation, 130', 130, []), ('congratulation, 1000', 1000, [])]:

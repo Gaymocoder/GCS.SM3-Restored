@@ -16,6 +16,10 @@ import qlib      # only for its paths (apkf_write)
 import apkf_write as AW
 A = AW.parse(rec[54, key]); check(not AW.validate(rec[54, key]), 'archive is valid: %s' % [(r.kind, r.name) for r in A.res]); mesh = struct.unpack('<87I', rec[4, fl]); names = {sh(r.name) for r in A.res if r.kind == 'MESH'}; check(names & set(mesh), 'the entity names the mesh of this archive')
 own = {(r.kind, r.name) for r in A.res}; print('      references out of the archive:', sorted({(x.rtype, x.name) for r in A.res for x in r.refs if x.hash} - {(k, n) for k, n in own})[:6])
+def threads(b):      # words +34..+3C of every script object in the file: the game takes +34 for the head of a thread list
+    sys.path.insert(0, C + '/sm3-exp/vm'); import sx as SX
+    o = SX.parse(b)['objects']; return len(o), sum(any(x['w12'][1:]) for x in o)
+k = threads(rec[13, key]); check(k[0] and not k[1], 'thread lists of the %d script objects are empty in the pack (not empty: %d)' % k)
 print('== script'); p, n = V.decode_all(rec[13, key]); check(True, 'independent parser decodes %d functions' % n)
 with tempfile.TemporaryDirectory() as t:
     a, b, c = (t + x for x in ('/a.sx', '/a.sxa', '/b.sx')); open(a, 'wb').write(rec[13, key]); run_sx('dis', a, '-o', b); run_sx('asm', b, '-o', c); check(rd(c) == rec[13, key], 'dis -> asm is byte-identical')
