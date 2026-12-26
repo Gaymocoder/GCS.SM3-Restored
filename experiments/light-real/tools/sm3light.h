@@ -42,6 +42,7 @@ static float g_out = 1;             // 1 in the city, 0 in a room
 static float g_show = 1;            // 0: the passes are off because they are too dear, see BY_COST
 static bool g_seen;
 static float g_grey_most = 0.55f;   // how much colour the pass takes away at g_grey = 1
+static float greyed() { const float k = g_grey_most / 0.55f; return g_grey * (k < 1 ? k : 1); } // the same for the light, the sky and the fog: tuned at 0.55, weaker below it, not stronger above
 static bool g_black, g_force_black; // the hero wears the black suit; for tests
 static bool g_nobody = true;        // there was no hero the last time we looked
 static uint32_t g_lit, g_fogged, g_glows, g_greys, g_last, g_pictures;
@@ -78,11 +79,11 @@ static void __attribute__((fastcall)) our_outdoors(uint32_t rec, int, float *o)
         return;
     float *const sky = (float *)0xDE87E0, *const horizon = (float *)0xDE8280, was[2] = {o[0x24], o[0x28]};
     float glass[8];
-    heaven(g_p, h, g_grey, o + 0x14, &g_sky, &g_glow, &g_cut);
+    heaven(g_p, h, greyed(), o + 0x14, &g_sky, &g_glow, &g_cut);
     smoke(g_p, h, g_smoke);
     g_night = hours(h).night;
     const bool ours = sky[0] == was[0] && horizon[0] == was[1]; // 0x472C10 keeps them only when they are bright enough
-    outdoors(o, g_p, h, g_grey, glass, g_suit);
+    outdoors(o, g_p, h, greyed(), glass, g_suit);
     if (ours)
         for (int i = 0; i < 3; ++i)
             sky[i] = glass[i], horizon[i] = glass[4 + i];
@@ -95,7 +96,7 @@ static void __attribute__((fastcall)) our_env(uint32_t rec, int, float *e)
     const float h = hour_now();
     if ((!g_on && g_grey <= 0) || rec != city() || h < 0)
         return;
-    fog(e, g_p, h, g_grey);
+    fog(e, g_p, h, greyed());
     ++g_fogged;
 }
 
