@@ -31,7 +31,7 @@ ROOMS = {
     'M16I01': ((-667.42, -770.0), (0.0, -1.0), 1.2, 0.5, 0.0, 3.0),        # antiques; the double door of the disc
     'M08I01': ((-485.0, 870.0), (1.0, 0.0), 1.2, 0.4, 0.0, 3.0),           # Camera Memories; the glass double door of the disc
     'H16I01': ((1608.4, -123.4), (0.0, -1.0), 1.2, 0.5, 0.0, 2.4),         # comic books; door of VOLUNTARY 9
-    'K04I01': ((684.5, -279.8), (-0.707, 0.707), 1.2, 0.5, 0.0, 4.0),      # tailor; door of VOLUNTARY 10
+    'K04I01': ((684.5, -279.8), (-0.707, 0.707), 1.2, 1.1, 0.0, 3.4),      # tailor; door of VOLUNTARY 10; its wall is thick, he can not come nearer than 1.5 m to the outer line (run 171e)
     'K18I01': ((580.0, 225.5), (-1.0, 0.0), 1.5, 0.6, -0.4, 9.0),          # Chinese restaurant
     'K07I02': ((882.9, 560.7), (-1.0, 0.0), 1.2, 0.4, 0.25, 3.0),          # bail bonds, front door of the disc
     'M20I04': ((-857.75, 380.2), (0.0, -1.0), 1.2, 0.3, 0.0, 8.8),         # hideout

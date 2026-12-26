@@ -31,12 +31,12 @@ for r, ((dx, dz), (nx, nz), w, g, yi, a) in M.ROOMS.items():
     wall = [next((round(q / 20 + .3, 2) for q in range(-20, 60) if any(hit(C, (out(q / 20, u)[0], yo + h, out(q / 20, u)[1]), .3) for h in (.95, 1.4))), None) for u in (-1, 0, 1)]; res.append(('wall behind the leaf', all(v is not None and v < 1.2 for v in wall) or r == 'Q04I01', wall))
     # flood fill from the arrival point, grid 0.25 m, 14 m around, a body of 0.3 m that may step up 0.6 m; how much of the zone of the way back is reached
     for n, q0, u0, sg, y, at, ww, dd in (('zone outside', -b, side, 1, yo, out, ws, deep), ('zone inside', g + a, 0, -1, yi, inn, w, 1.2)):
-        body2 = lambda q, u: any(hit(T, (at(q, u)[0], y + h, at(q, u)[1]), .3) for h in (.95, 1.4, 1.8) for T in (C, R)); seen = {(0, 0)}; todo = [(0, 0)]; got = set()
+        body2 = lambda q, u: any(hit(T, (at(q, u)[0], y + h, at(q, u)[1]), .3) for h in (.95, 1.4, 1.8) for T in (C, R)); seen = {(0, 0)}; todo = [(0, 0)]; got = set(); best = 9.
         while todo:
             i, k = todo.pop(); q, u = q0 + i * .25, u0 + k * .25; t = -q if sg > 0 else q - g
-            if -.4 < t < dd and abs(u) < ww: got.add((i, k)); continue
+            if -.4 < t < dd and abs(u) < ww: got.add((i, k)); best = min(best, t)      # goes on inside the zone: how near can he come?
             for c in ((i + 1, k), (i - 1, k), (i, k + 1), (i, k - 1)):
                 if c not in seen and max(map(abs, c)) <= 56 and not body2(q0 + c[0] * .25, u0 + c[1] * .25): seen.add(c); todo.append(c)
-        res.append((n, len(got) >= 3, '%d points of %d walked' % (len(got), len(seen))))
+        res.append((n, len(got) >= 3 and best < dd - .3, '%d points of %d walked, up to %.2f m from the wall' % (len(got), len(seen), best)))
     bad += sum(not o for n, o, v in res); print(r, '; '.join('%s %s %s' % ('ok' if o else 'BAD', n, v) for n, o, v in res))
 print('bad', bad)
