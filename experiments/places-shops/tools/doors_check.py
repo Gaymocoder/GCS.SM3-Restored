@@ -22,16 +22,19 @@ def floor(Ts, x, z, y):
 
 
 bad = 0
-for r, ((dx, dz), (nx, nz), w, g, yo, yi, a, b, side, deep) in M.ROOMS.items():
-    C, R = table(r[:3]), table(r); at = lambda q, u=0.: (dx + nx * q + nz * u, dz + nz * q - nx * u); body = lambda Ts, x, z, y, rad=.3: [round(h, 1) for h in (.45, .9, 1.4, 1.8) if any(hit(T, (x, y + h, z), rad) for T in Ts)]; res = []
-    x, z = at(-b, side); f = floor([C], x, z, yo + 1.2); res.append(('street point', f is not None and abs(f - yo) < .3 and not body([C, R], x, z, yo), f))
-    x, z = at(g + a); f = floor([R], x, z, yi + 1.2); res.append(('inside point', f is not None and abs(f - yi) < .3 and not body([C, R], x, z, yi), f))
+for r, ((dx, dz), (nx, nz), w, g, yi, a) in M.ROOMS.items():
+    (ex, ez), (mx, mz), ws, yo, b, side, deep = M.STREET[r][:7]
+    C, R = table(r[:3]), table(r); body = lambda Ts, x, z, y, rad=.3: [round(h, 1) for h in (.45, .9, 1.4, 1.8) if any(hit(T, (x, y + h, z), rad) for T in Ts)]; res = []
+    inn = lambda q, u=0.: (dx + nx * q + nz * u, dz + nz * q - nx * u); out = lambda q, u=0.: (ex + mx * q + mz * u, ez + mz * q - mx * u)
+    x, z = out(-b, side); f = floor([C], x, z, yo + 1.2); res.append(('street point', f is not None and abs(f - yo) < .3 and not body([C, R], x, z, yo), f))
+    x, z = inn(g + a); f = floor([R], x, z, yi + 1.2); res.append(('inside point', f is not None and abs(f - yi) < .3 and not body([C, R], x, z, yi), f))
+    wall = [next((round(q / 20 + .3, 2) for q in range(-20, 60) if any(hit(C, (out(q / 20, u)[0], yo + h, out(q / 20, u)[1]), .3) for h in (.95, 1.4))), None) for u in (-1, 0, 1)]; res.append(('wall behind the leaf', all(v is not None and v < 1.2 for v in wall) or r == 'Q04I01', wall))
     # flood fill from the arrival point, grid 0.25 m, 14 m around, a body of 0.3 m that may step up 0.6 m; how much of the zone of the way back is reached
-    for n, q0, u0, sg, y in (('zone outside', -b, side, 1, yo), ('zone inside', g + a, 0, -1, yi)):
+    for n, q0, u0, sg, y, at, ww, dd in (('zone outside', -b, side, 1, yo, out, ws, deep), ('zone inside', g + a, 0, -1, yi, inn, w, 1.2)):
         body2 = lambda q, u: any(hit(T, (at(q, u)[0], y + h, at(q, u)[1]), .3) for h in (.95, 1.4, 1.8) for T in (C, R)); seen = {(0, 0)}; todo = [(0, 0)]; got = set()
         while todo:
             i, k = todo.pop(); q, u = q0 + i * .25, u0 + k * .25; t = -q if sg > 0 else q - g
-            if -.4 < t < deep and abs(u) < w: got.add((i, k)); continue
+            if -.4 < t < dd and abs(u) < ww: got.add((i, k)); continue
             for c in ((i + 1, k), (i - 1, k), (i, k + 1), (i, k - 1)):
                 if c not in seen and max(map(abs, c)) <= 56 and not body2(q0 + c[0] * .25, u0 + c[1] * .25): seen.add(c); todo.append(c)
         res.append((n, len(got) >= 3, '%d points of %d walked' % (len(got), len(seen))))

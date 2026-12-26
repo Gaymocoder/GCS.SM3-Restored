@@ -2,16 +2,18 @@
 # Takes the door and voice functions out of a built MEGACITY.PCPACK and runs them on a small stack machine with a made-up city.
 # It proves the logic of the code in the pack, not the behaviour of the engine: what the natives answer is our model of them.
 #   status of what runs: mission = is_mission_running() 1 and an index, street event = index only (0x434540, 0x434470)
+# First of all it walks the constructor of _megacity with all INI flags 0: a thread that does not start there never runs (runs 171 and 171b; the builds
+# up to v3 must fail here).
 # usage: python3 -I doors_sim.py BUILD_DIR [-v]          exit code 1 when a case fails (the build of 26.12 00:46 must fail)
 import math, os, re, sys; HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import mega_doors as M
 F, sh = M.F, M.sh
 OLD = ['gcs_door_' + x for x in ('enter()', 'leave()')]
-ROOMS = M.ROOMS; NAME = {sh(r.lower()): r for r in ROOMS}; CELL = {sh(r[:3].lower()): r[:3] for r in ROOMS}; BUGLE = sh('dbgi02')
+ROOMS, STREET = M.ROOMS, M.STREET; NAME = {sh(r.lower()): r for r in ROOMS}; CELL = {sh(r[:3].lower()): r[:3] for r in ROOMS}; BUGLE = sh('dbgi02')
 
 
 def load(folder, pack='MEGACITY', names=None):
-    names = names or list(M.PARMS) + OLD; L = F.Listing(open('%s/%s.PCPACK' % (folder, pack), 'rb').read(), pack); by = {}; cur = None; tag = {'#%08x' % sh(n): n for n in names}
+    names = names or list(M.PARMS) + [M.BEAT] + OLD; L = F.Listing(open('%s/%s.PCPACK' % (folder, pack), 'rb').read(), pack); by = {}; cur = None; tag = {'#%08x' % sh(n): n for n in names}
     for l in L.L:
         l = re.sub(r'#[0-9a-f]{8}', lambda m: tag.get(m[0], m[0]), re.sub(r'\s;.*', '', l))
         if l.startswith('.'):
@@ -21,12 +23,36 @@ def load(folder, pack='MEGACITY', names=None):
     return by
 
 
+def starts(folder):
+    """names of our threads -> do they start on every way through the constructor of _megacity when get_ini_flag() answers 0?"""
+    L = F.Listing(open('%s/MEGACITY.PCPACK' % folder, 'rb').read(), 'MEGACITY').L; o = next(i for i, l in enumerate(L) if l.startswith('.object %s ' % M.OBJ)); tag = {'#%08x' % sh(n): n for n in list(M.PARMS) + [M.BEAT]}
+    line = lambda l: re.sub(r'\s+', ' ', re.sub(r'\s;.*', '', l)).strip().lstrip('+').strip()
+    k = [i for i in range(o, len(L)) if 'BST' in L[i] and '#497f8cd9' in L[i]]; assert len(k) == 1; a = max(i for i in range(o, k[0]) if L[i].startswith('.func')); e = next(i for i in range(k[0], len(L)) if i == len(L) - 1 or L[i + 1].startswith('.'))
+    C = [line(l) for l in L[a + 1:e + 1]]; lab = {l[1:-1]: i for i, l in enumerate(C) if l.startswith('@') and l.endswith(':')}; out = {}
+    for n in ('gcs_door_thread()', 'gcs_voice()', 'gcs_suit()', M.BEAT):
+        at = {i for i, l in enumerate(C) if l.startswith('BST') and any(x == n or tag.get(x) == n for x in re.findall(r', (.*)\)$', l))}
+        if not at: continue
+        todo, seen, ok = [0], set(), True
+        while todo:                                                  # is there a way to the end that does not pass the start?
+            i = todo.pop()
+            if i in seen or i in at: continue
+            seen.add(i); op, _, x = C[i].partition(' ') if i < len(C) else ('RET', '', '')
+            if op in ('RET', 'RETS'): ok = False; break
+            if op == 'BRA': todo.append(lab[x[1:]]); continue
+            if op == 'BF':
+                todo.append(lab[x[1:]])
+                if 'get_ini_flag' in C[i - 1]: continue
+            todo.append(i + 1)
+        out[n] = ok
+    return out
+
+
 class World:
     def __init__(s, B):
         s.B = B; s.pos, s.face = [0., 0., 0.], [0., 0., 1.]; s.mission = s.event = s.fight = s.photo = s.carry = s.black = 0; s.alive = s.ground = s.ctrl = s.valid = 1; s.type = 0; s.press = 0
-        s.rooms = s.street = True; s.stream = 0.6; s.unlocked, s.forced, s.mem, s.log, s.time = set(), set(), {}, [], 0.; s.threads = []; s.tips = 0; s.cut = {}; s.unsafe = 0; s.arrive = None; s.swaps, s.ifc = [], {}
+        s.rooms = s.street = True; s.stream = 0.6; s.unlocked, s.forced, s.mem, s.log, s.time = set(), set(), {}, [], 0.; s.threads = []; s.tips = 0; s.cut = {}; s.unsafe = 0; s.arrive = None; s.poi, s.shown = [], []; s.swaps, s.ifc = [], {}
         s.bank, s.bugle, s.loading, s.dead_wait = M.NARRATOR, 0, None, 0
-        for f in ('gcs_door_thread()', 'gcs_voice()', 'gcs_suit()'):
+        for f in ('gcs_door_thread()', 'gcs_voice()', 'gcs_suit()', M.BEAT):
             if f in B: s.start(f, [])
 
     def start(s, f, a): s.threads.append([s.time, f, s.run(f, a)])
@@ -64,7 +90,9 @@ class World:
         if n == 'force_region': s.forced.add(a[0]); return []
         if n == 'unforce_region': s.forced.discard(a[0]); return []
         if n == 'is_district_loaded': return [float(s.loaded(a[0]))]
-        if n == 'add_tip': s.tips += 1; return [1.]
+        if n == 'add_tip': s.tips += 1; s.shown.append((round(s.time, 1), a[1])); return [1.]
+        if n == 'add_zoom_map_poi': s.poi.append([[round(x, 1) for x in a[:3]], a[3], None]); return [len(s.poi) - 1.]
+        if n == 'set_zoom_map_poi_meta_title': s.poi[int(a[0])][2] = a[1]; return []
         if n == 'voice_pack_is_loaded': return [float(s.bank == a[0])]
         if n == 'swap_hero_costume': s.swaps.append((a[0], s.black)); s.type = {'ch_spiderman': 0, 'ch_blacksuit': 2}[a[0]]; return []
         if n == 'set_ifc_num': s.ifc[a[-2]] = a[-1]; return []
@@ -137,7 +165,9 @@ class World:
 
 
 def spot(r, side, t, u=0.):
-    (dx, dz), (nx, nz), w, g, yo, yi = ROOMS[r][:6]; q = g + t if side < 0 else -t; return dx + nx * q + nz * u, (yi if side < 0 else yo) + 1., dz + nz * q - nx * u, nx * side, nz * side
+    if side < 0: (dx, dz), (nx, nz), w, g, y, a = ROOMS[r]; q = g + t
+    else: (dx, dz), (nx, nz), w, y = STREET[r][:4]; q = -t
+    return dx + nx * q + nz * u, y + 1., dz + nz * q - nx * u, nx * side, nz * side
 
 
 def icons():
@@ -147,14 +177,20 @@ def icons():
 
 
 def main():
+    S = starts(FOLDER); print('threads that start in the constructor:', S)
     B = load(FOLDER); bad = [0]; v = '-v' in sys.argv; W = lambda: World(B).go(6)
     def case(n, ok):
         bad[0] += not ok
         if v or not ok: print('  %-4s %s' % ('ok' if ok else 'BAD', n))
+    for n in ('gcs_door_thread()', 'gcs_voice()', 'gcs_suit()'): case('%s is started by the constructor on every way' % n, S.get(n, False))
+    w = W(); case('names on the map: %s' % w.poi, [(p[0], p[1], p[2]) for p in w.poi] == [([round(q, 1) for q in spot(r, 1, 0)[:3]], float(M.ICON), float(STREET[r][7])) for r in ROOMS if STREET[r][7]])
+    if M.BEAT in B:
+        w = World(B); w.go(47); case('sign of life every 5 s, triangle: %s' % w.shown, len(w.shown) == 8 and all(b == '~triangle' for t, b in w.shown)); w = World(B); w.event = 1; w.go(41); case('sign of life while an event runs: circle', w.shown and all(b == '~circle' for t, b in w.shown[2:]))
+        w = World(B); w.threads = [t for t in w.threads if t[1] != 'gcs_door_thread()']; w.go(41); case('sign of life when the thread of the doors is dead: web', w.shown and all(b == '~web' for t, b in w.shown))
     I = icons()
     for r, R in ROOMS.items():
-        (dx, dz), (nx, nz), wd, g, yo, yi, a, b, u, z = R; tz = min(z * .6, .6); depth = lambda w: (w.pos[0] - dx) * nx + (w.pos[2] - dz) * nz; X = spot(r, 1, tz); Y = spot(r, -1, tz)
-        inside = lambda w: abs(depth(w) - g - a) < .05 and abs(w.pos[1] - yi - 1) < .05; street = lambda w: -9 < depth(w) < -1 and abs(w.pos[1] - yo - 1) < .05; fine = lambda w: not w.black and w.ctrl
+        (dx, dz), (nx, nz), _, g, yi, a = R; (ex, ez), (mx, mz), wd, yo, b, u, z = STREET[r][:7]; tz = min(z * .6, .6); depth = lambda w: (w.pos[0] - dx) * nx + (w.pos[2] - dz) * nz; X = spot(r, 1, tz); Y = spot(r, -1, tz)
+        inside = lambda w: abs(depth(w) - g - a) < .05 and abs(w.pos[1] - yi - 1) < .05; out_ = lambda w: (w.pos[0] - ex) * mx + (w.pos[2] - ez) * mz; street = lambda w: -9 < out_(w) < -1 and math.dist((w.pos[0], w.pos[2]), (ex, ez)) < 9 and abs(w.pos[1] - yo - 1) < .05; fine = lambda w: not w.black and w.ctrl
         def enter(w): w.put(*X); w.go(3); w.press = 1; w.go(4); return w
         def leave(w): w.put(*Y); w.go(3); w.press = 1; w.go(4); return w
         w = enter(W()); one = inside(w) and fine(w) and not w.unsafe; w.go(5); stay = inside(w); leave(w); out = street(w) and fine(w) and not w.forced and not w.unsafe; w.go(5); case('%s in, stays, out, stays %s' % (r, w.log), one and stay and out and len(w.log) == 2)
@@ -172,6 +208,7 @@ def main():
         w = W(); w.mem[M.WARPING] = 1.; enter(w); case('%s the Bugle warps him: nothing' % r, not w.log)
         for name, kw in (('an event starts', {'event': 1}), ('a fight starts', {'fight': 1}), ('he dies', {'alive': 0}), ('a mission starts', {'mission': 1})): w = W(); w.cut = kw; enter(w); case('%s %s while the screen goes dark: he stays' % (r, name), not w.log and fine(w))
         w = W(); q = spot(r, 1, tz); w.put(*q[:3], -q[3], -q[4]); w.go(3); w.press = 1; w.go(3); w.put(*spot(r, 1, tz, wd + .4)); w.go(3); w.press = 1; w.go(3); w.put(*spot(r, 1, 2.)); w.go(3); w.press = 1; w.go(3); w.put(q[0], q[1] + 3, *q[2:]); w.go(3); w.press = 1; w.go(3); case('%s back to the door, beside it, 2 m away, 3 m above: nothing' % r, not w.log)
+        w = W(); q = spot(r, 1, tz); w.put(*q); w.pos[0] += (5 if mz else 0); w.pos[2] += (0 if mz else 5); w.go(3); w.press = 1; w.go(4); case('%s 5 m along the front: nothing' % r, not w.log)
         for name, kw in (('an event', {'event': 1}), ('a mission', {'mission': 1})): w = enter(W()); [setattr(w, a_, b_) for a_, b_ in kw.items()]; leave(w); case('%s %s starts while he is inside: the way out works' % (r, name), street(w) and fine(w))
         w = W(); w.unlocked = {sh(r.lower())}; leave(w); case('%s save loaded inside: the way out works' % r, street(w) and fine(w))
         w = W(); w.unlocked = {sh(r.lower())}; w.put(*Y); w.event = 1; w.go(3); w.press = 1; w.go(4); case('%s inside, we did not let him in, something runs: nothing' % r, not w.log)
