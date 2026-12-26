@@ -41,36 +41,41 @@ static const uint32_t RING = 1 << 16;
 static char g_ring[RING];
 static uint32_t g_in, g_out, g_lost_lines;
 static volatile long g_lock;
-static bool lock() // never for ever: a thread that has died with it must not take the game along
+static bool lock() // among those who write lines, for the copy of one line. The game does not wait for it: well under a millisecond, then the line is lost and counted
 {
-    for (int k = 0; k < 2000; ++k)
+    for (int k = 0; k < 400; ++k)
     {
         if (!__sync_lock_test_and_set(&g_lock, 1))
             return true;
-        Sleep(k < 1000 ? 0 : 1);
+        __asm__ volatile("pause");
+        if (k >= 300)
+            Sleep(0);
     }
     return false;
 }
 static void unlock() { __sync_lock_release(&g_lock); }
 static void put(const char *t, uint32_t n) // a whole line or nothing of it
 {
-    const bool mine = lock();
-    if (RING - (g_in - g_out) < n)
-        ++g_lost_lines;
+    if (!lock())
+        return (void)__sync_fetch_and_add(&g_lost_lines, 1);
+    const uint32_t in = g_in;
+    if (RING - (in - __atomic_load_n(&g_out, __ATOMIC_ACQUIRE)) < n)
+        __sync_fetch_and_add(&g_lost_lines, 1);
     else
+    {
         for (uint32_t i = 0; i < n; ++i)
-            g_ring[g_in++ % RING] = t[i];
-    if (mine)
-        unlock();
+            g_ring[(in + i) % RING] = t[i];
+        __atomic_store_n(&g_in, in + n, __ATOMIC_RELEASE);
+    }
+    unlock();
 }
-static uint32_t take(char *to, uint32_t most)
+static uint32_t take(char *to, uint32_t most) // one reader at a time (g_busy of diary_file.h), without the lock: nobody waits for the slow thread
 {
-    const bool mine = lock();
+    const uint32_t in = __atomic_load_n(&g_in, __ATOMIC_ACQUIRE), out = g_out;
     uint32_t n = 0;
-    while (n < most && g_out != g_in)
-        to[n++] = g_ring[g_out++ % RING];
-    if (mine)
-        unlock();
+    for (; n < most && out + n != in; ++n)
+        to[n] = g_ring[(out + n) % RING];
+    __atomic_store_n(&g_out, out + n, __ATOMIC_RELEASE);
     return n;
 }
 static const int LAST = 10;
@@ -240,7 +245,7 @@ static const char *status_name(int s)
 }
 static T &mission(T &t)
 {
-    t.s("mission ").s(g.name[0] ? g.name : "none").s(", status ").i(g.status).s(" (").s(status_name(g.status)).c(')');
+    t.s("mission ").s(g.name[0] && g.status > 1 ? g.name : "none").s(", status ").i(g.status).s(" (").s(status_name(g.status)).c(')');
     return t;
 }
 static void read_hero()
@@ -298,7 +303,7 @@ static void read_screen()
         const uint32_t cur = p(ms + 0xC), list = p(ms + 4), m = cur < 64 && cur != 2 && list ? p(list + cur * 4) : 0;
         menu = m ? p(m) : 0;
     }
-    g.screen = g.loading ? LOADING : menu == 0xA73AFC ? FAILED : menu == 0xA73104 ? PASSED : menu ? PAUSE : !p(fr::VA_WORLD) || !g.hero ? NO_CITY : g.scene ? SCENE : PLAY;
+    g.screen = g.loading ? LOADING : menu == 0xA73AFC ? FAILED : menu == 0xA73104 ? PASSED : menu ? PAUSE : g_ok[G_MISSION] && g.status <= 0 ? LOADING : !p(fr::VA_WORLD) || !g.hero ? NO_CITY : g.scene ? SCENE : PLAY;
 }
 static void read_mission()
 {
@@ -347,16 +352,46 @@ static void goals()
         return;
     }
 }
+static bool number_of_text(uint32_t chars, int *id) // is it a text of the game's own table? What the player has typed is not
+{
+    for (int i = -1014; i < 2185; ++i)
+    {
+        const uint32_t row = row_text(i);
+        if (!row || (row != chars && b(row) != b(chars)))
+            continue;
+        int k = 0;
+        while (k < 400 && b(row + (uint32_t)k) && b(row + (uint32_t)k) == b(chars + (uint32_t)k))
+            ++k;
+        if (k && !b(row + (uint32_t)k) && !b(chars + (uint32_t)k))
+            return *id = i, true;
+    }
+    return false;
+}
 static void words(const char *what, uint32_t widget, uint32_t *was) // a text on the screen, when it is a new one
 {
-    T w, t;
-    if (g_ok[G_TEXT] && widget && p(widget) == 0xA7BDC4)
-        text_of(p(widget + 0x28), w, 120);
-    const uint32_t h = w.n ? mix(w.b) : 0;
-    if (h && h != *was)
-        write(t.s(what).s(": \"").s(w.b).c('"'));
-    if (h)
-        *was = h;
+    static uint32_t second, minute, now, told;
+    T w, t, plain;
+    int id = 0;
+    const uint32_t chars = g_ok[G_TEXT] && widget && p(widget) == 0xA7BDC4 ? p(widget + 0x28) : 0;
+    if (chars)
+        text_of(chars, w, 120);
+    for (int i = 0; i < w.n; ++i) // a clock or a counter in the text does not make it a new one
+        if (w.b[i] < '0' || w.b[i] > '9')
+            plain.c(w.b[i]);
+    const uint32_t h = w.n ? mix(plain.b) : 0;
+    if (!h || h == *was)
+        return;
+    *was = h;
+    if (g_now - second >= 1000)
+        second = g_now, now = 0;
+    if (g_now - minute >= 60000)
+        minute = g_now, told = 0;
+    if (++now > 3 || ++told > 60)
+        return;
+    if (number_of_text(chars, &id))
+        write(t.s(what).s(": \"").s(w.b).s("\" (text ").i(id).c(')'));
+    else // put together by the game, or typed by the player, a name perhaps
+        write(t.s(what).s(": not a text of the table, ").i(w.n).s(" bytes"));
 }
 static bool nearest_mark(uint32_t *m) // metres to the nearest mark that is no enemy
 {
@@ -462,7 +497,7 @@ static void fight(int hero_lost)
             o.handle = 0;
     }
     T t;
-    if ((hits || (hero_lost > 0 && any)) && !g_fight.on)
+    if ((hits || (hero_lost > 0 && any && g.hp > 0)) && !g_fight.on)
     {
         memset(&g_fight, 0, sizeof(g_fight));
         g_fight.on = true, g_fight.at = g_now;
@@ -518,7 +553,7 @@ static void events()
     {
         T t;
         uint32_t m;
-        t.s("mission ").s(g.name[0] ? g.name : "?").s(": ").s(status_name(w.status)).s(" -> ").s(status_name(g.status)).s(" (").i(w.status).s(" -> ").i(g.status).c(')');
+        t.s(g.name[0] ? "mission " : "mission").s(g.name).s(": ").s(status_name(w.status)).s(" -> ").s(status_name(g.status)).s(" (").i(w.status).s(" -> ").i(g.status).c(')');
         if (run && !ran)
             g_mission_at = g_now, g_goals = 0, g_goal_text[0] = 0;
         else if (ran)
@@ -583,19 +618,24 @@ static void events()
         }
     }
 }
+static uint32_t g_poll_most;          // the longest look at the game since the last summary, us
+static volatile uint32_t g_look_most; // and the longest look at the memory, by the other thread, ms
 static void poll(bool in_step)
 {
     static uint32_t regions;
+    const uint32_t t0 = fr::clock_us();
     const int hp = g.hp;
     const uint32_t who = g.handle;
     g_polled = g_now;
-    read_hero(), read_screen(), read_mission();
+    read_hero(), read_mission(), read_screen(); // status 0 = the first loading, it has no picture of its own
     if (in_step && ++regions % 5 == 0)
         look_region();
     events();
     if (g.screen != LOADING && g.screen != NO_CITY)
         scan(), fight(who == g.handle && g.screen == PLAY && g.hp < hp ? hp - g.hp : 0), goals();
     read_words();
+    const uint32_t took = fr::clock_us() - t0;
+    g_poll_most = took > g_poll_most ? took : g_poll_most;
 }
 
 // ---- the time of the pictures
@@ -636,7 +676,8 @@ static void split(uint32_t gap, uint32_t world, uint32_t notes, uint32_t draw, u
 {
     memset(v, 0, sizeof(uint32_t) * PIECES);
     uint32_t left = gap;
-    const uint32_t in[6] = {world, notes, step ? draw : 0, present, ours, wait};
+    const uint32_t in[6] = {loading ? 0 : world, // the first loading is one step of two minutes
+                             notes, step ? draw : 0, present, ours, wait};
     for (int i = 0; i < 6; ++i)
         v[i] = in[i] < left ? in[i] : left, left -= v[i];
     v[loading ? P_LOAD : !step && interp::g.on ? P_DRAW : P_REST] += left;
@@ -656,10 +697,10 @@ static void add(Sum &s, uint32_t gap, const uint32_t *v)
 }
 static void stumble(uint32_t gap, const uint32_t *v)
 {
-    if (since(g_minute) >= 60000 || !g_minute)
+    if (since(g_minute) >= 10000 || !g_minute)
         g_minute = g_now, g_told = 0;
     g_stumble[g_stumbles++ % 32] = g_now;
-    if (++g_told > (g_level > 1 ? 300u : 20u))
+    if (++g_told > (g_level > 1 ? 50u : 5u))
     {
         ++g_untold, g_untold_worst = gap > g_untold_worst ? gap : g_untold_worst;
         return;
@@ -711,7 +752,8 @@ static void summary()
         T t;
         t.s("summary: ").t10(rate10(s)).s(" fps, worst ").u(s.worst[0] / 1000).c(' ').u(s.worst[1] / 1000).c(' ').u(s.worst[2] / 1000).s(" ms, world at ").u(s.world / 10 / ms).s("%, a picture (ms): ");
         pieces(t, mean, 50);
-        t.s("; pace: ").s(pace()).s("; stumbles ").u(s.stumbles).s(", breaks ").u(s.breaks).s("; the diary itself ").u(s.diary / s.pics).s(" us");
+        t.s("; pace: ").s(pace()).s("; stumbles ").u(s.stumbles).s(", breaks ").u(s.breaks).s("; the diary itself ").u(s.diary / s.pics).s(" us, one look at most ").u(g_poll_most).s(" us, at the memory ").u(g_look_most).s(" ms");
+        g_poll_most = 0;
         write(t, false);
         state_line("state: ");
         if (rate10(s) < 350 && interp::g.on && most != P_WAIT && most != P_LOAD && g.screen == PLAY)
@@ -783,6 +825,7 @@ static void shown(uint32_t now) // after every flip (fps=30: before every step),
     g_now = GetTickCount();
     const interp::State &i = interp::g;
     const uint32_t gap = now - g_last_shown, notes = gone(i.note_us, &g_note0), wait = gone(i.wait_us, &g_wait0), present = i.on ? i.present_us : 0;
+    const bool loaded = g.screen == LOADING || g.screen == NO_CITY; // before this picture; the look may find it over
     if (gap >= 60000 || g_now - g_stepped > 300)
         if (g_now - g_polled >= 100 || gap >= 60000)
             poll(false); // no step comes: a menu, loading
@@ -790,7 +833,7 @@ static void shown(uint32_t now) // after every flip (fps=30: before every step),
     {
         uint32_t v[PIECES];
         const uint32_t frame = g_frame_us < present ? g_frame_us : present;
-        split(gap, g_step_us, notes, i.on ? i.draw_now : 0, present - frame, g_ours_us, wait, g_steps != 0, g.loading || g.screen == NO_CITY, v);
+        split(gap, g_step_us, notes, i.on ? i.draw_now : 0, present - frame, g_ours_us, wait, g_steps != 0, loaded || g.screen == LOADING || g.screen == NO_CITY, v);
         g_time[g_times % TIMES].us = gap, g_time[g_times++ % TIMES].at = g_now;
         if (gap >= (g_level > 1 ? 34000u : 60000u))
             stumble(gap, v), ++g_sum.stumbles;
@@ -832,8 +875,11 @@ static void start() // known exe, before the first step
 
 // ---- a crash. Any thread, maybe with little stack: the text is static, the lock is never waited for long
 static bool (*g_module)(uint32_t at, T &name); // "game.exe+1234" for code of a loaded file, false for anything else
-static void crash_block(const char *what, const EXCEPTION_POINTERS *e, uint32_t stack_end)
+static void (*g_save)(); // to the file at once: a second fault may end the block at any line, so the surest comes first
+static void save() { g_save ? g_save() : (void)0; }
+static void crash_block(const char *what, const EXCEPTION_POINTERS *e, uint32_t stack_begin, uint32_t stack_end)
 {
+    g_lock = 0; // if it has fallen with it
     const EXCEPTION_RECORD *r = e->ExceptionRecord;
     const CONTEXT *c = e->ContextRecord;
     static T t, m;
@@ -842,12 +888,15 @@ static void crash_block(const char *what, const EXCEPTION_POINTERS *e, uint32_t 
     t.s("=== CRASH ").s(what).s(" code ").x((uint32_t)r->ExceptionCode).s(" at ").s(g_module && g_module(at, m) ? m.b : "no module").s(" (").x(at).c(')');
     if ((uint32_t)r->ExceptionCode == 0xC0000005u && r->NumberParameters >= 2)
         t.s(r->ExceptionInformation[0] == 0 ? " reads " : r->ExceptionInformation[0] == 1 ? " writes " : " runs ").x((uint32_t)r->ExceptionInformation[1]);
-    write(t, false);
+    write(t, false), save();
     t = T(), t.s("crash: eax ").x(c->Eax).s(" ebx ").x(c->Ebx).s(" ecx ").x(c->Ecx).s(" edx ").x(c->Edx).s(" esi ").x(c->Esi).s(" edi ").x(c->Edi).s(" ebp ").x(c->Ebp).s(" esp ").x(c->Esp).s(" eip ").x(c->Eip);
-    write(t, false);
+    write(t, false), save();
+    for (uint32_t i = g_last_n > LAST ? g_last_n - LAST : 0; i < g_last_n; ++i)
+        t = T(), write(t.s("crash: before it ").s(g_last[i % LAST]), false);
+    save(), state_line("crash: "), save();
     t = T(), t.s("crash: called from");
     int n = 0;
-    for (uint32_t a = c->Esp & ~3u; g_module && a >= 0x10000 && a + 4 <= stack_end && a < c->Esp + 65536 && n < 16; a += 4)
+    for (uint32_t a = c->Esp & ~3u; g_module && a >= stack_begin && a + 4 <= stack_end && a < c->Esp + 65536 && n < 16; a += 4)
     {
         const uint32_t v = *(volatile uint32_t *)(uintptr_t)a;
         m = T();
@@ -859,9 +908,6 @@ static void crash_block(const char *what, const EXCEPTION_POINTERS *e, uint32_t 
         m = T(), g_module(v, m), t.c(' ').s(m.b), ++n;
     }
     write(t, false);
-    state_line("crash: ");
-    for (uint32_t i = g_last_n > LAST ? g_last_n - LAST : 0; i < g_last_n; ++i)
-        t = T(), write(t.s("crash: before it ").s(g_last[i % LAST]), false);
     write(T().s("=== END OF THE CRASH ==="), false);
 }
 

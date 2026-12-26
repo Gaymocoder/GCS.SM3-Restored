@@ -46,12 +46,62 @@ static void ring_tests()
     check(diary::g_lost_lines == 7 && diary::g_in - diary::g_out == 13 * 4999, "a full ring drops whole lines and counts them");
     diary::g_out = diary::g_in, diary::g_lost_lines = 0;
     diary::g_lock = 1;
+    const DWORD before = g_now;
     diary::put("abc", 3);
-    check(diary::g_lock == 1 && diary::g_in - diary::g_out == 3, "a lock that a dead thread holds stops nobody"), diary::g_lock = 0, diary::g_out = diary::g_in;
+    check(diary::g_lock == 1 && diary::g_in == diary::g_out && diary::g_lost_lines == 1 && g_now == before, "a lock that is held: the line is lost and counted, nobody sleeps"), diary::g_lock = 0, diary::g_lost_lines = 0;
+    const HANDLE file = diary::g_file;
+    diary::g_file = (HANDLE)99, diary::write(T().s("no file")), diary::flush(0), check(diary::g_in == diary::g_out && diary::g_size > 0, "a file that cannot be written: the line is gone, nothing hangs"), diary::g_file = file;
     T t;
     for (int i = 0; i < 3000; ++i)
         t.c('y');
     diary::write(t), diary::g_out = diary::g_in, check(t.n == 897, "a line that is too long is cut");
+}
+// two threads that write, and one of them empties the ring, as in the game
+static volatile int g_other_done;
+static void other()
+{
+    for (uint32_t i = 0; i < 9000; ++i)
+        diary::write(T().s("B ").u(i).s(" of the other thread"));
+    g_other_done = 1;
+}
+static void race_tests()
+{
+    static uint8_t stack[65536] __attribute__((aligned(16)));
+    log_file("race.log"), diary::g_level = 0;
+    long r;
+    uint32_t *top = (uint32_t *)(stack + sizeof(stack) - 64);
+    *top = (uint32_t)(uintptr_t)&other;
+    __asm__ volatile("int $0x80\n\ttestl %%eax, %%eax\n\tjnz 1f\n\tpopl %%eax\n\tcall *%%eax\n\tmovl $1, %%eax\n\txorl %%ebx, %%ebx\n\tint $0x80\n1:" : "=a"(r) : "a"(120), "b"(0x10F00), "c"(top), "d"(0), "S"(0), "D"(0) : "memory", "cc"); // clone
+    check(r > 0, "a second thread");
+    uint32_t n = 0;
+    for (; n < 9000 || !g_other_done; ++n)
+    {
+        if (n < 9000)
+            diary::write(T().s("A ").u(n).s(" of this thread"));
+        if (n % 8 == 0)
+            diary::flush(0);
+    }
+    diary::flush(0);
+    uint32_t lines = 0, bad = 0;
+    long last[2] = {-1, -1};
+    for (const char *k = whole(); *k; ++lines)
+    {
+        while (*k && *k != ']')
+            ++k;
+        const int who = k[0] && k[1] && k[2] == 'B';
+        long v = 0;
+        const char *d = k[0] ? k + 4 : k;
+        for (; *d >= '0' && *d <= '9'; ++d)
+            v = v * 10 + *d - '0';
+        const char *w = who ? " of the other thread\r\n" : " of this thread\r\n";
+        for (; *w && *d == *w; ++w)
+            ++d;
+        bad += *w || v <= last[who], last[who] = v, k = d;
+        while (*w && *k && *k++ != '\n')
+            ;
+    }
+    say("two threads: %u lines, %u lost, %u bad\n", lines, diary::g_lost_lines, bad);
+    check(!bad && lines + diary::g_lost_lines == 18000, "no line is torn, none is missing without being counted"), diary::g_lost_lines = 0;
 }
 static void cap_tests()
 {
@@ -126,11 +176,13 @@ static void crash_tests()
     diary::g_module = &toy_module, diary::g_last_n = 0;
     for (uint32_t i = 0; i < 13; ++i)
         diary::write(T().s("event ").u(i));
-    diary::crash_block("", &e, (uint32_t)(uintptr_t)(stack + 64)), diary::flush(0);
+    diary::crash_block("", &e, (uint32_t)(uintptr_t)stack, (uint32_t)(uintptr_t)(stack + 64)), diary::flush(0);
     const char *f = whole();
     check(has(f, "code C0000005 at game.exe+0042E50B (0082E50B) writes 00000024") && has(f, "esp ") && has(f, "ebx 00000002"), "what, where, the registers");
     check(times(f, "+001461B8") == 15 && times(f, "+00146309") == 1 && !has(f, "+001461B0"), "sixteen places it was called from, only behind calls");
-    check(times(f, "before it") == 10 && has(f, "event 12") && !has(f, "before it [83:20.0] event 2\r") && has(f, "END OF THE CRASH"), "the last ten events");
+    c.Esp = 0x5000, diary::crash_block("esp is lost,", &e, (uint32_t)(uintptr_t)stack, (uint32_t)(uintptr_t)(stack + 64)), diary::flush(0), f = whole();
+    check(times(f, "END OF THE CRASH") == 2, "a wrong esp is not followed");
+    check(times(f, "before it") == 20 && has(f, "event 12") && !has(f, "before it [83:20.0] event 2\r") && has(f, "END OF THE CRASH"), "the last ten events");
     diary::g_last_n = 0;
 }
 
@@ -149,21 +201,24 @@ static void game()
     w32(0xE8A9DC, fe), w32(fe + 0x74, s3), w32(s3 + 0x58, hint), w32(s3 + 0x9C, load), w32(s3 + 0x90, buttons), w32(buttons + 0x14, list), w32(list, list), w32(node + 8, button);
     w32(0xE8A9E0, menus), w32(menus + 4, menu_list), w32(menus + 0xC, 0xFFFFFFFFu), w32(menu_list, widget(0xA73000)), w32(menu_list + 4, widget(0xA73AFC));
     w32(fe + 0x90, marks), w32(marks + 0xC, 15), w32(marks + 0x18, recs), w32(recs + 24, 3), w32(recs + 28, mark), w32(mark, 0xA73520), w32(mark + 4, g_foe[6].handle), w32(mark + 0xC, map), w32(map + 0x20, 1);
-    w32(g32(0xDEAA1C) + 0x88, texts), w32(texts + 8, rows), w32(rows + (1015 + 412) * 4, row), w32(row + 4, text("\xD1\xCF\xC0\xD1\xC8\xD2\xC5 \xC1\xC8\xC1\xCB\xC8\xCE\xD2\xC5\xCA\xC0\xD0\xDF"));
+    w32(g32(0xDEAA1C) + 0x88, texts), w32(texts + 8, rows), w32(rows + (1015 + 412) * 4, row), w32(rows + (1015 + 700) * 4, row + 8), w32(row + 12, text("\xCD\xE0\xE6\xEC\xE8\xF2\xE5 Y")), w32(row + 4, text("\xD1\xCF\xC0\xD1\xC8\xD2\xC5 \xC1\xC8\xC1\xCB\xC8\xCE\xD2\xC5\xCA\xC0\xD0\xDF"));
     w32(g_world + 0x210, terrain), w32(terrain + 4, 1), jump_to(0x809840, (uintptr_t)&toy_region);
     const char *name = "STORY_INSTANCE_LIZARD_2";
     w32(g_mm + 0x154, cstrlen(name)), w32(g_mm + 0x158, text(name)), w32(0xDE30DC, 3), w32(0xDE30E4, 2), *(uint8_t *)0xDE30E0 = 1, *(uint8_t *)0xDE30E8 = 1;
     w32(g_hero.pi + 0x1D8, 1), wfl(g_hero.pi + 0x360, 0);
     const uint32_t g17 = region("G17", false), inside = region("G17I01", true), e14 = region("E14", false);
-    g_region_now = g17, status(1);
+    g_region_now = g17, status(0);
     log_file("sample.log"), diary::g_t0 = g_now, diary::g_level = 1, diary::g_keys = 0, diary::g_memory_mb = 1210, diary::g_free_mb = 2310, diary::g_block_mb = 940;
     diary::start();
     for (bool k : diary::g_ok)
         check(k, "every group of addresses is proven");
     screen(59.94, 3), g_base_step = 7000, g_base_draw = 3000, g_wobble = 1000, g_mode = 0, g_quiet_cam = true;
-    g_us += 1e6, run_us(12e6);
+    g_us += 1e6, run_us(1e6), g_base_step = 9e6, one(), g_base_step = 7000, status(1), run_us(12e6);
     status(2), run_us(0.4e6), status(4), w32(g_rec, 2), w32(g_rec + 4, 412), w32(g_rec + 0x18, 0), run_us(4e6);
-    w32(hint + 0x2B4, words("\xCD\xE0\xE6\xEC\xE8\xF2\xE5 Y")), w32(hint + 0x14, 0x81), run_us(4e6), w32(hint + 0x14, 0x80);
+    w32(hint + 0x2B4, words("\xCD\xE0\xE6\xEC\xE8\xF2\xE5 Y")), w32(hint + 0x14, 0x81), run_us(2e6);
+    for (int i = 0; i < 30; ++i) // a name in it, then a clock
+        w32(hint + 0x2B4, words(i % 2 ? "profile Ivan" : "profile Ivan2")), run_us(0.05e6);
+    w32(hint + 0x14, 0x80), run_us(0.5e6);
     g_base_step = 180000, one(), g_base_step = 7000, run_us(2e6);
     g_region_now = e14, w32(g_hero.pi + 0x1D8, 3), w32(g_hero.phys + 0x2C, 0), run_us(6e6);
     g_region_now = inside, w32(g_hero.pi + 0x1D8, 1), w32(g_hero.phys + 0x2C, 2), run_us(5e6);
@@ -186,11 +241,12 @@ static void game()
     run_us(12e6);
     diary::write(T().s("end: the game is closed")), diary::flush(0);
     const char *f = whole();
-    static const char *const WANT[] = {"now: play", "goes inside, region G17I01", "place: region E14", "mission STORY_INSTANCE_LIZARD_2: starts -> runs (2 -> 4)", "goal: \"СПАСИТЕ БИБЛИОТЕКАРЯ\" (text 412)", "hint: \"Нажмите Y\"", "ms: world step 18",
+    static const char *const WANT[] = {"now: loading", "loading ends after ", "mission: first loading -> free city (0 -> 1)", "mission: free city -> starts", "ms: loading 9", "goes inside, region G17I01", "place: region E14", "mission STORY_INSTANCE_LIZARD_2: starts -> runs (2 -> 4)", "goal: \"СПАСИТЕ БИБЛИОТЕКАРЯ\" (text 412)", "hint: \"Нажмите Y\" (text 700)", "hint: not a text of the table, 1", "ms: world step 18",
         "hero: on the web", "fight begins: ", "beaten 1", "longest series 12", "damage taken 77", "the hero is hurt: life ", "the hero has died", "runs -> failed (4 -> 12), after ", "nearest mark ", "last goal \"СПАСИТЕ", "button test: X", "the button is gone after 1.",
         "=== MARK 1 ===", "mark: pictures of the last 5 s, ms: ", "menu or pause ends after 3.", "failure window", "now: loading", "loading ends after ", "Reset 1 done", "1920x1080", "verdict: slower after Reset 1", "summary: ", "state: play", "more stumbles, the worst", "world at 100%", "ours, by the monitor"};
     for (const char *w : WANT)
         check(has(f, w), w);
+    check(times(f, "not a text of the table") == 1 && !has(f, "fight ends: 0.0 s") && has(f, "mission none, status 1 (free city)") && !has(f, "Ivan") && !has(f, "mission ?"), "no empty fight, no mission in the free city, nothing typed");
     check(!has(f, "left out"), "nothing is left out"), check(!diary::g_lost_lines, "no line is lost"), check(g_region_asked < 400, "the region is asked for twice a second");
     say("%u bytes in %u s, region asked %u times\n", diary::g_size, (g_now - diary::g_t0) / 1000, g_region_asked);
 }
@@ -218,7 +274,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     load_exe(), build_world();
     g_fine = &g_us, g_t = g_us / 1000, g_now = (DWORD)g_t;
     interp_world(), diary::prove(0);
-    ring_tests(), cap_tests(), split_tests(), crash_tests();
+    ring_tests(), race_tests(), cap_tests(), split_tests(), crash_tests();
     check(fix::install(fix::Config{true, true, 0}, &say_fix), "installed");
     interp_jumps(), jump_to(0x8C9980, (uintptr_t)&toy_present);
     game(), proof_tests();

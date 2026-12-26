@@ -49,8 +49,9 @@ static DWORD WINAPI writer(LPVOID)
     {
         Sleep(50);
         const DWORD now = GetTickCount();
-        const bool key = g_mark_key && (GetAsyncKeyState(g_mark_key) & 0x8000);
-        if (key && !down && in_front())
+        const int state = g_mark_key ? GetAsyncKeyState(g_mark_key) : 0; // the lowest bit: pressed and let go between two looks
+        const bool key = state & 0x8000;
+        if ((state & 0x8001) && !down && in_front())
             g_mark = 1, pressed_at = now, waits = true;
         down = key;
         if (waits && !g_mark)
@@ -64,8 +65,12 @@ static DWORD WINAPI writer(LPVOID)
             silent = 0, write(T().s("pictures come again"));
         if (n % 10 == 0 && in_front() != front)
             front = !front, write(T().s(front ? "the window is in front again" : "the window is not in front any more"));
-        if (n % 200 == 20)
+        if (n % 1200 == 20) // once a minute: it goes through all the memory of the game
+        {
             look_memory();
+            const uint32_t took = GetTickCount() - now;
+            g_look_most = took > g_look_most ? took : g_look_most;
+        }
         if (n % 20 == 19)
             flush(0);
     }
@@ -176,10 +181,10 @@ static bool module_of(uint32_t at, T &t)
         file = *k == '\\' || *k == '/' ? k + 1 : file;
     return t.s(n ? file : "?").c('+').x(at - (uint32_t)(uintptr_t)i.AllocationBase), true;
 }
-static uint32_t stack_end()
+static uint32_t of_thread(uint32_t at) // the block of the thread: 4 = the upper end of its stack, 8 = the lower one
 {
     uint32_t a;
-    __asm__("movl %%fs:4, %0" : "=r"(a));
+    __asm__("movl %%fs:(%1), %0" : "=r"(a) : "r"(at));
     return a;
 }
 static volatile LONG g_crashed;
@@ -187,7 +192,8 @@ static void crashed(const char *what, EXCEPTION_POINTERS *e)
 {
     if (__sync_lock_test_and_set(&g_crashed, 1)) // one block, whoever comes again
         return;
-    crash_block(what, e, stack_end());
+    g_save = [] { flush(300); };
+    crash_block(what, e, of_thread(8), of_thread(4));
     flush(300);
     FlushFileBuffers(g_file);
 }
@@ -201,11 +207,17 @@ static LONG WINAPI last_chance(EXCEPTION_POINTERS *e) // nobody has handled it. 
     __sync_lock_release(&inside);
     return r;
 }
-static LONG CALLBACK first_chance(EXCEPTION_POINTERS *e) // two that never come to the filter: a broken heap and a full stack. Only written down, never handled
+static LONG CALLBACK first_chance(EXCEPTION_POINTERS *e) // two that may never come to the filter: a broken heap and a full stack. Only written down, never handled
 {
+    static T line; // not on the stack: there is about a page of it left
     const uint32_t code = (uint32_t)e->ExceptionRecord->ExceptionCode;
-    if (code == 0xC0000374u || code == 0xC00000FDu)
-        crashed(code == 0xC0000374u ? "the heap is broken," : "the stack is full,", e);
+    if (code == 0xC0000374u) // always the end
+        crashed("the heap is broken,", e);
+    else if (code == 0xC00000FDu) // one line; the block comes from the filter, if nobody handles it
+    {
+        line.n = 0, stamp(line, GetTickCount() - g_t0), line.s("the stack is full, at ").x((uint32_t)(uintptr_t)e->ExceptionRecord->ExceptionAddress).s("\r\n");
+        put(line.b, (uint32_t)line.n), flush(0);
+    }
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
@@ -226,7 +238,7 @@ static void begin(bool known, int level, int mark_key) // from the thread of the
     DWORD id;
     HANDLE h = CreateThread(NULL, 65536, &writer, NULL, 0, &id);
     if (h)
-        SetThreadPriority(h, THREAD_PRIORITY_LOWEST), CloseHandle(h);
+        SetThreadPriority(h, THREAD_PRIORITY_BELOW_NORMAL), CloseHandle(h);
     else
         g_level = 0, write(T().s("diary: no thread, the short log")), flush(0);
 }

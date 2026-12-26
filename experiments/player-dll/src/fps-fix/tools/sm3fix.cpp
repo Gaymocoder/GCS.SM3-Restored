@@ -268,7 +268,7 @@ SM3_STUB(Direct3D9EnableMaximizedWindowedModeShim, 16, 4, 0)
 extern "C" BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID)
 {
     if (reason == DLL_PROCESS_DETACH)
-        fix::meter_line(), diary::end(); // the last part of a minute
+        diary::g_lock = diary::g_busy = 0, fix::meter_line(), diary::end(); // the last part of a minute. The other threads are dead, whatever they held
     if (reason != DLL_PROCESS_ATTACH)
         return TRUE;
     DisableThreadLibraryCalls(inst);
