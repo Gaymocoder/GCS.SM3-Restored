@@ -12,7 +12,10 @@ static const int PATIENCE = 120; // steps, 30 a second
 static int g_quality = 2, g_behind_for;
 static void watch(float)
 {
-    if (g_quality != 1 || g_live <= 0 || *g_why || !mod::g_behind)
+    static uint32_t pictures;
+    const bool city = g_pictures != pictures; // while something is loaded the world goes on and is not drawn: its costs are old then
+    pictures = g_pictures;
+    if (!city || g_quality != 1 || g_live <= 0 || *g_why || !mod::g_behind)
         return;
     g_behind_for += mod::g_behind() ? 1 : g_behind_for > 0 ? -1 : 0;
     if (g_behind_for < PATIENCE)

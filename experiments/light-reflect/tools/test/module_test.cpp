@@ -12,7 +12,8 @@ static bool untouched() { for (uint32_t i = 0; i < sizeof(g_text); ++i) if (g_te
 static uint32_t target_of(uint32_t site) { return site + 5 + g32(site + 1); }
 static bool g_late;
 static bool toy_behind() { return g_late; }
-static void steps(int n) { while (n--) mod::step(1.0f / 30); }
+static bool g_loading; // the world goes on, nothing is drawn
+static void steps(int n) { while (n--) reflect::g_pictures += !g_loading, mod::step(1.0f / 30); }
 extern "C" __attribute__((used)) void real_main(long *sp)
 {
     char **av = (char **)(sp + 1);
@@ -52,7 +53,8 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     check(reflect::g_live == 2 && reflect::g_every == 2, "a processor with time, a room, under four seconds: nothing changes");
     for (int i = 0; i < 1000; ++i)
         g_late = i & 1, steps(1);
-    check(reflect::g_live == 2 && reflect::g_every == 2, "at the edge, to and fro: nothing changes"), g_late = false, steps(300), g_late = true, steps(120);
+    check(reflect::g_live == 2 && reflect::g_every == 2, "at the edge, to and fro: nothing changes"), g_late = false, steps(300), g_late = g_loading = true, steps(1000);
+    check(reflect::g_live == 2 && reflect::g_every == 2, "a loading: nothing changes"), g_loading = g_late = false, steps(300), g_late = true, steps(120);
     check(reflect::g_live == 2 && reflect::g_every == 4, "four seconds behind: half as often"), steps(119), check(reflect::g_live == 2 && reflect::g_every == 4, "then four more seconds"), steps(1);
     check(reflect::g_live == 0 && reflect::g_sky == 0, "and the live city goes"), steps(1000), mod::stop();
     g_n_quality = 2, mod::start(L, 1, true), reflect::g_why = "", steps(1000);
