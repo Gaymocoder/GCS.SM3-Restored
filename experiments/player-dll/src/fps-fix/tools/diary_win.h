@@ -197,27 +197,32 @@ static void crashed(const char *what, EXCEPTION_POINTERS *e)
     flush(300);
     FlushFileBuffers(g_file);
 }
+static __attribute__((noinline)) void stack_full(const char *what, const EXCEPTION_POINTERS *e) // there is about a page of the stack left: one line, nothing big on the stack, no block
+{
+    static T line;
+    line.n = 0, stamp(line, GetTickCount() - g_t0), line.s(what).x((uint32_t)(uintptr_t)e->ExceptionRecord->ExceptionAddress).s("\r\n");
+    put(line.b, (uint32_t)line.n), flush(0);
+}
 static LONG WINAPI last_chance(EXCEPTION_POINTERS *e) // nobody has handled it. Goes on to whoever stood here before us, or to Windows
 {
     static volatile LONG inside;
     if (__sync_lock_test_and_set(&inside, 1))
         return EXCEPTION_CONTINUE_SEARCH;
-    crashed("", e);
+    if ((uint32_t)e->ExceptionRecord->ExceptionCode == 0xC00000FDu)
+        stack_full("=== CRASH  code C00000FD, the stack is full, at ", e);
+    else
+        crashed("", e);
     const LONG r = g_next_filter ? g_next_filter(e) : EXCEPTION_CONTINUE_SEARCH;
     __sync_lock_release(&inside);
     return r;
 }
 static LONG CALLBACK first_chance(EXCEPTION_POINTERS *e) // two that may never come to the filter: a broken heap and a full stack. Only written down, never handled
 {
-    static T line; // not on the stack: there is about a page of it left
     const uint32_t code = (uint32_t)e->ExceptionRecord->ExceptionCode;
     if (code == 0xC0000374u) // always the end
         crashed("the heap is broken,", e);
-    else if (code == 0xC00000FDu) // one line; the block comes from the filter, if nobody handles it
-    {
-        line.n = 0, stamp(line, GetTickCount() - g_t0), line.s("the stack is full, at ").x((uint32_t)(uintptr_t)e->ExceptionRecord->ExceptionAddress).s("\r\n");
-        put(line.b, (uint32_t)line.n), flush(0);
-    }
+    else if (code == 0xC00000FDu) // somebody may still handle it
+        stack_full("the stack is full, at ", e);
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
