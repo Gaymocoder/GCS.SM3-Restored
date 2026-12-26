@@ -262,6 +262,11 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     post(30, o, e, g_out); check(light::g_grey == 1 && g_rn == 13 && g_r[4].target == 0x1500 && g_r[5].target == 0x1100 && g_r[5].tex0 == 0x500 && g_r[5].c[3] > 0.54f, "grey: a copy and a pass, before the glow");
     if (sp[0] > 3) dump(av[3]); // for post_check.py: every rectangle of ours as the device got it
     check(o[0x10] - o[0x12] < (0.199f - 0.145f), "and the sun has less colour");
+    { // the setting of the players, 30: the pass and the sun are both weaker than at 55, and there still is some grey
+        const float at55 = o[0x10] - o[0x12]; light::g_grey_most = 0.30f; post(2, o, e, g_out); const float at30 = o[0x10] - o[0x12];
+        light::g_grey_most = 0; post(2, o, e, g_out); const float at0 = o[0x10] - o[0x12]; light::g_grey_most = 0.30f; post(2, o, e, g_out);
+        check(g_r[5].c[3] > 0.29f && g_r[5].c[3] < 0.31f && at30 > at55 + 0.005f && at30 < at0 - 0.005f, "30 per cent lies between 0 and 55, in the pass and in the sun"); light::g_grey_most = 0.55f; post(2, o, e, g_out);
+    }
     light::g_room = true; post(12, o, e, g_out); check(g_rn == 4 && g_c[200][0] == 0 && g_c[200][2] == 0 && g_c[203][0] == 0 && g_c[204][0] == 0, "in a room only the game's own, on the suit too"); light::g_room = false;
     post(20, o, e, g_out); check(g_rn == 13 && g_c[200][2] == 0.6f && g_c[201][0] == 0 && g_c[201][1] == 1 && g_c[201][2] == 0 && g_c[201][3] == 3 && g_c[203][0] == 0 && g_c[204][1] == 0, "outside again: the black suit as in the build before");
     // a loading: no hero, no city

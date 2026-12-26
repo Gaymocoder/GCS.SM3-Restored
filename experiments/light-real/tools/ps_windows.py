@@ -146,7 +146,8 @@ def c215, 0, 0, 0, 0'''
 # (229 218 194 in a frame of 22:00, 227 212 173 by these numbers with a mask of 0; 98 89 70 with the true one). So the mask is read once more, never smaller than the last size (c213), and
 # from 1.5 to 2.2 km the glass is at most 0.3 of a wall. r29.x = the evening: 0 up to 18:30 (nothing changes there), 1 from a quarter of the rooms on (18:55). By night the rooms stay single at any
 # distance, and a lit one is mixed less with the soft copy of the game (LODMARK), or no points would be left.
-# From 1.8 to 3.3 km a room fades to half
+# From 1.8 to 3.3 km a room fades to half.
+# By day the share is -1 (share() of sm3windows.h), so that no room is lit; the mean of the rooms is cut at 0, or far houses had a lamp of less than nothing: haze minus amber = dark blue
 LODREAD='''min r28.xy, r0, c213
 max r28.xy, r28, c213.zwzw
 min r29.xy, r10, c213
@@ -168,7 +169,7 @@ mad r22.z, -v2.x, r21.z, r22.z
 add r22.y, r22.y, r21.w
 '''+when('r22','r23','r24',206,('v1.z','v1.w'))+'''
 add r24.x, c200.x, -v1.w
-mul r24.x, r24.x, v1.z
+mul_sat r24.x, r24.x, v1.z
 mad_sat r24.y, v0.w, c205.z, c205.w
 mad_sat r29.x, v1.z, c212.x, c212.y
 mov r30.z, c220.w
