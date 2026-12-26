@@ -17,8 +17,8 @@ of the mod and does not get into the system. On Linux you need your own Python 3
 |---|---|---|
 | Install | drop the game folder on `install.bat` | `sh install.sh "/path/to/game"` |
 | Remove | drop the game folder on `remove.bat` | `sh remove.sh "/path/to/game"` |
-| Add 60 fps | drop the game folder on `fps-on.bat` | `sh fps-on.sh "/path/to/game"` |
-| Remove only 60 fps | drop the game folder on `fps-off.bat` | `sh fps-off.sh "/path/to/game"` |
+| Add frame rate and light | drop the game folder on `fps-on.bat` | `sh fps-on.sh "/path/to/game"` |
+| Remove only that | drop the game folder on `fps-off.bat` | `sh fps-off.sh "/path/to/game"` |
 
 The game folder is the one with `game.exe`, `amalga.toc` and `packs`. You can also just start a `.bat`: it asks for the folder,
 and finds it by itself if the mod folder lies inside the game folder. The installer has not been tried on real Windows yet, only in Wine.
@@ -30,17 +30,27 @@ and finds it by itself if the mod folder lies inside the game folder. The instal
   original back, names the changed file and keeps it in `.sm3mod/forced`.
 - A new version goes over the old one with the same command.
 - No right to write (the game is in `Program Files`): start the `.bat` as administrator (right click). The folder cannot be dropped then: the installer asks for the path, paste it.
-- The mod does not change `game.exe` and adds no programs to the game. The exception is the 60 fps part, which is installed apart. The installer does not touch saves, but make a copy of `Documents/Activision/Spider-Man 3`.
+- The mod does not change `game.exe` and adds no programs to the game. The exception is the part with frame rate and light, which is installed apart. The installer does not touch saves, but make a copy of `Documents/Activision/Spider-Man 3`.
 
 To see if everything is in place (Linux): `python3 restored.py check "/path/to/game"`.
 
-## 60 fps, if you like
+## Frame rate and light, if you like
 
-**This part has not been checked in the game itself yet.** The mod works without it, and it works without the mod.
+This part (the commands above call it "60 fps") puts two files beside `game.exe`: `d3d9.dll` and `sm3fix.ini`. The mod works without it, and it works without the mod.
 
-It puts two files beside `game.exe`: `d3d9.dll` and `sm3fix.ini`. The picture is drawn 60 times a second instead of 30, while the world, the fights and the button tests keep their
-speed. It also repairs two things: the space bar that started the scene with the Goblin no longer counts as a wrong button, and the slam after the web is not cut off. Each can be
-turned off in `sm3fix.ini`; an update keeps your settings.
+**Frame rate.** There is no limit by default: the game draws as many frames as the computer can, not 30. The world, the fights and the button tests keep their speed. It is smoothest
+with vertical sync (VSync) on in the settings of the game. If you want a limit, set `fps=60` or `fps=30` in `sm3fix.ini`. Checked in the game on the full screen, 1920x1080, on Linux:
+the city by day, 87-105 frames a second together with the new light. Not tried on real Windows yet.
+
+**Light.** Sun and sky, shadows of the houses, sunset, lit windows and signs at night, headlights on the road, stars, reflections in the glass. The city turns grey while Spider-Man wears
+the black suit. We have looked at the night in a working build, not in this one. The main keys in `sm3fix.ini`:
+
+- `light_all`: all the new light at once. `1` is on, `0` leaves the city as it is in the game. Every part has a key of its own too, explained in the file (in Russian).
+- `reflect_houses`: houses reflected in the glass, one of the most costly parts. `0` off, `1` rough, `2` medium (the default), `3` sharp. On a weak video card set this one to `0` first:
+  the sky in the windows stays.
+
+It also repairs two things: the space bar that started the scene with the Goblin no longer counts as a wrong button, and the slam after the web is not cut off. And it brings back the camera on
+the wall: on a wall, in photo mode, press the left stick (Enter). Each can be turned off in `sm3fix.ini`; an update keeps your settings.
 
 If there is a `d3d9.dll` in the game folder already (ReShade, DXVK), this part does not go in and touches nothing.
 
