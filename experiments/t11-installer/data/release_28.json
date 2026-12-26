@@ -4,7 +4,7 @@
  "inputs": {
   "clean_ru.sha1": "28c00076b5157634edfeec5f7f62e04ed04c20cb",
   "set": "b94e2c5405356fccb16e38e56181b37ca04db77c",
-  "parts.json": "dcee3d07e4e26042c2c6be82ef43bacb2c5e9ed2",
+  "parts.json": "fb5020154da183a39f81402284928f2cfb17f340",
   "tools": {
    "sm3_t11.py": "cdee8e4ada0c290bf7f8417d6f4ef32c401c8a24",
    "t11_formats.py": "b09fe49b4e8f957ee29ae1c3babf58a05c118a9f",
@@ -12,8 +12,8 @@
    "t11_release.py": "cb125640a756f989efd063abae4e892c6cfe6c19"
   },
   "player": {
-   "README.en.md": "52663f9528aef9dd29dea8976ad3f1a1683057e9",
-   "README.ru.md": "1a0b22df98d211e772d88938a436a39ace26810d",
+   "README.en.md": "182a73887328b51ce297b095b18238f855418171",
+   "README.ru.md": "ca8000e9ddfe1c65bb5c81a33a112f4d3fc39f57",
    "fps-off.bat": "98c9413ce3d65efcdd17a20650b9a149685bc2cd",
    "fps-off.sh": "416f1b7fb571c76d14917f17bad0931ba82c550c",
    "fps-on.bat": "127e1e9cf586cf4a3470b058dd851757fcbf20ca",
@@ -26,19 +26,19 @@
   }
  },
  "zip": {
-  "size": 73842092,
-  "sha1": "d62f004f61b3961418700b64ebf0e9c91fc8519e"
+  "size": 73843249,
+  "sha1": "efa3784a3cedc419fe4d3159b523ef19cf46f05a"
  },
  "files": {
-  "README.en.md": "52663f9528aef9dd29dea8976ad3f1a1683057e9",
-  "README.ru.md": "1a0b22df98d211e772d88938a436a39ace26810d",
+  "README.en.md": "182a73887328b51ce297b095b18238f855418171",
+  "README.ru.md": "ca8000e9ddfe1c65bb5c81a33a112f4d3fc39f57",
   "fps-off.bat": "98c9413ce3d65efcdd17a20650b9a149685bc2cd",
   "fps-off.sh": "416f1b7fb571c76d14917f17bad0931ba82c550c",
   "fps-on.bat": "127e1e9cf586cf4a3470b058dd851757fcbf20ca",
   "fps-on.sh": "2613f6e469449bb02732d2af61c9d65d03bc0417",
-  "fps/files/d3d9.dll": "1975081c68a7a389664c18f26d84e08cae4d11b6",
-  "fps/files/sm3fix.ini": "c55acc174482486ab1d7c6920f722a5920677f8e",
-  "fps/patch.json": "acf530873a4506a2001d7dbf01cc65b61787b1ef",
+  "fps/files/d3d9.dll": "cb226e77ce6a25af2b267dd57e4e1d8582751b07",
+  "fps/files/sm3fix.ini": "1beafef4e04075019559ed09b0d9b0f7df7be6a2",
+  "fps/patch.json": "56ced7690653ea1c1e9d5bc34fe1badea64c42c7",
   "install.bat": "9071e1df6556f7d0a17f19eef612db9f4b8e1e54",
   "install.sh": "a392641bf3f155e4d98bc19580a54a51df1f553d",
   "mod/delta/BANK_ROBBERY_2_GOLD_RUSH.sm3d": "f56eed9f19a767821d17798a0aeff7a0b3a2f837",

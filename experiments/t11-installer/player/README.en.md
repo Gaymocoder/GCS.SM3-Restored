@@ -49,7 +49,7 @@ automatic exposure. The main keys in `sm3fix.ini`:
 - `reflect_houses`: houses reflected in the glass, one of the most costly parts. `0` off, `1` rough, `2` medium (the default), `3` sharp. On a weak video card set this one to `0` first:
   the sky in the windows stays.
 
-**Smoke over the city.** In the pause menu, Settings, Video, there is a new line, «ДЫМ НАД ГОРОДОМ» (smoke over the city): the smoke can be switched off.
+**Choice of graphics.** In the pause menu, Settings, Video, there is a new line, «ГРАФИКА» (graphics): `RESURRECTION` is everything new, `БЕЗ ДЫМА` the same without the smoke over the city, `ОРИГИНАЛ` the picture of the release. The smoke changes at once; going to the original picture and back takes a new start of the game, and until then the line says «(ПЕРЕЗАПУСК)».
 
 It also repairs two things: the space bar that started the scene with the Goblin no longer counts as a wrong button, and the slam after the web is not cut off. And it brings back the camera on
 the wall: on a wall, in photo mode, press the left stick (Enter). Each can be turned off in `sm3fix.ini`; an update keeps your settings. The file also has two cut abilities that are off at first: blows while on a wall (`wall_combat`) and a special move for a combo (`combo_special`).
@@ -105,3 +105,17 @@ In the Chinese restaurant (Self Defense, Kingpin 1) a lamp is on that was off in
 - **The places of the snipers** in The Hit, the number of thugs in the street events, tougher policemen in Bank Robbery 6.
 - **The helicopter in Dragon Tails 2** comes down a third slower at the end, so that there is time for the buttons.
 - **The bomb disposal trial:** the building there was changed since, so we moved two of the four bombs to the street and lifted the third one to the new roof; the lamps, the markers and the hint about the lamps are ours.
+
+## This is a beta: what has not been checked yet
+
+Every mission has been started in the game without a crash, but not every one has been played from start to end. If you get stuck, tell us the mission and what was on the screen.
+
+- **The race with Eddie Brock** and **the rescue of Mary Jane's taxi:** not yet played to the end.
+- **The Contest:** the pictures count, the victory has not been checked.
+- **Lizard 3** and **Dragon Tails 8:** not played to the end.
+- **On real Windows** the mod has not been run yet, only on Linux with Proton.
+- **The difficulty** of the cut missions has not been checked by real players.
+
+## Thanks
+
+AkyrosXD for RaimiHook. Spidey Santa for the videos about the cut content.
