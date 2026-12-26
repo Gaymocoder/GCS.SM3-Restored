@@ -22,14 +22,20 @@ static int g_fail;        // so many Resets fail
 static u32 g_error;       // of the Reset
 static int g_resets, g_last_pp, g_sleeps, g_close, g_quit, g_made, g_twice, g_lost_calls, g_early_say; // g_close, g_quit: before which Peek the message comes, 0 = never
 static bool g_front;
+static u32 g_then;                 // what it says after g_back
+static int g_front_at, g_refused; // before which Sleep the window comes to the front; so often the textures were asked from a device that is not well
 static void *g_jump[5];
 static bool g_hung, g_exited;
 static HWND toy_front() { return (HWND)(g_front ? 1 : 0); }
 #define API __attribute__((stdcall))
-static u32 API t_level(void *) { mark('T'); if (g_state == LOST && g_back > 0 && !--g_back) g_state = NOT; return g_state; }
+static u32 API t_level(void *) { mark('T'); if (g_state == LOST && g_back > 0 && !--g_back) g_state = g_then; return g_state; }
 static long API t_reset(void *, u32 *pp)
 {
     mark('R'), ++g_resets, g_last_pp = (int)(uintptr_t)pp;
+    if (g_state == LOST)
+        return (long)LOST;
+    if (pp[0] == 1234) // a screen the card does not have
+        return g_state = NOT, (long)BAD;
     if (g_fail)
         return --g_fail, g_state = NOT, (long)g_error;
     return g_state = OK, 0;
@@ -37,6 +43,8 @@ static long API t_reset(void *, u32 *pp)
 static void API t_sleep(u32 ms)
 {
     mark('S'), g_now += ms;
+    if (g_sleeps + 1 == g_front_at)
+        g_front = true;
     if (++g_sleeps > 400)
         g_hung = true, __builtin_longjmp(g_jump, 1);
 }
@@ -53,7 +61,7 @@ static int API t_validate(void *) { return 1; }
 static void __cdecl t_exit(int code) { mark('E'), g_exited = code == 0, __builtin_longjmp(g_jump, 1); }
 static void __cdecl t_update(float dt) { mark('U'), check(dt > 0.0333f && dt < 0.0334f, "the sound gets 1/30 s"); }
 static void __cdecl t_gone() { mark('-'), g_twice += !g_made, g_made = 0; }
-static void __cdecl t_made() { mark('+'), g_made = 1; }
+static void __cdecl t_made() { mark('+'), g_made = g_state == OK, g_refused += !g_made; } // 0x8C5E5C reads the texture that it did not get
 static void __cdecl t_none() {}
 static float __attribute__((fastcall)) t_time(void *) { return 0; }
 static u32 *const g_vt = (u32 *)0x30000000; // where VirtualQuery of the toys knows memory
@@ -74,9 +82,19 @@ static u32 ini(const char *k, u32 o) { return is(k, "log") ? 0 : (g_off & 1 && i
 static int count_of(const char *w) { int n = 0; for (const char *t = g_text; *t; ++t) { int k = 0; while (w[k] && t[k] == w[k]) ++k; n += !w[k]; } return n; }
 static void fresh(u32 state, int back, int fail, u32 error = BAD)
 {
-    g_state = state, g_back = back, g_fail = fail, g_error = error, g_resets = g_sleeps = g_peeks = g_close = g_quit = g_twice = g_len = 0, g_made = 1, g_front = true, g_hung = g_exited = false;
+    g_state = state, g_back = back, g_fail = fail, g_error = error, g_resets = g_sleeps = g_peeks = g_close = g_quit = g_twice = g_len = g_refused = g_front_at = 0, g_then = NOT, g_made = 1, g_front = true, g_hung = g_exited = false;
     g_trace[0] = g_text[0] = 0, ((uint8_t *)g_game)[0x45] = 0, *(volatile uint8_t *)0x10FCBF8 = 1, w32(0x10FF8B8 + 32, 0);
-    retry::g_level = 0, retry::g_patient = retry::g_broken = false, mod::g_again = false;
+    retry::g_level = 0, retry::g_known = false, alttab::g_mixer = alttab::g_since = 0, mod::g_again = false;
+}
+static void screen(u32 w, u32 h) // what the options do and 0x8C4B19 after them
+{
+    w32(0x1109754, w), w32(0x1109758, h), w32(0x1109764, 1), w32(0x1109768, 0), w32(0x10FF8B8, w), w32(0x10FF8BC, h), w32(0x10FF8EC, 1), w32(0x10FF8C8, 0);
+    w32(0xD1BBF4, w == 800 ? 0x3F800000 : 0x3FAAAAAB);
+}
+static void __attribute__((noinline)) change()
+{
+    if (!__builtin_setjmp(g_jump))
+        ((void(__cdecl *)())0x8C4880)();
 }
 static bool closing() { return ((uint8_t *)g_game)[0x45] != 0; }
 static void parts(u32 off)
@@ -125,10 +143,19 @@ extern "C" __attribute__((used)) void real_main(long *sp)
         fresh(LOST, -1, 0), g_close = 3, check(turn() && !g_hung && closing() && !g_resets && !g_twice && g_made && g_sleeps == 3, "closed while lost: out of the loop, no Reset, nothing released"), say("closed: %s\n%s", g_trace, g_text);
         fresh(LOST, -1, 0), g_quit = 3, check(turn() && closing() && !g_resets, "WM_QUIT while lost: the same");
         fresh(LOST, 2, 1000), g_close = 9, check(!turn() && g_exited && !g_hung && !g_made, "closed while the Reset fails: _exit(0)"), check(count_of("the game ends at once") == 1, "with a line");
+        fresh(LOST, 4, 0), g_then = OK, check(turn() && !g_hung && !g_resets && g_made && *(volatile uint8_t *)0x10FCBF8 == 1, "well again without a Reset: out of the loop, nothing renewed");
+        check(count_of("back without a Reset") == 1 && count_of("alt_tab: the picture is back") == (off ? 0 : 1), "and the sound goes on"), say("no Reset: %s\n%s", g_trace, g_text);
         // a change of the screen in the options: 0x8C4880 is called by the flip
-        fresh(OK, 0, 1000), ((void(__cdecl *)())0x8C4880)(), check(retry::g_broken && g_sleeps >= 30 && g_sleeps < 33 && g_made, "a screen the card does not have: given up after 3 s");
-        const int n = g_resets;
-        turn(), check(g_resets == n, "then as released: we do not call 0x8C4880"), g_fail = 0, ((void(__cdecl *)())0x8C4880)(), check(!retry::g_broken && g_state == OK, "the options take it back");
+        fresh(OK, 0, 0), screen(800, 600), turn(), screen(1024, 768), g_state = LOST, g_back = 60, change();
+        check(g_resets == 2 && !g_refused && g_made && g_state == OK && g32(0x1109754) == 1024 && g32(0x10FF8B8) == 1024, "Alt+Tab at once, away for 6 s: waits, then the new screen"), say("%s", g_text), turn(), check(!g_twice, "nothing released twice");
+        fresh(OK, 0, 1), screen(800, 600), turn(), screen(1024, 768), g_front = false, g_front_at = 70, change();
+        check(g_resets == 2 && !g_refused && g32(0x10FF8B8) == 1024, "the same behind another window for 7 s");
+        fresh(OK, 0, 0), screen(800, 600), turn(), screen(1234, 5), change();
+        check(g_sleeps >= 30 && g_sleeps < 33 && !g_refused && g_made && g_state == OK, "a screen the card does not have: after 3 s the old one"), say("%s", g_text);
+        check(g32(0x1109754) == 800 && g32(0x1109758) == 600 && g32(0x10FF8B8) == 800 && g32(0x10FF8BC) == 600 && g32(0x10FF8EC) == 1 && g32(0xD1BBF4) == 0x3F800000, "all numbers of it"), check(count_of("put back: 800x600") == 1, "with a line");
+        g_len = 0, g_trace[0] = 0, check(turn() && is(g_trace, "T") && !g_twice, "and the next picture is as always");
+        fresh(OK, 0, 0), screen(1234, 5), g_state = NOT, g_quit = 100, check(!turn() && g_exited && !g_refused, "never a good one: never on with a dead device, and it can be closed");
+        fresh(LOST, 4, 250), screen(800, 600), check(turn() && g_state == OK && count_of("still fails") == 2 && !count_of("put back"), "25 s in vain: a line every 10 s");
     }
     // with the hook of device.h around the Reset
     parts(0), device::g_dev = r_dev, device::hold(r_dev), check(g_vt[16] == p((void *)&device::my_Reset), "device.h stands before the Reset");

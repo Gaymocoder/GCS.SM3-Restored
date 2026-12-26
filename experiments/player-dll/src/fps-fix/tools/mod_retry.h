@@ -12,9 +12,7 @@
 #ifndef __GCS_MOD_RETRY_H__
 #define __GCS_MOD_RETRY_H__
 #include "module.h"
-#ifdef ALTTAB_FAKE
 #include "mod_alttab.h"
-#endif
 
 namespace retry
 {
@@ -24,7 +22,8 @@ static const uintptr_t ASK = 0x5462E7, WAIT = 0x546316, AFTER = 0x546339, RESET 
 static const uintptr_t UPDATE_CALL = 0x546304, RESET_CALL = 0x54632D;                                           // calls of the game, or of alt_tab
 static const uintptr_t DEVICE = 0x10FFA24, PARAMETERS = 0x10FF8B8, GAME = 0xDEAA1C, ACTIVE = 0x10FCBF8;
 static const uintptr_t SLEEP = 0xA43048, PEEK = 0xA4344C, TRANSLATE = 0xA43444, DISPATCH = 0xA4343C, EXIT = 0xA43294;
-static const uint32_t LOST = 0x88760868u, NOT_RESET = 0x88760869u, EVERY = 100, GIVE_UP = 3000; // ms
+static const uint32_t LOST = 0x88760868u, NOT_RESET = 0x88760869u, EVERY = 100, OLD_AFTER = 3000, TELL = 10000; // ms
+static const uintptr_t SIZES = 0x1109754, PENDING = 0x110B218, ASPECT = 0xD1BBF4, VSYNC = 0x10FFA28; // the choice of the options (width, height, flags, ..., interval, smoothing), "to be done by the next flip"
 
 static const uint8_t ASK_IS[16] = {0xA1, 0x24, 0xFA, 0x0F, 0x01, 0x8B, 0x10, 0x50, 0xFF, 0x52, 0x0C, 0x3D, 0x68, 0x08, 0x76, 0x88}; // eax = TestCooperativeLevel, compared with LOST
 static const uint8_t WAIT_IS[23] = {0xE8, 0x35, 0x54, 0x38, 0x00, 0xA1, 0x24, 0xFA, 0x0F, 0x01, 0x8B, 0x08, 0x50, 0xFF, 0x51, 0x0C, 0x3D, 0x69, 0x08, 0x76, 0x88, 0x75, 0xE5};
@@ -33,14 +32,15 @@ static const uint8_t P_SKIP[] = {0x75, 0x40}, P_SLEEP[] = {0x8B, 0x3D, 0x48, 0x3
 static const uint8_t P_CLOSE[] = {0x8B, 0x0D, 0x1C, 0xAA, 0xDE, 0x00, 0x5F, 0xC6, 0x41, 0x45, 0x01}, P_LEAVE[] = {0x8A, 0x41, 0x45, 0x3A, 0xC3, 0x0F, 0x84, 0x2C, 0xFF, 0xFF, 0xFF};
 static const uint8_t P_QUIT[] = {0x83, 0x7C, 0x24, 0x50, 0x12, 0x74, 0x22}, P_END[] = {0x53, 0xFF, 0x15, 0x94, 0x32, 0xA4, 0x00};
 static const uint8_t P_PUMP[] = {0x83, 0xEC, 0x1C, 0x56, 0x8B, 0x35, 0x4C, 0x34, 0xA4, 0x00, 0x6A, 0x01, 0x6A, 0x00, 0x6A, 0x00, 0x6A, 0x00, 0x8D, 0x44, 0x24, 0x14, 0x50, 0xFF, 0xD6};
-static const mod::Proof PROOFS[] = {{0x5462F7, P_SKIP, sizeof(P_SKIP), "the question whether the device is lost"}, {0x546309, P_SLEEP, sizeof(P_SLEEP), "the loop of a lost device"},
+static const uint8_t P_CHANGE[] = {0x8B, 0x15, 0x54, 0x97, 0x10, 0x01, 0xA1, 0x58, 0x97, 0x10, 0x01, 0x8B, 0x0D, 0x64, 0x97, 0x10, 0x01, 0x89, 0x15, 0xB8, 0xF8, 0x0F, 0x01, 0x8B, 0x15, 0x68, 0x97, 0x10, 0x01};
+static const uint8_t P_CHOICE[] = {0x88, 0x0D, 0x18, 0xB2, 0x10, 0x01, 0xF3, 0x0F, 0x11, 0x05, 0xF4, 0xBB, 0xD1, 0x00}, P_VSYNC[] = {0x89, 0x1D, 0x28, 0xFA, 0x0F, 0x01, 0xC7, 0x05, 0x64, 0x97, 0x10, 0x01};
+static const mod::Proof PROOFS[] = {{0x8C4B19, P_CHANGE, sizeof(P_CHANGE), "a change of the screen"}, {0x8CB086, P_CHOICE, sizeof(P_CHOICE), "the choice of a screen"}, {0x8CB03C, P_VSYNC, sizeof(P_VSYNC), "the choice of vsync"},
+                                    {0x5462F7, P_SKIP, sizeof(P_SKIP), "the question whether the device is lost"}, {0x546309, P_SLEEP, sizeof(P_SLEEP), "the loop of a lost device"},
                                     {0x546332, P_ACTIVE, sizeof(P_ACTIVE), "the end of that loop"}, {0x8AE986, P_CLOSE, sizeof(P_CLOSE), "the closing of the window"},
                                     {0x8B0A29, P_LEAVE, sizeof(P_LEAVE), "the main loop and its end"}, {0x8B0984, P_QUIT, sizeof(P_QUIT), "the main loop and WM_QUIT"},
                                     {0x8B0AD0, P_END, sizeof(P_END), "the last line of the game"}, {0x8CB750, P_PUMP, sizeof(P_PUMP), "the messages of the window"}};
 
 static uint32_t g_level;  // what the device has said after the last picture
-static bool g_patient;    // the Reset comes from the loop or from after(): it has to work before anything goes on. Else from a change of the screen in the options
-static bool g_broken;     // such a change was given up: the game's targets are half made, all of 0x8C4880 must not be called by us
 
 static uint32_t u32(uintptr_t a) { return *(volatile uint32_t *)a; }
 static void **device() { return (void **)(uintptr_t)u32(DEVICE); }
@@ -75,11 +75,33 @@ static bool may_reset() // a window may stand behind another one. A full screen 
     const HWND w = GetForegroundWindow();
     return w && GetWindowThreadProcessId(w, &who) && who == GetCurrentProcessId();
 }
+// The last screen that has worked: D3DPRESENT_PARAMETERS and what the options have chosen. The quality of the textures (0x1109770) is not of it and stays as chosen
+static struct { uint32_t pp[14], sizes[7], aspect, vsync; } g_good;
+static bool g_known;
+static void keep()
+{
+    memcpy(g_good.pp, (void *)PARAMETERS, sizeof(g_good.pp)), memcpy(g_good.sizes, (void *)SIZES, sizeof(g_good.sizes));
+    g_good.aspect = u32(ASPECT), g_good.vsync = u32(VSYNC), g_known = true;
+}
+static bool put_back() // the textures that are made after the Reset ask SIZES (0x8C5DF0): both together or none
+{
+    if (!g_known || (g_good.pp[0] == u32(PARAMETERS) && g_good.pp[1] == u32(PARAMETERS + 4) && g_good.pp[4] == u32(PARAMETERS + 16) && g_good.pp[13] == u32(PARAMETERS + 52)))
+        return false;
+    memcpy((void *)PARAMETERS, g_good.pp, sizeof(g_good.pp)), memcpy((void *)SIZES, g_good.sizes, sizeof(g_good.sizes));
+    *(volatile uint32_t *)ASPECT = g_good.aspect, *(volatile uint32_t *)VSYNC = g_good.vsync;
+    return true;
+}
 static uintptr_t called(uintptr_t site) { return site + 5 + u32(site + 1); }
 
 // ---- in place of code of the game
-static uint32_t __cdecl ask() { return g_level = level(); } // at 0x5462E7
-static uint32_t __cdecl wait()                             // at 0x546316, after the first Sleep(100). 1 = reset it now, 0 = the game is being closed
+static uint32_t __cdecl ask() // at 0x5462E7
+{
+    g_level = level();
+    if (!g_level && !*(volatile uint8_t *)PENDING)
+        keep();
+    return g_level;
+}
+static uint32_t __cdecl wait()                             // at 0x546316, after the first Sleep(100). 1 = reset it now, 0 = go on without
 {
     mod::Here here(&MODULE);
     for (;; sleep(EVERY))
@@ -87,37 +109,48 @@ static uint32_t __cdecl wait()                             // at 0x546316, after
         messages();
         if (*leaving())
             return mod::say("closed while the picture was lost: the game leaves"), 0;
-        if (level() == NOT_RESET)
-            return g_patient = true, 1;
+        const uint32_t now = level();
+        if (!now) // it is well again by itself: nothing was let go of, nothing to renew
+            return alttab::back(), mod::say("the picture is back without a Reset"), 0;
+        if (now == NOT_RESET)
+            return 1;
     }
 }
-static void __cdecl reset() // at 0x8C48BD
+static void __cdecl reset() // at 0x8C48BD. Comes back only with a device that works: what follows makes textures and reads them without a look (0x8C5E5C)
 {
     mod::Here here(&MODULE);
     uint32_t hr = reset_once(), tries = 1;
-    const uint32_t first = hr, t0 = GetTickCount();
-    const bool patient = g_patient;
-    g_patient = false;
     if (!failed(hr))
-        return void(g_broken = false);
+        return;
+    const uint32_t first = hr, t0 = GetTickCount();
+    uint32_t in_vain = 0, told = 0; // ms in which it could have worked: not those of a lost device or of a full screen behind another window
+    bool old = false;
+    char t[200];
     mod::g_again = true; // one line for all of them, ours
     while (failed(hr))
     {
+        const uint32_t since = GetTickCount();
         messages();
         if (*leaving())
         {
             mod::say("closed while the Reset did not work: the game ends at once");
             ((void(__cdecl *)(int))(uintptr_t)u32(EXIT))(0);
         }
-        if (!patient && GetTickCount() - t0 > GIVE_UP) // a screen that the card does not have: the options take it back after some seconds, if we let them
-            break;
+        if (in_vain >= OLD_AFTER && !old) // a screen that the card does not have, chosen in the options?
+        {
+            old = true;
+            if (put_back())
+                wsprintfA(t, "the new screen does not work (%08X), the last good one is put back: %ux%u", hr, g_good.pp[0], g_good.pp[1]), mod::say(t);
+        }
         sleep(EVERY);
-        if (level() != LOST && may_reset())
-            hr = reset_once(), ++tries;
+        if (level() == LOST || !may_reset())
+            continue;
+        hr = reset_once(), ++tries, in_vain += GetTickCount() - since;
+        if (failed(hr) && in_vain - told >= TELL)
+            told = in_vain, wsprintfA(t, "the Reset still fails (%08X), %u tries in %u ms", hr, tries, (uint32_t)(GetTickCount() - t0)), mod::say(t);
     }
-    mod::g_again = false, g_broken = failed(hr);
-    char t[160];
-    wsprintfA(t, "the Reset has failed (%08X), %s at try %u after %u ms", first, g_broken ? "given up" : "it worked", tries, (uint32_t)(GetTickCount() - t0));
+    mod::g_again = false;
+    wsprintfA(t, "the Reset has failed (%08X), it worked at try %u after %u ms", first, tries, (uint32_t)(GetTickCount() - t0));
     mod::Here again(&MODULE); // device.h has written lines of its own meanwhile
     mod::say(t);
 }
@@ -126,21 +159,20 @@ static void __cdecl after() // at 0x546339, in every turn: NOTRESET without LOST
 #ifdef ALTTAB_FAKE
     alttab::step();
 #endif
-    if (g_level != NOT_RESET || g_broken || !may_reset())
+    if (g_level != NOT_RESET || !may_reset())
         return;
     mod::Here here(&MODULE);
     g_level = 0;
     mod::say("the device wants a Reset and was not lost before");
     *(volatile uint8_t *)ACTIVE = 0;
     ((void(__cdecl *)(float))called(UPDATE_CALL))(1.0f / 30);
-    g_patient = true;
     ((void(__cdecl *)())called(RESET_CALL))();
     *(volatile uint8_t *)ACTIVE = 1;
 }
 
 static bool init()
 {
-    g_level = 0, g_patient = g_broken = false;
+    g_level = 0, g_known = false;
     if (!mod::wanted("reset_retry") || !mod::proven(PROOFS, sizeof(PROOFS) / sizeof(PROOFS[0])))
         return false;
     uint8_t a[16], w[23], r[16];

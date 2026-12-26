@@ -48,16 +48,22 @@ static void __cdecl update(float dt)
     wsprintfA(t, "the picture is lost, %d groups of sound stand still", g_mixer ? paused(g_mixer) : 0);
     mod::say(t);
 }
-static void __cdecl reset()
+static void back() // also called by mod_retry.h, when the device needed no Reset
 {
+    if (!g_since)
+        return;
     mod::Here here(&MODULE);
-    ((void(__cdecl *)())RESET)();
     if (g_mixer && g_mixer == *(volatile uint32_t *)MIXER)
         count(g_mixer, -1);
     g_mixer = 0; // the next update of the game lets the groups go on
     char t[100];
-    wsprintfA(t, "the picture is back after %u ms", GetTickCount() - g_since);
+    wsprintfA(t, "the picture is back after %u ms", GetTickCount() - g_since), g_since = 0;
     mod::say(t);
+}
+static void __cdecl reset()
+{
+    ((void(__cdecl *)())RESET)();
+    back();
 }
 
 #ifdef ALTTAB_FAKE
@@ -96,7 +102,7 @@ static void __cdecl step() // in place of a call of an empty function, once in e
 
 static bool init()
 {
-    g_mixer = 0;
+    g_mixer = g_since = 0;
     return mod::wanted("alt_tab") && mod::proven(PROOFS, sizeof(PROOFS) / sizeof(PROOFS[0])) && mod::call(UPDATE_CALL, UPDATE, (const void *)&update) &&
            mod::call(RESET_CALL, RESET, (const void *)&reset)
 #ifdef ALTTAB_FAKE
