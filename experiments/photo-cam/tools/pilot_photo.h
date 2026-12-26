@@ -40,9 +40,36 @@ static bool photo_five(const Args &a, int i, photo::Pose *q)
     return parse_num(a.w[i], &q->p[0]) && parse_num(a.w[i + 1], &q->p[1]) && parse_num(a.w[i + 2], &q->p[2]) && parse_num(a.w[i + 3], &q->yaw) && parse_num(a.w[i + 4], &q->pitch) &&
            q->pitch >= -89.9f && q->pitch <= 89.9f;
 }
+// "photo car": beside a driving car of the traffic, by the list of sm3lamps.h, so only at night with "headlights" on
+static float g_ride[3], g_ride_at[3]; // ahead of the middle of the car, to its right, above the road; where it was last
+static int g_ride_kind = -1;
+static bool g_ride_lost;
+static int ride_find(int kind, float most)
+{
+    int best = -1;
+    for (int i = 0; i < lamps::g_n_known; ++i)
+    {
+        const float x = lamps::g_known[i].at[0] - g_ride_at[0], y = lamps::g_known[i].at[1] - g_ride_at[1], z = lamps::g_known[i].at[2] - g_ride_at[2], q = x * x + y * y + z * z;
+        if (q < most * most && (kind < 0 || lamps::g_kind[i] == kind))
+            most = photo::root(q), best = i;
+    }
+    return best;
+}
+static void ride_step()
+{
+    const int i = ride_find(-1, 5);
+    g_ride_lost = i < 0;
+    if (i < 0)
+        return;
+    const float *p = lamps::g_known[i].at, *f = lamps::g_known[i].ahead, r[3] = {f[2], 0, -f[0]};
+    float to[3];
+    for (int j = 0; j < 3; ++j)
+        g_ride_at[j] = p[j], photo::g_now.p[j] = p[j] + f[j] * g_ride[0] + r[j] * g_ride[1] + (j == 1 ? g_ride[2] : 0), to[j] = p[j] + f[j] * (g_ride[0] > 0 ? 1.5f : -1.5f) + (j == 1 ? 0.7f : 0) - photo::g_now.p[j];
+    photo::g_now.yaw = photo::angle(to[0], to[2]), photo::g_now.pitch = photo::angle(to[1], photo::root(to[0] * to[0] + to[2] * to[2])), photo::g_now.roll = 0;
+}
 static void photo_command(const Args &a)
 {
-    static const char *const HELP = "photo | photo cam X Y Z YAW PITCH [fov=10..120] [roll=-180..180] | photo hud 0|1 | photo hero 0|1 | photo path [X Y Z YAW PITCH] X Y Z YAW PITCH t=SECONDS | photo off";
+    static const char *const HELP = "photo | photo cam X Y Z YAW PITCH [fov=10..120] [roll=-180..180] | photo hud 0|1 | photo hero 0|1 | photo path [X Y Z YAW PITCH] X Y Z YAW PITCH t=SECONDS | photo car AHEAD SIDE UP [kind=] [fov=] | photo off";
     const char *id = a.w[0], *what = a.pos_ > 2 ? a.w[2] : "";
     if (!g_photo_ok)
     {
@@ -68,6 +95,26 @@ static void photo_command(const Args &a)
     {
         if (!photo::show_hero(yes))
             return result(id, "photo", "refused", "no hero (menu or loading)");
+    }
+    else if (ieq(what, "car")) // the car nearest to the camera; the same one again when only the place changes
+    {
+        float v[3], fov = 50, kind = -1;
+        if (a.pos_ != 6 || !known_opts(a, "kind fov") || !parse_num(a.w[3], v) || !parse_num(a.w[4], v + 1) || !parse_num(a.w[5], v + 2) || !opt_num(a, "kind", 0, 15, &kind) || !opt_num(a, "fov", 10, 120, &fov))
+            return result(id, "photo", "refused", HELP);
+        if (!photo::g_cam)
+            return result(id, "photo", "refused", "photo cam first: near which place to look for a car");
+        if (!photo::g_follow || g_ride_lost || (int)kind != g_ride_kind)
+            for (int j = 0; j < 3; ++j)
+                g_ride_at[j] = photo::g_now.p[j];
+        const int i = ride_find(photo::g_follow && (int)kind == g_ride_kind ? -1 : (int)kind, 170);
+        if (i < 0)
+            return result(id, "photo", "refused", "no such car near (night and headlights on?)");
+        for (int j = 0; j < 3; ++j)
+            g_ride[j] = v[j], g_ride_at[j] = lamps::g_known[i].at[j];
+        g_ride_kind = (int)kind, g_ride_lost = false, photo::g_fov = fov, photo::g_ms = 0, photo::g_follow = &ride_step;
+        Str s;
+        s.s("car kind=").i(lamps::g_kind[i]).s(" at ").f(g_ride_at[0], 1).s(",").f(g_ride_at[1], 1).s(",").f(g_ride_at[2], 1).s(" of ").i(lamps::g_n_known);
+        return result(id, "photo", "done", s.b);
     }
     else if (ieq(what, "cam") || ieq(what, "path"))
     {

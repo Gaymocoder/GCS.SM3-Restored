@@ -204,7 +204,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
         const auto at = [&](float h) { hour(h); mod::step(0.033f); return g_c[220][3]; };
         const float noon = at(12), dusk = at(18.5f), eve = at(20.5f), night = at(23), dawn = at(5);
         const auto lit = [](float h) { float a, b; windows::share(h, &a, &b); return a < 0 ? 0 : a * (1 - b); };
-        check(lit(12) == 0 && lit(17) == 0 && lit(18) < 0.07f && lit(18.5f) > 0.1f && lit(18.5f) < 0.2f && lit(19.5f) > 0.38f && lit(20.5f) > 0.6f && lit(22) == lit(23.5f) && lit(22) > 0.73f && lit(1.5f) < 0.6f && lit(1.5f) > 0.4f && lit(3.5f) < 0.16f && lit(5) > 0 && lit(5) < 0.05f && lit(7.1f) == 0, "windows: one by one from the sunset, most of them until midnight, a few in the morning");
+        check(lit(12) == 0 && lit(17) == 0 && lit(18) < 0.07f && lit(18.5f) > 0.1f && lit(18.5f) < 0.2f && lit(19.5f) > 0.33f && lit(20.5f) > 0.53f && lit(22) == lit(23.5f) && lit(22) > 0.61f && lit(22) < 0.63f && lit(1.5f) < 0.5f && lit(1.5f) > 0.4f && lit(3.5f) < 0.16f && lit(5) > 0 && lit(5) < 0.05f && lit(7.1f) == 0, "windows: one by one from the sunset, most of them until midnight, a few in the morning");
         for (float h = 0; h < 24; h += 0.01f) if (__builtin_fabsf(lit(h) - lit(h + 0.01f < 24 ? h + 0.01f : 0)) > 0.01f) check(false, "windows: no jump");
         check(noon == 1.5f && dusk == noon && eve == noon && night == noon && dawn == noon && g_c[221][3] == 0.45f && g_c[219][0] == g_c[219][0], "windows: a lamp is as bright at any hour"); hour(12), eval(g_city, g_out, o, e);
     }

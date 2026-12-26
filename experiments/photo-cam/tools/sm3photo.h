@@ -112,8 +112,11 @@ static Pose seen(const float *m) // the other way round, for reports
     Pose q = {{m[12], m[13], m[14]}, angle(m[8], m[10]), angle(m[9], root(m[8] * m[8] + m[10] * m[10])), 0};
     return q;
 }
+static void (*g_follow)(); // moves g_now itself: "photo car"
 static void move() // along the way, slow at both ends
 {
+    if (g_follow)
+        return g_follow();
     if (!g_ms)
         return;
     const u32 t = GetTickCount() - g_t0;
@@ -281,6 +284,7 @@ static bool show_hero(bool on) // as entity.set_visible() of the scripts, 0x43B6
 static u32 stand(const Pose &q, float fov, u32 ms, const Pose *from)
 {
     const u32 cam = camera();
+    g_follow = 0;
     if (!g_cam)
         g_mirror = mirrored((const float *)(uintptr_t)w(cam + 0x10)), g_n_cull = g_n_own = g_n_draw = 0;
     g_from = from ? *from : g_now, g_to = q, g_fov = fov;
@@ -294,7 +298,7 @@ static u32 off()
 {
     if (g_hero_off)
         show_hero(true);
-    g_cam = g_hud_off = false, g_ms = 0, g_fov = 0;
+    g_follow = 0, g_cam = g_hud_off = false, g_ms = 0, g_fov = 0;
     return settle();
 }
 
