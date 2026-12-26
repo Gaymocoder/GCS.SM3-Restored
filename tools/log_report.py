@@ -98,8 +98,11 @@ def report(log, tr):
         head.append(clean(m[0]))
     if off:
         head.append("выключено: " + ", ".join(off[:8]))
-    if not log.find(r"^exe: the Russian one"):
-        bad.append((9, "exe не тот, исправления не работают: " + (log.first(r"^exe: (.*)") or "строки exe нет")))
+    exe = log.first(r"^exe: (.*)")
+    if not exe:
+        unknown.append("какой exe: строки нет, журнал не с начала")
+    elif not exe.startswith("the Russian one"):
+        bad.append((9, "exe не тот, исправления не работают: " + exe))
 
     # what the game was doing: windows lost and found again
     lost, gone = [], None
@@ -155,7 +158,10 @@ def report(log, tr):
     if sums and not tr:
         f = median([x[1] for x in sums])
         if not rates:
-            line += [(x[0], "%.0f к/с, мир %d %%, рывков %d" % (x[1], x[2], x[4])) for x in sums[::6]]
+            line += [(x[0], "%.0f к/с, мир %d %%, рывков %d (худшие 10 с минуты)" % (x[1], x[2], x[4])) for i in range(0, len(sums), 6) for x in [min(sums[i:i + 6], key=lambda x: x[1])]]
+        slow = [x for x in sums if x[2] < VERY_SLOW]
+        if slow and not rates:
+            bad.append((9, "мир медленнее %d %% скорости: до %d %%, сводок %d из %d, впервые на %s" % (VERY_SLOW, min(x[2] for x in slow), len(slow), len(sums), clock(slow[0][0]))))
         if f < LOW_FPS and want != "30":
             keys = {k for x in sums for k in x[3]}
             parts = sorted(((median([x[3].get(k, 0) for x in sums]), k) for k in keys), reverse=True)
@@ -177,9 +183,9 @@ def report(log, tr):
     for t, m in log.find(r"^(?:\w+: )?verdict: (.*)"):
         said.setdefault(re.sub(r"[\d.]+", "#", m[1]), []).append((t, m[1]))
     for v in list(said.values())[:12]:
-        bad.append((7, "%s DLL: %s%s" % (clock(v[0][0]), clean(v[0][1]), ", ещё %d раз" % (len(v) - 1) if len(v) > 1 else "")))
-    for t, m in log.find(r"^(?:\w+: )?(mission(?: \S+)?: .*|=== MARK \d+|=== CRASH .*|the hero has died.*)"):
-        line.append((t, clean(m[1].strip("= "), 150)))
+        bad.append((10 if "after Reset" in v[0][1] else 7, "%s DLL: %s%s" % (clock(v[0][0]), clean(v[0][1]), ", ещё %d раз" % (len(v) - 1) if len(v) > 1 else "")))
+    for t, m in log.find(r"^(?:\w+: )?(mission(?: \S+)?: .*|=== MARK \d+|=== CRASH .*|the hero has died.*|Reset \d+ (?:done|FAILED) \w+)"):
+        line.append((t, clean(m[1].strip("= "), 230)))
     crash = log.find(r"^=== CRASH (.*)")
     if crash:
         bad.append((10, "вылет на %s: %s" % (clock(crash[0][0]), clean(crash[0][1][1], 120))))
