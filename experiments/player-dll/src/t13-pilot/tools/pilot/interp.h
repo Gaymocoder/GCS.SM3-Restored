@@ -49,6 +49,7 @@ static const uint32_t COST_SLOW = 31000, COST_WELL = 28500, SAMPLE_MAX = 50000; 
 static const uint32_t SLOW_US = 2000000, SLOW_MAX = 64000000, SLOW_LONG = 300000000, BEAT_KEEP = 60; // the shortest and the longest time without us, that after FAILS; pictures
 static const uint32_t TRY_US = 3000000, TRY_KEEP = 5000000, LONG_US = 70000;        // so long after the return two steps of LONG_US are enough (a video card that just keeps 30 a second: two pictures, 69 ms); so soon given up again: the return has failed
 static const int BAD = 8, LONG_TRY = 2, FAILS = 3;                                  // of the last 32 steps; long steps after the return; returns with them that failed in a row: then SLOW_LONG
+static const int MORE_THAN = 4;                                                      // with VSync a card that needs 20 to 27 ms for a picture leaves out many steps and makes up for them in others. While so many pictures more than steps are shown in 32 steps, 34 a second and more, the game alone would show less
 static const float TURN = 0.5f;       // cosine of the turn of an axis in one step, 60 degrees
 static const float CAM_TURN = 0.906f; // the same for the camera, 25 degrees; more is a cut or a very fast mouse, drawn as at 30 fps
 
@@ -136,11 +137,13 @@ struct State
     uint32_t list_us;                        // the part of it before the flip
     uint32_t present_us, sent_at, beat_us;   // of the last flip: how long Present took; when it was over. Between two beats of the monitor
     int waits;                               // > 0: Present has waited lately
+    uint32_t waited, left_out;               // for the log: how often Present has waited; second pictures of a step not drawn because the monitor or the card would have made the next step late
     uint32_t beat_n, beat_keep;              // pictures since beat_us was last measured; so many later it is forgotten and tried again
     uint32_t step_now, draw_now, flip_now;   // of the last picture of the game, 0 = not measured
     uint32_t cost_us;                        // mean: a step with one picture, without all waiting
     uint32_t every_us, turn_at;              // mean way between two steps of the game itself while slow; the last before()
     uint32_t lately;                         // a bit for each of the last 32 steps: went without a picture, or far too late
+    uint32_t twos, extra_seen;               // of them: more than one picture was shown
     bool slow;                               // the game runs by itself, there is no time for more
     int slow_why, why;                       // why: of the last step
     uint32_t slow_at, slow_for, well_at, slows;
@@ -813,6 +816,7 @@ static void presented(uint32_t now) // a picture has gone to the screen, g.prese
     ++g.beat_n;
     if (g.present_us > PRESENT_WAIT)
     {
+        ++g.waited;
         if (g.waits == WAITS && way < 100000) // the one before has waited too: from beat to beat, or from one slow picture of the video card to the next
             g.beat_us = mean(g.beat_us ? g.beat_us : g.period_us ? g.period_us : way, way), g.beat_n = 0;
         g.waits = WAITS;
@@ -1082,7 +1086,7 @@ static void more_frames(uintptr_t ctx) // of the last step, until the next one i
                     return;
                 if ((int32_t)(end - due) > (int32_t)g.period_us)
                 {
-                    g.why = n > 1 ? g.why : short_of();
+                    g.why = n > 1 ? g.why : short_of(), ++g.left_out;
                     return;
                 }
             }
@@ -1138,16 +1142,21 @@ static void fresh(uint32_t now) // a loading or a Reset: what was too slow befor
     if (g.slow)
         g.slow_at = now, g.slow_for = SLOW_US;
 }
+static int ones(uint32_t b)
+{
+    int n = 0;
+    for (; b; b &= b - 1)
+        ++n;
+    return n;
+}
 static void judge(uint32_t now)
 {
     if (!g.slow)
     {
         if (now - g.well_at >= TRY_KEEP)
             g.trying = false;
-        int n = 0;
-        for (uint32_t b = g.lately; b; b &= b - 1)
-            ++n;
-        if (g.cost_us > COST_SLOW || n >= BAD || (g.trying && now - g.well_at < TRY_US && g.longs >= LONG_TRY)) // or a quarter of the steps goes without a picture or comes far too late; or the return is a stumble that is seen
+        const int n = ones(g.lately);
+        if (g.cost_us > COST_SLOW || (n >= BAD && (r(VA_INTERVAL) != 1 || ones(g.twos) < n + MORE_THAN)) || (g.trying && now - g.well_at < TRY_US && g.longs >= LONG_TRY)) // or a quarter of the steps goes without a picture or comes far too late; or the return is a stumble that is seen
             slower(now, g.cost_us > COST_WELL ? WHY_PROCESSOR : WHY_SCREEN);
         return;
     }
@@ -1158,7 +1167,7 @@ static void judge(uint32_t now)
         g.slow_why = WHY_SCREEN;
     else if (now - g.slow_at > g.slow_for)
     {
-        g.slow = false, g.lately = 0, g.well_at = now, g.longs = 0, g.trying = true;
+        g.slow = false, g.lately = g.twos = 0, g.well_at = now, g.longs = 0, g.trying = true;
         const uint32_t gone = since_watch(); // the next step keeps its distance from the last one of the game
         if (gone < STEP_US)
         {
@@ -1252,7 +1261,7 @@ static bool before(void *app)
     {
         forget();
         g.ours = g.synced = false;
-        g.hidden = 0, g.lately = 0;
+        g.hidden = 0, g.lately = g.twos = 0;
         ++g.native;
         const uint32_t gone = since_watch(); // the game would turn round and round at 0x546120 until 1/30 s is over, with a whole core: we sleep, up to the last 2 ms
         if (gone < STEP_US - 2000 && fr::near_limit() > fr::THIRTIETH - 1e-6f && !*(volatile uint8_t *)0xDE30A1)
@@ -1315,6 +1324,7 @@ static bool before(void *app)
     else
         g.hidden = 0;
     g.lately = g.lately << 1 | (uint32_t)(g.hidden || lost || behind > most);
+    g.twos = lost || behind > most ? 0 : g.twos << 1 | (uint32_t)(g.extra != g.extra_seen), g.extra_seen = g.extra; // time of the world is lost: what was shown before that makes up for nothing
     if (g.hidden)
         g.why = short_of();
     // the game measures the time itself for some of its clocks: its stopwatch says 1/30 s, so it does not wait either

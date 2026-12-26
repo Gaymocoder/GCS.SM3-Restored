@@ -111,6 +111,7 @@ static void start()
     mod::g_number = &number, mod::g_line = &say, mod::g_behind = &fix::behind;
     if (known)
     {
+        device::g_buffers = (int)number("back_buffers", 1); // before the game makes its device
         if (number("even", 1) == 1)
         {
             const uint32_t spare = number("even_spare", 4);

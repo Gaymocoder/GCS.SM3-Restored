@@ -253,13 +253,21 @@ static void p_off() { ++g_seen[4]; }
 static int g_calls[4], g_order[8], g_ordered, g_open, g_in_scene; // create, reset, present, of the overlay
 static uint32_t g_mode_hz = 75;
 static long __stdcall d_mode(void *, UINT, uint32_t *m) { return m[0] = 1920, m[1] = 1080, m[2] = g_mode_hz, m[3] = 22, 0; }
-static long __stdcall d_reset(void *, uint32_t *) { return g_order[g_ordered++ & 7] = 2, ++g_calls[1], 0; }
+static long g_says_two = 0, g_says_one = 0; // what the card answers to two back buffers, to one
+static uint32_t g_buffers_seen; // of the last call
+static long buffers(const uint32_t *pp) { return g_buffers_seen = pp[3], pp[3] == 2 ? g_says_two : g_says_one; }
+static long __stdcall d_reset(void *, uint32_t *pp) { return g_order[g_ordered++ & 7] = 2, ++g_calls[1], buffers(pp); }
 static long __stdcall d_present(void *, const void *, const void *, HWND, const void *) { return ++g_calls[2], 0; }
 static device::present_t g_under;
 static long __stdcall d_overlay(void *d, const void *a, const void *b, HWND w, const void *c) { return ++g_calls[3], g_under(d, a, b, w, c); }
 static void *g_vt_dev[120], *g_vt_d3d[20], *g_devs[2][2] = {{g_vt_dev}, {g_vt_dev}}, *g_d3ds[2][2] = {{g_vt_d3d}, {g_vt_d3d}};
 static int g_give;
-static long __stdcall d_create(void *, UINT, int, HWND, DWORD, uint32_t *, void **out) { return *out = g_devs[g_give], ++g_calls[0], 0; }
+static long __stdcall d_create(void *, UINT, int, HWND, DWORD, uint32_t *pp, void **out)
+{
+    ++g_calls[0];
+    const long r = buffers(pp);
+    return *out = r < 0 ? 0 : (void *)g_devs[g_give], r;
+}
 static long __stdcall d_begin(void *) { return g_open ? -1 : (g_open = 1, 0); }
 static long __stdcall d_end(void *) { return g_open ? (g_open = 0, 0) : -1; }
 static int g_frames_seen, g_lost_seen;
@@ -312,6 +320,27 @@ static void test_device()
         check(device::g_dev == g_devs[1] && has(g_said, "made by somebody in between"), "what the game draws with is its device");
         w32(GAMES, 0), device::check(), check(device::g_dev == g_devs[1], "none at the moment");
         create(0, 0), g_lost_seen = 3;
+    }
+    { // back_buffers=2
+        const long LOST = (long)0x88760868, NO = (long)0x8876086C;
+        const auto calls = [&](int k) { return g_calls[k]; };
+        create(0, 0), reset(0), check(g_buffers_seen == 1, "back_buffers=1: as the game asks");
+        device::g_buffers = 2, g_said[0] = 0;
+        create(0, 0), check(g_buffers_seen == 2 && device::g_dev == g_devs[0] && pp[3] == 1 && has(g_said, "two back buffers"), "two, and the game does not see it");
+        for (int i = 0; i < 3; ++i) // Alt+Tab, another resolution
+            pp[0] = 1280 + i, reset(0), check(g_buffers_seen == 2 && pp[3] == 1 && pp[0] == 1280u + (uint32_t)i, "two after every Reset");
+        pp[13] = 0x80000000u, reset(0), check(g_buffers_seen == 1, "without VSync one"), pp[13] = 1;
+        pp[8] = 1, reset(0), check(g_buffers_seen == 1, "in a window one"), pp[8] = 0;
+        pp[6] = 3, reset(0), check(g_buffers_seen == 1, "to copy needs one"), pp[6] = 1;
+        int n = calls(1);
+        g_says_two = g_says_one = LOST, check(reset(0) == LOST && calls(1) == n + 1 && !device::g_buffers_no, "a lost device says nothing about the buffers");
+        g_says_two = g_says_one = NO, n = calls(1), check(reset(0) == NO && calls(1) == n + 2 && !device::g_buffers_no, "nor a Reset that fails with one as well");
+        g_says_two = g_says_one = 0, reset(0), check(g_buffers_seen == 2, "and then two again");
+        g_says_two = NO, n = calls(1), g_said[0] = 0, check(reset(0) == 0 && calls(1) == n + 2 && g_buffers_seen == 1 && has(g_said, "refuses two"), "refused by Reset: one, at once");
+        n = calls(1), reset(0), check(calls(1) == n + 1 && g_buffers_seen == 1, "and never asked for again");
+        device::g_buffers_no = false, n = calls(0), check(create(0, 0) == 0 && calls(0) == n + 2 && device::g_dev == g_devs[0] && device::g_buffers_no, "refused when the device is made: one");
+        create(1, 1), check(g_buffers_seen == 1, "a device of somebody else as he asks");
+        g_says_two = 0, device::g_buffers = 1, device::g_buffers_no = false, pp[0] = 1920, create(0, 0), g_lost_seen = 3;
     }
     create(0, 1), check(g_lost_seen == 4 && device::g_dev == g_devs[1], "a second device: the things of the first go before");
     mod::stop(), device::g_dev = 0, interp::g_hz = 0, w32(GAMES, was_dev);

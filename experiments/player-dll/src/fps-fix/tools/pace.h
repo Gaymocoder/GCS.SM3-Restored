@@ -72,9 +72,9 @@ static void pace_step() // before a step: nothing of a picture is half done here
         g_say("fps", e, 0), pictures(30), g_wish = 30;
     g_fps = g_wish;
     Meter &m = g_meter; // interp.h counts from 0 again
-    memset(m.single0, 0, sizeof(m.single0)), m.slows0 = m.stood0 = m.missed0 = m.late0 = 0;
+    memset(m.single0, 0, sizeof(m.single0)), m.slows0 = m.stood0 = m.missed0 = m.late0 = m.waited0 = m.left0 = 0;
     if (g_fps == 30)
-        memcpy(m.single0, interp::g.single_us, sizeof(m.single0)), m.slows0 = interp::g.slows, m.stood0 = interp::g.late, m.missed0 = interp::g.mon.missed, m.late0 = interp::g.mon.late;
+        memcpy(m.single0, interp::g.single_us, sizeof(m.single0)), m.slows0 = interp::g.slows, m.waited0 = interp::g.waited, m.left0 = interp::g.left_out, m.stood0 = interp::g.late, m.missed0 = interp::g.mon.missed, m.late0 = interp::g.mon.late;
     memset(&g_watch, 0, sizeof(g_watch));
     g_say("fps", pace_name(g_fps, t), 0);
 }

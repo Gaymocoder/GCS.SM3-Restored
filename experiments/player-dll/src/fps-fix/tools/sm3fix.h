@@ -65,6 +65,8 @@ struct Meter
     uint32_t stood0;                                  // interp::g.late at that line: time of the world was given up, that is slow motion
     uint32_t missed0, late0;                          // interp::g.mon at that line
     uint32_t downs0, ups0, lates0, sends0;            // interp::g_even at that line
+    uint32_t in_beats[4];                             // with VSync: pictures sent one, two, three beats of the monitor after the last one, or later
+    uint32_t waited0, left0;                          // interp::g.waited and left_out at that line
 };
 static Meter g_meter;
 static say_t g_say;
@@ -99,6 +101,10 @@ static void meter_line()
             g.notes ? g.note_us / g.notes : 0, g.note_max, g.shown ? g.shown_us / g.shown : 0, fr::g_asked, fr::g_refused, g.slow_turns, g.turns, g.slows - m.slows0, g.late - m.stood0);
         if (g.on)
             g_say("costs", t, 0);
+        const uint32_t *b = m.in_beats, all_b = b[0] + b[1] + b[2] + b[3], beat = interp::g_hz ? 10000000 / interp::g_hz : 0;
+        if (all_b) // 30 a second with nothing but "two beats" and Present that hardly ever waits: our own choice; with Present that waits: the video card
+            wsprintfA(t, "with VSync, beats of %u.%u ms from one picture to the next: one %u%%, two %u%%, three %u%%, more %u%%; Present had to wait %u%% of the time it was called; second pictures of a step left out for the monitor or the card %u", beat / 10000, beat / 1000 % 10,
+                b[0] * 100 / all_b, b[1] * 100 / all_b, b[2] * 100 / all_b, b[3] * 100 / all_b, (g.waited - m.waited0) * 100 / m.pics, g.left_out - m.left0), g_say("beats", t, 0);
     }
     interp::State &g = interp::g;
     g.costed = g.cost_sum = g.cost_step = g.cost_draw = g.notes = g.note_us = g.note_max = g.shown = g.shown_us = g.slow_turns = g.turns = fr::g_asked = fr::g_refused = 0;
@@ -107,6 +113,7 @@ static void meter_line()
     m.any = true, m.last = m.line = last;
     memcpy(m.single0, interp::g.single_us, sizeof(m.single0));
     m.slows0 = g.slows, m.stood0 = g.late;
+    m.waited0 = g.waited, m.left0 = g.left_out;
     m.missed0 = interp::g.mon.missed, m.late0 = interp::g.mon.late;
     m.downs0 = interp::g_even.downs, m.ups0 = interp::g_even.ups, m.lates0 = interp::g_even.lates, m.sends0 = interp::g_even.sends;
 }
@@ -121,6 +128,11 @@ static void picture() // one more is on its way to the screen
     else
     {
         m.play_us += gap, ++m.pics;
+        if (interp::g_hz && interp::r(interp::VA_INTERVAL) == 1)
+        {
+            const uint32_t k = (gap * interp::g_hz + 500000) / 1000000; // gap: up to a second
+            ++m.in_beats[k < 2 ? 0 : k < 4 ? k - 1 : 3];
+        }
         m.dips += gap >= dip_us();
         m.worst = gap > m.worst ? gap : m.worst;
     }

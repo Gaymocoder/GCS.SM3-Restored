@@ -41,6 +41,8 @@ static bool g_circle; // said once, see my_Reset
 static uint32_t g_told, g_asked; // Hz at the last look; when it was asked last
 static const uint32_t ASK_US = 2000; // a system that takes longer to say the rate of the monitor is asked again only when the device is made or reset
 static int g_dear;                   // so often in a row it took longer
+static int g_buffers = 1;            // back_buffers of sm3fix.ini. 2: with VSync in full screen the card may begin with the next picture while the last one waits for its beat
+static bool g_buffers_no;            // the card has refused two
 
 static void line(const char *text) { mod::g_now = 0, mod::g_line ? mod::g_line("screen", text, 0) : (void)0; }
 static bool hang(void **slot, void *ours) // a word of a table of methods
@@ -67,6 +69,18 @@ static void look(void *dev, const uint32_t *pp) // what the picture goes to now.
         return wsprintfA(t, "the device of the game, made by somebody in between, monitor %u Hz", m[2]), line(t);
     wsprintfA(t, "%ux%u, %s, monitor %u Hz, vsync %s", pp[0], pp[1], pp[8] ? "window" : "full screen", m[2], pp[13] == 0x80000000u ? "off" : pp[13] <= 1 ? "on" : "on, every second beat or slower");
     line(t);
+}
+// D3DPRESENT_PARAMETERS with a second back buffer, in our own copy: the ones of the game stay as they are. false: not asked for, or it would be of no use (window, no VSync)
+static bool two_buffers(const uint32_t *pp, uint32_t *own)
+{
+    if (g_buffers < 2 || g_buffers_no || !pp || pp[3] != 1 || pp[6] != 1 || pp[8] || pp[13] > 1) // one as in the game; D3DSWAPEFFECT_DISCARD: nobody may count on what is left in the buffer
+        return false;
+    return memcpy(own, pp, 56), own[3] = 2, true;
+}
+static void one_buffer(HR hr) // two were refused, one has worked
+{
+    char t[120];
+    wsprintfA(t, "the card refuses two back buffers (%08X), it stays with one", (unsigned)hr), line(t), g_buffers_no = true;
 }
 static const Table *under(void *dev) // whom to call. Our function stands only in tables that were noted; should an object have got another table since, the first will do
 {
@@ -188,11 +202,23 @@ static HR WINAPI my_Reset(void *dev, uint32_t *pp)
     mod::lost(), shelf_lost();
     const uint32_t t0 = fr::clock_us();
     inside = true;
-    const HR hr = t->reset(dev, pp);
+    uint32_t own[14];
+    const uint32_t *used = pp;
+    HR hr = -1;
+    const bool two = two_buffers(pp, own);
+    if (two && (hr = t->reset(dev, own)) >= 0)
+        used = own;
+    else if (!two || hr != (HR)0x88760868) // D3DERR_DEVICELOST: not because of the buffers
+    {
+        const HR first = hr;
+        hr = t->reset(dev, pp);
+        if (two && hr >= 0)
+            one_buffer(first);
+    }
     inside = false;
     if (hr < 0 && mod::g_again)
         return ++g_resets, hr; // the first one is in the log
-    diary::was_reset(pp, hr, fr::clock_us() - t0);
+    diary::was_reset(used, hr, fr::clock_us() - t0);
     ++g_resets;
     if (hr < 0)
     {
@@ -261,7 +287,20 @@ static HR WINAPI my_CreateDevice(void *d3d, UINT ad, int type, HWND focus, DWORD
         was[2] = 0;
     if (g_card)
         g_card(d3d, ad);
-    const HR hr = g_create(d3d, ad, type, focus, flags, pp, out);
+    uint32_t own[14];
+    HR hr = -1;
+    const bool two = two_buffers(pp, own);
+    if (two)
+        hr = g_create(d3d, ad, type, focus, flags, own, out);
+    if (hr < 0)
+    {
+        const HR first = hr;
+        hr = g_create(d3d, ad, type, focus, flags, pp, out);
+        if (two && hr >= 0)
+            one_buffer(first);
+    }
+    else
+        line("two back buffers");
     if (hr < 0 || !out || !*out)
         return hr;
     g_dev = *out;
