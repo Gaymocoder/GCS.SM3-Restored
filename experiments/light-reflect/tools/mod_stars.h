@@ -10,7 +10,7 @@ static bool init()
     g_whose = mod::g_now;
     const int32_t v = (int32_t)mod::number("stars", 100);
     g_strength = v < 0 ? 0 : v > 200 ? 200 : v;
-    g_real = mod::number("stars_sky", 1) != 0, g_light = -1;
+    g_real = mod::number("stars_sky", 1) != 0, g_limit = -9;
     if (!g_strength)
         return mod::say("off in sm3fix.ini"), false;
     const reflect::Site &c = signs::WORLD_CALL;
@@ -32,10 +32,13 @@ static bool init()
     for (int i = 0; i < N_DOMES; ++i)
         if (!ours_at(i, was, b) || !mod::patch(site(i), was, b, 6))
             return mod::say("other bytes at the shader of the sky", site(i)), false;
+    for (const uint32_t at : CLEAR_AT)
+        if (!mod::call(at, CLEAR, (const void *)&our_clear))
+            return mod::say("other bytes where the pictures are taken off", at), false;
     signs::g_each = &every_frame;
     return true;
 }
-static void off() { signs::g_each = 0; }
-static const mod::Module MODULE = {"stars", false, &init, 0, 0, 0, &off};
+static void off() { signs::g_each = 0, lost(); }
+static const mod::Module MODULE = {"stars", false, &init, 0, 0, &lost, &off};
 } // namespace stars
 #endif

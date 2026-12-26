@@ -16,6 +16,13 @@ static void stars_start()
     for (int i = 0; i < stars::N_DOMES; ++i)
         if (!fr::poke(stars::site(i), b[i], 6))
             return (void)(g_stars_why = "memory could not be written");
+    for (const uint32_t at : stars::CLEAR_AT)
+    {
+        uint8_t from[6], to[6];
+        fr::jump(from, 0xE8, at, stars::CLEAR, 5), fr::jump(to, 0xE8, at, (uintptr_t)&stars::our_clear, 5);
+        if (!fr::same(at, from, 5) || !fr::poke(at, to, 5))
+            return (void)(g_stars_why = "other bytes where the pictures are taken off"), logf("pilot: MISMATCH at 0x%X: \"stars\" is off", (unsigned)at);
+    }
     signs::g_each = &stars::every_frame, g_stars_why = "";
     logf("pilot: stars: ready");
 }
@@ -29,11 +36,11 @@ static void stars_command(const Args &a)
         n = ieq(w, "on") ? 100 : 0, real = ieq(w, "on") ? 1.f : real;
     else if (*w && (!parse_num(w, &n) || !(n >= 0 && n <= 200)))
         n = -1;
-    if (a.pos_ > 3 || !known_opts(a, "sky limit") || !opt_num(a, "sky", 0, 1, &real) || !opt_num(a, "limit", 0, 500, &fixed) || n < 0)
-        return result(id, "stars", "refused", "stars [on | off | 0..200] [sky=0|1] [limit=0..500]   percent; sky=1: few stars over bright streets, many in the dark; limit: only stars brighter than this, 1.6 in the dark, 24 over Times Square, 0 = by the place");
+    if (a.pos_ > 3 || !known_opts(a, "sky limit") || !opt_num(a, "sky", 0, 1, &real) || !opt_num(a, "limit", -9, 6, &fixed) || n < 0)
+        return result(id, "stars", "refused", "stars [on | off | 0..200] [sky=0|1] [limit=-9..6]   percent; sky=1: hardly a star over the streets, more from the roofs; limit: the faintest star to be seen, in magnitudes: 0.5 in a street, 4.6 on the Empire State Building; -9 = by the place");
     stars::g_strength = (int)n, stars::g_real = real > 0.5f, stars::g_fixed = fixed;
     Str s;
-    s.i(stars::g_strength).s(" shaders=").i(stars::g_taken).s(" of 2 sky=").i(stars::g_real).s(" light=").f(stars::g_light).s(" limit=").f(stars::g_limit).s(stars::g_fixed > 0 ? " by hand" : " by the place");
+    s.i(stars::g_strength).s(" shaders=").i(stars::g_taken).s(" of 2 sky=").i(stars::g_real).s(" picture=").i(stars::g_sky != 0).s(" limit=").f(stars::g_limit).s(stars::g_fixed > -9 ? " by hand" : " by the place");
     if (stars::g_error)
         s.s(" ERROR ").s(stars::g_error);
     result(id, "stars", "done", s.b);

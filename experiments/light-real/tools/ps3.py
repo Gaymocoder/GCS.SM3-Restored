@@ -8,10 +8,10 @@ import d3dbc as D
 OPS=dict(texldd=(0x5D,5),mov=(1,2),add=(2,3),mad=(4,4),mul=(5,3),rcp=(6,2),dp3=(8,3),nrm=(36,2),min=(10,3),max=(11,3),lrp=(18,4),pow=(32,3),texld=(66,3),rsq=(7,2),frc=(19,2),sge=(13,3),log=(15,2),cmp=(88,4),exp=(14,2)); KIND={'r':0,'v':1,'c':2,'o':6,'oC':8,'s':10,'vP':17}
 f2u=lambda x:struct.unpack('<I',struct.pack('<f',float(x)))[0]
 def reg(s,src):
-    neg=s.startswith('-'); s=s.lstrip('-'); m=re.fullmatch(r'(oC|vP|[rvcso])(\d+)(?:\.([xyzw]+))?',s); assert m,s
+    neg=s.startswith('-'); s=s.lstrip('-'); whole=s[0]=='|'; s=s.strip('|'); m=re.fullmatch(r'(oC|vP|[rvcso])(\d+)(?:\.([xyzw]+))?',s); assert m,s
     k,n,sw=KIND[m[1]],int(m[2]),m[3]; v=0x80000000|n|((k&7)<<28)|((k>>3)<<11)
     if src:
-        sw=sw or 'xyzw'; sw+=sw[-1]*(4-len(sw)); return v|sum('xyzw'.index(c)<<(16+2*i) for i,c in enumerate(sw))|(1<<24 if neg else 0)
+        sw=sw or 'xyzw'; sw+=sw[-1]*(4-len(sw)); return v|sum('xyzw'.index(c)<<(16+2*i) for i,c in enumerate(sw))|((12 if neg else 11)<<24 if whole else 1<<24 if neg else 0)
     return v|sum(1<<(16+'xyzw'.index(c)) for c in (sw or 'xyzw'))
 def ins(l):
     op,*a=re.split(r'[\s,]+',l.strip())
@@ -19,7 +19,7 @@ def ins(l):
     if op=='dcl_pos': return [31|2<<24,0x80000000,reg(a[0],0)] # vP0 = the pixel of the screen
     if op=='dcl_2d': return [31|2<<24,0x90000000,reg(a[0],0)]
     if op=='def': return [81|5<<24,reg(a[0],0)&0xFFF0FFFF|0xF0000]+[f2u(x) for x in a[1:]]
-    sat=op.endswith('_sat'); op=op.replace('_sat',''); code,n=OPS[op]; assert len(a)==n,l; assert len({x.split('.')[0].lstrip('-') for x in a[1:] if x.lstrip('-')[0]=='c'})<2,'one constant for an instruction: '+l
+    sat=op.endswith('_sat'); op=op.replace('_sat',''); code,n=OPS[op]; assert len(a)==n,l; assert len({x.split('.')[0].strip('-|') for x in a[1:] if x.strip('-|')[0]=='c'})<2,'one constant for an instruction: '+l
     if op=='pow': assert a[0].split('.')[0]!=a[2].split('.')[0],'pow must not write the register of its power: '+l
     assert not (sat and a[0].startswith('oC')),'saturate in a register first: '+l
     return [code|n<<24,reg(a[0],0)|(1<<20 if sat else 0)]+[reg(x,1) for x in a[1:]]

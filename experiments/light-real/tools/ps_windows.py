@@ -9,48 +9,56 @@ import d3dbc as D, ps3 as P
 # --- which rooms are lit. Near houses are walls of tiles of 5 x 5 m, a room each; far ones (a district that is not loaded) are one coarse mesh with a shader of its own,
 # sm_buildinglod, which knows nothing of rooms but has the glass in its texture. So that a window does not change when the district comes, both ask the same question: where
 # is the middle of the room in the world. Rounded to 2.5 m that gives three whole numbers, and all that is made of them before "p" is exact in a float, near and far.
-# Of them come two random numbers: at which share of the evening the room is lit, at which share of the night its people go to bed. c250 (vertex; the far houses hand it on
-# to the pixel) = share that is lit by now, share that has gone to bed, the slot, 1 = ours, 0 = the rule of the game. Streets have more and fewer lights, a quarter up or down.
-# The order of the rooms moves on, so that single windows go on and off while their share stays: K.x, the first random number, is also the moment of the room in a slot of 150 s (now[2] = how many slots).
-# The numbers of c{n+1} are chosen for that: rooms up to 7.5 m from each other are at least 30/2048 of a slot = 2 s apart. All of C is whole and below 2048, so its products are exact without a frc.
-# With each slot the room moves by a step in the order that belongs to the street, 0.05 to 0.35: lively streets have more light, too.
-# C: the middle (used up). Afterwards K.x = random number of the room (its colour, never moves), K.y: 1 when it is lit for ps=1, 1 when it is DARK for ps=0. K, L: free registers. n: number of the first of four constants
-def when(C,K,L,n,now,ps=0): return f'''mad {C}.xyz, {C}, c{n}.x, c{n}.y
+# c250 (vertex; the far houses hand x and y on to the pixel) = share of the rooms that are lit now, the same without the people who sleep, the slot, 1 = ours, 0 = the rule of the game.
+# THE MODEL (26.12). The city is cut into blocks of 80 x 80 x 80 m, so a wall has at most 16 x 16 = 256 rooms in a block. A round of a block is 64 bursts of 4 turns; each room has one turn in a round:
+#   t = frac(k . (45,176,125)/512)   the turn, 256 different ones on any wall along the streets; rooms whose turns are up to three apart are at least 6.7 rooms apart on the wall
+#   the moment of a turn = its burst (one in 21 s, late by 0 to 5 s by a number of the burst) + 0.35 s for each turn inside the burst + the phase of the block
+#   u = frac(t (1536 t + 65) + h)    the place of the room in the order in which they are lit: a permutation, so no two rooms of a wall have the same; h = random number of the block. Its colour, too
+#   Q = how many turns it has had;   lit when frac(u + Q h) < the share of the hour x the street (a quarter up or down)
+# So at its turn a room is weighed anew, and about 0.47 of the turns at a share of 0.62 change something: 0 to 4 windows, one after another, then at least 15 s nothing in this block, and the next ones
+# somewhere else. When the share itself moves (the evening) single rooms are added as it passes their u, one by one. No memory: the same at any distance, after a load, a Reset, a pause.
+# All but the moment is exact in a float (t: 9 bits, h: 13 bits, u below 2048).
+# C: the middle (used up). Afterwards K.x = random number of the room (its colour, never moves), K.y: 1 when it is lit for ps=1, 1 when it is DARK for ps=0. K, L: free registers. n: eight constants, wdef()
+ROUND=1344 # seconds; TURNS of sm3windows.h
+P.OPS.setdefault('slt',(12,3)); P.OPS.setdefault('dp4',(9,3))
+def when(C,K,L,n,now,ps=0): return f'''mad {C}.xyz, {C}, c{n[0]}.x, c{n[0]}.y
 frc {L}.xyz, {C}
 add {C}.xyz, {C}, -{L}
-dp3 {K}.x, {C}, c{n+1}
+mul {L}.xyz, {C}, c{n[0]}.z
+frc {K}.xyz, {L}
+add {L}.xyz, {L}, -{K}
+dp3 {K}.x, {C}, c{n[1]}
+dp3 {K}.y, {C}, c{n[2]}
+dp3 {K}.z, {L}, c{n[3]}
+frc {K}.xyz, {K}
+dp3 {K}.w, {K}, c{n[4]}
+frc {K}.w, {K}.w
+dp4 {L}.z, {K}, c{n[5]}
+add {L}.z, {L}.z, {now[1]}
+frc {L}.w, {L}.z
+add {L}.z, {L}.z, -{L}.w
+mad {L}.x, {K}.x, c{n[7]}.x, c{n[7]}.y
+mad {K}.x, {K}.x, {L}.x, {K}.z
 frc {K}.x, {K}.x
-dp3 {K}.z, {C}, c{n+2}
-frc {K}.z, {K}.z
-add {L}.x, {K}.x, {now[2]}
-frc {L}.y, {L}.x
-add {L}.x, {L}.x, -{L}.y
-mul {K}.w, {K}.x, {K}.z
-mad {C}.w, {K}.w, c{n+1}.w, {K}.x
-frc {C}.w, {C}.w
-mad {K}.x, {K}.w, c{n+2}.w, {K}.z
-frc {K}.x, {K}.x
-dp3 {K}.z, {C}, c{n+3}
-frc {K}.z, {K}.z
-add {K}.z, {K}.z, -c{n}.y
-max {K}.z, {K}.z, -{K}.z
-add {K}.z, {K}.z, c{n}.z
-mad {L}.y, {K}.z, c{n}.w, -c{n}.x
-mad {L}.x, {L}.x, {L}.y, {K}.x
+mad {L}.x, {L}.z, {K}.z, {K}.x
 frc {L}.x, {L}.x
-'''+(f'''mad {K}.y, {K}.z, {now[0]}, -{L}.x
-add {K}.w, {C}.w, -{now[1]}
-min {K}.y, {K}.y, {K}.w
-cmp {K}.y, {K}.y, c211.y, c211.z''' if ps else f'''mul {K}.z, {K}.z, {now[0]}
-slt {K}.y, {K}.z, {L}.x
-slt {K}.w, {C}.w, {now[1]}
-max {K}.y, {K}.y, {K}.w''')
-P.OPS.setdefault('slt',(12,3))
-def wdef(n): return f'''def c{n}, 0.4, 0.5, 0.75, 0.6
-def c{n+1}, {307/2048}, {795/2048}, {825/2048}, 977.3
-def c{n+2}, {857/2048}, {1499/2048}, {631/2048}, 1265.6
-def c{n+3}, 0.0147, 0, 0.0083, 0'''
-NEAR='\n'+when('r9','r8','r10',200,('c250.x','c250.y','c250.z'))+'''
+dp3 {L}.y, {C}, c{n[6]}
+frc {L}.y, {L}.y
+add {L}.y, {L}.y, -c{n[0]}.y
+add {L}.y, |{L}.y|, c{n[0]}.w
+mul {L}.y, {L}.y, {now[0]}
+'''+(f'''add {K}.y, {L}.y, -{L}.x
+cmp {K}.y, {K}.y, c211.y, c211.z''' if ps else f'''slt {K}.y, {L}.y, {L}.x''')
+def wdef(n): return f'''def c{n[0]}, 0.4, 0.5, 0.03125, 0.75
+def c{n[1]}, {45/512}, {176/512}, {125/512}, 0
+def c{n[2]}, {45/8}, {176/8}, {125/8}, 0
+def c{n[3]}, {2433/8192}, {3459/8192}, {2947/8192}, 0
+def c{n[4]}, {64*.618034:.6f}, -0.618034, 7.37, 0
+def c{n[5]}, 1, {4*.35/ROUND-1/64:.9f}, 1.342, {5/ROUND:.9f}
+def c{n[6]}, 0.0147, 0, 0.0083, 0
+def c{n[7]}, 1536, 65, 0, 0'''
+NR=(200,201,202,203,205,206,207,208); LR=(206,207,208,209,216,217,218,219) # the free constants of the near vertex shaders and of the far pixel shader
+NEAR='\n'+when('r9','r8','r10',NR,('c250.x','c250.z'))+'''
 add r8.w, r8.y, -r1.w
 mad r1.w, r8.w, c250.w, r1.w'''
 TILE='''add r8.xy, v0, c200.y
@@ -58,7 +66,7 @@ mul r8.xy, r8, c204
 mul r9.xyz, r8.y, c45
 mad r9.xyz, r8.x, c44, r9
 add r9.xyz, r9, c47'''
-VDEF=wdef(200)+'\ndef c204, 5, -5, 0, 0'
+VDEF=wdef(NR)+'\ndef c204, 5, -5, 0, 0'
 # The coarse mesh. Its vertex shader makes u, v (o4.xy) of the bits of a vertex, in one of three ways (bits 6 and 7 of the fourth byte of its colour, "way"); r1.x = 1 for ways 2 and 3.
 # From them: how many rooms to the side and how many up, counted from anywhere. to the side = -(2u, u or 2v), up = -(2v, 2v or u). Checked with 2644 triangles against the houses
 CDEF='def c200, 3.984375, 0.0078125, 1, 0'
@@ -73,13 +81,15 @@ mov r8.w, r1.x
 lrp r10.xy, r8.w, r9.yzzw, r9'''
 # --- its light. r0.w = how much of the lit room is seen past wall and glass, the share of the game itself. c220 = strength of the picture, light everywhere in the
 # room, more for far houses, all together; c221 = darkest room, brightest - darkest, the slot (for the far houses, as c250.z), what the fog may take; c204.w = how much of its colour the picture keeps. c220.w = 0: the release.
-# The white light the game gives the picture goes (r0.xyz), or it would wash the colour out. Two of five rooms are amber, half soft yellow, one of twelve blue;
-# one of twelve is much brighter than the rest
+# The white light the game gives the picture goes (r0.xyz), or it would wash the colour out. Six rooms of seven are warm, in one line from orange (1 .62 .23) over amber and soft yellow to a warm
+# white (1 .94 .68); one of seven is cool, from blue over lilac to rose (1 .44 .64), rarely. One of twelve is much brighter than the rest
 PDEF='''def c200, 1, 0.70, 0.34, 0.002
-def c201, 1, 0.84, 0.54, -0.3
-def c202, 0.42, 0.72, 1, -0.92
-def c203, 11, 37, 8, -3.36
-def c204, 0.3, 0.59, 0.11, 0.3'''
+def c201, 0, 0.14, 0.20, -0.3
+def c202, 0.40, 0.73, 1, -0.86
+def c203, 11, 37, 2.6, -0.55
+def c204, 0.3, 0.59, 0.11, 0.3
+def c222, 4.2, -2.1, -2.6, 0
+def c223, 11, -10.12, 0, 0'''
 # The mark for the halo (WINDOWS of light-reflect's ps_signs.py). The alpha of the picture is the distance, 1/255 for 6 m; the game mixes far things with a soft copy by it. In a lit
 # window its last four bits become a number of the place on the screen: 4 * column + (row + 2 * column) of a square of 4 x 4. 0.06 of the way to the soft copy at most, not to be seen.
 # r25.w = share of the lit room, c217.z = 1 when there is a halo, 0: the alpha of the game.
@@ -111,13 +121,14 @@ cmp r26.w, -r27.w, r26.w, r27.z
 def room(R): return '''mov r25.w, r0.w
 mul r26.xy, v8.w, c203
 frc r26.xy, r26
-mad_sat r26.z, r26.x, c203.z, c203.w
-mov r25.xyz, c200
-lrp r27.xyz, r26.z, c201, r25
+mad r26.z, r26.x, c203.z, c203.w
+mul r27.xyz, r26.z, c201
+add r27.xyz, r27, c200
 add r26.w, r26.x, c202.w
-cmp r25.xyz, r26.w, c202, r27
-add r27.w, r26.y, c202.w
-mul_sat r27.w, r27.w, c203.x
+mul r25.xyz, r26.w, c222
+add r25.xyz, r25, c202
+cmp r25.xyz, r26.w, r25, r27
+mad_sat r27.w, r26.y, c223.x, c223.y
 mad r26.y, r26.y, c221.y, c221.x
 add r26.y, r26.y, r27.w
 mul r25.xyz, r25, r26.y
@@ -142,7 +153,7 @@ AFTER,INSTEAD,FIRST=0,1,2
 WIDE='dcl 1000a v8.xyz'
 # --- the far houses in the pixel. r20.w = the wall (1) or the glass (.2) of the texture, with no step in between: from afar the texture gives their mean. Middle of the room: from the point to the side (up x normal) and up to the half of the tile.
 # From 1.8 km on the rooms go over into their mean, or they would flicker. There is no picture of a room, so its light is that of a middling one; no mark, a halo ends at 340 m
-LDEF=wdef(206)+'''
+LDEF=wdef(LR)+'''
 def c205, 0.5, 5, 0.000667, -1.2
 def c210, 1.25, 0, 0.35, 1.28
 def c211, -2, 1, 0, 0
@@ -176,11 +187,10 @@ mov r22.xyz, v0
 mad r22.x, v2.z, r21.z, r22.x
 mad r22.z, -v2.x, r21.z, r22.z
 add r22.y, r22.y, r21.w
-'''+when('r22','r23','r24',206,('v1.z','v1.w','c221.z'),1)+'''
-add r24.x, c200.x, -v1.w
-mul_sat r24.x, r24.x, v1.z
+'''+when('r22','r23','r24',LR,('v1.z','c221.z'),1)+'''
+mov_sat r24.x, v1.z
 mad_sat r24.y, v0.w, c205.z, c205.w
-mad_sat r29.x, v1.z, c212.x, c212.y
+mad_sat r29.x, v1.w, c212.x, c212.y
 mov r30.z, c220.w
 cmp r29.x, -r30.z, c215.x, r29.x
 mul r29.y, r24.y, r29.x
@@ -200,13 +210,14 @@ mad_sat r24.y, v2.y, c211.x, c211.y
 mul r24.x, r24.x, r24.y
 mul r26.xy, r23.x, c203
 frc r26.xy, r26
-mad_sat r26.z, r26.x, c203.z, c203.w
-mov r25.xyz, c200
-lrp r27.xyz, r26.z, c201, r25
+mad r26.z, r26.x, c203.z, c203.w
+mul r27.xyz, r26.z, c201
+add r27.xyz, r27, c200
 add r26.w, r26.x, c202.w
-cmp r25.xyz, r26.w, c202, r27
-add r27.w, r26.y, c202.w
-mul_sat r27.w, r27.w, c203.x
+mul r25.xyz, r26.w, c222
+add r25.xyz, r25, c202
+cmp r25.xyz, r26.w, r25, r27
+mad_sat r27.w, r26.y, c223.x, c223.y
 mad r26.y, r26.y, c221.y, c221.x
 add r26.y, r26.y, r27.w
 mul r25.xyz, r25, r26.y

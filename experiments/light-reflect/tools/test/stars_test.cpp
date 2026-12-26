@@ -8,6 +8,11 @@ static uint32_t g_all;
 static uint32_t ini7(const char *k, uint32_t o) { return same_text(k, "light_all") ? g_all : same_text(k, "example") || same_text(k, "wall_camera") || same_text(k, "menu_smoke") ? 0 : o; }
 static uint32_t g_codes[8][2560], g_len[8], g_of[8];
 static int g_made, g_no_stars;
+static uint32_t g_sky_px[65536], g_sky_vt[24], g_no_sky, g_skies, g_txs[16];
+static int32_t W d_sky(void *, uint32_t w, uint32_t h, uint32_t levels, uint32_t, uint32_t format, uint32_t pool, uint32_t *o, void *) { if (g_no_sky || w != 256 || h != 256 || levels != 1 || format != 21 || pool != 1) return *o = 0, -1; *o = thing(0), ((Obj *)*o)->vt = g_sky_vt, ++g_skies; return 0; }
+static int32_t W o_sky(void *, uint32_t, uint32_t *r, void *, uint32_t) { r[0] = 1024, r[1] = (uint32_t)g_sky_px; return 0; }
+static int32_t W o_sky_done(void *, uint32_t) { return 0; }
+static int32_t W d_stage(void *, uint32_t at, uint32_t t) { g_txs[at & 15] = t; return 0; }
 static uint32_t words(const uint32_t *c) { uint32_t n = 0; while (c[n] != 0xFFFF) ++n; return n + 1; }
 static int32_t W d_make2(void *, const uint32_t *c, uint32_t *o)
 {
@@ -59,9 +64,26 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     check(made_by_game(0) == g_of[0] && stars::g_error, "refused: the sky without stars stays"), g_no_stars = 0;
     const uintptr_t clock = alloc(0x100); w32(0xDEAD88, clock);
     const auto hour = [&](float h) { stars::every_frame(g_devo, h); return g_c[223][0]; };
-    check(hour(12) == 0 && hour(23) > 0.8f && hour(-1) == 0 && hour(19.2f) == 0 && hour(19.9f) > 0 && hour(21.3f) == hour(23) && hour(18) == 0, "none by day and in an orange sky, slowly in the blue evening");
+    g_vt[0x5C / 4] = (uint32_t)&d_sky, g_vt[0x104 / 4] = (uint32_t)&d_stage, g_no_sky = 1;
+    check(hour(23) == 0 && !g_skies && !g_txs[15], "no picture of the sky: no stars, and no harm"), g_no_sky = 0, stars::g_sky_dev = 0;
+    memcpy(g_sky_vt, g_obj_vt, sizeof(g_sky_vt)), g_sky_vt[2] = (uint32_t)&o_release, g_sky_vt[0x4C / 4] = (uint32_t)&o_sky, g_sky_vt[0x50 / 4] = (uint32_t)&o_sky_done;
+    check(hour(12) == 0 && !g_skies && !stars::g_shown, "by day there is no picture yet");
+    check(hour(23) > 0.6f && g_skies == 1 && g_txs[15] == (uint32_t)(uintptr_t)stars::g_sky && g_txs[15], "at night it is on stage 15");
+    g_txs[15] = 0; for (int i = 0; i < 16; ++i) w32(0x1100A60 + 4 * i, 0);
+    for (const uint32_t at : stars::CLEAR_AT)
+    {
+        g_txs[3] = 7, ((void(__cdecl *)())(at + 5 + g32(at + 1)))();
+        check(!g_txs[3] && g_txs[15] == (uint32_t)(uintptr_t)stars::g_sky, "the game takes all pictures off, the sky goes back");
+    }
+    int drawn = 0;
+    for (const uint32_t p : g_sky_px) drawn += (p & 255) != 0;
+    check(drawn == (int)(sizeof(stars::SKY) / sizeof(stars::SKY[0])), "each star has its point");
+    say("faintest star: street %d, Times Square %d, roof of 222 m %d, Empire State %d (hundredths of a magnitude)\n", (int)(stars::faintest(1881, 2, 11) * 100), (int)(stars::faintest(440, 2, -150) * 100), (int)(stars::faintest(158, 222, -64) * 100), (int)(stars::faintest(657, 370, 75) * 100));
+    check(stars::faintest(1881, 2, 11) < 1 && stars::faintest(440, 2, -150) < 0 && stars::faintest(657, 370, 75) > 4.5f && stars::faintest(657, 370, 75) > stars::faintest(158, 222, -64) + 0.8f && stars::faintest(0, 1e30f, 0) < 5 && stars::faintest(__builtin_nanf(""), 0, 0) < 6, "the higher the more stars, most from the Empire State Building");
+    check(hour(12) == 0 && hour(23) > 0.6f && hour(-1) == 0 && hour(19.2f) == 0 && hour(19.9f) > 0 && hour(21.3f) == hour(23) && hour(18) == 0, "none by day and in an orange sky, slowly in the blue evening");
     mod::stop();
 #if __has_include("../mod_windows.h") // the whole light of the players' DLL, in the order of modules.h: every shader of a sign still gets its patch
+    stars::lost(), check(!stars::g_sky && !g_txs[15] && hour(23) > 0.6f && g_skies == 2, "a new device: the picture is made again"), stars::lost();
     static const mod::Module *const ALL[] = {&light::MODULE, &reflect::MODULE, &windows::MODULE, &signs::MODULE, &lamps::MODULE, &stars::MODULE};
     mod::g_number = &ini6, mod::start(ALL, 6, true);
     int signs_on = 0;

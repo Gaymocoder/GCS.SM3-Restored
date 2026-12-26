@@ -23,7 +23,7 @@ if __name__=='__main__':
     on,off,slot=.62,.1,7.3; V=[(a,I) for _,a,I in lodv.mesh('k20_final_lod000')]; tr=[(a,t) for a,I in V for t in zip(I,I[1:],I[2:]) if len(set(t))==3]
     for q in rng.permutation(len(tr)):
         if seen+none>=400: break
-        v,t=tr[q]; O=[]; C=zero(); C.update({'c0':np.array([1.,0,0,0]),'c1':np.array([0,1.,0,0]),'c2':np.array([0,0,1.,0]),'c4':np.array([450.,-17.5,751,0]),'c250':np.array([on,off,slot,1]),'c22':np.array([1.,2,3,0]),'c23':np.array([0,1.,0,0])})
+        v,t=tr[q]; O=[]; C=zero(); C.update({'c0':np.array([1.,0,0,0]),'c1':np.array([0,1.,0,0]),'c2':np.array([0,0,1.,0]),'c4':np.array([450.,-17.5,751,0]),'c250':np.array([on*(1-off),on,slot,1]),'c22':np.array([1.,2,3,0]),'c23':np.array([0,1.,0,0])})
         for i in t:
             b=v[i]; col=lambda o:np.array([b[o+2],b[o+1],b[o],b[o+3]])/255.; xz=struct.unpack('<2h',bytes(b[:4])); O.append(X.run(lv,C,{'v0':np.array([xz[0],xz[1],0,1.]),'v1':col(4),'v2':col(8)},{}))
         n=O[0]['o3'][:3]; 
@@ -34,7 +34,7 @@ if __name__=='__main__':
         r=X.run(lp,C2,VV,tex); lit=r['r23'][1]; h1=r['r23'][0]; wall=X.run(lp,C2,VV,dict(tex,s4=np.array([.3,1.,.1,0]))); assert wall['r24'][0]==0; C0=dict(C2,c220=np.zeros(4)); own=X.run(D.dis(D.v2f(W.HOUSES[5]['va']))[1],C0,VV,tex)['oC0']; worst=max(worst,abs(X.run(lp,C0,VV,tex)['oC0']-own).max())
         if not f: none+=1; continue
         f=f[0]; i=math.floor((p@f[6]-f[2])/5); j=math.floor((f[5]-p[1])/5) if (f[5]-f[4])%5<.01 else -1; top=f[4]+5*math.ceil((f[5]-f[4])/5-1e-6); j=math.floor((top-p[1])/5); seen+=1
-        c47=f[0]*f[1]+f[6]*f[2]+np.array([0,top,0]); c=zero(); c.update({'c44':np.append(f[6],0),'c45':np.array([0,1.,0,0]),'c47':np.append(c47,1),'c250':np.array([on,off,slot,1]),'c52':np.ones(4),'c63':np.array([0,0,0,1.]),'c49':np.array([1.,2,3,0]),'c54':np.array([4.,5,6,0]),'c55':np.array([0,1.,0,0])})
+        c47=f[0]*f[1]+f[6]*f[2]+np.array([0,top,0]); c=zero(); c.update({'c44':np.append(f[6],0),'c45':np.array([0,1.,0,0]),'c47':np.append(c47,1),'c250':np.array([on*(1-off),on,slot,1]),'c52':np.ones(4),'c63':np.array([0,0,0,1.]),'c49':np.array([1.,2,3,0]),'c54':np.array([4.,5,6,0]),'c55':np.array([0,1.,0,0])})
         o=X.run(near,c,{'v0':np.array([i,j,0,0.]),'v1':np.zeros(4)},{}); c['c47']=np.append(c47+f[6]*5*(i+.5)-np.array([0,5*(j+.5),0]),1); m=X.run(mesh_tile,c,{'v0':np.array([0,0,0,1.]),'v1':np.append(n,1),'v2':np.zeros(4)},{})
         same+=abs(o['o9'][3]-h1)<1e-6 and (o['o5'][3]>.5)==(lit>.5) and abs(m['o9'][3]-h1)<1e-6 and (m['o5'][3]>.5)==(lit>.5); far.append(lit)
     print('points on a house %d, the same room and the same light near and far %d; elsewhere %d; lit %.2f, asked for %.2f; off = the game by %.0e'%(seen,same,none,np.mean(far),on*(1-off),worst))

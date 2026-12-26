@@ -169,7 +169,7 @@ static void before_start() // the DLL is in memory, its DllMain has not run. In 
 }
 static void load(const char *path)
 {
-    static uint8_t file[400000];
+    static uint8_t file[1000000];
     const long fd = sys(5, (long)path, 0, 0), n = fd < 0 ? 0 : sys(3, fd, (long)file, sizeof(file));
     if (n < 1000)
         say("no dll at %s\n", path), sys(1, 2);

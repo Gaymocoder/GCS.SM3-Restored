@@ -71,13 +71,12 @@ if __name__=='__main__':
         tint=[]
         for q in np.linspace(0,1,2001)[:-1]:
             r=run(part,{'c220':np.array([1.9,.14,1.2,1]),'c221':np.array([.5,.6,.30,.45])},{'v8':np.array([0,0,0,q]),'v3':np.array([30.,0,0,0])},{},R={R:np.array([.5,.5,.5,1]),'r0':np.array([0,0,0,1.])})['r25'][:3]; tint.append(r)
-        t=np.array(tint); w=t[:,2]/t[:,0]; print('     rooms: amber %.0f %%, yellow %.0f %%, blue %.0f %%; on the screen, middle grey room: darkest %.2f, middle %.2f, brightest %.2f'%(100*(w<.4).mean(),100*((w>=.4)&(w<1)).mean(),100*(w>=1).mean(),*[1-2**(-2*np.percentile(t.max(1),p)) for p in (1,50,99)]))
-        check((w<.4).mean()>.33 and (w<.6).mean()>.88 and .05<(w>=1).mean()<.1,name+': two of five amber, few blue')
+        t=np.array(tint); cool=t[:,2]>t[:,1]; amber=~cool&(t[:,2]<.45*t[:,0]); rose=cool&(t[:,0]>t[:,2]); print('     rooms: orange and amber %.0f %%, yellow to warm white %.0f %%, blue to lilac %.0f %%, rose %.1f %%; on the screen, middle grey room: darkest %.2f, middle %.2f, brightest %.2f'%(*[100*x.mean() for x in (amber,~cool&~amber,cool&~rose,rose)],*[1-2**(-2*np.percentile(t.max(1),p)) for p in (1,50,99)]))
+        check(amber.mean()>.33 and .1<cool.mean()<.17 and 0<rose.mean()<.06,name+': two of five amber, one of seven cool, rose is rare')
         f=lambda d:run(part,{'c220':np.array([1.9,.14,1.2,1]),'c221':np.array([.5,.6,.30,.45])},{'v8':np.array([0,0,0,.3]),'v3':np.array([d,0,0,0.])},{},R={R:np.array([.5,.5,.5,1]),'r0':np.array([0,0,0,1.])})['r25'][0]
         check(f(20)==f(140) and abs(f(900)/f(20)-2.2)<1e-6,name+': far windows give 2.2 times the light')
     K=np.stack([g.ravel() for g in np.meshgrid(np.arange(-600,600,37),np.arange(0,60,2),np.arange(-600,600,41))],1); R0=[] # rooms all over the city: how many are lit at which hour
-    part=W.when('r9','r8','r10',200,('c250.x','c250.y','c250.z')).splitlines(); defs=['def %s = %s'%(l.split(',')[0].split()[1],' '.join(x.strip() for x in l.split(',')[1:])) for l in W.wdef(200).splitlines()]
-    for k in K[rng.permutation(len(K))[:1500]]: q=run(defs+part,{'c250':np.array([.62,0,0,1])},{},{},R={'r9':np.append(k*2.5,0)}); R0.append((q['r8'][0],q['r9'][3],q['r8'][2]/.62))
-    h1,h2,sh=np.array(R0).T; on=lambda a,b:((sh*a>=h1)&(h2>=b)).mean(); print('     share asked 0.13, 0.36, 0.62; 0.62 with 0.31 asleep, 0.96 asleep: '+' '.join('%.2f'%v for v in (on(.13,0),on(.36,0),on(.62,0),on(.62,.31),on(.62,.96)))+'; streets from %.2f to %.2f'%(sh.min(),sh.max()))
-    check(abs(on(.62,0)-.62)<.04 and abs(on(.62,.31)-.43)<.05 and on(.62,.96)<.06 and on(-1,0)==0 and abs(np.corrcoef(h1,h2)[0,1])<.08,'rooms: lit one by one, dark by day')
+    part=W.when('r9','r8','r10',W.NR,('c250.x','c250.z')).splitlines(); defs=['def %s = %s'%(l.split(',')[0].split()[1],' '.join(x.strip() for x in l.split(',')[1:])) for l in W.wdef(W.NR).splitlines()]
+    one=lambda k,p:run(defs+part,{'c250':np.array([p,p,7.3,1])},{},{},R={'r9':np.append(k*2.5,0)}); Q=K[rng.permutation(len(K))[:700]]; got=[np.mean([one(k,p)['r8'][1]<.5 for k in Q]) for p in (-1,.13,.36,.62)]
+    print('     share asked none, 0.13, 0.36, 0.62: '+' '.join('%.2f'%v for v in got)); check(got[0]==0 and max(abs(g-p) for g,p in zip(got[1:],(.13,.36,.62)))<.055,'rooms: lit one by one, dark by day')
     sys.exit(bad>0)

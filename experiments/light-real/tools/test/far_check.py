@@ -18,7 +18,7 @@ def show(sh,d,on,glass,lost,room,base=.12,off=0.,haze=0.): # colour and alpha; g
     C={'c%d'%i:np.zeros(4) for i in range(256)}; C.update({'c220':np.array([1.9,.14,1.2,1.5]),'c221':np.array([.5,.6,0,.45]),'c11':np.full(4,-2.),'c8':np.append(np.full(3,base),1),'c9':np.array([0,1.,1,1]),'c7':np.zeros(4)})
     if haze: C.update({'c8':np.array([.41,.43,.46,1]),'c9':np.array([1/3000,0.,1,1])}) # a haze of the day, whole at 3 km
     p=np.array([100+5*room,60.,200,d]); g=lambda a:np.array([.3,0. if lost and a[3]=='r0' else glass,.1,0]); T={'s3':np.zeros(4),'s4':g,'s5':np.full(4,.1)}
-    V={'v0':p,'v1':np.array([0,0,on,off]),'v2':np.array([0,0,1.,0]),'v3':np.zeros(4),'v4':np.zeros(4),'v5':np.zeros(4),'v6':np.zeros(4)}
+    V={'v0':p,'v1':np.array([0,0,on*(1-off) if on>0 else -1.,on]),'v2':np.array([0,0,1.,0]),'v3':np.zeros(4),'v4':np.zeros(4),'v5':np.zeros(4),'v6':np.zeros(4)}
     r=X.run(sh,C,V,T); return r['oC0'],r['r23'][1]
 def wall(sh,d,on,glass,lost):
     r=[show(sh,d,on,glass,lost,k) for k in range(300)]; c=np.array([x[0] for x in r]); l=np.array([x[1] for x in r])>.5; return c[:,:3].mean(0)*255,c[l,:3].mean(0)*255,c[~l,:3].mean(0)*255,c[l,3].mean(),c[~l,3].mean()

@@ -28,7 +28,7 @@ static uint32_t g_code[N_HOUSES][WORDS];
 static int g_part = 100;       // percent of our light, 0 = the release
 static int g_taken, g_refused; // shaders the system took
 static const char *g_error;
-static float g_c[8];           // c220, c221 as they were sent last; c250 of the vertex shaders is made of the hour each time
+static float g_c[8];           // c220, c221 as they were sent last; c250 of the vertex shaders is made of the hour each time: share now, share without the sleepers, slot, 1
 typedef int32_t(__attribute__((stdcall)) *Make)(void *, const uint32_t *, void **);
 static uint32_t rd(uint32_t a) { return *(volatile uint32_t *)(uintptr_t)a; }
 static uint32_t sum_of(const uint32_t *w, int words)
@@ -143,7 +143,7 @@ static bool look(int i, uint8_t *was, uint8_t *ours)
 #endif
     return false;
 }
-// Every room has an hour of its own to be lit and one to go dark; the shaders make both of its place, so nothing flickers. on = the share that has been lit since
+// Every room has a place of its own in the order in which they are lit; the shaders make it of where the room is, so nothing flickers. on = the share that has been lit since
 // the end of the sunset (1% at 19:00, 15% at 19:30, 35% at 20:00, 54% at 20:30, 62% from 21:00; a street has a quarter more or less: 47 to 77%), off = the share of these whose people sleep (8% at 0:30, 31% at 1:30, 84% at 3:30,
 // 96% at 5:00). A lamp that is on is as bright at 19:30 as at 23:00: what makes the evening is the dark around it and how many there are.
 static float slope(float x, float a, float b) { x = (x - a) / (b - a), x = x < 0 ? 0 : x > 1 ? 1 : x; return x * x * (3 - 2 * x); }
@@ -163,19 +163,22 @@ static void numbers(int part, float *c)
     for (int i = 0; i < 8; ++i)
         c[i] = part > 0 ? v[i] : 0;
 }
-// The city lives: the order in which the rooms are lit moves on, for each room at a moment of its own once in 150 seconds, by 0.05 to 0.35 of the whole order (when() of ps_windows.py). So about
-// as many go dark as are lit and the share of the hour stays; a room changes every three minutes in lively streets, every twenty in quiet ones, six in the mean; no two neighbours within two
-// seconds. The time is the one that is played, not the hour: a mission that sets the clock moves nothing but the share. 0 = a city of stone
+// The city lives: each room is weighed anew once in a round of 1344 seconds of play, in bursts of up to four rooms of a block of 80 m, 0.35 s from one to the next, and then nothing in that block for 15 s
+// or more (when() of ps_windows.py has the whole model). So about as many go dark as are lit and the share of the hour stays; a room changes every 45 minutes in the mean. The time is the one that
+// is played, not the hour: a mission that sets the clock moves nothing but the share. 0 = a city of stone
+static const uint32_t ROUND = 1344000, ROUNDS = 128; // milliseconds in a round; after 48 hours of play it begins again, or the number would get too coarse for the shaders
 static float g_life = 1;  // factor of the speed
-static float g_slot;      // how many times 150 seconds
+static uint32_t g_played; // milliseconds: a float that is added to would stand still after some hours at a high frame rate
+static float g_slot;      // how many rounds
 static void live()
 {
     static uint32_t last;
     const uint32_t now = GetTickCount(), ms = now - last;
     last = now;
-    g_slot += (float)(ms > 100 ? 100 : ms) * g_life / 150000;
-    if (g_slot >= 1024) // after 42 hours; more would be too coarse for the shaders
-        g_slot = 0;
+    g_played += (uint32_t)((float)(ms > 100 ? 100 : ms) * g_life + 0.5f);
+    if (g_played >= ROUND * ROUNDS)
+        g_played -= ROUND * ROUNDS;
+    g_slot = (float)g_played / (float)ROUND;
 }
 static void step() // every step or picture: a Reset forgets the numbers
 {
@@ -192,7 +195,9 @@ static void step() // every step or picture: a Reset forgets the numbers
     g_c[6] = g_slot;
     ((int32_t(__attribute__((stdcall)) *)(void *, uint32_t, const float *, uint32_t))(*(void ***)dev)[0x1B4 / 4])(dev, 220, g_c, 2);
     float when[4] = {0, 0, g_slot, g_c[3] > 0 ? 1.0f : 0};
-    share(h, when, when + 1);
+    float asleep;
+    share(h, when + 1, &asleep);
+    when[0] = when[1] > 0 ? when[1] * (1 - asleep) : -1;
     ((int32_t(__attribute__((stdcall)) *)(void *, uint32_t, const float *, uint32_t))(*(void ***)dev)[0x178 / 4])(dev, 250, when, 1);
 }
 } // namespace windows
