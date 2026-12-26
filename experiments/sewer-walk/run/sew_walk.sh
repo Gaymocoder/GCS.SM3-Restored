@@ -6,21 +6,21 @@
 hp() { p state | grep "^S hero" | grep -oE "pos=[-0-9.,]+" | head -1 | cut -c5- | tr ',' ' '; }
 alive() { ps -eo args | grep -q "^Game.exe"; }
 if [ -z "$KEEP" ]; then cp /tmp/bg22/client/* $E/night/; bash /tmp/up.sh $S | tail -1; sleep 4; fi
-r teleport 1191.5 -279 -18 | cut -c1-90; sleep 12; c0=$(grep -ac CRASH "$G/sm3hook.log"); t0=$(date +%s)
+c0=$(grep -ac CRASH "$G/sm3hook.log"); t0=$(date +%s)
 while IFS=$'\t' read -r n joint a b before after floor start lo hi; do
   [ "$n" -lt "$i" ] && continue; [ "$n" -gt "$last" ] && break
   [ $(( $(date +%s) - t0 )) -gt 510 ] && { echo "TIME: go on with row $n"; break; }
-  m0=$(wc -l < "$T"); note=""; [ "$start" = 1 ] && { r teleport $before | cut -c1-60 > /dev/null; sleep 6; }
-  h1=$(hp); set -- $h1 $before; far=$(awk -v x=$1 -v y=$2 -v z=$3 -v a=$4 -v b=$5 -v c=$6 'BEGIN{print (sqrt((x-a)^2+(z-c)^2)>3||y<b-4||y>b+6)?1:0}')
-  if [ "$far" = 1 ]; then q=$(r goto $before r=1.5 t=20 | cut -c1-90 | head -1); case "$q" in *done*) ;; *) note="$note (came to the joint by teleport: ${q})"; r teleport $before > /dev/null; sleep 4;; esac; fi
-  h1=$(hp); snap sw_$(printf %03d $n)a; q=$(r goto $after r=1.5 t=20 climb=1 | cut -c1-110 | head -1); h2=$(hp); snap sw_$(printf %03d $n)b
+  note=""; [ "$start" = 1 ] && { r teleport $before | cut -c1-60 > /dev/null; sleep 6; }
+  h1=$(hp); set -- $h1 $before; far=$(awk -v x=$1 -v y=$2 -v z=$3 -v a=$4 -v b=$5 -v c=$6 'BEGIN{d=sqrt((x-a)^2+(z-c)^2);print d>60||y<b-15||y>b+15?2:(d>3||y<b-4||y>b+6)?1:0}')
+  if [ "$far" = 2 ]; then r teleport $before > /dev/null; sleep 6; elif [ "$far" = 1 ]; then q=$(r goto $before r=1.5 t=20 | cut -c1-90 | head -1); case "$q" in *done*) ;; *) note="$note (came to the joint by teleport: ${q})"; r teleport $before > /dev/null; sleep 4;; esac; fi
+  h1=$(hp); snap sw_$(printf %03d $n)a; m0=$(wc -l < "$T"); q=$(r goto $after r=1.5 t=20 climb=1 | cut -c1-110 | head -1); h2=$(hp); snap sw_$(printf %03d $n)b
   low=$(tail -n +$((m0+1)) "$T" | grep -oE "hero=[-0-9.,]+" | cut -d, -f2 | sort -n | head -1); set -- $h2 $after
   v=$(awk -v x=$1 -v y=$2 -v z=$3 -v a=$4 -v b=$5 -v c=$6 -v f=$floor -v low="${low:-0}" -v lo="$lo" -v hi="$hi" 'BEGIN{split(lo,l," ");split(hi,h," ");s="";if(x==""){print "NO HERO";exit}
     if(low<f-2.5||y<f-2.5)s=s" FELL";if(x<l[1]||x>h[1]||z<l[3]||z>h[3]||y>h[2])s=s" OUT-OF-BOX";d=sqrt((x-a)^2+(z-c)^2);if(d>3.5)s=s sprintf(" NOT-THERE(%.0f m)",d);print s==""?"ok":s}')
   case "$joint" in *PLUG) [ "${v/NOT-THERE/}" != "$v" ] && [ "${v/FELL/}" = "$v" ] && v="ok, the plug holds";; esac
   echo "$n | $joint | $after | $h1 | $h2 | ${low:--} | $v$note"; case "$v" in ok*) ;; *) echo "      $q";; esac
   alive || { echo "GAME GONE at row $n"; break; }
-  case "$v" in *FELL*|*OUT*) p state | grep -E "^S (hero|cam)" | cut -c1-200; r teleport 1191.5 -279 -18 > /dev/null; sleep 8;; esac
+  case "$v" in *FELL*|*OUT*) p state | grep -E "^S (hero|cam)" | cut -c1-200; r teleport $before > /dev/null; sleep 6;; esac
 done < $D/route.tsv
 echo "end $(( $(date +%s) - t0 ))s"; [ "$(grep -ac CRASH "$G/sm3hook.log")" != "$c0" ] && grep -a CRASH "$G/sm3hook.log" | tail -2 | cut -c1-200; cp "$G/pilot_out.log" $E/bg/sew_walk_$i.log; cp "$T" $E/bg/sew_walk_$i.track.log
 if [ -z "$KEEP" ]; then fin $S > /dev/null; cp /tmp/bg9/client/* $E/night/; cp $E/stage/t7_C/sm3hook.ini "$G/sm3hook.ini"; ls "$G/packs" | diff - /tmp/clean_packs.txt && echo clean; fi
