@@ -9,7 +9,7 @@ if [ -z "$KEEP" ]; then cp /tmp/bg22/client/* $E/night/; bash /tmp/up.sh $S | ta
 late() { [ $(( $(date +%s) - t0 )) -gt ${1:-215} ] && echo "TIME"; }
 # name, from, to, lowest y allowed
 step() { local m0 q h low; m0=$(wc -l < "$T"); q=$(r goto $3 r=2 t=16 climb=1 | cut -c1-100 | head -1); h=$(hp); low=$(tail -n +$((m0+1)) "$T" | grep -oE "hero=[-0-9.,]+" | cut -d, -f2 | sort -n | head -1); set -- "$1" "$2" "$3" "$4" $h
-  echo "$1 | $3 | $h | lowest ${low:--} | $(echo "$h $3 ${low:-0} $4" | LC_ALL=C awk '{d=sqrt(($1-$4)^2+($3-$6)^2); print ($7<$8||$2<$8)?"FELL":d>4?"NOT-THERE "int(d)" m":"ok"}') | $q"; }
+  echo "$1 | $3 | $h | lowest ${low:--} | $(echo "$h $3 ${low:-0} $4" | LC_ALL=C awk '{d=sqrt(($1-$4)^2+($3-$6)^2); print (($7<$8||$2<$8)?"FELL":(d>4?"NOT-THERE " int(d) " m":"ok"))}') | $q"; }
 case $2 in
 floors) while read -r n a b lim; do [ "$(late)" ] && { echo "TIME at $n"; break; }; a=${a//,/ }; b=${b//,/ }; r teleport $a > /dev/null; sleep 5; step $n "$a" "$b" $lim; snap f3_$n; done <<P
 way28_middle 1495.3,-250.1,-333.7 1505.7,-248.4,-339.7 -254
