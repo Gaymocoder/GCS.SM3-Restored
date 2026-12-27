@@ -99,7 +99,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     mod::stop(), mod::g_number = &ini, g_all_off = false; // light_all=0 has put its own function there
 
     static const char *const ONE[][2] = {{"light", "light"}, {"light_black", "light"}, {"windows", "windows"}, {"reflect_houses", "reflect"}, {"reflect_sun", "reflect"}, {"reflect_sky", "reflect"}, {"signs", "signs"},
-        {"signs_halo", "signs"}, {"headlights", "lamps"}, {"stars", "stars"}, {"moon", "stars"}, {"reset_retry", "reset_retry"}, {"wall_camera", "wall_camera"}, {"wall_combat", "wall_combat"}, {"combo_special", "combo special"}, {"haze", "haze"}, {"far_blur", "far_blur"}, {"map_places", "map_places"}, {"goblin", "goblin"}, {"city_events", "city event"}, {"goblin_camera", "goblin_camera"}, {"day_speed", "day_speed"}, {"example", "example"}};
+        {"signs_halo", "signs"}, {"headlights", "lamps"}, {"stars", "stars"}, {"moon", "stars"}, {"reset_retry", "reset_retry"}, {"wall_camera", "wall_camera"}, {"wall_combat", "wall_combat"}, {"combo_special", "combo special"}, {"haze", "haze"}, {"far_blur", "far_blur"}, {"map_places", "map_places"}, {"mission_tokens", "mission_tokens"}, {"goblin", "goblin"}, {"city_events", "city event"}, {"goblin_camera", "goblin_camera"}, {"day_speed", "day_speed"}, {"example", "example"}};
     g_quiet = true;
     for (const auto &o : ONE)
     {
@@ -127,7 +127,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     int n = 0;
     for (const char *w : USUAL)
         n += is_on(w);
-    check(n == 10 && mod::g_n == 19 && is_on("light_news") && is_on("alt_tab") && is_on("reset_retry") && is_on("steady") && is_on("map_places") && is_on("goblin") && is_on("city event") && is_on("goblin_camera") && is_on("day_speed"), "eleven parts are on, the news about the light, the sound at Alt+Tab, the steady houses, the places of the map, the goblin and the goblin and his camera, the faster day"), check(g_early == windows::N_HOUSES, "the windows have the calls of the houses before the first step"), check(!g_unknown, "every key that is asked for is in the new ini");
+    check(n == 10 && mod::g_n == 20 && is_on("light_news") && is_on("alt_tab") && is_on("reset_retry") && is_on("steady") && is_on("map_places") && is_on("mission_tokens") && is_on("goblin") && is_on("city event") && is_on("goblin_camera") && is_on("day_speed"), "eleven parts are on, the news about the light, the sound at Alt+Tab, the steady houses, the places of the map, the goblin and the goblin and his camera, the faster day"), check(g_early == windows::N_HOUSES, "the windows have the calls of the houses before the first step"), check(!g_unknown, "every key that is asked for is in the new ini");
     keep(g_as_new);
     { // the game's own call of a step of the world, as sm3fix.cpp leaves it, reaches the city events: once for a step. What the game does in it is left out
         static const uint8_t LEAVE[3] = {0xC2, 4, 0};
@@ -191,7 +191,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     const fix::Config c = fix::config(&ini, &line);
     check(!g_unknown && c.fps == 0 && c.qte_keys && c.web_slam, "the ini of v6: its own keys are read"), parts_on();
     say("the ini of v6: %d parts on, %d keys are not in it\n", mod::g_n, g_unknown);
-    check(mod::g_n == 19 && !differ(g_as_new), "and the parts it does not know are as with the new ini, byte by byte"), mod::stop();
+    check(mod::g_n == 20 && !differ(g_as_new), "and the parts it does not know are as with the new ini, byte by byte"), mod::stop();
 
     g_ini = 0, g_everything = true, parts_on();
     say("everything on: %d parts of %d, %d patches of %d\n", mod::g_n, mod::MAX, mod::g_patches, mod::PATCHES);

@@ -7,6 +7,7 @@
 #include "mod_retry.h"
 #include "mod_steady.h"
 #include "mod_places.h"
+#include "mod_tokens.h"
 #include "mod_goblin.h"
 #include "mod_goblin_cam.h"
 #include "mod_day.h"
@@ -36,6 +37,7 @@ static const Module *const LIST[] = {
     &retry::MODULE, // after alt_tab: calls what stands at its two calls
     &steady::MODULE,
     &places::MODULE,
+    &tokens::MODULE,
     &goblin::MODULE,
     &goblin_cam::MODULE,
     &day::MODULE,

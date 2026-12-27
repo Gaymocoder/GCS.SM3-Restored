@@ -197,7 +197,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
         for (int i = 0; i < mod::g_n; ++i)
             for (const mod::Module *m : ALL) ours += mod::g_on[i] == m;
         for (int i = 0; i < mod::g_patches; ++i) // not of the light: their own bytes do not count
-            if (mod::g_patch[i].who == &alttab::MODULE || mod::g_patch[i].who == &retry::MODULE || mod::g_patch[i].who == &steady::MODULE || mod::g_patch[i].who == &haze::MODULE || mod::g_patch[i].who == &blur::MODULE || mod::g_patch[i].who == &places::MODULE || mod::g_patch[i].who == &goblin::MODULE || mod::g_patch[i].who == &goblin_cam::MODULE || mod::g_patch[i].who == &day::MODULE)
+            if (mod::g_patch[i].who == &alttab::MODULE || mod::g_patch[i].who == &retry::MODULE || mod::g_patch[i].who == &steady::MODULE || mod::g_patch[i].who == &haze::MODULE || mod::g_patch[i].who == &blur::MODULE || mod::g_patch[i].who == &places::MODULE || mod::g_patch[i].who == &goblin::MODULE || mod::g_patch[i].who == &goblin_cam::MODULE || mod::g_patch[i].who == &day::MODULE || mod::g_patch[i].who == &tokens::MODULE)
                 fr::poke(mod::g_patch[i].va, mod::g_patch[i].was, mod::g_patch[i].len);
         uint32_t differ = 0;
         for (uint32_t i = 0; i < sizeof(before); ++i) differ += before[i] != ((const uint8_t *)0x401000)[i];
