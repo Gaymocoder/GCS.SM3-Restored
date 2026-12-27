@@ -119,7 +119,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     check((ev::g_have & 63) == 63 && ev::g_signs >= ev::CITY_SIGNS, "every shader is made with the words of the event");
     check(ev::g_part[0] && ev::g_part[1] && ev::g_part[2] && ev::g_part[3], "all four parts are at work");
     check(ev::ready() && city::light_on() && event_link::g_picture && event_link::g_picture(event_link::HOW_FAR) == 0 && city::g_seen.city && city::g_seen.picture, "ready: the part that decides sees that the picture can be shown");
-    check(event_link::g_picture(event_link::START) == 0 && ev::active(), "and it begins when asked"), pictures(300), check(event_link::g_picture(event_link::HOW_FAR) == 1, "whole after ten seconds"), event_link::g_picture(event_link::STOP_NOW);
+    check(event_link::g_picture(event_link::START) == 0 && ev::active(), "and it begins when asked"), pictures(300), check(event_link::g_picture(event_link::HOW_FAR) == 1, "whole after ten seconds"), event_link::g_picture(event_link::STOP_NOW), pictures(2), check(event_link::g_picture(event_link::HOW_FAR) == 0, "gone at once"), event_link::g_picture(event_link::START_NOW), pictures(2), check(event_link::g_picture(event_link::HOW_FAR) == 1, "and there again in two pictures, behind a black screen"), event_link::g_picture(event_link::STOP_NOW);
     city(false), end_game();
 
     say("== the card refuses the shader of the sky\n");

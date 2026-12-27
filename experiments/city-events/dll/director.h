@@ -4,7 +4,10 @@
 //
 // The first time belongs to the story. It becomes possible ("due") at a number of story missions: 60 % of them in a new game, the middle of what is left in a save that was played without the mod, at
 // once when nothing or nearly nothing is left. From then on every evening waits for 23:30 (to 1:00) with the hero free and outdoors. After three evenings that had no such moment: anything
-// from 21:00 to 3:00. The moon wanes up to that evening and stays new until it has happened. Seen for two minutes = it has happened. Later ones: only after the story, at a new moon, by a drawn lot.
+// from 21:00 to 3:00. The moon wanes up to that evening and stays new until it has happened. Seen for half a minute = it has happened. Later ones: only after the story, at a new moon, by a drawn lot.
+//
+// Who goes from one mission of the story to the next never has an evening that long: the missions turn the clock. So after some missions (AFTER) with a long way to every next icon the clock is put to 23:30, and it
+// begins on that way: half a minute after the mission, not at once, or it would be no surprise. Once for each of them. Who has none of them left gets an evening when the save is loaded, once.
 //
 // Each playthrough has an account, not each slot: a save can be copied, restored, or begun anew. An account knows at which second of play it has seen each story mission done, so it recognizes
 // any older or newer save of its own.
@@ -15,6 +18,7 @@
 namespace director
 {
 #include "story_list.inc" // STORY[], STORIES, LAST_MISSION
+#include "story_way.inc"  // ICONS[]
 
 static const int NUMBERS = 215, BYTES = 28, ACCOUNTS = 12;
 // ---- the rules in numbers
@@ -25,10 +29,15 @@ static const float FROM_ANY = 3, TO_ANY = 9;                     // 21:00, 3:00
 static const uint32_t MISSED = 3;                                // evenings, then "any"
 static const float EVENING = 60;                                 // seconds outdoors after 18:00 that make it an evening which can be missed
 static const float SETTLED = 10;                                 // seconds of peace before it may start
-static const float COUNTS = 120;                                 // seconds of it after which it has happened
+static const float COUNTS = 30;                                  // seconds of it after which it has happened
 static const float LONG = 1.5f, LATEST = 11;                     // hours of the game that it lasts; 5:00, it is over then in any case
 static const uint32_t REST = 3 * 3600, ONE_IN = 3;               // later ones: seconds of play since the last one, and one new moon in so many
-static const float CLOCK_AT = 18;                                // where the clock is put, once, for a save with nothing left
+static const uint8_t AFTER[] = {12, 36, 37, LAST_MISSION};       // STORY_KINGPIN_2, LOCATION_CONNORS_1, LOCATION_CONNORS_4, the finale: at the end of them it is night, or nearly, and he is under the sky
+static const float FAR = 1900;                                   // metres to the nearest icon that the finale needs: 63 seconds at 30 m/s, half a minute until it begins and half a minute of it
+static const float ON_THE_WAY = 30;                              // seconds of peace after any mission of the story. Counted here, not by the clock of the game, which goes slower beside a street event
+static const float BACK = 20;                                    // seconds that it waits for the city and for the picture, when a way under the ground or the loading of a district has taken them
+static const float SOON = 2;                                    // seconds of peace before the clock is put
+static const uint32_t LOADED = 1 << sizeof(AFTER);               // Account::won before the first time: bit i = the clock was put after AFTER[i], this one = when a save was loaded
 
 enum Why // what it waits for
 {
@@ -41,6 +50,9 @@ struct World // what is seen in one step
 {
     bool city;                  // the city stands, he is in it, nothing is being loaded
     bool mission, event, scene; // runs, begins or ends; a street event runs; a scene plays
+    bool idle;                  // no mission and no street event in any state, not even far away
+    bool passage;               // he goes down a manhole or comes up: a mission for the game, not for us
+    float x, z;                 // where he is
     bool covered;               // nothing of the city is to be seen: the screen has been black for a while, or a loading picture stands before it
     bool outside, dark;         // under the sky; the sky is that of the night
     bool picture;               // the picture can be shown
@@ -64,8 +76,8 @@ struct Account // lies in the file as it is: whole words only
     uint32_t base;            // of them done when it was seen first
     uint32_t times, last;     // how often it has happened, seconds of play at the last one
     uint32_t missed, evening; // evenings; 1 = one has begun and not ended yet
-    uint32_t clock;           // 1 = the clock still has to be put to 18:00
-    uint32_t moons, won;      // new moons since the last one; the one with a lot, 0 = none
+    uint32_t clock;           // of beta 2, not used any more
+    uint32_t moons, won;      // new moons since the last one; the one with a lot, 0 = none. Before the first time there are no lots: see LOADED. Beta 2 leaves 0 there
     float phase, start;       // of the moon, 0..1, 0 = new; what it was at first
     uint8_t done[BYTES];
     uint32_t at[NUMBERS];     // seconds of play when that story mission was done, 0 = was not seen. By the number of the mission: the list may become longer with a later version
@@ -77,8 +89,8 @@ struct Book // the file
 };
 struct Orders
 {
-    bool start, stop, at_once; // the picture: begin; end; end at once
-    bool put_clock;            // to CLOCK_AT
+    bool start, stop, at_once; // the picture: begin; end; either of them at once
+    float put_clock;           // to this hour, 0 = leave it alone
     bool save;                 // the book has changed
     const char *news;          // for the log
 };
@@ -108,8 +120,11 @@ static bool within(const uint8_t *few, const uint8_t *many)
 // Does the state of the game's mission manager belong to a mission? A street event goes through the same states. Its start and that of a mission are told apart by the flag that 0x5721B0 itself asks when it
 // makes 4 or 5 of a 3 (the name that the manager gives there may still be the one before). What comes after a 4 or a 5 belongs to what has run. A mission that is over (7) is the free city, its clearing away as well
 //  1 the city | 2, 3 starts | 4 a mission runs | 5 an event runs | 6 done | 7 waits until he has gone away | 8, 9 cleared away | 10, 11 he is put to another place: only 1 leads there (0x572AA5), after a mission or an event that he has given up | 12..15 a window asks, after a failure for one | above: a mission begins, a save is loaded
-static bool a_mission(bool &free, uint32_t status, bool mission_starts, bool event_starts, bool in_line) // free: kept from step to step
+// passage: what starts or runs is one of our ways under the ground, not a mission
+static bool a_mission(bool &free, uint32_t status, bool mission_starts, bool event_starts, bool in_line, bool passage = false) // free: kept from step to step
 {
+    if (passage)
+        return free = true, in_line;
     if (status == 1 || status == 5 || status == 7)
         free = true;
     else if (status == 2 || status == 3)
@@ -174,7 +189,7 @@ static void open_account(Account &a, const World &w)
     if (n <= 1 && w.played <= NEW_GAME)
         a.kind = FROM_START, a.due = (STORIES * DUE_PERCENT + 99) / 100;
     else if (left <= NEARLY_ALL || bit(w.done, LAST_MISSION))
-        a.kind = FINISHED, a.due = n, a.clock = 1;
+        a.kind = FINISHED, a.due = n;
     else
         a.kind = HALFWAY, a.due = n + (left + 1) / 2;
     const float ahead = (float)(a.due - n) / 13; // half a new game: a whole circle of the moon. Less ahead: it begins later in the circle
@@ -192,8 +207,12 @@ struct Director
     float x;             // hours since 18:00 at the last step, below 0 = not known
     bool running, blocked; // it runs; not again this night
     bool coming;         // it is over and the picture goes slowly
+    float passing, lost; // seconds that are left of a passage; seconds without the picture while it runs
     float seen, hours;   // seconds he has seen of it, hours of the game since it began
-    uint32_t clock_steps, clock_tries;
+    uint32_t after;      // Account::won, the bits that wait for the free city: missions that are done, a save that was loaded
+    float way;           // seconds of peace that are left after a mission of the story
+    float put;           // where the clock was put, hours since 18:00, below 0 = it was not, or it stands
+    uint32_t put_steps, put_tries;
     bool idle;           // the picture cannot be shown, and has not been for a minute: the moon is let go
     float without, with; // seconds without it, with it
     uint32_t why;        // Why, for the pilot and for the log
@@ -209,10 +228,28 @@ static uint32_t lot(uint32_t a, uint32_t b) // the same numbers, the same lot: l
     h ^= h >> 15, h *= 0x2C1B3C6D, h ^= h >> 12;
     return h;
 }
+static float way_to_next(const World &w) // metres to the nearest open icon that the finale needs, in a straight line. 1e9 = none
+{
+    float best = 1e18f;
+    for (const Icon &k : ICONS)
+    {
+        bool open = k.finale && !bit(w.done, k.number);
+        for (const uint8_t a : k.after)
+            open = open && (!a || bit(w.done, a));
+        const float x = (float)k.x - w.x, z = (float)k.z - w.z, q = x * x + z * z;
+        best = open && q < best ? q : best;
+    }
+    if (best >= 1e18f)
+        return 1e9f;
+    float r = 4000; // the root; no library here
+    for (int i = 0; i < 12; ++i)
+        r = (r + best / r) * 0.5f;
+    return r;
+}
 static void begin(Director &d)
 {
     __builtin_memset(&d, 0, sizeof(d));
-    d.me = -1, d.x = -1, d.why = NO_ACCOUNT;
+    d.me = -1, d.x = d.put = -1, d.why = NO_ACCOUNT;
 }
 static bool hold_new(const Director &d) { return d.me >= 0 && !d.idle && !d.book.a[d.me].times && due(d.book.a[d.me]); }
 
@@ -259,7 +296,7 @@ static void leave(Director &d, Orders &o, bool at_once, const char *news)
     if (d.me >= 0 && !d.book.a[d.me].times && d.seen < COUNTS)
         d.book.a[d.me].evening = 1, o.save = true; // this one counts as missed
     d.running = false, d.blocked = true;
-    d.seen = d.hours = 0;
+    d.seen = d.hours = d.lost = d.passing = 0;
 }
 static void touch(Director &d, const World &w)
 {
@@ -285,9 +322,10 @@ static void recognize(Director &d, const World &w, Orders &o)
         o.news = copy ? "a copy of a known save" : back ? "an older state of a known save" : "a known save";
     }
     const bool older = w.played + 5 < d.book.a[i].played;
-    d.me = i, d.x = -1, d.out = d.calm = 0, d.blocked = false, d.clock_steps = d.clock_tries = 0;
+    d.me = i, d.x = -1, d.out = d.calm = 0, d.blocked = false, d.way = 0, d.put = -1;
     touch(d, w);
     Account &a = d.book.a[i];
+    d.after = !a.times && due(a) && (a.kind == FINISHED || bit(a.done, LAST_MISSION)) ? LOADED & ~a.won : 0;
     if (older) // restored: what it has not done yet is still to come
         for (int k = 0; k < STORIES; ++k)
             if (!bit(w.done, STORY[k]))
@@ -312,7 +350,8 @@ static Orders step(Director &d, const World &w, float dt, int days)
         d.coming = false;
     if (!w.city || w.played == ~0u || w.slot < 0 || w.hour < 0) // loading, the main menu
     {
-        if (d.running)
+        d.passing = w.passage ? BACK : d.passing > dt ? d.passing - dt : 0; // the way under the ground has a loading of its own
+        if (d.running && d.passing <= 0)
             leave(d, o, true, d.seen >= COUNTS ? "over: the city is gone" : "broken off: the city is gone");
         d.still = 0, d.calm = 0, d.why = NO_GAME;
         return o;
@@ -336,14 +375,19 @@ static Orders step(Director &d, const World &w, float dt, int days)
         recognize(d, w, o);
     }
     Account &a = d.book.a[d.me];
+    d.passing = w.passage ? BACK : d.passing > dt ? d.passing - dt : 0;
     // ---- what was done since
     if (differ(a.done, w.done, BYTES))
     {
         const bool could = due(a);
         for (int i = 0; i < STORIES; ++i)
             if (bit(w.done, STORY[i]) && !bit(a.done, STORY[i]))
-                a.at[STORY[i]] = w.played ? w.played : 1;
+                a.at[STORY[i]] = w.played ? w.played : 1, d.way = a.times ? 0 : ON_THE_WAY;
+        uint32_t now = 0;
+        for (uint32_t i = 0; i < sizeof(AFTER); ++i)
+            now |= (uint32_t)(bit(w.done, AFTER[i]) && !bit(a.done, AFTER[i])) << i;
         touch(d, w), o.save = true;
+        d.after |= !a.times && due(a) ? now & ~a.won : 0;
         if (!could && due(a) && !a.times)
             o.news = "the story is far enough";
     }
@@ -355,22 +399,9 @@ static Orders step(Director &d, const World &w, float dt, int days)
         o.save = o.save || a.won != won || w.played % 600 == 0;
     }
     // ---- can it be shown at all? A minute without, before the moon is let go; ten seconds with, before it is held again
-    d.without = w.picture ? 0 : d.without + dt, d.with = w.picture ? d.with + dt : 0;
+    d.without = w.picture ? 0 : w.outside && !w.covered ? d.without + dt : d.without, d.with = w.picture ? d.with + dt : 0;
     if (d.idle ? d.with >= 10 : d.without >= 60)
         d.idle = !d.idle, o.news = d.idle ? "the picture cannot be shown (a setting of the video, or something that it needs): it waits, the moon goes its own way" : "the picture can be shown again";
-    // ---- the clock of a finished save, once. The city puts it to 15:00 when it is loaded; when that comes after us, again
-    if (a.clock && !w.mission && !w.event && !w.scene && w.picture && w.kept) // not for nothing, and not at every start when the file cannot be written
-    {
-        if (w.hour >= CLOCK_AT - 0.05f || w.hour < 6)
-        {
-            if (++d.clock_steps > 150) // five seconds and it still stands
-                a.clock = 0, o.save = true;
-        }
-        else if (d.clock_tries < 5)
-            ++d.clock_tries, d.clock_steps = 0, o.put_clock = true;
-        else
-            a.clock = 0, o.save = true;
-    }
     // ---- the evening. Missed: he was outdoors in it, and it has gone by, or somebody has turned the clock over it
     const float x = since_six(w.hour), jump = d.x < 0 ? 0 : x - d.x;
     const bool night = x < TO_ANY;
@@ -384,19 +415,53 @@ static Orders step(Director &d, const World &w, float dt, int days)
         if (d.out >= EVENING && could && w.picture && !a.evening && !d.running && !d.blocked)
             a.evening = 1, o.save = true;
     }
+    // ---- the night is brought to him: once for each bit. Not for nothing, and not at every start when the file cannot be written
+    if (w.mission)
+        d.put = -1;
+    if (d.after && could && w.idle && !w.scene && w.picture && !d.idle && w.kept && d.calm >= SOON && !d.running && !d.coming)
+    {
+        const uint32_t now = d.after;
+        d.after = 0;
+        if (now & (LOADED | LOADED >> 1) || way_to_next(w) >= FAR) // too near: the next of them will do
+        {
+            const float to = now & (LOADED - 1) ? AIM : FROM;
+            a.won |= now, o.save = true;
+            if (x < to || x >= TO - 0.5f) // else it is there already
+                d.put = to, d.put_steps = d.put_tries = 0;
+        }
+    }
+    if (d.put >= 0 && !w.scene)
+    {
+        if (x >= d.put - 0.02f && x < d.put + 1)
+        {
+            if (++d.put_steps > 150) // five seconds and it still stands. The city puts it to 15:00 when it is loaded; when that comes after us, again
+                d.put = -1;
+        }
+        else if (d.put_tries < 5)
+            ++d.put_tries, d.put_steps = 0, o.put_clock = d.put + 18, d.x = -1, d.out = 0, d.blocked = false; // no evening is missed by it, and this is a new night
+        else
+            d.put = -1;
+    }
     // ---- it runs
     if (d.running)
     {
         d.why = RUNS;
         const bool counted = d.seen >= COUNTS;
         d.hours += jump > 0 ? jump : 0;
-        if (w.outside && !w.scene && w.shown >= 0.5f)
+        if (w.outside && !w.scene && !w.covered && !w.passage && w.shown >= 0.5f)
             d.seen += dt;
         if (!counted && d.seen >= COUNTS)
             ++a.times, a.last = w.played, a.missed = a.evening = 0, a.moons = a.won = 0, a.phase = 0, o.save = true, o.news = "it has happened";
         const bool full = d.seen >= COUNTS;
         if (w.mission)
             leave(d, o, w.covered, full ? "over: a mission begins" : "broken off by a mission, it comes again"); // without a loading screen it goes as it always does
+        else if (!w.picture && d.lost < BACK) // the loading of a district? Counted only where he would see it. A second: a part that is away for a few pictures needs no light in between
+        {
+            const float before = d.lost;
+            d.lost += w.outside && !w.covered ? dt : 0;
+            if (before < 1 && d.lost >= 1)
+                o.stop = o.at_once = true;
+        }
         else if (!w.picture)
         {
             leave(d, o, true, full ? "over: the picture is gone" : "broken off, the picture is gone, it comes again");
@@ -406,6 +471,8 @@ static Orders step(Director &d, const World &w, float dt, int days)
             leave(d, o, true, full ? "over: the clock was turned" : "broken off, the clock was turned, it comes again");
         else if (d.hours >= LONG || x >= LATEST)
             leave(d, o, false, full ? "over" : "over, but he was not there to see it, it comes again");
+        else if (d.lost > 0) // there again, and at once: it was dark before
+            d.lost = 0, o.start = o.at_once = true;
         return o;
     }
     // ---- may it start?
@@ -413,13 +480,14 @@ static Orders step(Director &d, const World &w, float dt, int days)
     const float aim = a.times ? FROM + (float)(lot(a.last, a.moons + 77) % 100) * 0.015f : AIM; // later ones: some time from 23:00 to 0:30
     uint32_t why = 0;
     why |= w.mission ? MISSION : 0;
-    why |= w.scene ? SCENE : 0;
+    why |= w.scene || w.covered || w.passage ? SCENE : 0;
     why |= w.outside ? 0 : INSIDE;
     d.calm = why ? 0 : d.calm + dt;
+    d.way = why || d.way <= 0 ? d.way : d.way - dt;
     why |= w.dark ? 0 : LIGHT;
     why |= w.picture ? 0 : NO_PICTURE;
-    why |= d.calm >= SETTLED ? 0 : NOT_SETTLED;
-    why |= any ? (x >= FROM_ANY && x < TO_ANY ? 0 : HOUR) : (x >= aim && x < TO ? 0 : HOUR);
+    why |= d.calm >= SETTLED && d.way <= 0 ? 0 : NOT_SETTLED;
+    why |= o.put_clock > 0 ? HOUR : any ? (x >= FROM_ANY && x < TO_ANY ? 0 : HOUR) : (x >= aim && x < TO ? 0 : HOUR);
     why |= d.blocked ? TONIGHT_OVER : 0;
     why |= a.times ? (later ? 0 : NO_LOT) : (could ? 0 : STORY_LEFT);
     d.why = why | (w.event ? EVENT : 0); // a street event is only told, it does not hold it back: in the middle of a fight it is all the better

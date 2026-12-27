@@ -20,21 +20,23 @@ struct Game
     Save slot[3] = {}, now = {};
     int in = 0;
     double hour = 15, wall = 200000000. * 60, seen = 0, rate = 20; // wall: seconds
-    bool mission = false, event = false, scene = false, covered = false, outside = true, picture = true, dark_sky = true, city = false, on = false;
-    float shown = 0; int going = 0;
-    int starts = 0, stops = 0, stops_now = 0, clocks = 0, saves = 0; double start_hour = -1, start_played = -1; bool loud = false; const char *last = "";
+    bool mission = false, event = false, scene = false, covered = false, far = false, outside = true, picture = true, passage = false, dark_sky = true, city = false, on = false;
+    float shown = 0; int going = 0; float x = 0, z = 0; uint8_t near_of[BYTES] = {255}; float near_x = 0, near_z = 0; bool near = true; // near: he stands at the next icon, wherever that is
+    int starts = 0, at_once = 0, stops = 0, stops_now = 0, clocks = 0, nights = 0, saves = 0; double put_from = -1; double start_hour = -1, start_played = -1; bool loud = false; const char *last = "";
     Game() { memset(&file, 0, sizeof(file)), begin(d); }
     void boot() { begin(d); if (disk) d.book = file; } // the DLL comes in
     void step(double dt = 1. / 30)
     {
         World w = {};
-        w.city = city, w.mission = mission, w.event = event, w.scene = scene, w.covered = covered, w.outside = outside, w.picture = picture, w.kept = disk, w.shown = shown, w.hour = (float)hour, w.speed = 10;
-        w.played = (uint32_t)now.played, w.slot = in, w.minute = (uint32_t)(wall / 60), w.dark = dark_sky && (hour >= 21 || hour < 3), memcpy(w.done, now.done, BYTES);
+        w.city = city, w.mission = mission, w.event = event, w.idle = !mission && !event && !far && !passage, w.passage = passage, w.scene = scene, w.covered = covered, w.outside = outside, w.picture = picture, w.kept = disk, w.shown = picture ? shown : -1, w.hour = (float)hour, w.speed = 10;
+        w.played = (uint32_t)now.played, w.slot = in, w.minute = (uint32_t)(wall / 60), w.dark = dark_sky && (hour >= 21 || hour < 3), memcpy(w.done, now.done, BYTES), w.x = x, w.z = z;
+        if (near && differ(near_of, w.done, BYTES)) { memcpy(near_of, w.done, BYTES); for (const Icon &k : ICONS) { w.x = near_x = k.x, w.z = near_z = k.z; if (way_to_next(w) < 1) break; } }
+        if (near) w.x = near_x, w.z = near_z;
         const Orders o = director::step(d, w, (float)dt, 4);
-        if (o.start) ++starts, start_hour = hour, start_played = now.played, going = 1;
-        if (o.stop) ++stops, stops_now += o.at_once, going = 0;
+        if (o.start) starts += o.news != 0, at_once += o.at_once, start_hour = o.news ? hour : start_hour, start_played = o.news ? now.played : start_played, going = 1, shown = o.at_once ? 1 : shown;
+        if (o.stop) stops += o.news || d.running == false, stops_now += o.at_once, going = 0;
         if (o.stop && o.at_once) shown = 0;
-        if (o.put_clock) hour = hour < 18 ? 18 : hour, ++clocks;
+        if (o.put_clock > 0) (o.put_clock == FROM + 18 ? clocks : nights) += 1, put_from = hour, hour = o.put_clock;
         if (o.save && disk) file = d.book, ++saves;
         if (o.news) { last = o.news; if (loud) printf("   %5.2f h played, %05.2f o'clock: %s\n", now.played / 3600, hour, o.news); }
         shown += going ? (float)dt / 6 : -(float)dt / 10, shown = shown < 0 ? 0 : shown > 1 ? 1 : shown;
@@ -67,7 +69,7 @@ static void new_game()
     g.until(23.6), check(!g.starts, "an evening at 25 of 43: nothing");
     g.do_mission(ORDER[25], 20), check(hold_new(g.d), "26 of 43: from now on a new moon"), g.run(1), check(g.me().phase == 0, "and it is new");
     g.until(23.4), check(!g.starts, "not before 23:30"), g.until(23.6), check(g.starts == 1 && fabs(g.start_hour - 23.5) < 0.02, "at 23:30");
-    g.run(100), check(!g.me().times, "100 s: does not count yet"), g.run(30), check(g.me().times == 1 && g.file.a[g.d.me].times == 1 && !hold_new(g.d), "two minutes: it has happened, and that is in the file");
+    g.hour = g.start_hour; const double b = g.d.seen; g.run(27 - b), check(!g.me().times, "27 s: does not count yet"), g.run(8), check(g.me().times == 1 && g.file.a[g.d.me].times == 1 && !hold_new(g.d), "half a minute: it has happened, and that is in the file");
     g.run(400), check(g.stops == 1 && !g.stops_now && g.me().times == 1, "it ends by itself");
     const double lasted = 1.5; check(g.hour > 1 && g.hour < 6 && lasted > 0, "after an hour and a half of the game");
     for (int i = 26; i < 42; ++i) g.do_mission(ORDER[i], 20), g.until(1.5);
@@ -87,14 +89,14 @@ static void old_saves()
     Game f; give(f.slot[0], 30, 9), f.load(0), f.do_mission(19, 21), f.until(0.5), check(f.starts == 1, "he takes the last mission and leaves the side ones: possible at once");
     for (const int n : {40, 43})
     {
-        Game g; give(g.slot[0], n, 14), g.load(0), check(g.me().kind == FINISHED && g.clocks == 1 && g.hour >= 18 && g.hour < 18.1 && hold_new(g.d), "nothing or nearly nothing left: 18:00, a new moon");
-        g.until(23.7), check(g.starts == 1 && g.now.played - 14 * 3600 < 1100, "the first evening, within 18 minutes"), g.run(200), g.store(), g.quit(), g.load(0), check(g.clocks == 1 && fabs(g.hour - 15) < 0.1, "the clock is put only once");
+        Game g; give(g.slot[0], n, 14), g.load(0), check(g.me().kind == FINISHED && !g.clocks, "nothing or nearly nothing left"), g.run(2), check(g.clocks == 1 && g.hour >= 23 && g.hour < 23.05 && hold_new(g.d), "23:00, a new moon");
+        g.until(23.53), check(g.starts == 1 && g.now.played - 14 * 3600 < 100, "within two minutes"), g.run(200), g.store(), g.quit(), g.load(0), g.run(5), check(g.clocks == 1 && fabs(g.hour - 15) < 0.1, "the clock is put only once");
     }
-    Game g; give(g.slot[0], 43, 14), g.load(0), g.hour = 15, g.run(1), check(g.clocks == 2 && g.hour >= 18, "the city puts 15:00 after us: once more"), g.run(10), g.hour = 15, g.run(1), check(g.clocks == 2, "but not for ever");
+    Game g; give(g.slot[0], 43, 14), g.load(0), g.run(2), g.hour = 15, g.run(1), check(g.clocks == 2 && g.hour >= 23, "the city puts 15:00 after us: once more"), g.run(10), g.hour = 15, g.run(1), check(g.clocks == 2, "but not for ever");
 }
 static void every_evening_a_mission()
 {
-    Game g; give(g.slot[0], 0, 0), g.fresh(0);
+    Game g; give(g.slot[0], 0, 0), g.fresh(0), g.me().won = 31; // the clock has been put to the night already: from then on only the evenings
     for (int i = 0; i < 26; ++i) g.do_mission(ORDER[i], 20);
     for (int i = 0; i < 3; ++i) check(g.me().missed == (uint32_t)i, "evenings counted"), g.run(400), check(!g.starts, "not yet 23:30"), g.do_mission(ORDER[26 + i], 20);
     check(g.me().missed == 3, "three evenings cut off by missions at about 22:20"), g.until(20.9), check(!g.starts, "not before 21:00"), g.until(21.1), check(g.starts == 1 && g.start_hour < 21.1, "then at 21:00");
@@ -102,39 +104,39 @@ static void every_evening_a_mission()
     for (int i = 0; i < 40; ++i) h.do_mission(ORDER[i], 20), h.run(20);
     check(!h.starts && !h.me().missed, "missions one after another without a minute of the city: no evening was his, none is missed");
     h.do_mission(ORDER[40], 20), h.until(23.6), check(h.starts == 1, "and when he stays, it comes");
-    Game k; give(k.slot[0], 43, 14), k.load(0);
+    Game k; give(k.slot[0], 43, 14), k.load(0), k.me().won = 31, k.d.after = 0;
     k.until(22), k.outside = false, k.until(1.5), check(!k.starts, "in the subway the whole time: not"), k.outside = true, k.until(3.1), check(!k.starts && k.me().missed == 1, "1:30 is too late; one missed");
     k.until(22), k.event = true, k.until(23.4), check(!k.starts, "a street event does not make it come early"), k.until(23.6), check(k.starts == 1 && k.event, "in the middle of a street event: it starts all the same"), k.run(150), check(k.starts == 1 && !k.stops, "and goes on while they fight");
 }
 static void broken_off()
 {
-    Game g; give(g.slot[0], 43, 14), g.load(0), g.until(23.7), check(g.starts == 1, "it starts"), g.run(30), g.quit(), g.load(0);
-    check(!g.me().times && g.me().missed == 1 && !g.d.running, "quit after half a minute: does not count, one missed"), g.until(23.7), check(g.starts == 2, "the next evening it comes again");
-    g.run(130), g.quit(), g.load(0), check(g.me().times == 1 && !hold_new(g.d), "quit after two minutes: counts, though the game was not saved"), g.until(23.8), check(g.starts == 2, "and does not come again");
-    Game m; give(m.slot[0], 37, 14), m.load(0), m.me().due = 37, m.until(23.7), check(m.starts == 1, "it runs"), m.run(20), m.do_mission(ORDER[37], 0), check(m.stops == 1 && !m.stops_now && !m.shown && !m.me().times, "a mission in the first seconds: ended, does not count");
-    m.run(60), check(m.starts == 1 && m.hour < 1.2, "not again in the same night"), m.until(23.7), check(m.starts == 2, "the next evening"), m.run(20), m.event = true, m.run(150), check(m.me().times == 1 && m.stops == 1, "a street event does not end it");
-    Game i; give(i.slot[0], 43, 14), i.load(0), i.until(23.7), i.run(5), i.outside = false, i.run(250), check(i.starts == 1 && !i.me().times, "in a room he does not see it"), i.until(5.5), check(i.stops == 1 && !i.me().times && i.me().missed == 1, "over without him: again later");
+    Game g; give(g.slot[0], 43, 14), g.load(0), g.until(23.53), check(g.starts == 1, "it starts"), g.run(10), g.quit(), g.load(0);
+    check(!g.me().times && g.me().missed == 1 && !g.d.running, "quit after twenty seconds: does not count, one missed"), g.until(23.53), check(g.starts == 2, "the next evening it comes again");
+    g.run(130), g.quit(), g.load(0), check(g.me().times == 1 && !hold_new(g.d), "quit after more than half a minute: counts, though the game was not saved"), g.until(23.8), check(g.starts == 2, "and does not come again");
+    Game m; give(m.slot[0], 37, 14), m.load(0), m.me().due = 37, m.until(23.53), check(m.starts == 1, "it runs"), m.run(15), m.do_mission(ORDER[37], 23.7), check(m.stops == 1 && !m.stops_now && !m.shown && !m.me().times, "a mission in the first seconds: ended, does not count");
+    m.run(60), check(m.starts == 1 && m.hour < 1.2, "not again in the same night"), m.until(23.53), check(m.starts == 2, "the next evening"), m.run(20), m.event = true, m.run(150), check(m.me().times == 1 && m.stops == 1, "a street event does not end it");
+    Game i; give(i.slot[0], 43, 14), i.load(0), i.until(23.53), i.run(5), i.outside = false, i.run(250), check(i.starts == 1 && !i.me().times, "in a room he does not see it"), i.until(5.5), check(i.stops == 1 && !i.me().times && i.me().missed == 1, "over without him: again later");
     Game c; give(c.slot[0], 43, 14), c.load(0), c.until(23.6), c.run(200); while (c.d.running) c.step();
     c.run(2), check(c.stops == 1 && !c.stops_now && c.shown > 0.5f, "it is going"), c.mission = true, c.step(), c.step(), check(c.shown > 0.5f && !c.stops_now, "a mission begins meanwhile: it goes on going"), c.covered = true, c.step(), check(c.shown == 0 && c.stops_now == 1, "a loading screen: at once"), c.mission = c.covered = false, c.run(20), check(c.stops == 2, "and only once");
     Game p; give(p.slot[0], 43, 14), p.picture = false, p.load(0);
     for (int n = 0; n < 5; ++n) p.until(23.9), p.until(12);
-    check(!p.starts && !p.me().missed && !p.clocks && p.me().clock && !hold_new(p.d) && p.me().phase > 0.1f, "the picture cannot be shown: it waits, no evening is missed, the clock is not used up, the moon goes its way"), p.picture = true, p.until(23.7), check(p.starts == 1, "until it can");
-    Game s; give(s.slot[0], 43, 14), s.dark_sky = false, s.load(0), s.until(1.5), check(!s.starts, "the sky is not dark: not"), s.dark_sky = true, s.until(23.7), check(s.starts == 1, "the next night");
+    check(!p.starts && !p.me().missed && !p.clocks && !p.me().won && !hold_new(p.d) && p.me().phase > 0.1f, "the picture cannot be shown: it waits, no evening is missed, the clock is not used up, the moon goes its way"), p.picture = true, p.run(12), check(p.clocks == 1, "then the clock"), p.until(23.53), check(p.starts == 1, "until it can");
+    Game s; give(s.slot[0], 43, 14), s.dark_sky = false, s.load(0), s.until(1.5), check(!s.starts, "the sky is not dark: not"), s.dark_sky = true, s.until(23.53), check(s.starts == 1, "the next night");
 }
 static void slots_and_copies()
 {
-    Game g; give(g.slot[0], 43, 14), g.load(0), g.until(23.7), g.run(130), g.store();
-    g.quit(), g.fresh(0), check(g.me().kind == FROM_START && !g.me().times && !g.clocks == false, "a new game in the same slot: an account of its own"), g.do_mission(3, 20), g.quit(), g.load(0), check(g.me().kind == FROM_START && g.me().due == 26, "and it is found again");
+    Game g; give(g.slot[0], 43, 14), g.load(0), g.until(23.53), g.run(130), g.store();
+    g.quit(), g.fresh(0), check(g.me().kind == FROM_START && !g.me().times && g.clocks == 1, "a new game in the same slot: an account of its own"), g.do_mission(3, 20), g.quit(), g.load(0), check(g.me().kind == FROM_START && g.me().due == 26, "and it is found again");
     // two slots in turn
     Game t; t.fresh(0); give(t.slot[1], 13, 4);
     for (int i = 0; i < 25; ++i) t.do_mission(ORDER[i], 20, 200), t.quit(), t.load(1), t.run(30), t.store(), t.quit(), t.load(0);
-    check(t.me().kind == FROM_START && t.me().base == 0 && !t.starts, "two slots in turn, 25 times: the first is still a new game"), t.do_mission(ORDER[25], 20, 200), t.until(23.7), check(t.starts == 1, "its evening"), t.run(130), t.store(), t.quit(), t.load(1);
+    check(t.me().kind == FROM_START && t.me().base == 0 && !t.starts, "two slots in turn, 25 times: the first is still a new game"), t.do_mission(ORDER[25], 20, 200), t.until(23.53), check(t.starts == 1, "its evening"), t.run(130), t.store(), t.quit(), t.load(1);
     check(t.me().kind == HALFWAY && t.me().due == 28 && !t.me().times, "the second knows nothing of it"); int used = 0; for (const Account &a : t.d.book.a) used += a.used != 0; check(used == 2, "two accounts, not more");
     // copied to the other slot, and an older save put back
-    Game c; give(c.slot[0], 43, 14), c.load(0), c.until(23.7), c.run(130), c.store(), c.quit(), c.slot[1] = c.slot[0], c.load(1), check(c.me().times == 1 && c.me().slot == 1, "a copy in the other slot: has happened there too");
+    Game c; give(c.slot[0], 43, 14), c.load(0), c.until(23.53), c.run(130), c.store(), c.quit(), c.slot[1] = c.slot[0], c.load(1), check(c.me().times == 1 && c.me().slot == 1, "a copy in the other slot: has happened there too");
     Game r; r.fresh(0); Save old = {};
     for (int i = 0; i < 26; ++i) { r.do_mission(ORDER[i], 20); if (i == 12) old = r.now; }
-    r.until(23.7), r.run(130), r.store(); const Save newer = r.now;
+    r.until(23.53), r.run(130), r.store(); const Save newer = r.now;
     r.quit(), r.slot[0] = old, r.load(0), check(r.me().times == 1 && r.me().kind == FROM_START, "an older save put back: he has seen it, it stays seen");
     for (int i = 13; i < 28; ++i) r.do_mission(ORDER[i], 20), r.until(1.2);
     check(r.starts == 1, "and does not come a second time in the story"), r.quit(), r.slot[0] = newer, r.load(0), check(r.me().times == 1, "the newer one put back again: known");
@@ -150,20 +152,20 @@ static void slots_and_copies()
 }
 static void review()
 {
-    Game a; give(a.slot[0], 40, 30), give(a.slot[1], 20, 10), a.load(0), a.until(23.7), a.run(130), check(a.me().times == 1, "slot A has seen it"), a.store(), a.quit(), a.load(1);
+    Game a; give(a.slot[0], 40, 30), give(a.slot[1], 20, 10), a.load(0), a.until(23.53), a.run(130), check(a.me().times == 1, "slot A has seen it"), a.store(), a.quit(), a.load(1);
     check(!a.me().times && a.me().kind == HALFWAY && a.me().due == 32, "slot B, younger, all its missions done in A as well, both from before the mod: a life of its own");
     a.quit(), a.load(0), check(a.me().times == 1, "and A is still A");
     Game b; give(b.slot[0], 20, 10), give(b.slot[1], 14, 10.2), b.load(0), b.run(1800), b.store(), b.quit(), b.load(1), check(b.me().base == 14, "more hours and less story than A had at first: not A");
     Game p; give(p.slot[0], 43, 14), p.load(0), check(hold_new(p.d), "held new"), p.picture = false, p.run(50), check(hold_new(p.d), "fifty seconds without the picture: still"), p.picture = true, p.run(2), p.picture = false, p.run(59), check(hold_new(p.d), "and once more: it does not jump"),
         p.run(2), check(!hold_new(p.d), "a minute: let go"), p.run(4 * 3600), check(p.me().phase > 0.3f, "and it goes on"), p.picture = true, p.run(9), check(!hold_new(p.d), "nine seconds with it: not yet"), p.run(3), check(hold_new(p.d) && p.me().phase == 0, "then held again");
-    Game n; n.disk = false, give(n.slot[0], 43, 14), n.load(0), n.run(60), check(!n.clocks, "the file cannot be written: the clock is left alone"), n.until(23.7), check(n.starts == 1, "it comes all the same");
-    Game v; give(v.slot[0], 43, 14), v.load(0), v.until(23.7), v.run(60), check(v.d.running, "it runs"), v.picture = false, v.run(1), v.until(12), check(!v.me().times && !v.me().missed, "the picture has gone in the middle: neither seen nor missed"), v.picture = true, v.until(23.7), check(v.starts == 2, "the next evening");
-    Game m; give(m.slot[0], 43, 14), m.load(0), m.until(23.7), m.run(20), m.scene = true, m.run(110), check(!m.me().times, "in a menu or a scene the two minutes do not count"), m.scene = false, m.run(105), check(m.me().times == 1, "outside of it they do");
+    Game n; n.disk = false, give(n.slot[0], 43, 14), n.load(0), n.run(60), check(!n.clocks, "the file cannot be written: the clock is left alone"), n.until(23.53), check(n.starts == 1, "it comes all the same");
+    Game v; give(v.slot[0], 43, 14), v.load(0), v.until(23.53), v.run(5), check(v.d.running, "it runs"), v.picture = false, v.run(1), v.until(12), check(!v.me().times && !v.me().missed, "the picture has gone in the middle: neither seen nor missed"), v.picture = true, v.until(23.53), check(v.starts == 2, "the next evening");
+    Game m; give(m.slot[0], 43, 14), m.load(0), m.until(23.53), m.run(5), m.scene = true, m.run(110), check(!m.me().times, "in a menu or a scene the half minute do not count"), m.scene = false, m.run(30), check(m.me().times == 1, "outside of it they do");
 }
 static void no_file()
 {
-    Game g; g.disk = false; give(g.slot[0], 43, 14), g.load(0), g.until(23.7), g.run(130), check(g.me().times == 1, "no disk: it happens"), g.store(), g.quit(), g.load(0), g.until(23.7), check(g.starts == 2, "and once more after the next start, no more harm than that");
-    Game d; give(d.slot[0], 43, 14), d.load(0), d.until(23.7), d.run(130), d.store(), d.quit(), memset(&d.file, 0, sizeof(d.file)), d.boot(), d.load(0), check(d.me().kind == FINISHED && d.clocks == 2, "the file is lost: as if seen for the first time");
+    Game g; g.disk = false; give(g.slot[0], 43, 14), g.load(0), g.until(23.53), g.run(130), check(g.me().times == 1, "no disk: it happens"), g.store(), g.quit(), g.load(0), g.until(23.53), check(g.starts == 2, "and once more after the next start, no more harm than that");
+    Game d; give(d.slot[0], 43, 14), d.load(0), d.until(23.53), d.run(130), d.store(), d.quit(), memset(&d.file, 0, sizeof(d.file)), d.boot(), d.load(0), d.run(3), check(d.me().kind == FINISHED && d.clocks == 2, "the file is lost: as if seen for the first time");
     Game f; for (int i = 0; i < 40; ++i) f.fresh(0), f.now.played = 100 + 137 * i, f.now.done[20] = (uint8_t)i, f.run(1), f.quit(); f.fresh(0), check(f.d.me >= 0, "more playthroughs than there are places: the oldest go");
 }
 static void moment_of_loading() // in the middle of a load the counters are 0 for some steps
@@ -193,7 +195,7 @@ static void later_ones()
         if (g.starts != last) { if (last) bad += !(g.me().phase < 1.f / 4) || g.start_played - at < REST || !((g.start_hour >= 22.999) || g.start_hour < 1); at = g.start_played, last = g.starts; }
     check(last > 3 && !bad, "each at a new moon, from 23:00 to 1:00, never soon after the last");
     // loading again does not draw again
-    Game h; give(h.slot[0], 43, 14), h.load(0), h.until(23.7), h.run(130); const Game keep = h; int same = 0; uint32_t w0 = 0;
+    Game h; give(h.slot[0], 43, 14), h.load(0), h.until(23.53), h.run(130); const Game keep = h; int same = 0; uint32_t w0 = 0;
     for (int n = 0; n < 5; ++n) { h = keep; for (; h.me().moons < 2; ) h.step(0.5); if (n) same += h.me().won == w0; else w0 = h.me().won; }
     check(same == 4, "the same hours played again: the same lot");
 }
@@ -212,13 +214,14 @@ static void nonsense() // nothing that is read may break it
 }
 // ---- the states of the mission manager as two real logs have them (seen_states.inc)
 struct Seen { int at, from, to; };
+struct Seen2 { int at, is; };
 #include "seen_states.inc"
 struct State { double at; int is; bool mission, event; }; // the two flags of the start, m+0x1D4 & 1 and & 2
 typedef bool Rule(bool &free, uint32_t status, bool mission_starts, bool event_starts, bool in_line);
 static bool beta2(bool &, uint32_t s, bool mission_starts, bool, bool in_line) { return (s != 1 && s != 5 && s != 7) || mission_starts || in_line; }
 static bool between(int from, int to, int deep, std::vector<int> &way) // the states of one step that the log has not caught: the only steps that the code of the game makes (0x5730D0 and its states)
 {
-    static const int STEPS[][2] = {{0, 1}, {1, 2}, {1, 16}, {16, 17}, {17, 2}, {2, 3}, {3, 4}, {3, 5}, {4, 6}, {4, 8}, {5, 6}, {5, 8}, {6, 7}, {7, 8}, {8, 9}, {9, 1}};
+    static const int STEPS[][2] = {{0, 1}, {1, 2}, {1, 16}, {16, 17}, {17, 2}, {2, 3}, {3, 4}, {3, 5}, {4, 6}, {4, 8}, {4, 12}, {4, 14}, {12, 13}, {13, 4}, {14, 15}, {15, 4}, {5, 6}, {5, 8}, {6, 7}, {7, 8}, {8, 9}, {9, 1}};
     for (const auto &s : STEPS)
         if (s[0] == from)
         {
@@ -251,6 +254,7 @@ static std::vector<State> whole(const Seen *s, int n)
     }
     return r;
 }
+static bool plain(bool &free, uint32_t status, bool mission_starts, bool event_starts, bool in_line) { return a_mission(free, status, mission_starts, event_starts, in_line); }
 static void play(Game &g, const std::vector<State> &all, double from, double to, Rule *rule, bool stand) // stand: the clock of the game stands, so that it is not over by itself
 {
     bool free = false; size_t i = 0; State s = {0, 1, false, false}; const double hour = g.hour;
@@ -280,16 +284,16 @@ static void real_states()
     for (int old = 0; old < 2; ++old) // the evening of 27.12.2026, from "it begins" on, four street events
     {
         Game g; give(g.slot[0], 43, 14), g.load(0), g.until(23.6), check(g.starts == 1 && !g.stops, "it begins");
-        play(g, own, 2745.6, 2990, old ? &beta2 : &a_mission, false);
-        if (old) check(g.stops == 1 && !g.me().times, "with the rule of beta 2 the first of them breaks it off, as in the log");
+        play(g, own, 2745.6, 2990, old ? &beta2 : &plain, false);
+        if (old) check(g.stops == 1, "with the rule of beta 2 the first of them breaks it off, as in the log");
         else check(!g.stops && g.starts == 1 && g.d.running && g.me().times == 1, "street events come, are done and are cleared away: it goes on, and has happened");
     }
     for (int old = 0; old < 2; ++old)
     {
         Game g; give(g.slot[0], 43, 14), g.load(0), g.until(23.6);
-        play(g, own, 746, 4090, old ? &beta2 : &a_mission, true), check(old ? g.stops > 0 : !g.stops && g.starts == 1 && g.d.running, old ? "and here too" : "20 street events in 56 minutes, also those that nobody has won: none ends it");
+        play(g, own, 746, 4090, old ? &beta2 : &plain, true), check(old ? g.stops > 0 : !g.stops && g.starts == 1 && g.d.running, old ? "and here too" : "20 street events in 56 minutes, also those that nobody has won: none ends it");
     }
-    Game p; give(p.slot[0], 43, 14), p.load(0), p.until(23.6), play(p, his, 30, 55.3, &a_mission, true), check(!p.stops, "a street event runs"), p.covered = true, play(p, his, 55.4, 70, &a_mission, true);
+    Game p; give(p.slot[0], 43, 14), p.load(0), p.until(23.6), play(p, his, 30, 55.3, &plain, true), check(!p.stops, "a street event runs"), p.covered = true, play(p, his, 55.4, 70, &plain, true);
     check(p.stops == 1 && p.stops_now == 1 && p.starts == 1, "a mission from its icon, under a loading screen: ended at once");
     Game m; give(m.slot[0], 43, 14), m.load(0), m.until(23.6), m.run(20), m.mission = true, m.step(); check(m.stops == 1 && !m.stops_now && m.shown > 0.9f, "a mission without a loading screen: it goes slowly");
     float most = 0, was = m.shown; for (int i = 0; i < 330; ++i) m.step(), most = fmaxf(most, was - m.shown), was = m.shown;
@@ -308,6 +312,158 @@ static void real_states()
     for (const int s : {2, 3, 5, 12, 13, 13, 13, 5, 8, 9, 1, 10, 11, 11, 1}) o.mission = a_mission(way, (uint32_t)s, false, s == 2 || s == 3, false), o.event = s == 5, o.step();
     o.run(5), check(!o.stops && o.starts == 1 && o.d.running, "and that does not end what runs"), check(!is(5) && is(2, true, true), "both flags: the mission wins, 0x5702C0 does so too");
 }
+// ---- who goes from one mission of the story to the next
+static void done(Save &s, int n) { s.done[n >> 3] |= (uint8_t)(1 << (n & 7)); }
+static void done_before(Save &s, int number, bool side) // all of the story that does not need this mission; side = false: only what the finale needs
+{
+    uint8_t not_yet[BYTES] = {}; const auto no = [&](int n) { not_yet[n >> 3] |= (uint8_t)(1 << (n & 7)); };
+    no(number), no(LAST_MISSION);
+    for (int turn = 0; turn < STORIES; ++turn)
+        for (const Icon &i : ICONS) { if (!side && !i.finale && i.number != number) no(i.number); for (const uint8_t a : i.after) if (a && bit(not_yet, a)) no(i.number); }
+    memset(&s, 0, sizeof(s)), s.played = 14 * 3600;
+    for (const uint8_t n : STORY) if (!bit(not_yet, n)) done(s, n);
+}
+static void busy_player() // the real one: 1798396011747136584_sm3fix_previous.log. The log knows the states, the screens and the rooms; of the clock only what is said at 20:43 and 35:14
+{
+    static const struct { double at; int number; float x, z, clock; } DONE[] = {{812.8, 12, -78, 727, -1}, {1219.5, 0, 0, 0, 17}, {1464, 194, 1282, 175, -1}, {1638.4, 0, 0, 0, 21}, {1964.3, 193, -2363, -371, -1}, {2114.4, 0, 0, 0, 21},
+        {2780.2, 16, 1318, 191, -1}, {3240, 36, -182, -473, -1}, {3240, 0, 0, 0, 16}, {3750.8, 37, -2044, -537, -1}, {3750.8, 0, 0, 0, 16}}; // where he was at the end of each. clock: a mission has turned it. 21 at 1638: not in the log, but only so its two missed evenings come out; 16 after the two others is a guess as well
+    const std::vector<State> all = whole(BUSY, sizeof(BUSY) / sizeof(BUSY[0]));
+    for (int pass = 0; pass < 2; ++pass) // 0: as it was, without the new rule
+    {
+        Game g; give(g.slot[0], 43, 243. / 60); for (const int n : {12, 194, 193, 16, 36, 37, 19, 21, 22, 66, 191, 192}) g.slot[0].done[n >> 3] &= (uint8_t)~(1 << (n & 7));
+        g.load(0), check(story_done(g.now.done) == 31, "31 of 43 as in the log"), g.me().due = 29, g.me().won = pass ? 0 : 31, g.hour = 15.02, g.near = false;
+        size_t i = 0, k = 0, r = 0, m = 0; bool free = false; State s = {0, 1, false, false}; double put[4] = {}, begun[4] = {}, first = 0, second = 0, seen = -1; int puts = 0, begins = 0;
+        for (double t = 9; t < 3797; t += 1. / 30)
+        {
+            if (i < all.size() && all[i].at <= t) { s = all[i++]; while (i < all.size() && all[i].at < 9) s = all[i++]; }
+            while (k < sizeof(BUSY_SCREEN) / sizeof(BUSY_SCREEN[0]) && BUSY_SCREEN[k].at <= t * 10) g.covered = BUSY_SCREEN[k].is == 2, g.scene = BUSY_SCREEN[k++].is != 0;
+            while (r < sizeof(BUSY_ROOM) / sizeof(BUSY_ROOM[0]) && BUSY_ROOM[r].at <= t * 10) g.outside = !BUSY_ROOM[r++].is;
+            if (m < sizeof(DONE) / sizeof(DONE[0]) && DONE[m].at <= t) { if (DONE[m].number) done(g.now, DONE[m].number), g.x = DONE[m].x, g.z = DONE[m].z; else g.hour = DONE[m].clock; ++m; }
+            g.mission = a_mission(free, (uint32_t)s.is, s.mission, s.event, false), g.event = s.is == 5, g.far = s.is != 1, g.rate = g.scene ? 10 : 20;
+            const int nights = g.nights, starts = g.starts; const uint32_t missed = g.me().missed, times = g.me().times; g.step();
+            if (g.nights != nights && puts < 4) put[puts++] = t;
+            if (g.starts != starts && begins < 4) begun[begins++] = t;
+            if (g.me().missed != missed && t < 2120) (missed ? second : first) = t;
+            if (g.me().times != times) seen = t;
+        }
+        printf("the busy player, %s: evenings missed at %.0f and %.0f s, the clock put at %.0f and %.0f s, it begins at %.0f and %.0f, counts at %.0f\n", pass ? "now" : "beta 2", first, second, put[0], put[1], begun[0], begun[1], seen);
+        check(fabs(first - 1220) < 2 && fabs(second - 2114.4) < 2, "as in his log: two evenings missed, at the same missions");
+        if (!pass) { check(!g.nights && (!begins || begun[0] > 2200), "and nothing comes as far as the log knows his clock"); continue; }
+        check(put[0] > 3246.2 && put[0] < 3250, "not after kingpin_2, 1468 m to brock_beatdown, but after connors_1"), check(puts == 2 && put[1] > 3756.7 && put[1] < 3760, "and once more after connors_4");
+        check(begins && begun[0] - put[0] > 27 && begun[0] < 3295, "half a minute on the way, then it begins");
+        // his second log: it is loaded, the finale is played
+        g.store(), g.quit(), g.covered = g.scene = g.event = g.far = g.mission = false, g.outside = true, g.load(0), g.run(5);
+        if (!g.me().times) { const int nights = g.nights; done(g.now, 19), g.mission = true, g.run(5), g.mission = false, g.run(80), check(g.nights == nights + 1 && g.me().times == 1, "after the finale he has seen it at the latest"); }
+    }
+}
+static void one(Game &g, int number, double to = 14, bool stay = false) { g.mission = true, g.step(), g.hour = to, g.run(60), done(g.now, number), g.run(5), g.mission = stay, g.store(); }
+static void list_missions()
+{
+    static const struct { int number; const char *name; float x, z; int way; } LIST[] = {{12, "kingpin_2", -78, 727, 1468}, {36, "connors_1", -182, -473, 2332}, {37, "connors_4", -2044, -537, 0}, {19, "movie_4", 2764, -84, 0}}; // where they end, from the logs
+    for (const auto &l : LIST)
+        for (int side = 0; side < 2; ++side)
+        {
+            Game g; done_before(g.slot[0], l.number, side); if (l.number == 12 && !side) g.slot[0].done[194 >> 3] &= (uint8_t)~(1 << (194 & 7)); // brock_beatdown is still to come, as it was for him
+            g.load(0), g.me().kind = FROM_START, g.me().due = 26, g.near = false, g.d.after = 0, g.x = l.x, g.z = l.z, one(g, l.number);
+            const float way = way_to_next(g.d.was); g.run(40);
+            const bool far = way >= FAR || l.number == LAST_MISSION;
+            printf("after %s, the side ones %s: %.0f m to the next: %s\n", l.name, side ? "done" : "left out", way > 1e8f ? -1 : way, far ? "tonight" : "waits");
+            check(g.nights == far && g.starts == far, "far: the night and it begins; near: neither"); if (l.way && !side) check(fabs(way - l.way) < 40 || l.number != 12, "the way as it was measured");
+            if (far) check(fabs(g.start_hour - 23.5) < 0.3 && !g.stops, "about 23:30"), g.run(15), check(!g.me().times, "not seen for half a minute yet"), g.run(20), check(g.me().times == 1 && !g.me().won, "it counts");
+        }
+    for (const uint8_t number : AFTER) // the same place, once with an icon beside it and once without
+    {
+        Game n; done_before(n.slot[0], number, true), n.load(0), n.d.after = 0, n.me().due = 26, one(n, number), n.run(60); const bool last = number == LAST_MISSION;
+        check(n.nights == last && n.starts == last && n.me().won == (last ? 8u : 0u), last ? "after the finale nothing is measured" : "an icon beside him: the next of the list will do, this one is not used up");
+        Game f; done_before(f.slot[0], number, true), f.load(0), f.d.after = 0, f.me().due = 26, f.near = false, f.x = 30000, f.z = 30000, one(f, number);
+        f.run(1.8), check(!f.nights, "not in the first moment"), f.run(0.5), check(f.nights == 1 && f.hour >= 23.5 && f.hour < 23.52 && f.file.a[f.d.me].won, "two seconds later 23:30, that is in the file"), check(hold_new(f.d) && f.me().phase == 0, "a new moon this night");
+        f.run(27), check(!f.starts, "29 s: not yet"), f.run(2), check(f.starts == 1, "half a minute on the way: it begins");
+    }
+    { Game g; give(g.slot[0], 20, 14), g.load(0), g.near = false, g.x = 30000, one(g, 12), g.run(60), check(!g.nights && !g.d.after, "the story is not far enough"); }
+    { Game g; done_before(g.slot[0], 36, true), g.load(0), g.d.after = 0, g.me().due = 26, g.near = false, g.x = 30000, one(g, 36), g.run(3), g.event = true, g.run(32), check(g.nights == 1 && g.starts == 1 && g.hour < 23.65, "a street event beside him, the clock at half speed: half a minute all the same") ; }
+    { Game g; done_before(g.slot[0], 36, true), g.load(0), g.d.after = 0, g.me().due = 26, g.near = false, g.x = 30000, one(g, 36), g.run(45), one(g, 37), check(!g.d.running && g.starts == 1 && !g.me().times, "broken off by the next mission after a quarter of a minute: does not count"), g.run(70), check(g.nights == 2 && g.starts == 2 && g.me().times == 1, "after the next one of the list it comes again"); }
+    { Game g; done_before(g.slot[0], 37, true), g.load(0), g.d.after = 0, g.me().due = 26, g.near = false, g.x = 30000, one(g, 37), g.run(20), g.passage = true, g.run(3), g.passage = false, g.outside = false, g.run(120), g.outside = true, g.run(2), check(!g.starts, "down a manhole on the way"), g.run(20), check(g.starts == 1, "and back before 1:00: it comes"); }
+    // a whole new game, every mission in its order, each from the end of the one before it
+    for (int side = 0; side < 2; ++side)
+    {
+        Game g; g.fresh(0), g.near = false; int n = 0, at = -1, bad = 0; const char *after = "";
+        for (const uint8_t k : ORDER)
+        {
+            bool needed = false; for (const Icon &i : ICONS) if (i.number == k) { needed = i.finale || side; g.x = i.x, g.z = i.z; }
+            for (const auto &l : LIST) if (l.number == k) g.x = l.x, g.z = l.z, after = l.name;
+            if (!needed) continue;
+            const bool seen = g.me().times; one(g, k, 16); // no evening ever: the clock is that of the missions
+            ++n; g.run(k == LAST_MISSION ? 75 : 5 + (way_to_next(g.d.was) < 1e8f ? way_to_next(g.d.was) / 30 : 60));
+            if (!seen && g.me().times) at = n; bad += g.starts > 1;
+        }
+        printf("a new game, %s, from icon to icon at 30 m/s: seen after mission %d of %d\n", side ? "with all the side ones" : "without the side ones", at, n); (void)after;
+        check(at > 0 && !bad, "it has come, once");
+    }
+}
+static void nobody_left_out()
+{
+    { Game g; give(g.slot[0], 37, 14), done(g.slot[0], 19), g.load(0), g.run(3), check(g.clocks == 1 && g.hour >= 23 && g.hour < 23.1 && !g.nights, "the finale is done, side ones are left, seen for the first time: 23:00"), g.until(23.53), check(g.starts == 1, "it comes"), g.run(40), check(g.me().times == 1, "and counts");
+      g.store(), g.quit(), g.load(0), g.run(60), check(g.clocks == 1 && g.hour < 16, "then never again"); }
+    { Game g; done_before(g.slot[0], 19, true), g.load(0), g.me().due = 26, g.d.after = 0, g.me().won = 0, one(g, 19), g.quit(), g.load(0), g.run(3), check(g.clocks == 1 && !g.nights && g.hour >= 23, "he quits right after the finale: 23:00 at the next start"), g.until(23.53), g.run(40), check(g.me().times == 1, "seen"); }
+    { Game g; done_before(g.slot[0], 19, true), g.load(0), g.me().due = 26, g.d.after = 0, g.me().won = 0, one(g, 19), g.run(5), check(g.nights == 1, "or a moment later, the clock is put"), g.quit(), g.load(0), g.run(3), check(g.clocks == 1 && g.hour >= 23, "23:00 at the next start as well"),
+      g.store(), g.quit(), g.load(0), g.run(10), check(g.clocks == 1 && g.hour < 16, "a third start leaves the clock alone"), g.quit(), g.load(0), g.run(10), check(g.clocks == 1, "and a fourth"), g.until(23.53), check(g.starts == 1, "the old rule stays: 23:30"); }
+    { Game g; done_before(g.slot[0], 19, true), g.load(0), g.me().due = 26, g.d.after = 0, g.me().won = 0, g.mission = true, g.run(60), done(g.now, 19), g.run(4), g.mission = false, g.step(), g.step(), g.scene = true, g.run(90), g.city = false, g.run(20), check(!g.nights, "the credits, and a loading after them"), g.scene = false, g.city = true, g.covered = true, g.hour = 15, g.run(3), check(!g.nights, "behind the loading picture: not yet"), g.covered = false;
+      g.run(3), check(g.nights == 1 && g.hour >= 23.5, "back in the city: 23:30"), g.run(70), check(g.me().times == 1, "seen"); }
+    { Game g; give(g.slot[0], 35, 14), g.load(0), g.run(20), check(!g.clocks && !g.nights && g.hour < 15.2, "a save in the middle of the story: the clock is left alone"); }
+    { Game g; give(g.slot[0], 43, 14), g.load(0), g.me().times = 1, g.me().won = 0, g.quit(), g.load(0); }
+    { Game g; g.mission = true, give(g.slot[0], 43, 14), g.load(0), g.mission = true, g.run(30), check(!g.clocks, "loaded into something else than the free city: it waits"), g.mission = false, g.run(3), check(g.clocks == 1, "then"); }
+}
+static void clock_put()
+{
+    const auto game = [](Game &g) { done_before(g.slot[0], 36, true), g.load(0), g.d.after = 0, g.me().due = 26, g.near = false, g.x = g.z = 30000, one(g, 36); };
+    { Game g; game(g), g.far = true, g.run(20), check(!g.nights, "a street event in any state: it waits"), g.far = false, g.event = true, g.run(20), check(!g.nights, "one of his: it waits"), g.event = false, g.run(0.1), check(g.nights == 1, "then"); }
+    { Game g; game(g), g.scene = true, g.run(20), check(!g.nights, "a scene"), g.scene = false, g.outside = false, g.run(20), check(!g.nights, "a room"), g.outside = true, g.picture = false, g.run(20), check(!g.nights, "the picture cannot be shown"), g.picture = true, g.run(1), check(g.nights == 1, "then"); }
+    { Game g; g.disk = false, game(g), g.run(20), check(!g.nights, "the file cannot be written: never"); }
+    { Game g; game(g), g.run(2.2), check(g.nights == 1, "put"), g.hour = 15, g.run(1), check(g.nights == 2 && g.hour >= 23.5, "somebody puts his hour after us: once more"), g.run(6), g.hour = 15, g.run(3), check(g.nights == 2, "not after five seconds"); }
+    { Game g; game(g), g.run(2.2), g.mission = true, g.step(), g.hour = 12, g.run(10), g.mission = false, g.run(10), check(g.nights == 1 && g.hour < 13, "a mission turns the clock right after us: left alone"); }
+    { Game g; done_before(g.slot[0], 36, true), g.load(0); const Save before = g.now; g.d.after = 0, g.me().due = 26, g.near = false, g.x = 30000, one(g, 36), g.run(3), check(g.nights == 1, "put"), g.quit(), g.slot[0] = before, g.load(0), g.me().due = 26, one(g, 36), g.run(20), check(g.nights == 1, "the save from before that is loaded and the mission done again: it was once, the file knows"); }
+    { Game g; done_before(g.slot[0], 36, true), g.load(0), g.d.after = 0, g.me().due = 26, g.near = false, g.x = 30000, one(g, 36, 23.8), g.run(3), check(!g.nights && g.hour < 24, "it is 23:48 already: left alone"), g.run(30), check(g.starts == 1, "and it comes"); }
+    { Game g; done_before(g.slot[0], 36, true), g.load(0), g.d.after = 0, g.me().due = 26, g.near = false, g.x = 30000, one(g, 36, 0.9), g.run(3), check(g.nights == 1 && g.hour >= 23.5, "0:54, too late for half a minute on the way: the next night"); }
+    { Game g; done_before(g.slot[0], 36, true), g.load(0), g.d.after = 0, g.me().due = 26, g.me().missed = 3, g.until(21.05), check(g.starts == 1, "after three missed evenings from 21:00"), g.run(3), g.near = false, g.x = 30000, one(g, 36, 22), g.run(35), check(g.nights == 1 && g.starts == 2, "broken off by a mission of the list: it comes again the same evening"); }
+}
+// ---- our ways under the ground: a mission for the game (SEWER_MANHOLE), not for the event
+struct Way { double at; int is; bool flag, screen, in; };
+static const Way DOWN[] = {{0, 1, true, false, false}, {0.1, 1, true, true, false}, {0.2, 17, true, true, false}, {1.8, 2, true, true, false}, {1.9, 4, false, true, false}, {2.7, 4, false, false, true}, {4.4, 9, false, false, true}, {4.5, 1, false, false, true}}; // P_ev7, 01:55.9
+static const Way UP[] = {{0, 1, true, false, true}, {0.1, 1, true, true, true}, {0.2, 17, true, true, true}, {1.8, 2, true, true, true}, {1.9, 4, false, true, true}, {2.7, 4, false, false, false}, {4.4, 9, false, false, false}, {4.5, 1, false, false, false}};
+static void go(Game &g, const Way *way, bool known, double slow = 1) // known = false: as before this change
+{
+    bool free = true; int i = -1;
+    for (double t = 0; t < 5 * slow; t += 1. / 30)
+    {
+        while (i < 7 && way[i + 1].at * slow <= t) ++i;
+        const Way &w = way[i]; const bool ours = w.is != 1 || w.flag; g.passage = known && ours, g.mission = a_mission(free, (uint32_t)w.is, w.flag, false, false, g.passage), g.covered = w.screen, g.outside = !w.in, g.far = ours;
+        g.city = !(w.screen && slow > 1), g.step();
+    }
+    g.passage = g.mission = g.covered = g.far = false, g.city = true;
+}
+static void passages()
+{
+    const auto night = [](Game &g) { give(g.slot[0], 43, 14), g.load(0), g.until(23.53), g.run(10); };
+    { Game g; night(g), check(g.starts == 1 && g.shown == 1, "it runs"), go(g, DOWN, false), check(g.stops && !g.d.running && !g.me().times && g.d.blocked, "a manhole taken for a mission: broken off, as in the log"); }
+    for (const double slow : {1., 6.}) // the second: thirty seconds of a loading that takes the city away
+    {
+        Game g; night(g); const float seen = g.d.seen; go(g, DOWN, true, slow); check(g.d.running && !g.stops && fabs(g.d.seen - seen) < 0.2, "down a manhole: it runs, and nothing counts as seen");
+        g.run(60), check(g.d.running && g.d.seen < seen + 0.2 && !g.me().times && g.d.hours > 0.4, "a minute below: not seen, the hours go on"), go(g, UP, true, slow), check(g.d.running && g.shown == 1 && !g.stops && g.starts == 1, "up: it is dark at once");
+        g.run(30), check(g.me().times == 1, "and now it counts");
+    }
+    { Game g; night(g), go(g, DOWN, true), g.run(400), check(!g.d.running && g.stops == 1 && !g.me().times, "below until it is over: not seen, another evening"); }
+    { Game g; give(g.slot[0], 43, 14), g.load(0), g.until(23.3); for (int i = 0; i < 3; ++i) go(g, DOWN, true), g.run(3), go(g, UP, true); check(!g.starts && !g.me().missed && !g.d.blocked, "before it: three times down and up, the evening is still his"), g.until(23.53), g.run(12), check(g.starts == 1 && !g.me().missed, "it comes the same evening"); }
+    { Game g; give(g.slot[0], 43, 14), g.load(0), g.until(23.45), go(g, DOWN, true), g.run(60), check(!g.starts, "below at 23:30: not"), go(g, UP, true), check(!g.starts, "not on the first metre"), g.run(12), check(g.starts == 1, "ten seconds after he has come up"); }
+    { Game g; night(g), g.event = true, g.run(2), g.event = false, go(g, DOWN, true), g.run(5), g.mission = true, g.step(), check(!g.d.running, "a real mission below the ground: that one ends it"); }
+}
+static void picture_away() // the loading of a district may take a part of the picture away for a while
+{
+    const auto night = [](Game &g) { give(g.slot[0], 43, 14), g.load(0), g.until(23.53), g.run(10); };
+    { Game g; night(g), g.picture = false, g.run(0.5), g.picture = true, g.run(0.2), check(g.d.running && !g.stops && !g.stops_now && g.shown == 1, "half a second: no light in between"); }
+    { Game g; night(g), g.picture = false, g.run(3), check(g.d.running && g.stops_now == 1, "three seconds: no half a picture"), g.picture = true, g.step(), g.step(), check(g.shown == 1 && g.d.running && g.at_once == 1, "it is there again, and at once"), g.run(30), check(g.me().times == 1, "it counts"); }
+    { Game g; night(g), go(g, DOWN, true), g.picture = false, g.run(120), check(g.d.running && !hold_new(g.d) == false, "two minutes below without it: it waits"), go(g, UP, true), g.picture = true, g.step(), g.step(), check(g.shown == 1 && g.d.running, "up: dark"); }
+    { Game g; night(g), g.picture = false, g.run(25), check(!g.d.running && g.stops == 1 && !g.me().missed, "a setting was turned off: over, and no evening missed"); }
+}
 int main(int n, char **v)
 {
     if (n > 1)
@@ -321,12 +477,12 @@ int main(int n, char **v)
                 uint32_t h; memcpy(&h, b + s * 0xB2FA + 0x60, 4); t = (float)h; // the header of the slot has the seconds as well
                 Save &x = g.slot[0]; x.played = t; for (int k = 0; k < 215; ++k) x.done[k >> 3] |= (uint8_t)((m[k] > 0) << (k & 7));
                 g.load(0); static const char *const K[] = {"a new game", "the middle of what is left", "the first evening"};
-                printf("%-26s slot %c: %5.1f h, story %2d of %d = %3d %%, possible from %2d (%s)%s\n", strrchr(v[i], '.') + 1, 'A' + s, x.played / 3600, story_done(x.done), STORIES, story_done(x.done) * 100 / STORIES, g.me().due, K[g.me().kind], g.clocks ? ", the clock to 18:00" : "");
+                printf("%-26s slot %c: %5.1f h, story %2d of %d = %3d %%, possible from %2d (%s)%s\n", strrchr(v[i], '.') + 1, 'A' + s, x.played / 3600, story_done(x.done), STORIES, story_done(x.done) * 100 / STORIES, g.me().due, K[g.me().kind], g.clocks ? ", the clock to 23:00" : "");
             }
         }
         return 0;
     }
-    new_game(), old_saves(), every_evening_a_mission(), broken_off(), slots_and_copies(), no_file(), review(), moment_of_loading(), later_ones(), nonsense(), real_states();
+    new_game(), old_saves(), every_evening_a_mission(), broken_off(), slots_and_copies(), no_file(), review(), moment_of_loading(), later_ones(), nonsense(), real_states(), busy_player(), list_missions(), nobody_left_out(), clock_put(), passages(), picture_away();
     printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed != 0;
 }

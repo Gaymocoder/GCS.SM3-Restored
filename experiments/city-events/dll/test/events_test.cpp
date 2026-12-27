@@ -17,8 +17,8 @@ static bool to_disk(const void *t, int n) { if (g_busy_disk) return false; for (
 static int g_put = 1;
 static int put() { return g_put; }
 static float g_shown;
-static int g_asked[4];
-static float picture(event_link::Ask a) { ++g_asked[a]; if (a == event_link::START) g_shown = 1; if (a > event_link::START) g_shown = 0; return g_shown; }
+static int g_asked[5];
+static float picture(event_link::Ask a) { ++g_asked[a]; if (a == event_link::START || a == event_link::START_NOW) g_shown = 1; else if (a != event_link::HOW_FAR) g_shown = 0; return g_shown; }
 static float g_moon_phase = -1; static bool g_hold, g_moon_now;
 static void moon(float p, bool hold, bool now) { g_moon_phase = p, g_hold = hold, g_moon_now = g_moon_now || now; }
 static uint32_t g_region;
@@ -32,9 +32,11 @@ static void hour(float h) { w32(m + 0xDC, (uint32_t)(h * 3600)); }
 static void mission(int n, float v) { wf(done + 4 * n, v); }
 static float seconds(float s) { for (int i = 0; i < (int)(s * 30); ++i) { if (m && i % 30 == 0) w32(m + 0xD0, g32(m + 0xD0) + 1), w32(m + 0xDC, (g32(m + 0xDC) + 20) % 86400); mod::step(1.f / 30); } return s; }
 static uint32_t why() { return city::g_d.why; }
+static const char *g_real;
+static void save_now() { city::save(city::g_d.book); }
 extern "C" __attribute__((used)) void real_main(long *sp)
 {
-    g_exe = ((char **)(sp + 1))[1];
+    g_exe = ((char **)(sp + 1))[1], g_real = *sp > 2 ? ((char **)(sp + 1))[2] : 0;
     load_exe(), add_map(HEAP, 0x400000);
     mod::g_number = &ini, mod::g_line = &line;
     static const mod::Module *const L[] = {&city::MODULE};
@@ -54,10 +56,10 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     // the save of the owner of 14.12.2026: all but 16, 19 and 205
     for (const uint8_t n : director::STORY) mission(n, n == 16 || n == 19 || n == 205 ? 0.f : 1.f);
     mission(157, 1), w32(m + 0xD0, 49938), hour(15);
-    mod::start(L, 1, true), check(mod::g_n == 1, "on"), seconds(2);
+    mod::start(L, 1, true), check(mod::g_n == 1, "on"), seconds(1), check(g32(m + 0xDC) < 16 * 3600, "not at once"), seconds(2);
     const director::Account *a = &city::g_d.book.a[city::g_d.me];
     check(city::g_d.me >= 0 && a->kind == director::FINISHED && director::story_done(a->done) == 40 && director::bit(a->done, 157) && a->slot == 0, "the save is known: 40 of 43, slot 0, the number 157 as well");
-    check(g32(m + 0xDC) >= 18 * 3600 && g32(m + 0xDC) < 18 * 3600 + 60, "the game's own function 0x542460 has put the clock to 18:00"), check(g_writes > 0 && g_moon_phase == 0 && g_hold && g_moon_now, "the file is written, the moon is held new, at once");
+    check(g32(m + 0xDC) >= 23 * 3600 && g32(m + 0xDC) < 23 * 3600 + 60, "the game's own function 0x542460 has put the clock to 23:00"), check(g_writes > 0 && g_moon_phase == 0 && g_hold && g_moon_now, "the file is written, the moon is held new, at once");
     // why it waits, one by one
     hour(23.6f), seconds(1); check(why() == director::NOT_SETTLED, "23:36: only ten seconds of peace are missing");
     w32(m + 0x150, 4), seconds(1), check(why() & director::MISSION, "status 4: a mission"), w32(m + 0x150, 17), seconds(1), check(why() & director::MISSION, "17: one begins"), w32(m + 0x150, 1), w32(m + 0x1D4, 1), seconds(1), check(why() & director::MISSION, "the flag of the start"), w32(m + 0x1D4, 0);
@@ -72,7 +74,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     hour(23.6f), seconds(12), check(city::g_d.running && g_asked[event_link::START] == 1, "it starts");
     static const uint8_t WON[] = {2, 3, 5, 6, 7, 8, 9, 1, 2, 3, 5, 8, 9, 1, 2, 3, 5, 12, 13, 5, 8, 9, 1, 10, 11, 1};
     for (const uint8_t s : WON) w32(m + 0x150, s), w32(m + 0x1D4, s == 2 || s == 3 ? 2 : 0), mod::step(1.f / 30), check(city::g_d.running && !city::g_seen.mission, "a street event, won, over, lost: it goes on");
-     seconds(100), check(!a->times, "112 s"), g_writes = 0, seconds(20), check(a->times == 1 && g_writes && !g_hold, "two minutes: it has happened, written, the moon goes on");
+     seconds(15), check(!a->times, "not yet"), g_writes = 0, seconds(20), check(a->times == 1 && g_writes && !g_hold, "half a minute: it has happened, written, the moon goes on");
     w32(m + 0x1D4, 1), seconds(1), check(!city::g_d.running && g_asked[event_link::STOP] == 1 && !g_asked[event_link::STOP_NOW], "a mission begins: it goes slowly"), w32(m + 0x1D4, 0), w32(m + 0x150, 1);
     // under a black screen, and under a loading picture
     const uint32_t front = alloc(0x100), part = alloc(0x100), loading = alloc(0x20); w32(0xE8A9DC, front), w32(front, 0xA7CDF0), w32(front + 0x74, part), w32(part, 0xA766C8), w32(part + 0x9C, loading), w32(loading, 0xA7A414);
@@ -81,9 +83,37 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     city::g_d.coming = true, g_shown = 0.5f, seconds(0.1f), check(!g_asked[event_link::STOP_NOW], "still going"), w32(loading + 0x14, 1), seconds(0.1f), check(g_asked[event_link::STOP_NOW] == 1 && !city::g_d.coming, "loading: the rest at once"), w32(loading + 0x14, 0);
     mod::stop(), mod::start(L, 1, true), seconds(3), a = &city::g_d.book.a[city::g_d.me], check(a->times == 1 && a->kind == director::FINISHED, "the next start of the game: read from the file");
     hour(23), seconds(60), check(!city::g_d.running && (why() & director::NO_LOT), "and not a second time");
+    // a real file, of c16 (the layout of beta 2), if it is given: everything in it stays, and what the new rule keeps there is 0
+    if (g_real)
+    {
+        static city::File old; const int f = (int)sys(5, (long)g_real, 0, 0), n = f >= 0 ? (int)sys(3, f, (long)&old, sizeof(old)) : 0; static director::Book b2;
+        check(city::sound(old, n), "a real file of an older build is taken"), memcpy(g_disk[0], &old, sizeof(old)), g_len[0] = n, g_len[1] = 0;
+        check(city::load(b2) && !director::differ((const uint8_t *)&b2, (const uint8_t *)&old.book, sizeof(b2)), "to the last byte"); int won = 0, used = 0; for (const director::Account &x : b2.a) won += x.won != 0, used += x.used != 0;
+        check(used == 2 && !won, "two playthroughs, for none the clock was put");
+    }
+    g_len[0] = g_len[1] = (int)sizeof(city::File), save_now(), check(city::sound(city::g_file, (int)sizeof(city::File)), "ours again");
+    // the finale is done in this moment: the clock of the game itself
+    {
+        director::Account &e = city::g_d.book.a[city::g_d.me]; e.times = 0, e.missed = 1, e.won = 0, city::g_d.after = 0, hour(14), w32(m + 0x150, 4), seconds(1), mission(16, 1), mission(19, 1), seconds(1), w32(m + 0x150, 1), g_moon_now = false, seconds(1); check(g32(m + 0xDC) < 15 * 3600, "not in the first moment");
+        w32(m + 0x1D4, 2), seconds(5), check(g32(m + 0xDC) < 15 * 3600, "a street event is about to start: it waits"), w32(m + 0x1D4, 0), seconds(2.5f), check(g32(m + 0xDC) >= 84600 && g32(m + 0xDC) < 84600 + 60, "then 0x542460 has put it to 23:30"), check(g_moon_now && g_hold && g_moon_phase == 0 && e.won == 8, "a new moon this very night, and it is remembered");
+        check(!city::g_d.running, "not at once"), seconds(29), check(city::g_d.running, "half a minute after the mission it begins");
+        // a manhole: the statuses, the flag and the names as in two logs of 27.12.2026 (1 -> 17 -> 2 -> 4 -> 9 -> 1). The name of the one before stands at +0x154 until it starts
+        char *const names = (char *)(uintptr_t)alloc(0x100); memcpy(names, "SEWER_MANHOLE", 14), memcpy(names + 32, "sh05_car_chase", 15), memcpy(names + 64, "SEWER_MANHOLE_2", 16);
+        const uint32_t hole = (uint32_t)(uintptr_t)names, chase = hole + 32, other = hole + 64;
+        const auto now = [](uint32_t status, uint32_t flags, uint32_t run, uint32_t next) { w32(m + 0x150, status), w32(m + 0x1D4, flags), w32(m + 0x158, run), w32(m + 0x198, next), mod::step(1.f / 30); };
+        const uint32_t WAY[][4] = {{1, 1, chase, hole}, {9, 1, chase, hole}, {16, 0x11, chase, hole}, {17, 0x11, chase, hole}, {17, 1, chase, hole}, {2, 1, hole, hole}, {3, 1, hole, hole}, {4, 0, hole, hole}, {8, 0, hole, hole}, {9, 0, hole, hole}, {1, 0, hole, hole}, {2, 2, hole, chase}, {5, 0, chase, chase}, {1, 0, chase, chase}};
+        int wrong = 0, ways = 0; g_asked[event_link::STOP] = g_asked[event_link::STOP_NOW] = 0;
+        for (const auto &x : WAY) now(x[0], x[1], x[2], x[3]), wrong += city::g_seen.mission || !city::g_d.running, ways += city::g_seen.passage;
+        check(!wrong && ways == 10 && !g_asked[event_link::STOP] && !g_asked[event_link::STOP_NOW], "a manhole is no mission in any of its states, what runs goes on");
+        const uint32_t header = alloc(0x10), what = alloc(0x80), node = alloc(0x10), end = alloc(0x10); w32(queue + 4, end), w32(end, node), w32(node + 8, header), w32(header + 8, what), w32(what + 0x24, hole), w32(queue + 8, 1);
+        now(1, 0, chase, chase), check(!city::g_seen.mission && city::g_seen.passage, "a manhole in the line"), w32(what + 0x24, chase), now(1, 0, chase, hole), check(city::g_seen.mission && !city::g_d.running, "another one in the line: a mission"), w32(queue + 8, 0), w32(queue + 4, 0);
+        now(1, 0, chase, chase), check(!city::g_seen.mission, "the city"), now(17, 1, hole, chase), check(city::g_seen.mission, "a mission starts, the manhole was before it"), now(4, 0, other, other), check(city::g_seen.mission, "a longer name is another mission"), now(4, 0, 0, 0), check(city::g_seen.mission, "no name: a mission"), now(1, 0, 0, 0);
+        e.times = 1, e.missed = e.won = 0, hour(12), seconds(1), save_now();
+    }
     // the pilot
     g_writes = 0, city::fake(50, 0, 0), seconds(2), a = &city::g_d.book.a[city::g_d.me], check(director::story_done(city::g_seen.done) == 22 && (why() & director::STORY_LEFT) && g_moon_phase > 0.5f && !g_hold, "story=50: 22 of 43, waits, the moon wanes");
     city::fake(61, 3, 0), hour(21.2f), seconds(12), check(city::g_d.running && g_hold, "story=61 evenings=3: at 21:12"), check(!g_writes, "nothing of that is written"), city::fake(-1, 0, 0), seconds(3), a = &city::g_d.book.a[city::g_d.me], check(!city::g_d.running && a->times == 1 && a->kind == director::FINISHED, "and back to the real one");
+    { const float x0 = 30000; wf(at + 0x30, x0), hour(14), g_writes = 0, check(!city::done_now(50) && city::done_now(36), "done=36"), seconds(3), a = &city::g_d.book.a[city::g_d.me], check(director::story_done(city::g_seen.done) == 41 && g32(m + 0xDC) >= 84600 && a->won == 2, "done=36: far from the next icon, 23:30"), seconds(30), check(city::g_d.running && !g_writes, "and it begins, nothing is written"), city::fake(-1, 0, 0), wf(at + 0x30, 0), seconds(3), a = &city::g_d.book.a[city::g_d.me], check(a->times == 1, "the real one again"); }
     // the file
     const uint32_t size = sizeof(city::File); director::Book b;
     say("the file: %d bytes, two copies\n", size);
@@ -93,7 +123,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     g_disk[0][40] ^= 1, check(city::load(b) && b.serial, "one copy broken: the other"), g_disk[1][40] ^= 1, memset(&b, 0, sizeof(b)), check(!city::load(b) && !b.serial, "both broken: none"), g_disk[0][40] ^= 1, g_disk[1][40] ^= 1;
     g_len[0] = 0, g_len[1] = 17, check(!city::load(b), "none, and half a one: none"), g_len[0] = g_len[1] = (int)size;
     memset(g_disk, 0, sizeof(g_disk)), mod::stop(), mod::start(L, 1, true), w32(m + 0x150, 1), seconds(3), check(city::g_d.me >= 0, "a file of zeros: begins anew");
-    g_busy_disk = true, w32(m + 0x150, 4), mission(16, 1), g_writes = 0, seconds(1), check(!g_writes && city::g_unsaved, "the disk is busy"), g_busy_disk = false, seconds(1), check(g_writes && !city::g_unsaved, "then the next step writes it");
+    g_busy_disk = true, w32(m + 0x150, 4), mission(205, 1), g_writes = 0, seconds(1), check(!g_writes && city::g_unsaved, "the disk is busy"), g_busy_disk = false, seconds(1), check(g_writes && !city::g_unsaved, "then the next step writes it");
     // nonsense in the game
     w32(m + 0xD0, 0x80000000), seconds(1), check(why() == director::NO_GAME, "nonsense for the seconds played: waits"), w32(m + 0xD0, 50000), w32(data, 7), seconds(1), check(why() == director::NO_GAME, "no slot: waits"), w32(data, 0);
     w32(m + 0x1E8, 0x7FFF0000), seconds(1), check(why() == director::NO_GAME, "the missions cannot be read: waits"), w32(m + 0x1E8, done), event_link::g_picture = 0, event_link::g_moon = 0, seconds(2), check(why() & director::NO_PICTURE, "nobody draws: waits");

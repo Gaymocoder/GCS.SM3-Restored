@@ -27,10 +27,11 @@ namespace event_wire
 static bool (*g_can)(); // are the parts of the light on? The players' DLL and the pilot know that in different ways
 static float ask(event_link::Ask what)
 {
-    if (what == event_link::START && !(g_can() && city_event::ready()))
+    const bool on = what == event_link::START || what == event_link::START_NOW;
+    if (on && !(g_can() && city_event::ready()))
         return -1;
     if (what != event_link::HOW_FAR)
-        city_event::start(what == event_link::START, what == event_link::START ? event_link::COMES_IN : what == event_link::STOP ? event_link::GOES_IN : 0.f);
+        city_event::start(on, what == event_link::START ? event_link::COMES_IN : what == event_link::STOP ? event_link::GOES_IN : 0.f);
     return g_can() && city_event::ready() ? city_event::shown() : -1;
 }
 static void missing(char *to) // for the log. At work: light, windows, signs, stars, each says so in every picture. Made: bits 0..2 the houses, 3 and 4 the sky, 5 the last pass

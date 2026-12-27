@@ -5,7 +5,7 @@
 namespace event_link
 {
 static const float COMES_IN = 6, GOES_IN = 10; // seconds, how long it takes to come and to go. The only place
-enum Ask { HOW_FAR, START, STOP, STOP_NOW }; // STOP: it goes as it should look. STOP_NOW: at once, nobody sees the city or its clock was turned
+enum Ask { HOW_FAR, START, STOP, STOP_NOW, START_NOW }; // STOP: it goes as it should look. STOP_NOW: at once, nobody sees the city or its clock was turned. START_NOW: at once, behind a black screen or under the ground
 // Answer: how far it is, 0..1. Below 0: it cannot be shown (a part that it needs is off, a shader was refused). HOW_FAR is asked in every step
 static float (*g_picture)(Ask what);
 static void (*g_missing)(char *to); // when it cannot: what is there and what is not, a line for the log, less than 160 letters
