@@ -124,13 +124,13 @@ extern "C" __attribute__((used)) void real_main(long *sp)
 
     say("== the card refuses the shader of the sky\n");
     begin_game(0, true), city(true), g_last_lines[0] = 0, pictures(60), say("  %s\n", what());
-    check(!ev::ready() && has(what(), "made 27 of 3F") && !city::g_seen.picture, "not ready, and the line says that the sky is missing");
-    pictures(1900), check(has(g_last_lines, "the picture cannot be shown") && has(g_last_lines, "made 27 of 3F"), "after a minute the log has it");
+    check(!ev::ready() && has(what(), "40; 1, 1, 1110, 27,") && !city::g_seen.picture, "not ready, and the line says that the sky is missing");
+    pictures(1900), check(has(g_last_lines, "26; ") && has(g_last_lines, ", 27, 18, 18, 1"), "after a minute the log has it");
     city(false), end_game();
 
     say("== stars=0\n");
     begin_game("stars", false), city(true), pictures(60), say("  %s\n", what());
-    check(!ev::ready() && has(what(), "at work 1110"), "the stars are off: the line says so"), city(false), end_game();
+    check(!ev::ready() && has(what(), "40; 1, 1, 1110, 3F,"), "the stars are off: the line says so"), city(false), end_game();
     say("%d checks, %d failed\n", g_checks, g_failed);
     sys(1, g_failed ? 1 : 0);
 }
