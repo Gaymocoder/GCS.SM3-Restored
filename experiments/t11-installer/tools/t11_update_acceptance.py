@@ -11,6 +11,8 @@ The parts do not depend on each other, each needs a WORK of its own:
   kill_dll   the update of the DLL alone killed at every step, then the same again or remove        (small game: a few packs, light)
   kill_mini  the update of a few packs and the DLL killed at every step, then the same again; at every third also remove and the old release        (small game, light)
   kill_all   the update of everything killed at 12 steps, then install again        (long: about 2 GB written for a step; --shard K/N takes every Nth of them)
+  prep, cut, again    kill_all in small pieces for a slow or a busy disk (t11_slow.py), STATE keeps the game between them: --part prep, then for every step
+             --part cut --at STEP and --part again --at STEP
 In the parts that kill, fsync does nothing: it only costs time there. The other parts call it as a player does.
 The setup: setup/wine_update.sh."""
 import argparse
@@ -299,6 +301,25 @@ class Update:
         check('install killed at the steps %s of %d, then install again: the new packs, the new DLL and his values' % (' '.join(map(str, todo)), n), todo and not bad, bad[:3])
 
 
+    def part_prep(self):
+        self.beta = os.path.join(self.a.state, 'beta')
+        self.before(edited(self.ini0), 'fast')
+
+    def part_cut(self):
+        self.g = os.path.join(self.a.state, 'g')
+        link(os.path.join(self.a.state, 'beta'), self.g)
+        call = M.front_in(self.new)
+        check('the update is killed at step %d' % self.a.at, M.killed(lambda: call('install', self.g), self.a.at))
+
+    def part_again(self):
+        self.g = os.path.join(self.a.state, 'g')
+        self.cut_long_ago()
+        rc, out = self.front(self.new, 'install', self.g, 'fast')
+        now = tree(self.g)
+        check('install after the kill at step %d: the new packs, the new DLL and his values' % self.a.at, rc == 0 and now == self.whole(self.kept), str(M.differ(now, self.whole(self.kept))) + out[-300:])
+        M.wipe(self.g)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--old', default=os.path.join(WORK, 'release_c', '28'))
@@ -308,7 +329,9 @@ def main():
     ap.add_argument('--set2')
     ap.add_argument('--work', default=os.path.join(WORK, 'test_update'))
     ap.add_argument('--key', action='append', default=[])
-    ap.add_argument('--part', action='append', choices=PARTS)
+    ap.add_argument('--part', action='append', choices=PARTS + ('prep', 'cut', 'again'))
+    ap.add_argument('--state')
+    ap.add_argument('--at', type=int)
     ap.add_argument('--shard', default='1/1')
     a = ap.parse_args()
     a.work = os.path.abspath(a.work)
