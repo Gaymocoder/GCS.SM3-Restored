@@ -19,6 +19,7 @@ static void told(uint32_t cost, uint32_t period);
 static bool init()
 {
     g_whose = mod::g_now;
+    city_event::g_wanted = mod::number("city_events", 1) == 1;
     const auto number = [](const char *key, uint32_t otherwise) { const uint32_t v = mod::number(key, otherwise); return (int32_t)v < 0 ? 0u : v; };
     const uint32_t n = number("light", 2), black = number("light_black", 30), cheap = number("light_cheap", 2), sunset = number("haze_sunset", 80), dark = number("haze_night", 60), high = number("haze_flight", 50), sheets = number("haze_sheets", 50);
     g_haze[0] = (float)(sunset > 150 ? 150 : sunset) * 0.01f, g_haze[1] = (float)(dark > 150 ? 150 : dark) * 0.01f, g_haze_high = (float)(high > 100 ? 100 : high) * 0.01f, g_sheets = (float)(sheets > 100 ? 100 : sheets) * 0.01f;

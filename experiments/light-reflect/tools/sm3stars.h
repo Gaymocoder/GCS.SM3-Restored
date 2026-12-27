@@ -17,6 +17,7 @@ using reflect::rd;
 #include "stars_eye.inc"
 #include "stars_map.inc"
 #include "stars_sky.inc"
+#include "night_sky2.inc"
 static const int N_DOMES = 2;
 static const uint32_t STAGE = 15; // of no shader of the game
 static int g_strength; // percent, 0 = off
@@ -24,6 +25,7 @@ static bool g_real;    // the sky of a city: as many as the light around lets th
 static float g_fixed = -9; // the faintest star by hand, magnitudes; -9 = by the light
 static float g_limit = -9; // the faintest star to be seen now; -9: not known yet
 static void *g_sky, *g_sky_dev; // the picture of the sky, one point for each cell, and the device it belongs to
+static void *g_sky2, *g_band; // only in an event of the city: the same with faint stars, and the second picture (stage 14, of no shader of the game either)
 static uint32_t g_last;
 static int g_taken;
 static const char *g_error;
@@ -119,7 +121,17 @@ static int32_t __attribute__((stdcall)) make_dome(void *dev, const uint32_t *cod
         for (int moon = g_moon > 0; moon >= 0 && !ours; --moon) // the stars are never lost with the moon
         {
             int32_t took = -1;
-            if (!with_stars(DOMES[i], w, n, room, moon))
+            const bool put = with_stars(DOMES[i], w, n, room, moon);
+            if (const uint32_t *more = put ? city_event::changed(room, sizeof(room) / 4, city_event::DOME, sizeof(city_event::DOME) / sizeof(city_event::DOME[0])) : 0)
+            {
+                if ((took = make(dev, more, &ours)) >= 0 && ours)
+                {
+                    city_event::g_have |= 8u << i;
+                    break;
+                }
+                refused::note("city event, sky", DOMES[i].code, took), ours = 0;
+            }
+            if (!put)
                 wrong(i, n, g_not);
             else if ((took = make(dev, room, &ours)) < 0 || !ours)
                 ours = 0, refused::note(moon ? "sky with the moon" : "sky with stars", DOMES[i].code, took), wrong(i, n, moon ? "refused with the moon" : "refused with stars");
@@ -159,7 +171,18 @@ static void bind(void *dev)
     typedef int32_t(__attribute__((stdcall)) * State)(void *, uint32_t, uint32_t, uint32_t);
     const State state = reflect::method<State>(dev, 0x114);
     state(dev, STAGE, 5, 1), state(dev, STAGE, 6, 1), state(dev, STAGE, 7, 0), state(dev, STAGE, 11, 0); // the nearest point, no smaller sizes, no gamma
-    reflect::method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, void *)>(dev, 0x104)(dev, STAGE, g_sky);
+    const bool second = g_sky2 && g_band && city_event::active();
+    reflect::method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, void *)>(dev, 0x104)(dev, STAGE, second && city_event::night_sky() > 0 ? g_sky2 : g_sky);
+    if (!second)
+        return;
+    state(dev, STAGE - 1, 5, 2), state(dev, STAGE - 1, 6, 2), state(dev, STAGE - 1, 7, 0), state(dev, STAGE - 1, 11, 0), state(dev, STAGE - 1, 1, 3), state(dev, STAGE - 1, 2, 3); // smooth, not repeated
+    reflect::method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, void *)>(dev, 0x104)(dev, STAGE - 1, g_band);
+}
+static void drop_second(void *dev) // the event is over, or the device goes
+{
+    if (g_band && dev && dev == g_sky_dev)
+        reflect::method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, void *)>(dev, 0x104)(dev, STAGE - 1, 0), reflect::method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, void *)>(dev, 0x104)(dev, STAGE, g_sky);
+    reflect::release(g_sky2), reflect::release(g_band);
 }
 // 0x8C4610 takes the pictures off all 16 stages, several times in a frame and maybe between our_world and the drawing of the sky: after it ours goes back. The fourth caller, 0x8C4748, is the Reset: hands off
 static const uint32_t CLEAR = 0x8C4610, CLEAR_AT[3] = {0x8C4905, 0x8C49EB, 0x8C4A35};
@@ -174,6 +197,7 @@ static void __cdecl our_clear()
 // 256 x 256 points, black where no star is. Kept by the runtime over a Reset
 static void lost()
 {
+    drop_second((void *)(uintptr_t)rd(0x10FFA24)), city_event::g_sky_failed = false;
     if (g_sky && g_sky_dev == (void *)(uintptr_t)rd(0x10FFA24))
         reflect::method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, void *)>(g_sky_dev, 0x104)(g_sky_dev, STAGE, 0);
     reflect::release(g_sky), g_sky_dev = 0, g_shown = false;
@@ -313,8 +337,47 @@ static void moon(void *dev, float h, float dark)
     const float b[8] = {m > 0 ? at[0] : s.sun[0], m > 0 ? at[1] : s.sun[1], m > 0 ? at[2] : s.sun[2], m, s.warm[0], s.warm[1], s.warm[2], v >= 1 ? v + (low[1] > 0 ? low[1] : 0) : 0};
     reflect::constants(dev, 206, a, 2), reflect::constants(dev, 218, b, 2);
 }
+// The faint stars are thrown at random, thicker in the band; the bright ones stay the real ones
+static void *second_sky(void *dev, bool band)
+{
+    typedef int32_t(__attribute__((stdcall)) * Make)(void *, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, void **, void *);
+    void *t = 0;
+    const int side = band ? 1024 : 256;
+    struct { int32_t pitch; uint8_t *to; } r = {0, 0};
+    if (reflect::method<Make>(dev, 0x5C)(dev, side, side, 1, 0, band ? 50 : 21, 1, &t, 0) != 0 || !t)
+        return 0;
+    if (reflect::method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, void *, const void *, uint32_t)>(t, 0x4C)(t, 0, &r, 0, 0) != 0 || !r.to)
+        return reflect::release(t), nullptr;
+    uint32_t seed = 20030814;
+    for (int y = 0; y < side; ++y)
+        for (int x = 0; x < side; ++x)
+        {
+            seed = seed * 1664525 + 1013904223;
+            const uint32_t a = seed >> 16;
+            if (band) // one byte a point, twice as fine as SKY2: the light of stars too faint to be seen alone is not even, here and there a few of them stand together
+            {
+                const int i = y / 2 * 512 + x / 2, j = i + (x & 1 && x < 1023), k = y & 1 && y < 1023 ? 512 : 0;
+                const uint32_t m = (SKY2[i] + SKY2[j] + SKY2[i + k] + SKY2[j + k]) * (176 + (a & 127)) / 960, o = m + ((a >> 7) < 8 + m / 3 ? 20 + m / 2 : 0);
+                r.to[y * r.pitch + x] = (uint8_t)(o < 255 ? o : 255);
+                continue;
+            }
+            const uint32_t m = SKY2[y * 1024 + x * 2];
+            uint32_t *const to = (uint32_t *)(r.to + y * r.pitch) + x;
+            seed = seed * 1664525 + 1013904223;
+            const uint32_t b = seed >> 8 & 0xFFFF, u = b & 255, v = b >> 8;
+            *to = a < 10000 + 90 * m ? (60 + a % 80) << 24 | (40 + u * 175 / 255) << 16 | (40 + v * 175 / 255) << 8 | (48 + (u * v * v >> 16) * 130 / 256) : 0;
+        }
+    for (const auto &s : SKY)
+        if (!band)
+            ((uint32_t *)(r.to + s[1] * r.pitch))[s[0]] = (uint32_t)s[5] << 24 | (uint32_t)s[2] << 16 | (uint32_t)s[3] << 8 | s[4];
+    reflect::method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t)>(t, 0x50)(t, 0);
+    return t;
+}
 static void every_frame(void *dev, float h) // from signs::our_world
 {
+    static bool event;
+    if (city_event::active() || event)
+        g_city_light = (event = city_event::active()) ? city_event::g_lights : 1;
     look_up(h);
     // the sky itself decides, not the clock: none while it is orange or bright blue, first the few bright ones, all when nothing of the day is left
     const float dark = h < 0 ? 0 : light::sky_dark(h), seen = dark * 5 < 1 ? dark * 5 : 1, limit = g_limit - 4 * (1 - dark) * (1 - dark);
@@ -328,9 +391,20 @@ static void every_frame(void *dev, float h) // from signs::our_world
     const float open = g_limit > 0 ? (g_limit < 3 ? 0.4f + 0.2f * g_limit : g_limit < 5 ? 1 + 0.125f * (g_limit - 3) : 1.25f) : 0.4f;
     // 1 + gx: the far houses may take -c223.z for the share of the city that is dark, so it is never below 0 but in an event, and there the dome takes no slope
     float c[4] = {open * (float)g_strength * 0.01f * seen, bright, 1 + gx, gz};
+    city_event::g_part[3] = g_taken == N_DOMES && g_strength > 0;
+    if (city_event::active())
+    {
+        const float k = city_event::night_sky(); // everywhere as on a mountain
+        c[0] += ((float)g_strength * 0.02f * seen - c[0]) * k, c[1] += (0.004f - c[1]) * k;
+        city_event::far_houses(c + 2, c + 3); // for the far houses; the sky has its own numbers now
+    }
     if (c[0] > 0 && !picture(dev))
         c[0] = 0;
     g_shown = c[0] > 0;
+    if (!city_event::active() || !g_shown)
+        drop_second(dev);
+    else if (!g_sky2 && !city_event::g_sky_failed)
+        g_sky2 = second_sky(dev, false), g_band = second_sky(dev, true), city_event::g_sky_failed = !g_sky2 || !g_band;
     if (g_shown)
         bind(dev);
     reflect::constants(dev, 223, c, 1);

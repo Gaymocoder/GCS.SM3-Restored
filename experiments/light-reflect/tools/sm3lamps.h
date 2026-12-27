@@ -353,7 +353,7 @@ static int lights(uint32_t list, int cars, const float *eye, const float *right,
         const float pull = (d > 30 ? 0.9f : 0.15f + 0.025f * d) / d; // nearer to us than the glass, or the body would cut the glow in half
         for (int g = 0; g < 2; ++g)
         {
-            const float k = K[g] * g_car[i][2];
+            const float k = K[g] * g_car[i][2] * (1 + 0.8f * city_event::g_mix); // in the event the glass itself is dark, one constant serves for it and for the signs
             if (k < 0.02f)
                 continue;
             for (int s = -1; s <= 1; s += 2)

@@ -111,6 +111,7 @@ static int g_eye_asked;    // pictures since the copy was ordered, 0 = none is o
 static uint32_t g_eye_at;  // when the last one was ordered
 static float g_seen_light; // the last answer, 0..1
 static int g_eye_answers, g_eye_late, g_eye_fresh; // for the pilot; fresh: answers still to be waited for after a cut, before the eye believes what it is told
+static bool g_eye_both; // the red of our points is all the light there is, for the event of the city; the blue the bright light
 static void eye_lost()
 {
     if (g_eye_ps && rd(0x1100AE4) == (uint32_t)(uintptr_t)g_eye_ps)
@@ -127,7 +128,17 @@ static bool eye_ready(void *dev)
     if (g_eye_dev == dev)
         return !g_eye_none;
     eye_lost(), g_eye_dev = dev, g_eye_none = true;
-    const int32_t r = reflect::method<Make>(dev, 0x1A8)(dev, PS_EYE, &g_eye_ps);
+#ifdef CITY_LOOK
+    const uint32_t *look = city_event::g_wanted ? city_event::PS_LOOK : PS_EYE;
+#else
+    const uint32_t *const look = PS_EYE;
+#endif
+    int32_t r = reflect::method<Make>(dev, 0x1A8)(dev, look, &g_eye_ps);
+#ifdef CITY_LOOK
+    if ((r < 0 || !g_eye_ps) && look != PS_EYE)
+        r = reflect::method<Make>(dev, 0x1A8)(dev, look = PS_EYE, &g_eye_ps);
+    g_eye_both = look != PS_EYE;
+#endif
     if (r < 0 || !g_eye_ps)
         return refused::note("light in the picture", 0, r), g_eye_ps = 0, g_error = "the light in the picture cannot be measured, it does not count", false;
     if (reflect::method<Tex>(dev, 0x5C)(dev, EYE_W, EYE_H, 1, 1, 21, 0, &g_eye_tex, 0) < 0 || !g_eye_tex || reflect::method<Top>(g_eye_tex, 0x48)(g_eye_tex, 0, &g_eye_top) < 0 || !g_eye_top ||
@@ -148,11 +159,16 @@ static void eye_answer() // never waits: not there yet = next picture. The first
             g_eye_asked = 0;
         return;
     }
-    uint32_t sum = 0;
+    uint32_t sum = 0, all = 0, parts = 0;
     for (int y = 0; y < EYE_H; ++y)
         for (int x = 0; x < EYE_W; ++x)
-            sum += r.from[y * r.pitch + 4 * x];
+        {
+            const uint32_t v = r.from[y * r.pitch + 4 * x + 2], twice = 1 + (x >= EYE_W / 4 && x < EYE_W * 3 / 4 && y >= EYE_H / 4 && y < EYE_H * 3 / 4); // the middle of the picture counts twice
+            sum += r.from[y * r.pitch + 4 * x], all += v * v * twice, parts += twice;
+        }
     reflect::method<int32_t(__attribute__((stdcall)) *)(void *)>(g_eye_copy, 0x38)(g_eye_copy);
+    if (g_eye_both)
+        city_event::light_seen(0.25f * (float)all / (65025.f * (float)parts));
     g_seen_light = (float)sum / (255.f * EYE_W * EYE_H), g_eye_asked = 0, ++g_eye_answers;
     if (g_eye_fresh > 0)
         --g_eye_fresh;
@@ -162,7 +178,7 @@ static void eye_look(void *dev) // from signs::our_before: the world is drawn, t
     const uint32_t s = rd(0x11098AC), scene = s ? rd(s + 0x2FC) : 0, opt = rd(0xE8A9DC), flags = opt ? rd(opt + 0x60) : 0, now = GetTickCount();
     if (g_eye_dev == dev && !g_eye_none)
         eye_answer();
-    if (!g_shown || g_eye_asked || !scene || !flags || (!g_eye_fresh && now - g_eye_at < 100) || !eye_ready(dev))
+    if (!g_shown || g_eye_asked || !scene || !flags || (!g_eye_fresh && now - g_eye_at < 100 && !city_event::active()) || !eye_ready(dev))
         return;
     g_eye_at = now;
     if (*(volatile uint16_t *)(uintptr_t)(flags + 0x8840)) // spider sense has another picture: the last answer stays

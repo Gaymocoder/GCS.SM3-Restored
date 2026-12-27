@@ -3,7 +3,7 @@
 #include "light_part.cpp"
 #undef real_main
 static uint32_t g_nb = 100, g_nh = 100;
-static uint32_t ini2(const char *k, uint32_t o) { return same_text(k, "signs") ? g_nb : same_text(k, "signs_halo") ? g_nh : same_text(k, "signs_keep") || same_text(k, "signs_tight") || same_text(k, "night_dark") || same_text(k, "windows_halo") || same_text(k, "reflect") ? 0 : same_text(k, "reflect_sun") ? 100 : ini(k, o); }
+static uint32_t ini2(const char *k, uint32_t o) { return same_text(k, "city_events") ? 0 : same_text(k, "signs") ? g_nb : same_text(k, "signs_halo") ? g_nh : same_text(k, "signs_keep") || same_text(k, "signs_tight") || same_text(k, "night_dark") || same_text(k, "windows_halo") || same_text(k, "reflect") ? 0 : same_text(k, "reflect_sun") ? 100 : ini(k, o); }
 static uint32_t g_cell_flags = 8, g_cells;
 static uint32_t __attribute__((stdcall)) toy_cell(const float *, uint32_t) { return g_cells; }
 static void __cdecl toy_glow(uint32_t) {}

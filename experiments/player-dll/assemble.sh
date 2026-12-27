@@ -4,6 +4,7 @@ set -e
 HERE=$(cd "$(dirname "$0")" && pwd); X=$HERE/..; [ -n "$1" ] && [ ! -e "$1/fps-fix" ] || { echo "assemble.sh NEW_FOLDER"; exit 1; }
 mkdir -p "$1"; cp -r "$HERE"/src/. "$1/"; T=$1/fps-fix/tools
 cp "$X"/light-real/tools/{refused.h,sm3light.h,light_tune.h,light_ps.inc,light_proofs.inc,mod_light.h,sm3windows.h,windows_ps.inc,mod_windows.h} "$T/"
+cp "$X"/light-real/tools/{sm3cityevent.h,cityevent_ps.inc} "$X"/light-reflect/tools/night_sky2.inc "$T/" # the event of the city
 cp "$X"/light-reflect/tools/{mod_light_all.h,sm3reflect.h,reflect_ps.inc,reflect_proofs.inc,mod_reflect.h,sm3signs.h,signs_ps.inc,signs_proofs.inc,mod_signs.h} "$T/"
 cp "$X"/light-reflect/tools/{sm3lamps.h,lamps_ps.inc,lamps_proofs.inc,lamps_cars.inc,mod_lamps.h,sm3stars.h,stars_ps.inc,stars_glow.h,stars_eye.inc,stars_map.inc,stars_sky.inc,mod_stars.h} "$T/"
 cp "$X"/mech-hidden/dll/{wall_combat.h,mod_wall.h} "$X"/photo-hero/dll/mod_wallcam.h "$X"/combat-extras/tools/mod_combo.h "$X"/goblin/dll/{mod_goblin.h,mod_goblin_cam.h,goblin_math.h} "$X"/day-clock/dll/mod_day.h "$T/"

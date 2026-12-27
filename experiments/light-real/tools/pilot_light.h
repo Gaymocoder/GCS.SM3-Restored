@@ -17,6 +17,7 @@ static bool light_call(uint32_t at, uint32_t from, uint32_t to) // E8 at "at" go
 }
 static void light_start() // with strength 0 every hook passes through and the edge light of the suit is multiplied by 0
 {
+    city_event::g_wanted = true;
     for (const light::Want &w : light::WANTS)
         if (!fr::there(w.va, w.n) || !fr::same(w.va, w.b, w.n))
             return (void)(g_light_why = w.what), logf("pilot: MISMATCH at 0x%X (%s): \"light\" is off", (unsigned)w.va, w.what);

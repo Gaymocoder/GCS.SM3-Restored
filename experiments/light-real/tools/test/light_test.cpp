@@ -95,7 +95,7 @@ static int g_games; // alive and not the module's: the suit shaders belong to th
 static bool untouched(const uint8_t *was) { for (uint32_t i = 0; i < 0x642000; ++i) if (was[i] != ((const uint8_t *)0x401000)[i]) return say("differs at %x\n", 0x401000 + i), false; return true; }
 static bool same_text(const char *a, const char *b) { for (; *a && *a == *b; ++a, ++b) {} return *a == *b; }
 static uint32_t g_n_light = 2, g_n_black = 55, g_n_cheap = 2;
-static uint32_t ini(const char *k, uint32_t o) { return same_text(k, "light") ? g_n_light : same_text(k, "light_black") ? g_n_black : same_text(k, "light_cheap") ? g_n_cheap : o; }
+static uint32_t ini(const char *k, uint32_t o) { return same_text(k, "light") ? g_n_light : same_text(k, "light_black") ? g_n_black : same_text(k, "light_cheap") ? g_n_cheap : same_text(k, "city_events") ? 0 : o; } // the event has a test of its own, cityevent_test.cpp
 static void say_l(const char *what, const char *t, uint32_t at) { char b[300]; wsprintfA(b, "%s: %s (0x%X)\n", what, t, at); say("%s", b); int l = (int)cstrlen(g_said); cstrcpy(g_said + l, 200, b); }
 static void dump(const char *to)
 {

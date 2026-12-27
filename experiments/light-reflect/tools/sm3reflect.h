@@ -9,6 +9,7 @@
 #define __SM3REFLECT_H__
 #include <windows.h>
 #include <stdint.h>
+#include "sm3cityevent.h"
 #include "framerate.h"
 #include "refused.h"
 namespace reflect
@@ -550,6 +551,7 @@ static bool picture() // true: with a side
         bare(g_now);
     if (h < 0)
         g_now[24] = g_now[26] = 0;
+    g_now[1] *= city_event::g_panes;
     pictures(g_out > 0);
     constants(dev, 210, g_now, 7);
     if (face < 0)

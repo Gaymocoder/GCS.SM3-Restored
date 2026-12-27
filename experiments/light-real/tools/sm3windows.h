@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include "framerate.h"
 #include "refused.h"
+#include "sm3cityevent.h"
 #if __has_include("sm3reflect.h")
 #include "sm3reflect.h" // light-reflect works in the same shaders: ours go into what it has made, SHARED.md
 #define WINDOWS_AND_GLASS 1
@@ -106,6 +107,14 @@ static int32_t make(void *dev, const uint32_t *code, void **out, int method_at, 
             const uint32_t *from = base(i, &most);
             *out = 0;
             const bool built = g_part > 0 && build(HOUSES[i], from, most, g_code[i]);
+            for (int k = 0; built && k < 3; ++k)
+                if (const uint32_t *ours = city_event::HOUSES[k].code == HOUSES[i].code ? city_event::changed(g_code[i], WORDS, city_event::HOUSES[k].s, city_event::HOUSES[k].n) : 0)
+                {
+                    const int32_t took = own(dev, ours, out);
+                    if (took >= 0 && *out)
+                        return city_event::g_have |= 1u << k, ++g_taken, 0;
+                    refused::note("city event, houses", HOUSES[i].code, took), *out = 0;
+                }
             const int32_t r = built ? own(dev, g_code[i], out) : 0;
             if (built && r >= 0 && *out)
                 return ++g_taken, 0;
@@ -190,14 +199,22 @@ static void step() // every step or picture: a Reset forgets the numbers
     h -= 24 * (float)(int)(h / 24);
     if (!(h >= 0 && h < 24)) // no clock yet, or nonsense in it
         return;
+    static uint32_t before;
+    const uint32_t ms = GetTickCount() - before;
+    before += ms;
+    city_event::step(ms);
+    city_event::g_part[1] = g_taken > 0 && g_part > 0;
     live();
     numbers(g_taken ? g_part : 0, g_c);
     g_c[6] = g_slot;
-    ((int32_t(__attribute__((stdcall)) *)(void *, uint32_t, const float *, uint32_t))(*(void ***)dev)[0x1B4 / 4])(dev, 220, g_c, 2);
     float when[4] = {0, 0, g_slot, g_c[3] > 0 ? 1.0f : 0};
     float asleep;
     share(h, when + 1, &asleep);
     when[0] = when[1] > 0 ? when[1] * (1 - asleep) : -1;
+    if (when[1] > 0)
+        city_event::windows(when, g_c);
+    city_event::quarters(dev);
+    ((int32_t(__attribute__((stdcall)) *)(void *, uint32_t, const float *, uint32_t))(*(void ***)dev)[0x1B4 / 4])(dev, 220, g_c, 2);
     ((int32_t(__attribute__((stdcall)) *)(void *, uint32_t, const float *, uint32_t))(*(void ***)dev)[0x178 / 4])(dev, 250, when, 1);
 }
 } // namespace windows

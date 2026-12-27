@@ -2,7 +2,8 @@
 // A record: name (32 bytes), number of words, words. "game": the shader of the release at the same place, to see that the rules do not blame what Windows has always taken.
 #include "light_part.cpp" // light-real's light_test.cpp, its real_main renamed by run_shader_test.sh
 #undef real_main
-static uint32_t ini9(const char *k, uint32_t o) { return same_text(k, "light") ? 2 : same_text(k, "reflect_houses") ? 2 : o; }
+static uint32_t g_event = 1; // with the words of the event of the city, then without
+static uint32_t ini9(const char *k, uint32_t o) { return same_text(k, "light") ? 2 : same_text(k, "reflect_houses") ? 2 : same_text(k, "city_events") ? g_event : o; }
 static long g_h;
 static char g_name[32];
 static uint32_t g_last_words[4096], g_last_n, g_of;
@@ -25,7 +26,7 @@ static int32_t W d_write(void *, const uint32_t *c, uint32_t *o)
     return 0;
 }
 static int32_t W d_refuses(void *, const uint32_t *, uint32_t *) { return (int32_t)0x8876086C; }
-static int32_t W o_words(void *, void *to, uint32_t *bytes) { if (*bytes < g_last_n * 4) return -1; memcpy(to, g_last_words, *bytes = g_last_n * 4); return 0; }
+static int32_t W o_words(void *, void *to, uint32_t *bytes) { if (!to) return *bytes = g_last_n * 4, 0; if (*bytes < g_last_n * 4) return -1; memcpy(to, g_last_words, *bytes = g_last_n * 4); return 0; }
 static void at_call(const char *what, uint32_t push, uint32_t code, int refuse) // the call of the game, whoever is there now
 {
     const uint32_t s = push + 6; uint32_t out = 0;
@@ -57,11 +58,14 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     // the passes of our own
     signs::g_tight = signs::g_view = true, signs::g_windows = 100;
     wsprintfA(g_name, "pass of light"), g_objs = 0, light::shaders(g_devo);
+    wsprintfA(g_name, "city event, the eye"), light::eye_make(g_devo), check((city_event::g_have & 63) == 63 && city_event::g_signs == city_event::CITY_SIGNS, "every shader of the event of the city");
     wsprintfA(g_name, "pass of signs"), g_objs = 0, signs::shaders(g_devo);
     wsprintfA(g_name, "lamps"), g_objs = 0, lamps::ready(g_devo);
     put("light in the picture", stars::PS_EYE);
     check(light::g_ps[light::N_PS - 1] && signs::g_ps[signs::N_PS - 1] && lamps::g_ps2, "every pass has been made");
     mod::stop(), g_objs = 0;
+    memset(reflect::g_code, 0, sizeof(reflect::g_code));
+    g_event = 0, mod::start(ALL, 6, true), all(" no event", false), mod::stop(), g_objs = 0;
     memset(reflect::g_code, 0, sizeof(reflect::g_code));
     mod::start(HOUSES, 1, true), all(" alone", false), mod::stop(), g_objs = 0;
     mod::start(GLASS, 1, true), all(" alone", false), mod::stop(), g_objs = 0;

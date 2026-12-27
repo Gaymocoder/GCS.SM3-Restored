@@ -51,6 +51,13 @@ static int32_t __attribute__((stdcall)) make_sign(void *dev, const uint32_t *cod
         if (SIGNS[i].code == (uint32_t)(uintptr_t)code && reflect::splice(SIGNS[i], room))
         {
             *out = 0;
+            if (const uint32_t *ours = city_event::changed(room, reflect::WORDS, city_event::SIGN, 1)) // the 18 of the city
+            {
+                const int32_t took = make(dev, ours, out);
+                if (took >= 0 && *out)
+                    return ++city_event::g_signs, ++g_taken, 0;
+                refused::note("city event, sign", SIGNS[i].code, took), *out = 0;
+            }
             const int32_t r = make(dev, room, out);
             if (r >= 0 && *out)
                 return ++g_taken, 0;
@@ -108,8 +115,11 @@ static void __cdecl our_world() // instead of the call of 0x8CD420 at 0x80BD26, 
     g_out = want > g_out ? (g_out + step < 1 ? g_out + step : 1) : (g_out - step > want ? g_out - step : want);
     g_why = city ? "" : world ? "room" : "no city yet";
     amounts(h < 0 ? 12 : h, g_out, g_now, &g_halo_now);
+    city_event::g_part[2] = g_taken > 0 && g_bright > 0;
+    if (const float left = city_event::g_lights; left < 0.999f)
+        g_now[0] = left > 0.0001f ? left : 0.0001f, g_now[1] *= left, g_now[3] *= left, g_halo_now *= left;
     const Hours t = hours(h < 0 ? 12 : h);
-    g_window_now = 1.3f * (float)g_windows * 0.01f * g_out * (t.night + 0.6f * t.dusk);
+    g_window_now = 1.3f * (float)g_windows * 0.01f * g_out * (t.night + 0.6f * t.dusk) * (city_event::g_phase == city_event::FULL ? 0.4f : 1.f);
     g_now[2] = g_window_now > 0.004f || (g_tight && g_halo_now > 0.004f) ? (g_tight ? (g_whole ? 8.f : 0.2f) : 1.f) : 0.f; // the mark
     reflect::constants(dev, 217, g_now, 1);
     if (g_each)

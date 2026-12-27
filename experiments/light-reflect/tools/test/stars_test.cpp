@@ -2,10 +2,10 @@
 #include "light_part.cpp"
 #undef real_main
 static uint32_t g_percent = 100, g_moon_key = 100, g_days_key = 6;
-static uint32_t ini4(const char *k, uint32_t o) { return same_text(k, "stars") ? g_percent : same_text(k, "moon") ? g_moon_key : same_text(k, "moon_days") ? g_days_key : same_text(k, "signs") || same_text(k, "signs_halo") ? 0 : same_text(k, "light") ? 2 : o; }
-static uint32_t ini6(const char *k, uint32_t o) { return same_text(k, "light") ? 2 : o; }
+static uint32_t ini4(const char *k, uint32_t o) { return same_text(k, "stars") ? g_percent : same_text(k, "moon") ? g_moon_key : same_text(k, "moon_days") ? g_days_key : same_text(k, "signs") || same_text(k, "signs_halo") ? 0 : same_text(k, "light") ? 2 : same_text(k, "city_events") ? 0 : o; } // the event has a test of its own
+static uint32_t ini6(const char *k, uint32_t o) { return same_text(k, "city_events") ? 0 : same_text(k, "light") ? 2 : o; }
 static uint32_t g_all;
-static uint32_t ini7(const char *k, uint32_t o) { return same_text(k, "light_all") ? g_all : same_text(k, "example") || same_text(k, "wall_camera") || same_text(k, "menu_smoke") ? 0 : o; }
+static uint32_t ini7(const char *k, uint32_t o) { return same_text(k, "city_events") ? 0 : same_text(k, "light_all") ? g_all : same_text(k, "example") || same_text(k, "wall_camera") || same_text(k, "menu_smoke") ? 0 : o; }
 static uint32_t g_codes[8][2560], g_len[8], g_of[8];
 static int g_made, g_no_stars, g_no_moon, g_dxvk, g_no_words; // no stars: 1 = refuses them always, 2 = once; no words: does not give the shader back
 static uint32_t g_sky_px[65536], g_sky_vt[24], g_no_sky, g_skies, g_txs[16];
