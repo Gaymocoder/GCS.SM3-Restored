@@ -135,6 +135,7 @@ static void dark_city(uintptr_t world, uintptr_t clock, uintptr_t list, uintptr_
     check(same, "the same light on the same point of the world, however the thing is turned or scaled");
     check(!place(0, -20, 0, 1) && !place(30, 15, 0, 1) && !place(0, 60, 0, 1) && !place(0, -3, 0, 1), "behind, beside, too far, the car itself: none");
     g_have_lights = 3, check(place(0, 15, 0, 1) == 4, "three of a room: ours is the fourth"), g_have_lights = 4, check(place(0, 15, 0, 1) == 4, "four: nothing is added"), g_have_lights = 0;
+    g_now += 400, check(!place(0, 15, 0, 1), "the cars were not looked for in the last 0.3 s (a room): none"), turn(23, 1), check(place(0, 15, 0, 1) == 1, "and again");
     ev::g_told = false, check(!place(0, 15, 0, 1), "without the event no thing has a lamp of ours"), ev::g_told = true;
     // and the shader for it: 0x4E5340 of the game makes the table
     ((void(__cdecl *)())0x4E5340)();

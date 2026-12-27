@@ -335,6 +335,7 @@ static void __attribute__((thiscall)) our_draw(uint32_t node) // a piece of the 
 struct Beam { float x, y, z, r, at[3], ahead[3], middle[3], k, far_; }; // first a ball around the whole cone: most pieces are outside of it
 static Beam g_beam[BEAMS];
 static int g_n_beam;
+static uint32_t g_beam_at; // when they were made: no cars any more, a room, the light switched off - then our node may not be asked again
 static uint32_t g_pieces, g_walls; // pieces lit since the start; walls in this picture
 static float g_long = 42, g_on_road = 0.23f, g_on_things = 0.9f, g_on_walls = 0.30f, g_in_air = 0.06f; // how far, metres; how bright; for the pilot
 static const float COS_IN = 0.985f, COS_OUT = 0.915f, TAN_OUT = 0.441f, NEAR = 2; // 10 and 24 degrees from the middle of the beam
@@ -401,7 +402,7 @@ typedef void(__attribute__((thiscall)) * Lights)(void *, uint32_t, const float *
 static void __attribute__((thiscall)) our_lights(void *l, uint32_t obj, const float *centre, uint32_t a, const float *to_piece, uint32_t b, uint32_t c, uint32_t d, uint32_t e) // instead of the call at 0x828258
 {
     ((Lights)0x827F20)(l, obj, centre, a, to_piece, b, c, d, e);
-    if (g_n_beam && city_event::g_told)
+    if (g_n_beam && city_event::g_told && GetTickCount() - g_beam_at < 300)
         add_lights((uint32_t *)l, obj, centre, to_piece);
 }
 typedef void(__attribute__((thiscall)) * Submit)(void *, uint32_t, uint32_t, uint32_t);
@@ -491,7 +492,7 @@ static int g_ray[RAYS], g_n_ray; // the cars that have been asked for
 static float dot3(const float *a, const float *b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
 static void beams(int cars, float k, float dark) // dark: how far the event is there. After look()
 {
-    g_n_beam = g_n_ray = 0, g_walls = 0;
+    g_n_beam = g_n_ray = 0, g_walls = 0, g_beam_at = GetTickCount();
     for (int i = 0; i < cars; ++i)
         g_stop[i] = 1e9f;
     if (!(dark > 0.01f))
