@@ -4,7 +4,7 @@
 exec 9>&- # the lock of a queue is not for wineserver, which may outlive this
 HERE=$(cd "$(dirname "$0")" && pwd); mkdir -p "$1"; S=$(cd "$1" && pwd) || exit 1; C=$HOME/.cache/claude-tools; WB=${WB:-$C/wine-11.23/bin}
 export WINEPREFIX=${WINEPREFIX:-$S/prefix} WINEDEBUG=-all WINEDLLOVERRIDES="mscoree,mshtml,winemenubuilder.exe=;d3d9=n,b" LC_ALL=C.UTF-8; unset DISPLAY WAYLAND_DISPLAY
-[ "$(ulimit -v)" = unlimited ] || { echo "0 checks, NOT RUN: Wine needs more address space than ulimit -v gives (slot.sh). Run logs_test.sh by itself, it is light"; exit 0; }
+[ "$(ulimit -v)" = unlimited ] || { echo "0 checks, NOT RUN: Wine needs more address space than ulimit -v gives (slot.sh). Run test.sh OUTDIR logs without it, it is light"; exit 77; }
 [ -n "$DLL" ] || { bash "$HERE/../build.sh" "$S/dll" > /dev/null || exit 1; DLL=$S/dll/d3d9.dll; }
 "$C/llvm-mingw/bin/i686-w64-mingw32-clang++" -O1 -Wall -ffreestanding -fno-exceptions -fno-stack-protector -nostdlib -o "$S/host.exe" "$HERE/logs_host.cpp" -lkernel32 -Wl,--entry,_begin@0 || exit 1
 [ -d "$WINEPREFIX" ] || "$WB/wine" wineboot -i > /dev/null 2>&1
@@ -42,6 +42,8 @@ fresh; many; go play 1500; ok "without the key the newest 50 with their tables, 
 ok "... and says so" "$(grep -ac '20 old files are gone' "$G/sm3fix.log")" 1
 fresh log_keep=3; many; go play 1500; ok "log_keep=3" "$(count)" "6 2025-01-01_00-60-07.csv 8"
 fresh log_keep=0; many; go play 1500; ok "log_keep=0 keeps all" "$(count)" "120 2025-01-01_00-10-00.csv 8"
+fresh log_keep=3; many; old "$G/sm3fix.log" last "2024-05-06 07:08:09"; go play 1500; ok "the clock was put back: the session just moved stays though its name is the oldest" "$(count | cut -d' ' -f1,2) $(grep -ac last "$L/2024-05-06_07-08-09.log")" "6 2025-01-01_00-60-07.csv 1"
+fresh log_keep=3; many; mv "$L" "$S/elsewhere"; (cd "$G" && "$WB/wine" cmd /c 'mklink /J sm3fix_logs ..\elsewhere' > /dev/null 2>&1); go play 1500; ok "a junction instead of the folder: nothing is removed behind it" "$(ls "$S/elsewhere" | grep -c '^2025-01-01_') $(grep -ac 'end: the game' "$G/sm3fix.log")" "120 1"; rm -rf "$S/elsewhere"
 fresh; mkdir "$L"; for i in 0 1 2 3 4 5 6 7 8 9; do truncate -s 30M "$L/2025-01-01_00-00-0$i.log"; done; go play 1500; ok "no more than 200 MB" "$(files)" "$(printf '2025-01-01_00-00-0%d.log ' 4 5 6 7 8 9)"
 
 for how in file closed; do

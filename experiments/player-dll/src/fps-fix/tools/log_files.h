@@ -2,7 +2,8 @@
 // into the folder sm3fix_logs under the moment that session began, 2026-12-27_21-15-03.log and .csv; a second session of the same second is ..._2. Nothing is ever written over there.
 // open() runs in DllMain: files and folders of kernel32 only, no thread, no library. It lets the log go again: a program that only looks at the DLL (a starter) must not keep it from the
 // game. own() takes it with the first line after that, for this process alone. Another copy of the game has it: then ours begins in the folder at once.
-// tidy(), a thread of its own, removes the oldest: more sessions than log_keep, or more than MOST_KB. Only files with exactly such a name, never a folder.
+// tidy(), a thread of its own, removes the oldest: more sessions than log_keep, or more than MOST_KB. Only files with exactly such a name, never a folder. The age is the name, and a clock may
+// have been put back: the session that was moved a moment ago stays whatever its name says. A folder that leads to another place is left alone.
 #ifndef __GCS_LOG_FILES_H__
 #define __GCS_LOG_FILES_H__
 #include "diary_file.h"
@@ -20,7 +21,7 @@ static Path g_dir; // the folder of the game with its last stroke
 static bool g_elsewhere;
 static volatile long g_free;                    // 1 = own() has still to come
 static const char *g_version = "", *g_news = ""; // for the first lines
-static char g_kept[STEM + 8];
+static char g_kept[STEM + 4];
 static DWORD g_error;
 static uint32_t g_keep = 50;
 
@@ -235,10 +236,19 @@ static bool ours(const WCHAR *n, uint32_t &day, uint32_t &time)
 static bool newer(const Session &a, const Session &b) { return a.day != b.day ? a.day > b.day : a.time > b.time; }
 static uint32_t tidy(uint32_t most, uint32_t most_kb) // how many files have gone
 {
+    Session last = {0, 0, 0};
+    WCHAR kept[STEM + 8] = {};
+    for (int i = 0; g_kept[i]; ++i)
+        kept[i] = (WCHAR)g_kept[i];
+    add(kept, L".log");
+    ours(kept, last.day, last.time);
     static Session s[1024]; // more of them: whatever goes has so many newer ones all the same, the rest goes at the next start
     static Path at;
     static WIN32_FIND_DATAW d;
     int n = 0;
+    beside(at, L"sm3fix_logs");
+    if (GetFileAttributesW(at) & FILE_ATTRIBUTE_REPARSE_POINT) // no folder at all: the same answer
+        return 0;
     beside(at, L"sm3fix_logs\\*");
     HANDLE h = FindFirstFileW(at, &d);
     if (h == INVALID_HANDLE_VALUE)
@@ -272,6 +282,8 @@ static uint32_t tidy(uint32_t most, uint32_t most_kb) // how many files have gon
         if (!i || ((uint32_t)i < most && kb <= most_kb)) // the newest stays, however long
             continue;
         kb = most_kb + 1; // and everything older goes too: no holes
+        if (s[i].day == last.day && s[i].time == last.time)
+            continue;
         SYSTEMTIME t = {};
         t.wYear = (WORD)(s[i].day / 10000), t.wMonth = (WORD)(s[i].day / 100 % 100), t.wDay = (WORD)(s[i].day % 100);
         t.wHour = (WORD)(s[i].time / 100000), t.wMinute = (WORD)(s[i].time / 1000 % 100), t.wSecond = (WORD)(s[i].time / 10 % 100);
