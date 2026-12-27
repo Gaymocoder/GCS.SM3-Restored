@@ -66,7 +66,7 @@ static float dist2(V p, const T &t)
 }
 int main(int n, char **a)
 {
-    if (n > 7) SKY = atof(a[7]);
+    if (n > 7) SKY = atof(a[7]); const double CAP = n > 8 ? atof(a[8]) : 40e6;   // argument 8: the largest part, m3
     FILE *f = fopen(a[1], "rb"); uint32_t nt; if (!f || fread(&nt, 4, 1, f) != 1 || fread(&NM_, 4, 1, f) != 1) return 1; tri.resize(nt); if (fread(tri.data(), 36, nt, f) != nt) return 1; fclose(f);
     const float H = atof(a[2]), C = atof(a[3]), LIMIT = atof(a[5]); for (uint32_t i = 0; i < nt; i++) ord.push_back(i); bvh.reserve(nt); build(0, nt);
     struct B { uint16_t s[512]; uint16_t d[512]; int8_t out; };   /* s: component << 3 | direction it came by; component 0 = free, 255 = wall */ unordered_map<uint64_t, B *> M; long leaks = 0; FILE *lk = fopen((string(a[4]) + ".leaks").c_str(), "w");
@@ -83,7 +83,7 @@ int main(int n, char **a)
         if (c == 'P') { fprintf(pf, "# %s comp %d steps %u\n", nm, b->s[i] >> 3, b->d[i]); while (b->s[i] >> 3 && b->s[i] >> 3 != 255) { fprintf(pf, "%.2f %.2f %.2f\n", x * H, y * H, z * H); if (!b->d[i]) break; const int *q = D[b->s[i] & 7]; x -= q[0]; y -= q[1]; z -= q[2]; b = get(x, y, z); i = in(x, y, z); } continue; }
         if (b->s[i] >> 3 == 255) { printf("seed %s in a wall\n", nm); continue; } if (b->s[i] >> 3) { printf("seed %s = component %d\n", nm, b->s[i] >> 3); continue; } float o = open_({x * H, y * H, z * H}); printf("# %s outside %.2f\n", nm, o); if (o > LIMIT) { printf("seed %s is outside %.2f\n", nm, o); continue; }
         if (comp == 250) { printf("no room for a component\n"); break; } comp++; b->s[i] = comp << 3; b->out = 0; vector<P> cur{{x, y, z}}, nx; long cnt = 1; uint32_t step = 0;
-        while (!cur.empty()) { if (cnt * (double)H * H * H > 40e6) { printf("TOO LARGE: it is out in the void\n"); break; } step++; nx.clear(); for (P p : cur) for (int d = 0; d < 6; d++) { P q{p.x + D[d][0], p.y + D[d][1], p.z + D[d][2]}; B *e = get(q.x, q.y, q.z); int j = in(q.x, q.y, q.z); if (e->s[j]) continue;
+        while (!cur.empty()) { if (cnt * (double)H * H * H > CAP) { printf("TOO LARGE: it is out in the void\n"); break; } step++; nx.clear(); for (P p : cur) for (int d = 0; d < 6; d++) { P q{p.x + D[d][0], p.y + D[d][1], p.z + D[d][2]}; B *e = get(q.x, q.y, q.z); int j = in(q.x, q.y, q.z); if (e->s[j]) continue;
                 if (e->out < 0) { float s = open_({q.x * H, q.y * H, q.z * H}); e->out = s > LIMIT; if (e->out) { leaks++; fprintf(lk, "%d %.1f %.1f %.1f %.2f\n", comp, p.x * H, p.y * H, p.z * H, s); } } if (e->out) continue; e->s[j] = comp << 3 | d; e->d[j] = step; nx.push_back(q); cnt++; } cur.swap(nx); }
         printf("COMPONENT %d from %s: %.0f m3, blocks %zu\n", comp, nm, cnt * H * H * H, M.size()); fflush(stdout); }
     f = fopen(a[4], "wb"); for (auto &k : M) { int X = ((int)(k.first >> 40) - 4096) * 8, Y = ((int)(k.first >> 20 & 0xfffff) - 4096) * 8, Z = ((int)(k.first & 0xfffff) - 4096) * 8; for (int i = 0; i < 512; i++) if (!(i & 3) && !(i >> 3 & 3) && !(i >> 6 & 3) && k.second->s[i] >> 3 && k.second->s[i] >> 3 != 255) { struct { int16_t p[3]; uint8_t c, o; uint32_t d; } r{{(int16_t)(X + (i >> 6)), (int16_t)(Y + (i >> 3 & 7)), (int16_t)(Z + (i & 7))}, (uint8_t)(k.second->s[i] >> 3), 0, k.second->d[i]}; fwrite(&r, 12, 1, f); } }

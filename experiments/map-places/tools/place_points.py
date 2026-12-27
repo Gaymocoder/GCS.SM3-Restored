@@ -7,7 +7,9 @@
 Section   the numbers STATION and PLACE are in no section of the release; the DLL part "places" (dll/mod_places.h) makes the fourth one of them.  --without-dll: 18 (missions) and 29 (side things).
 Beacon    game.exe 0x56F1E0 puts the beacon only on a mission or on a point told to mission_manager_register_poi(num,vector3d); nobody told it ours.
 Mark      a marker of the game (entity_tracker, picture 1, with the distance and a dot on the mini map) stands over the nearest entrance within RANGE m; not in a mission, a street event.
-          Under ground it stands over the nearest way up, however far: there is no other way to tell where one is.
+          Under ground it stands on the next turn of the way along the tunnels to the nearest way up and moves on when the hero has come there (table: sewer-way/data/way_guide.json,
+          made by sewer-way/tools/way_guide.py from the collision); the last one is the way up itself.  Where no way out is known (the lower tubes, a fall) there is no mark.
+          Not in a building: its door and the manholes under it would show through the walls.
 Manholes  on the street the three ways down are on the map, under ground the three ways up.
 Factory   J15I01 and J15I02 are open in the release, and every malor locks them (0x810360); they are unlocked again when the hero comes near or has jumped there.
 Subway    a line of text at the stairs: what to do, or why it does not go now.
@@ -30,9 +32,20 @@ HOLES = [('P17', (-2053.0, 1.0, -529.0), (-2012.0, -201.6, -493.5)), ('D05', (12
 DOWN, OUT = 1987, 1988
 FACTORY, CLOSE, JUMP = (1090.0, 0.0, -785.0), 150.0, 100.0   # between the centres of J15I01 and J15I02 in the region graph; metres on the plane
 VARS = ('pos', 12), ('h', 12), ('title', 4), ('line', 4), ('icon', 4), ('i', 4), ('to', 4), ('d', 4), ('bd', 4), ('best', 4), ('cur', 4), ('u', 4), ('under', 4), ('why', 4), ('poi', 4), ('ent', 4), ('trk', 4), ('has', 4), \
-       ('m0', 4), ('m1', 4), ('m2', 4), ('m3', 4), ('m4', 4), ('m5', 4), ('s', 4), ('old', 4), ('still', 4), ('walk', 4), ('from', 4), ('last', 12), ('open', 4)
+       ('m0', 4), ('m1', 4), ('m2', 4), ('m3', 4), ('m4', 4), ('m5', 4), ('s', 4), ('old', 4), ('still', 4), ('walk', 4), ('from', 4), ('last', 12), ('open', 4), ('mk', 4), ('pend', 4), ('bm', 4), ('bp', 12), ('mp', 12)
 JUMPS = 2                                                                  # functions with a jump: the ride; the doors (in and out)
-PARMS = {P + k: v for k, v in {'at(num)': 4, 'points()': 0, 'show()': 0, 'free()': 0, 'near()': 0, 'on()': 0, 'off()': 0, 'marks()': 0, 'hint()': 0, 'factory()': 0}.items()}
+WAY = json.load(open(os.path.join(X, 'sewer-way/data/way_guide.json'))); REACH, TIER, CHUNK, BASE = 50.0, 4.0, 40, 100      # a node farther than this, or higher than this over the hero, is not his; cur = BASE + mark: a mark of the way
+HIGH = 60.0                 # the hero is this much over the entrance: no mark
+
+
+def pieces(k):
+    """the nodes in pieces of at most CHUNK that lie together: a piece far from the hero costs one look at its box"""
+    if len(k) <= CHUNK: return [k]
+    a = max((0, 2), key=lambda a: max(n[a] for n in k) - min(n[a] for n in k)); k = sorted(k, key=lambda n: n[a]); return pieces(k[:len(k) // 2]) + pieces(k[len(k) // 2:])
+
+
+PIECES = pieces(WAY['nodes'])
+PARMS = {P + k: v for k, v in {'at(num)': 4, 'points()': 0, 'show()': 0, 'free()': 0, 'near()': 0, 'on()': 0, 'off()': 0, 'marks()': 0, 'hint()': 0, 'factory()': 0, 'way()': 0, 'node(vector3d,vector3d,num)': 28, 'put()': 0, **{'way%d()' % k: 0 for k in range(len(PIECES))}}.items()}
 LOOPS = {P + 'points()': 1, P + 'near()': 1}             # counted loops over the table, without a wait
 RET = dict({n: (p, 0) for n, p in PARMS.items()}, **{'distance2d(vector3d,vector3d)': (24, 4)})
 
@@ -72,8 +85,16 @@ def code(base, T, hint0, offered):
     # best = the nearest of the places from..to-1 nearer than bd
     C['near()'] = put('best', -1) + [psh('from'), pop('i'), '@again:', psh('i'), me('at(num)'), 'PSH.12 ' + v('h'), 'PSH.12 ' + v('pos'), 'BSR sfr(%s, distance2d(vector3d,vector3d))' % OBJ, pop('d'), psh('d'), psh('bd'), 'LT', 'BF @next',
                   psh('d'), pop('bd'), psh('i'), pop('best'), '@next:'] + inc('i') + same('i', 'to') + ['BF @again', 'RET']
-    C['on()'] = [psh('cur'), me('at(num)'), psh('ent'), 'BSL entity::is_valid()', 'BF @make', 'BRA @have', '@make:', 'PSH_STR "items\\\\entities\\\\nullo"', g('create_entity(str)'), pop('ent'), psh('ent'), num(0), 'BSL entity::set_visible(num)', '@have:',
-                 psh('ent'), psh('pos', 0), psh('pos', 1), num(UP), 'ADD', psh('pos', 2), 'BSL entity::set_rel_position(vector3d)', psh('ent'), g('create_entity_tracker(entity)'), pop('trk')] + [
+    # the way under ground: bm = the mark of the nearest node; mk = the one shown, another one counts at the second look in a row
+    C['node(vector3d,vector3d,num)'] = ['PSH.12 ' + v('h'), 'PSH.12 sp(-40)', g('distance3d(vector3d,vector3d)'), pop('d'), psh('d'), psh('bd'), 'LT', 'BF @no', psh('h', 1), 'PSH sp(-28)', 'SUB', 'GT_K %r' % -TIER, 'BF @no', psh('d'), pop('bd'),
+                                        'PSH sp(-4)', pop('bm'), 'PSH.12 sp(-16)', 'POP.12 ' + v('bp'), '@no:', 'RETS -28']
+    for k, q in enumerate(PIECES):
+        C['way%d()' % k] = [x for a in (0, 2) for x in (psh('h', a), 'GT_K %r' % (min(n[a] for n in q) - REACH), 'BF @far', psh('h', a), 'LT_K %r' % (max(n[a] for n in q) + REACH), 'BF @far')] + [
+                           x for a, b, c, m in q for x in ('PSH_NL [%s]' % ', '.join('%r' % float(t) for t in (a, b, c, *WAY['marks'][m][:3], m)), me('node(vector3d,vector3d,num)'))] + ['@far:', 'RET']
+    C['way()'] = put('bd', REACH) + put('bm', -1) + [me('way%d()' % k) for k in range(len(PIECES))] + [psh('bm'), 'LT_K 0.0', 'LNT', 'BF @take'] + same('bm', 'mk') + ['LNT', 'BF @take', psh('mk'), 'LT_K 0.0', 'LNT', 'BF @take'] + [psh('pend'), 'LT_K 0.0', 'BF @take', psh('bm'), pop('pend'), 'RET', '@take:', psh('bm'), pop('mk'), 'PSH.12 ' + v('bp'), 'POP.12 ' + v('mp')] + put('pend', -1) + ['RET']
+    C['put()'] = [psh('cur'), 'LT_K %r' % float(BASE), 'BF @way', psh('cur'), me('at(num)'), 'BRA @ent', '@way:', 'PSH.12 ' + v('mp'), 'POP.12 ' + v('pos'), '@ent:', psh('ent'), psh('pos', 0), psh('pos', 1), num(UP), 'ADD', psh('pos', 2), 'BSL entity::set_rel_position(vector3d)', 'RET']
+    C['on()'] = [psh('ent'), 'BSL entity::is_valid()', 'BF @make', 'BRA @have', '@make:', 'PSH_STR "items\\\\entities\\\\nullo"', g('create_entity(str)'), pop('ent'), psh('ent'), num(0), 'BSL entity::set_visible(num)', '@have:',
+                 me('put()'), psh('ent'), g('create_entity_tracker(entity)'), pop('trk')] + [
                  x for f in ('set_poi_icon', 'set_poi_show_distance_info', 'set_poi_active', 'set_mini_map_active') for x in trk(f, 1)] + put('has', 1) + ['RET']
     C['off()'] = [psh('has'), 'BF @end'] + trk('set_poi_active', 0) + trk('set_mini_map_active', 0) + [psh('trk'), g('destroy_entity_tracker(entity_tracker)')] + put('has', 0) + ['@end:', 'RET']
     # open = 1: unlocked since he came here.  A mission, a street event (they may keep the factory shut), the photo mode and a black screen (a jump may be on its way) only set it to 0
@@ -81,18 +102,23 @@ def code(base, T, hint0, offered):
     C['factory()'] = [g('is_blackscreen()'), 'LNT', 'BF @shut', psh('why'), 'EQ_K 0.0', 'BF @fight', 'BRA @free', '@fight:', psh('why'), 'EQ_K 5.0', 'BF @shut', '@free:'] + far(hero, ['PSH.12 ' + v('last')]) + ['GT_K %r' % JUMP, 'BF @walks'] + put('open', 0) + [
                  '@walks:'] + hero + ['POP.12 ' + v('last')] + far(hero, ['PSH_NL [%s]' % ', '.join('%r' % c for c in FACTORY)]) + ['LT_K %r' % CLOSE, 'BF @away', psh('open'), 'EQ_K 0.0', 'BF @end'] + [
                  x for c in ('J15I01', 'J15I02') for x in ('PSH_STR "%s"' % c, g('to_string_hash(str)'), g('unlock_district(uint)'))] + put('open', 1) + ['RET', '@shut:'] + hero + ['POP.12 ' + v('last'), '@away:'] + put('open', 0) + ['@end:', 'RET']
-    C['marks()'] = put('has', 0) + put('cur', -1) + put('under', -1) + put('open', 0) + ['PSH_STR "items\\\\entities\\\\nullo"', g('create_entity(str)'), pop('ent'), psh('ent'), num(0), 'BSL entity::set_visible(num)', num(3), g('delay(num)'), me('points()'),
+    C['marks()'] = put('has', 0) + put('cur', -1) + put('under', -1) + put('open', 0) + put('mk', -1) + put('pend', -1) + ['PSH_STR "items\\\\entities\\\\nullo"', g('create_entity(str)'), pop('ent'), psh('ent'), num(0), 'BSL entity::set_visible(num)', num(3), g('delay(num)'), me('points()'),
                  '@loop:', 'WF', num(0.5), g('delay(num)'), g('hero()'), 'BSL entity::is_valid()', 'BF @loop'] + here + put('u', 0) + [psh('h', 1), 'LT_K %r' % DEEP, 'BF @high'] + put('u', 1) + ['@high:'] + same('u', 'under') + ['LNT', 'BF @same',
-                 psh('u'), pop('under'), me('show()'), '@same:'] + put('best', -1) + [me('free()'), me('factory()'), psh('why'), 'EQ_K 0.0', 'BF @fight', 'BRA @look', '@fight:', psh('why'), 'EQ_K 5.0', 'BF @pick', '@look:'] + put('from', 0) + put('to', seen) + put('bd', RANGE) + [psh('u'), 'BF @go'] + put('from', seen) + put('to', n) + put('bd', FAR) + ['@go:',
-                 me('near()'), psh('bd'), 'LT_K %r' % NEAR, 'BF @pick'] + put('best', -1) + ['@pick:'] + same('best', 'cur') + ['LNT', 'BF @loop', me('off()'), psh('best'), pop('cur'), psh('cur'), 'LT_K 0.0', 'LNT', 'BF @loop', me('on()'), 'BRA @loop', 'RET']
-    # The game has one line for the text of a mission: while a mission runs the hint neither writes it nor turns it off (3 is not said); a hint that was on when the mission began is turned off after the mission
+                 psh('u'), pop('under'), me('show()'), '@same:'] + put('best', -1) + [me('free()'), me('factory()'), psh('why'), 'EQ_K 0.0', 'BF @fight', 'BRA @look', '@fight:', psh('why'), 'EQ_K 5.0', 'BF @pick', '@look:', psh('u'), 'BF @street', me('way()'), psh('mk'), 'LT_K 0.0', 'LNT', 'BF @pick', psh('mk'), num(BASE), 'ADD', pop('best'), psh('mk'), 'LT_K %r' % float(len(WAY['exits'])), 'BF @pick',
+                 'PSH.12 ' + v('h'), 'PSH.12 ' + v('mp'), 'BSR sfr(%s, distance2d(vector3d,vector3d))' % OBJ, 'LT_K %r' % NEAR, 'BF @pick'] + put('best', -1) + ['BRA @pick', '@street:'] + put('mk', -1) + [
+                 'PSH.12 ' + v('h'), g('find_innermost_district(vector3d)'), g('is_interior(uint)'), 'LNT', 'BF @pick'] + put('from', 0) + put('to', seen) + put('bd', RANGE) + [me('near()'), psh('best'), 'LT_K 0.0', 'LNT', 'BF @pick', psh('bd'), 'LT_K %r' % NEAR, 'LNT', 'BF @none',
+                 psh('best'), me('at(num)'), psh('h', 1), psh('pos', 1), 'SUB', 'LT_K %r' % HIGH, 'BF @none', 'BRA @pick', '@none:'] + put('best', -1) + ['@pick:'] + same('best', 'cur') + ['LNT', 'BF @loop',
+                 psh('has'), 'BF @new', psh('cur'), 'LT_K %r' % float(BASE), 'LNT', 'BF @new', psh('best'), 'LT_K %r' % float(BASE), 'LNT', 'BF @new', psh('best'), pop('cur'), me('put()'), 'BRA @loop',      # from turn to turn the mark moves, it is not made again
+                 '@new:', me('off()'), psh('best'), pop('cur'), psh('cur'), 'LT_K 0.0', 'LNT', 'BF @loop', me('on()'), 'BRA @loop', 'RET']
+    # The game has one line for the text of a mission: while a mission runs the hint neither writes it nor turns it off (3 is not said).  A hint that was on when a mission or a street event began is forgotten:
+    # the line is theirs from then on.  What the hint itself says in a street event (4) it also turns off
     # s = the row of the hint: 1 go to the step, 2 press (the travel offers it now), 3 4 5 why not: after a second on the step, for four seconds
     C['hint()'] = put('old', 0) + put('still', 0) + put('walk', 0) + ['@loop:', 'WF', num(0.25), g('delay(num)')] + put('s', 0) + [g('hero()'), 'BSL entity::is_valid()', 'BF @say', g('is_blackscreen()'), 'LNT', 'BF @say'] + here + put('best', -1) + [
                  psh('h', 1), 'GT_K -0.9', 'BF @far', psh('h', 1), 'LT_K 1.6', 'BF @far', g('spiderman_is_truly_on_the_ground()'), 'BF @far'] + put('from', 0) + put('to', len(SUB.STATIONS)) + put('bd', STAIRS) + [me('near()'), '@far:', psh('best'), 'LT_K 0.0', 'BF @by'] + put('still', 0) + put('walk', 0) + ['BRA @say',
                  '@by:', me('free()'), psh('bd'), 'LT_K %r' % STEP, 'BF @walks', psh('why'), 'LT_K 3.0', 'BF @busy'] + put('still', 0) + ['PSH ' + offered, 'BF @say'] + put('s', 2) + ['BRA @say',
                  '@busy:', psh('why'), 'EQ_K 3.0', 'LNT', 'BF @say'] + inc('still') + [psh('still'), 'GT_K 4.0', 'BF @say', psh('still'), 'LT_K 21.0', 'BF @say', psh('why'), pop('s'), 'BRA @say',
                  '@walks:'] + put('still', 0) + [psh('why'), 'EQ_K 0.0', 'BF @say'] + inc('walk') + [psh('walk'), 'LT_K 25.0', 'BF @say'] + put('s', 1) + [
-                 '@say:'] + same('s', 'old') + ['LNT', 'BF @loop', psh('old'), 'GT_K 0.0', 'BF @new', g('is_mission_running()'), 'LNT', 'BF @loop', g('turn_off_mission_text()'), '@new:', psh('s'), pop('old'), psh('s'), 'GT_K 0.0', 'BF @loop', num(hint0 - 1), psh('s'), 'ADD', num(1), g('set_mission_text(num)'), 'BRA @loop', 'RET']
+                 '@say:'] + same('s', 'old') + ['LNT', 'BF @loop', psh('old'), 'GT_K 0.0', 'BF @new', g('is_mission_running()'), 'LNT', 'BF @theirs', psh('old'), 'LT_K 3.0', 'BF @off', g('get_running_script_index()'), 'EQ_K 0.0', 'BF @theirs', '@off:', g('turn_off_mission_text()'), 'BRA @new', '@theirs:'] + put('old', 0) + ['BRA @loop', '@new:', psh('s'), pop('old'), psh('s'), 'GT_K 0.0', 'BF @loop', num(hint0 - 1), psh('s'), 'ADD', num(1), g('set_mission_text(num)'), 'BRA @loop', 'RET']
     C = {P + k: b for k, b in C.items()}; assert set(C) == set(PARMS)
     return C, off, at
 

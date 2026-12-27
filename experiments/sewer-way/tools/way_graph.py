@@ -20,5 +20,5 @@ for c in J['cells']:
         p = F[tag == k].reshape(-1, 3); s = np.ptp(p, axis=0)
         if s.min() < 15 or p[:, 1].max() > -60: continue
         m = (p.min(0) + p.max(0)) / 2; L.append('S %s:%s %f %f %f' % (c, J['cells'][c]['units'][k][0], *m))
-L += ['P %s %f %f %f' % e for e in EXITS[1:]]
+L += ['P %s %f %f %f' % e for e in EXITS[1:]]; L += ['P ' + q for q in os.environ.get('WAY_ASK', '').split(';') if q]      # WAY_ASK='name x y z;...': more ways to print
 r = subprocess.run([OUT + '/way_flood', OUT + '/geom.bin', '0.5', '0.35', OUT + '/fill.bin', LIMIT, OUT + '/paths.txt', *SKY], input='\n'.join(L), stdout=open(OUT + '/flood.log', 'w'), text=True); print(r.returncode)

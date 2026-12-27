@@ -5,7 +5,7 @@
   EXP/slot.sh python3 -B check_places.py SET_DIR [OLD_SET_DIR]        exit 1 when anything is wrong; OLD_SET_DIR: only the listed records may differ
 
 The functions of the points are run, not searched: a small machine for the script code carries out points(), show(), near() and on() of the pack with toy natives that write down what they are told."""
-import json, os, re, sys
+import json, os, random, re, sys
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__)); X = os.path.join(HERE, '../..')
 sys.path[:0] = [HERE] + [os.path.join(X, p) for p in ('megacity-merge/tools', 'all_v20/tools', 'subway-buses/tools', 'sp5-organ/tools')]
@@ -20,6 +20,7 @@ def section(number):                                # 0x6AAF40 with the DLL part
 
 class Machine:
     """enough of the script machine for the functions of place_points.py: a stack of cells, the variables of _megacity by offset"""
+    limit = 200000
     def __init__(self, lines, native):
         self.F, self.native, self.var, self.st = {}, native, {}, []; f = None
         for l in lines:
@@ -31,13 +32,13 @@ class Machine:
     def call(self, name, *args):
         self.st += list(args); base = len(self.st); body = self.F[name]; lab = {l[:-1]: i for i, l in enumerate(body) if l.endswith(':')}; pc = n = 0; st = self.st
         while True:
-            n += 1; assert n < 200000, 'no end: ' + name
+            n += 1; assert n < self.limit, 'no end: ' + name
             op, _, a = body[pc].partition(' '); a = a.strip(); pc += 1; op, _, w = op.partition('.'); w = int(w or 4) // 4; m = re.match(r'sdr\(_megacity, (\d+)\)', a)
             if op.endswith(':'): continue
             if op == 'PSH' and m: st += [self.var.get(int(m[1]) + 4 * k, 0.0) for k in range(w)]
             elif op == 'POP' and m:
                 for k in reversed(range(w)): self.var[int(m[1]) + 4 * k] = st.pop()
-            elif op == 'PSH' and a.startswith('sp('): st.append(st[len(st) + int(a[3:-1]) // 4])
+            elif op == 'PSH' and a.startswith('sp('): k = len(st) + int(a[3:-1]) // 4; st += st[k:k + w]
             elif op == 'PSH_NUM': st.append(float(a))
             elif op == 'PSH_NL': st += [float(x) for x in a[1:-1].split(',')]
             elif op == 'PSH_STR': st.append(a.strip('"'))
@@ -82,6 +83,7 @@ def main():
         elif g == 'is_blackscreen': m.st.append(black[0])
         elif g == 'to_string_hash': m.st.append(a[0])
         elif g == 'unlock_district': opened.append(a[0])
+        elif g == 'distance3d': m.st.append(sum((p - q) ** 2 for p, q in zip(a[:3], a[3:])) ** .5)
         else: raise SystemExit('a native the checker does not know: ' + f)
     J = json.load(open(sys.argv[1] + '/places.json')); V = J['variables']; m = Machine(L, native); m.call(tag('points()'))
     others = sum('add_zoom_map_poi' in l for l in L); others == 1 or bad.append('add_zoom_map_poi stands in %d places' % others)
@@ -108,9 +110,19 @@ def main():
                                         ('after the mission', 1090, -700, 0, 0, 1), ('street event', 1090, -700, 4, 0, 0), ('after it', 1090, -700, 0, 0, 1), ('jump from side to side', 1090, -840, 0, 0, 1), ('stays', 1090, -840, 0, 0, 0), ('black screen', 1090, -840, 0, 1, 0), ('after it', 1090, -840, 0, 0, 1),
                                         ('jumps away', 0, 0, 0, 0, 0), ('mission far away', 0, 0, 3, 0, 0), ('jumps here', 1090, -785, 0, 0, 1), ('photo', 1090, -785, 1, 0, 0), ('after it', 1090, -785, 0, 0, 1), ('stays', 1090, -785, 0, 0, 0)):
         opened.clear(); black[0] = float(dark); m.var.update({V['h']: float(x), V['h'] + 4: 1.0, V['h'] + 8: float(z), V['why']: float(why)}); m.call(tag('factory()')); ok = len(opened) == (2 if want else 0) and len(set(opened)) == len(opened); print('factory: %-24s %s%s' % (what, 'unlocked' if opened else '-', '' if ok else '  BAD')); ok or bad.append('factory, %s: %s' % (what, opened))
+    # the way under ground: from every node and from random places near them the table of the pack says what the table of the builder says; a new mark counts when it is found twice; from turn to turn the mark moves
+    W = json.load(open(os.path.join(X, 'sewer-way/data/way_guide.json'))); rnd = random.Random(1); ND, MK = W['nodes'], W['marks']; wrong = 0; q = [n[:3] for n in ND] + [[c + rnd.uniform(-9, 9) for c in rnd.choice(ND)[:3]] for _ in range(300)] + [[0.0, -300.0, 0.0], [1760.0, -371.5, -486.7]]
+    for h in q:
+        near_ = min(((sum((a - b) ** 2 for a, b in zip(h, n[:3])) ** .5, k) for k, n in enumerate(ND) if h[1] - n[1] > -4), default=(1e9, 0)); want = ND[near_[1]][3] if near_[0] < 50 else -1
+        m.var.update({V['h'] + 4 * k: h[k] for k in range(3)}); m.var[V['mk']] = m.var[V['pend']] = -1.0; m.call(tag('way()')); wrong += m.var[V['mk']] != want or want >= 0 and max(abs(m.var[V['mp'] + 4 * k] - MK[want][k]) for k in range(3)) > .01
+    wrong and bad.append('the way: %d of %d places differ' % (wrong, len(q))); print('the way: %d nodes, %d marks, %d places looked up, %d wrong' % (len(ND), len(MK), len(q), wrong)); stand = lambda k: m.var.update({V['cur']: 100.0 + k, **{V['mp'] + 4 * c: MK[k][c] for c in range(3)}}); stand(len(MK) - 1); m.call(tag('on()')); far_ = sum((a - b) ** 2 for a, b in zip(ent['pos'], MK[-1])) ** .5; far_ < 2.3 or bad.append('the mark of a turn stands elsewhere')
+    stand(0); m.call(tag('put()')); (sum((a - b) ** 2 for a, b in zip(ent['pos'], MK[0])) ** .5 < 2.3 and trk) or bad.append('the mark does not move'); m.call(tag('off()')); a_, b_ = next((i, j) for i in range(len(ND)) for j in range(len(ND)) if ND[i][3] != ND[j][3]); seq = []
+    m.var[V['mk']] = m.var[V['pend']] = -1.0
+    for k in (a_, b_, a_, b_, b_, b_): m.var.update({V['h'] + 4 * c: ND[k][c] for c in range(3)}); m.call(tag('way()')); seq.append(m.var[V['mk']])
+    x, y = float(ND[a_][3]), float(ND[b_][3]); seq == [x, x, x, x, y, y] or bad.append('the way: jumps between two marks: %s' % seq)
     start = [l for l in L if 'BST' in l and (tag('marks()') in l or tag('hint()') in l)]; len(start) == 2 or bad.append('the two threads are not started')
     # variables: nobody else touches ours, and the object is as long as the code thinks
-    size = {k: 12 if k in ('pos', 'h', 'last') else 4 for k in V}; mine = {tag(re.sub('^' + P, '', x)) for x in [P + k for k in ('at(num)', 'points()', 'show()', 'free()', 'near()', 'on()', 'off()', 'marks()', 'hint()', 'factory()')]}; f, top, clash = None, 0, []
+    size = {k: 12 if k in ('pos', 'h', 'last', 'bp', 'mp') else 4 for k in V}; mine = {tag(re.sub('^' + P, '', x)) for x in [P + k for k in ('at(num)', 'points()', 'show()', 'free()', 'near()', 'on()', 'off()', 'marks()', 'hint()', 'factory()', 'way()', 'node(vector3d,vector3d,num)', 'put()')] + [P + 'way%d()' % k for k in range(200)]}; f, top, clash = None, 0, []
     for l in L:
         if l.startswith('.func '): f = l.split()[2]
         q = re.search(r'\b\w+(\.\d+)? +sdr\(_megacity, (\d+)\)', l)
