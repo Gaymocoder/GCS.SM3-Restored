@@ -203,11 +203,13 @@ def main():
         for (k2, c, i), (b, ev) in XK.items():
             if k2 == key and (c, i) not in R: R[(c, i)] = (b, ev, 0)
         man = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'data', 'natives_manual', 'lfr_manual_%08x.tsv' % key)
+        adds = {}                                                  # numbers only the PC native takes, optional column pc_adds
         if os.path.exists(man):                                    # hand-identified natives (call context), override
             import csv
             with open(man) as f:
                 for r in csv.DictReader((l for l in f if not l.startswith('#')), delimiter='\t'):
                     R[(int(r['dec_class']), int(r['dec_idx']))] = ((int(r['pc_class']), int(r['pc_idx'])), r['source'], 0)
+                    if r.get('pc_adds'): adds[int(r['dec_class']), int(r['dec_idx'])] = r['pc_adds']
         cm = collections.defaultdict(collections.Counter)         # old class -> PC class, by anchor majority
         for (c, i), (b, ev, n) in R.items(): cm[c][b[0]] += 1
         cmap = {c: v.most_common(1)[0][0] for c, v in cm.items()}
@@ -271,8 +273,8 @@ def main():
         for name, rows in (('lfr_map', trusted), ('lfr_weak', weak)):
             with open(os.path.join(outdir, '%s_%08x.tsv' % (name, key)), 'w') as f:
                 f.write(HDR % key)
-                f.write('# dec_class/dec_idx = class and index under the X360 key (names kept for convert_dec06.py)\n' + cols)
-                for r in sorted(rows): f.write('%d\t%d\t%d\t%d\t%s\t%s\n' % r)
+                f.write('# dec_class/dec_idx = class and index under the X360 key (names kept for convert_dec06.py)\n' + (cols[:-1] + '\tpc_adds\n' if adds and name == 'lfr_map' else cols))
+                for r in sorted(rows): f.write('%d\t%d\t%d\t%d\t%s\t%s' % r + ('\t' + adds[r[:2]] if r[:2] in adds else '') + '\n')
         with open(os.path.join(outdir, 'unresolved_%08x.tsv' % key), 'w') as f:
             f.write(HDR % key + 'class\tidx\tcalls\tcandidates\tbest\tliterals\n')
             for r in sorted(unres, key=lambda r: -r[2]): f.write('%d\t%d\t%d\t%d\t%s\t%s\n' % r)

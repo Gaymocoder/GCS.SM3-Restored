@@ -71,8 +71,11 @@ class Tables:
 
     def __init__(self, lfr_path=None, gv_path=None, weak_path=None, noop_path=None):
         self.lfr = {}; self.gv = {}
+        # optional column pc_adds: numbers the PC native takes after the arguments of the old one (the X360 calls begin_slingshot_point_test(entity,vector3d), the PC adds a num): {(class, idx): [text]}
+        self.adds = {}
         for r in read_tsv(lfr_path or os.path.join(DATA, 'lfr_map.tsv')):
             self.lfr[(int(r['dec_class']), int(r['dec_idx']))] = (int(r['pc_class']), int(r['pc_idx']), r['pc_name'], r['source'])
+            if r.get('pc_adds'): self.adds[(int(r['dec_class']), int(r['dec_idx']))] = ['%r' % float(v) for v in r['pc_adds'].split(',')]
         for r in read_tsv(gv_path or os.path.join(DATA, 'gv_map.tsv')):
             self.gv[(int(r['dec_offset']), int(r['dec_kind']))] = (int(r['pc_offset']), int(r['pc_kind']), r['source'])
         self.weak_map = {}
@@ -259,6 +262,7 @@ def convert_listing(p, tables, stub_functions=False, gv_zero=False, allow_unreso
                     pc, pi = CLASS_MAP.get(x.args[0], x.args[0]), x.args[1]
                     wk = tables.weak.get((x.args[0], x.args[1]))
                     cmt = 'UNRESOLVED dec(%d,%d)%s' % (x.args[0], x.args[1], ' weak=%s %s' % wk if wk else '')
+                for v in tables.adds.get((x.args[0], x.args[1]), []) if m else []: out.append('    %-14s %s   ; an argument only the PC native has' % ('PSH_NUM.4', v))
                 opnd = 'LFR(%s)' % hx([pc, pi])
             elif T == 'GV':
                 m = tables.gv.get((x.args[0], x.args[1]))
