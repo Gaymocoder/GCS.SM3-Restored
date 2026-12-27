@@ -158,6 +158,8 @@ def files_of_mod(root):
                 out.setdefault(op['path'], set()).add('any' if op.get('settings') else op['after'] if op['op'] == 'delta' else p['payload_sha1'][op['data']])
         except (OSError, ValueError, KeyError):
             pass
+    for rel, sums in out.items():
+        sums.update(sm3_t11.KNOWN.get(rel.lower(), ()))
     return out
 
 

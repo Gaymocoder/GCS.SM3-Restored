@@ -20,6 +20,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import sm3_t11 as T                              # noqa: E402
 
+T.KNOWN = T.load_known(HERE)
+
 MOD = os.path.join(HERE, 'mod')
 FPS = os.path.join(HERE, 'fps')
 MODS = (MOD, FPS)
@@ -95,6 +97,7 @@ NEWS = [
     (r'^was missing, put back from the backup: (.*)$', 'Файл {0} пропал, вернул его из копии.'),
     (r'^settings kept: (.*?) -> (.*)$', 'Ваш {0} сохранён: {1}'),
     (r'^taking back an unfinished', 'Прошлая установка прервалась. Возвращаю файлы, какими они были...'),
+    (r'^a known fix, put in by hand: (.*)$', 'Файл {0} — исправление мода, положенное руками. Обновление заменит его само.'),
     (r'^finishing an interrupted removal', 'Прошлое удаление прервалось. Довожу до конца...'),
 ]
 OUR_FILES = r'is not as the installer left it|is recorded as installed|this is not a known build|run "check"'      # the reasons of a refusal that name only our files
@@ -368,29 +371,45 @@ def main():
         why = say.lines[max(k for k, x in enumerate(say.lines) if x == 'REFUSED:') + 1:]
         return all(re.search(OUR_FILES, x) for x in why) and all(s != 'other' or cur is None for _, s, cur in T.journal_state(T.Store(game), game, j))
 
-    def room_for(patch):
-        """Refuses while the old version is still there if the new one will not fit after it is out. Counts as sm3_t11 does before an install."""
-        j = journal(lambda j: j['patch']['id'] == patch.id)
-        was = {f['path']: f['size_before'] or 0 for f in j['files']}
+    def room_for(patch, then=None):
+        """Refuses while nothing is written yet if the new version will not fit after the old one is out. Counts as sm3_t11 does before an install.
+        then: the part that is renewed right after this one. It was put in earlier, so this one is taken off it and laid on again: for that all its files, old
+        and new, are prepared once more beside the originals."""
         store = T.Store(game)
-        kept = store.patch_copy(j['patch']['fingerprint'])
-        here = back = 0                                  # for the disk of the game, for the disk of the originals
+        js = [store.load_journal(x) for x in store.load_state()['applied']]
+        at = next((k for k, j in enumerate(js) if j['patch']['id'] == patch.id), None)
+        gone = js[at]['files'] if at is not None else []
+        was = {f['path']: f['size_before'] or 0 for f in gone}
+        here = back = olds = 0                           # for the disk of the game, for the disk of the originals
+        big = 0
         for op in patch.j['ops']:
             if op['op'] == 'delta':
                 path = os.path.join(game, *op['path'].split('/'))
                 old = was[op['path']] if op['path'] in was else os.path.getsize(path) if os.path.isfile(path) else 0
                 here += op['size']
-                back += op['size'] + (old if op['before'] else 0)
-        for f in j['files']:                             # what the old version gives back: its files here, its backups there
+                back += op['size']
+                olds += old if op['before'] else 0
+                big = max(big, op['size'])
+        back += olds
+        for f in gone:                                   # what the old version gives back: its files here, its backups there
             path = os.path.join(game, *f['path'].split('/'))
             here += (f['size_before'] or 0) - (os.path.getsize(path) if os.path.isfile(path) else 0)
             back -= f['size_before'] or 0
-        back += patch.size() - sum(os.path.getsize(os.path.join(dp, n)) for dp, _, fn in os.walk(kept) for n in fn)
+        back += patch.size()
+        if at is not None:
+            kept = store.patch_copy(js[at]['patch']['fingerprint'])
+            back -= sum(os.path.getsize(os.path.join(dp, n)) for dp, _, fn in os.walk(kept) for n in fn)
+            again = sum((f['size_before'] or 0) + (f['size_after'] or 0) for j in js[at + 1:] for f in j['files'])      # the same for what lies on this one now
+            back = max(back, again)
+        if then:                                         # at that time the files of this part are in, and its originals are kept: only its old files are more than now
+            back += olds + then.size()
+            here += big + then.size()                    # one file is written beside the one it replaces
         try:
             T.check_space([(game, here), (store.dir, back)])
         except T.Refuse as e:
-            say.refuse(*['%s; the installed version was left in place' % x for x in e.problems])
-            say.real('Установленная версия осталась на месте. / The installed version was left in place.')
+            say.refuse(*['%s; the installed version was left in place' % x for x in e.problems] if gone else e.problems)
+            if gone:
+                say.real('Установленная версия осталась на месте. / The installed version was left in place.')
             return False
         return True
 
@@ -442,7 +461,7 @@ def main():
         js = [store.load_journal(x) for x in store.load_state()['applied']]
         mine = [k for k, j in enumerate(js) if j['patch']['id'] == patch.id]
         for k, j in enumerate(js):
-            if j['patch']['id'] == patch.id or mine and k > mine[0] or all(s == 'after' for _, s, _ in T.journal_state(store, game, j, js[k + 1:])):
+            if j['patch']['id'] == patch.id or mine and k > mine[0] or all(s in ('after', 'known') for _, s, _ in T.journal_state(store, game, j, js[k + 1:])):
                 continue
             other = next((p for p in (mod, fps) if p and p.id == j['patch']['id']), None)
             if not other:
@@ -478,9 +497,11 @@ def main():
                 say.refused()
                 return 1
             say.real('Часть файлов мода пропала или снова оригинальная. Ставлю их заново. / Some files of the mod are gone or the originals again, putting them in anew.')
+        then = fps if patch.id != fps_id and cmd == 'install' and fps and installed(fps_id) and (
+            installed(fps_id)[1] != fps.fingerprint or os.path.isfile(mine)) else None
+        if (old or then) and not room_for(patch, then):
+            return 1
         if old:
-            if not room_for(patch):
-                return 1
             again = os.path.isfile(mine)
             if patch.id == fps_id:                       # it is there = this part was being updated
                 T.write_atomic(mine, ''.join('%s=%s\n' % x for x in sorted(ini.items())).encode('utf-8', 'surrogateescape'))
@@ -536,6 +557,7 @@ def main():
                          if new or changed else 'Мод не установлен. / The mod is not installed.')
                 return 1
             rc = T.main(head + ['check', game, '--full'])
+            say.news()
             here = name if had_mod[1] == mod.fingerprint and (not had_fps or fps and installed(fps_id)[1] == fps.fingerprint) else had_mod[0]
             say.real('Мод %s на месте, файлы целы. / Version %s is installed and whole.' % (here, here) if rc == 0 else
                      'Есть расхождения, подробности с ключом -v. / Something differs, see -v.')

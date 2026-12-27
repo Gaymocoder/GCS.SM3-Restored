@@ -309,7 +309,7 @@ Section "-work"
   ; what the uninstaller needs
   SetDetailsPrint none
   SetOutPath "$Prog"
-  File "${DIST}/restored.py" "${DIST}/sm3_t11.py" "${DIST}/t11_formats.py" "${HERE}/setup_run.py"
+  File "${DIST}/restored.py" "${DIST}/sm3_t11.py" "${DIST}/t11_formats.py" "${DIST}/known_files.json" "${HERE}/setup_run.py"
   ${If} $LANGUAGE == ${LANG_RUSSIAN}
     File "/oname=README.txt" "${DIST}/README.ru.md"
   ${Else}
@@ -389,6 +389,7 @@ Section "Uninstall"
   RMDir "$Prog\fps"
   Delete "$Prog\restored.py"
   Delete "$Prog\sm3_t11.py"
+  Delete "$Prog\known_files.json"
   Delete "$Prog\t11_formats.py"
   Delete "$Prog\setup_run.py"
   Delete "$Prog\README.txt"

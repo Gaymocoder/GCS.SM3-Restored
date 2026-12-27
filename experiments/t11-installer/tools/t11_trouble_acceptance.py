@@ -24,7 +24,7 @@ CACHE = {}
 STATE = '.sm3mod'
 
 # Runs restored.py of a release with something wrong: argv = DIST, JSON {die: [folder part, n]} or {free: [bytes while a mod is in, bytes after]} or
-# {room: bytes free at the start, from then on by what lies in the game folder} or {disks: [bytes on the disk of the game, bytes on the other]} or {blind: 1} (nobody says whether the game runs) or {virtual: [[program folders], [AppData/Local folders]]}, arguments
+# {room: bytes free at the start, from then on by what lies in the game folder} or {rooms: the same for two disks, [game, originals]} or {disks: [bytes on the disk of the game, bytes on the other]} or {blind: 1} (nobody says whether the game runs) or {virtual: [[program folders], [AppData/Local folders]]}, arguments
 DRIVER = r'''
 import collections, json, os, sys
 sys.dont_write_bytecode = True
@@ -62,6 +62,15 @@ if 'room' in how:
         return sum(os.lstat(os.path.join(dp, n)).st_size for dp, _, fn in os.walk(game) for n in fn)
     start = how['room'] + held()
     T.shutil.disk_usage = lambda p: U(10 ** 13, 0, start - held())
+if 'rooms' in how:
+    U = collections.namedtuple('U', 'total used free')
+    other = [os.path.abspath(x[8:]) for x in args if x.startswith('--state=')][0]
+    def held(i):
+        return sum(os.lstat(os.path.join(dp, n)).st_size for dp, _, fn in os.walk((game, other)[i]) for n in fn)
+    first = [how['rooms'][i] + held(i) for i in (0, 1)]
+    T.device = lambda p: 0 if (p + os.sep).startswith(game + os.sep) else 1
+    T.disk_name = lambda p: 'DC'[T.device(p)] + ':'
+    T.shutil.disk_usage = lambda p: U(10 ** 13, 0, first[T.device(p)] - held(T.device(p)))
 if 'disks' in how:
     U = collections.namedtuple('U', 'total used free')
     T.device = lambda p: 0 if (p + os.sep).startswith(game + os.sep) else 1
@@ -217,7 +226,9 @@ class Setup:
         for d in ('mod', 'fps', 'python'):
             os.makedirs(os.path.join(self.prog, d))
         os.makedirs(os.path.join(self.new, 'python'))
-        for n in ('restored.py', 'sm3_t11.py', 't11_formats.py', 'mod/patch.json', 'fps/patch.json'):      # as sm3_setup.nsi leaves them
+        with open(os.path.join(t.setup, 'sm3_setup.nsi'), encoding='utf-8-sig') as f:
+            fixes = ['known_files.json'] * ('File "${DIST}/restored.py"' in (text := f.read()) and '${DIST}/known_files.json' in text and os.path.exists(os.path.join(t.dist, 'known_files.json')))       # an older release has none
+        for n in ['restored.py', 'sm3_t11.py', 't11_formats.py', 'mod/patch.json', 'fps/patch.json'] + fixes:      # as sm3_setup.nsi leaves them
             shutil.copyfile(os.path.join(t.dist, n), os.path.join(self.prog, n))
         for d in (self.new, self.prog):
             shutil.copyfile(run, os.path.join(d, 'setup_run.py'))

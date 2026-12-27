@@ -10,9 +10,14 @@ The parts do not depend on each other, each needs a WORK of its own:
   back       the old release over the new one, and forth again
   kill_dll   the update of the DLL alone killed at every step, then the same again or remove        (small game: a few packs, light)
   kill_mini  the update of a few packs and the DLL killed at every step, then the same again; at every third also remove and the old release        (small game, light)
+  patched    fixes put over the old release by hand (player/known_files.json): the update and the removal take them for ours, anything else is refused        (small game, light)
+  patched_kill, patched_setup  the same killed on the way; through the setup and its uninstaller        (small game, light)
+  room       the update with every amount of free space: it goes through, or it is refused before the first write        (small game, light)
+  patched_all  the fixes over the old release on the whole game: check, the update, remove        (about 10 GB)
   kill_all   the update of everything killed at 12 steps, then install again        (long: about 2 GB written for a step; --shard K/N takes every Nth of them)
   prep, cut, again    kill_all in small pieces for a slow or a busy disk (t11_slow.py), STATE keeps the game between them: --part prep, then for every step
              --part cut --at STEP and --part again --at STEP
+The parts on the small game take the engine (restored.py, sm3_t11.py, setup) of this repository.
 In the parts that kill, fsync does nothing: it only costs time there. The other parts call it as a player does.
 The setup: setup/wine_update.sh."""
 import argparse
@@ -21,18 +26,22 @@ import os
 import shutil
 import subprocess
 import sys
+import types
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 _argv, sys.argv = sys.argv, sys.argv[:1]
 import t11_mod_acceptance as M                   # noqa: E402
+import t11_trouble_acceptance as B               # noqa: E402
 sys.argv = _argv
 L, T, check, tree, link = M.L, M.T, M.check, M.tree, M.link
 EXP = os.path.expanduser('~/.cache/claude-tools/sm3-exp')
 WORK = os.path.join(EXP, 'res', 't11-installer')
 DLL, INI = 'd3d9.dll', 'sm3fix.ini'
 MY = {b'fps': b'60', b'light_black': b'55', b'reflect_houses': b'0', b'smoke': b'0'}      # what the player has set
-PARTS = ('install', 'settings', 'back', 'kill_dll', 'kill_mini', 'kill_all')
+PARTS = ('install', 'settings', 'back', 'kill_dll', 'kill_mini', 'patched', 'patched_kill', 'patched_setup', 'room', 'kill_all')
+TOPIC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+FIXES = {DLL: 'res/wave2/patch/d3d9.dll', 'packs/STORY_SCORPION_3.PCPACK': 'res/wave2/scorpion2/packs/STORY_SCORPION_3.PCPACK'}      # what was given to players
 SMALL = 10 << 20                                 # a pack of the small game is not bigger
 # restored.py with fsync switched off, or with a list of everything it writes to, renames or deletes
 DRIVER = r'''
@@ -41,6 +50,9 @@ how, out = sys.argv[1:3]
 sys.argv = sys.argv[3:]
 if how == 'fast':
     os.fsync = lambda fd: None
+    sys.path.insert(0, os.path.dirname(sys.argv[0]))
+    import sm3_t11
+    sm3_t11.running_game = lambda: []                # another test on this computer may have a Game.exe of its own
 else:
     log = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_APPEND)
     def note(p, fd=-1):
@@ -199,7 +211,7 @@ class Update:
         if os.path.exists(lock):
             os.utime(lock, (1, 1))
 
-    def small(self):
+    def small(self, extra=()):
         """A small game and both releases cut down to a few small packs of theirs: the changed ones, one that is the same in both, one that only the new release changes."""
         a = self.a
         pj = [json.loads(L.rd(d, 'mod', 'patch.json')) for d in (self.old, self.new)]
@@ -213,7 +225,7 @@ class Update:
         changed = [k for k in changed if ops[1][k]['before']][:2] + [k for k in changed if not ops[1][k]['before']][:2]
         same = [k for k in fit if k in ops[0] and ops[0][k]['after'] == ops[1][k]['after']]
         same = [k for k in same if ops[1][k]['before']][:1] + [k for k in same if not ops[1][k]['before']][:1]
-        take = first + changed + same + ['amalga.toc']
+        take = first + changed + same + list(extra) + ['amalga.toc']
         need = {'game.exe', 'amalga.toc'}
         for o in ops:
             for k in take:
@@ -230,6 +242,14 @@ class Update:
             p['ops'] = [o[k] for k in take if k in o]
             p['payload_sha1'] = {x['data']: p['payload_sha1'][x['data']] for x in p['ops']}
             p.pop('result', None)
+            for f in set(os.listdir(os.path.join(out, 'mod', 'delta'))) - {os.path.basename(x) for x in p['payload_sha1']}:
+                os.remove(os.path.join(out, 'mod', 'delta', f))
+            if n == 'small_new':
+                for src_dir, f in ((os.path.join(TOPIC, 'player'), 'restored.py'), (os.path.join(TOPIC, 'player'), 'known_files.json'), (os.path.join(TOPIC, 'tools'), 'sm3_t11.py')):
+                    if os.path.exists(os.path.join(out, f)):
+                        os.remove(os.path.join(out, f))
+                    if os.path.exists(os.path.join(src_dir, f)):
+                        shutil.copyfile(os.path.join(src_dir, f), os.path.join(out, f))
             L.replace_text(os.path.join(out, 'mod', 'patch.json'), json.dumps(p).encode())
             dists.append(out)
             wants.append(dict(tree(src), **{x['path']: x['after'] for x in p['ops']}))
@@ -283,6 +303,190 @@ class Update:
                     bad.append((at, cmd, os.path.basename(dist), rc, M.differ(tree(g), end), out[-300:]))
         check('small game: the update killed at each of %d steps (part %d of %d), then install, remove or the old release: %d times' % (n, k, m, tried), n > 60 and not bad, bad[:3])
 
+    def by_hand(self):
+        """The small game with the old release in it, his settings, and what puts the fixes over it."""
+        pack = 'packs/STORY_SCORPION_3.PCPACK'
+        g, beta, a = self.g, self.beta, self.a
+        src, (old, new), (was, want) = self.small([pack])
+        clean = tree(src)
+        fix = {k: os.path.join(EXP, p) for k, p in FIXES.items()}
+        ini = edited(self.ini0)
+        full, none = self.whole(self.kept, want), want
+        link(src, g)
+        r = [self.front(old, 'install', g, 'fast')[0]]
+        link(g, self.only)                               # the packs without the graphics
+        r.append(self.front(old, 'fps-on', g, 'fast')[0])
+        L.replace_text(os.path.join(g, INI), ini)
+        link(g, beta)
+        link(src, g)
+        r += [self.front(old, x, g, 'fast')[0] for x in ('fps-on', 'install')]
+        L.replace_text(os.path.join(g, INI), ini)
+        swapped = link(g, os.path.join(a.work, 'swapped'))       # the other order of the parts, as after an update
+        check('small game: the old release is in, three ways', r == [0] * 4 and tree(beta) == tree(swapped) and pack in was and was[pack] != clean[pack])
+
+        def put(*names):
+            for n in names:
+                os.remove(os.path.join(g, n))
+                os.link(fix[n], os.path.join(g, n))
+
+        def state():
+            return os.path.exists(os.path.join(g, '.sm3mod', 'forced'))
+        return types.SimpleNamespace(**{k: v for k, v in locals().items() if k != 'self'})
+
+    def part_patched(self):
+        x = self.by_hand()
+        pack, g, beta, new, was, clean, fix, full, none, swapped, put, state = x.pack, x.g, x.beta, x.new, x.was, x.clean, x.fix, x.full, x.none, x.swapped, x.put, x.state
+
+        def asked(out):
+            return '--force' in out or 'forced' in out or 'REFUSED' in out or 'Файл' in out and 'изменил' in out
+        for what, start, names, end in (('both files', beta, (DLL, pack), full), ('both files, the graphics put in first', swapped, (DLL, pack), full), ('only the DLL', beta, (DLL,), full),
+                                        ('only the pack', beta, (pack,), full), ('the pack, no graphics', self.only, (pack,), none)):
+            link(start, g)
+            put(*names)
+            rc, out = self.front(new, 'install', g, 'fast')
+            check('%s by hand, then the update: no question, nothing kept aside' % what, rc == 0 and tree(g) == end and not asked(out) and not state(), out + str(M.differ(tree(g), end)))
+            rc, out = self.front(new, 'remove', g, 'fast')
+            check('... remove: the clean game, no state folder', rc == 0 and tree(g, state=True) == clean, out)
+            link(start, g)
+            usual = self.front(new, 'check', g, 'fast')[0]   # 1: amalga.toc names many packs a small game has not
+            put(*names)
+            rc, out = self.front(new, 'check', g, 'fast')
+            check('... check instead: the same answer as without them, the files are named', rc == usual and all(n in out for n in names), out)
+            rc, out = self.front(new, 'remove', g, 'fast')
+            check('... remove by the new release without the update: the clean game', rc == 0 and tree(g, state=True) == clean and not asked(out), out)
+        link(beta, g)
+        put(DLL, pack)
+        rc, out = self.front(new, 'fps-off', g, 'fast')
+        check('fps-off: the DLL is out, the pack stays as he put it', rc == 0 and tree(g) == dict(was, **{pack: L.sha(fix[pack])}), out)
+        link(beta, g)
+        put(DLL, pack)
+        rc, out = self.front(new, 'fps-on', g, 'fast')
+        check('fps-on: only the graphics are renewed', rc == 0 and tree(g) == self.whole(self.kept, dict(was, **{pack: L.sha(fix[pack])})), out)
+        link(beta, g)
+        self.front(new, 'install', g, 'fast')
+        put(DLL, pack)
+        rc, out = self.front(new, 'install', g, 'fast')
+        check('the fixes over the NEW release, install once more: its own files are back', rc == 0 and tree(g) == full and not asked(out), out + str(M.differ(tree(g), full)))
+        alien = [k for k in was if k.startswith('packs/') and was[k] != clean.get(k) and k != pack][0]
+        for what, spoil in (('another DLL', {DLL: b'reshade'}), ('another content of the same pack', {pack: b'other'}), ('a pack that is not in the list', {alien: b'other'}),
+                            ('the DLL of the list under the name of a pack', {alien: L.rd(fix[DLL])})):
+            link(beta, g)
+            put(*[n for n in (DLL, pack) if n not in spoil])
+            for k, b in spoil.items():
+                L.replace_text(os.path.join(g, k), b)
+            before = tree(g, state=True)
+            for cmd in ('install', 'remove'):
+                rc, out = self.front(new, cmd, g, 'fast')
+                check('%s beside the fixes: %s is refused as before, nothing written' % (what, cmd), rc == 1 and '--force' in out and tree(g, state=True) == before, out)
+
+    def part_patched_kill(self):
+        x = self.by_hand()
+        pack, g, beta, new, clean, full, put, state, a = x.pack, x.g, x.beta, x.new, x.clean, x.full, x.put, x.state, self.a
+        T.running_game = lambda: []
+        call = M.front_in(new)
+        link(beta, g)
+        put(DLL, pack)
+        first = link(g, os.path.join(a.work, 'first'))
+        n = M.steps_of(lambda: call('install', g))
+        bad, todo = [], range(1, n + 1, max(1, n // 12))
+        for k, at in enumerate(todo):
+            link(first, g)
+            ok = M.killed(lambda: call('install', g), at)
+            self.cut_long_ago()
+            cmd, end = (('install', full), ('remove', clean))[k % 2]
+            rc, out = self.front(new, cmd, g, 'fast')
+            if not ok or rc or tree(g, state=cmd == 'remove') != end or state():
+                bad.append((at, cmd, rc, M.differ(tree(g), end), out[-300:]))
+        check('killed at %d of %d steps, then install or remove: whole, nothing kept aside' % (len(todo), n), not bad, bad[:2])
+
+    def part_patched_setup(self):
+        """Through the setup: the answer 4 would be a question, and a refusal with /S."""
+        x = self.by_hand()
+        pack, g, src, old, new, clean, full, none, ini, put, a = x.pack, x.g, x.src, x.old, x.new, x.clean, x.full, x.none, x.ini, x.put, self.a
+
+        def setup(dist, name):
+            return B.Setup(types.SimpleNamespace(work=a.work, setup=os.path.join(TOPIC, 'setup'), dist=dist, commands=0), name)
+        s0, s1 = setup(old, 'old'), setup(new, 'new')
+        s0.pd, s0.reg = s1.pd, s1.reg
+        for words, end in ((('fps',), full), (('nofps',), none)):
+            link(src, g)
+            rc = s0('install', g, 'fps', '--closed')[0]
+            L.replace_text(os.path.join(g, INI), ini)
+            put(DLL, pack)
+            rc1, why, out = s1('install', g, *words, '--closed')
+            check('the setup, %s: both files by hand, the update asks nothing' % words[0], (rc, rc1) == (0, 0) and tree(g) == end, '%s %s' % (why, out))
+            rc, why, out = s1('remove', g, '--closed')
+            check('... the uninstaller: the clean game, nothing left', rc == 0 and tree(g, state=True) == clean and s1.clean(), '%s %s' % (why, out))
+        link(src, g)
+        s1('install', g, 'fps', '--closed')
+        put(DLL, pack)
+        rc, why, out = s1('remove', g, '--closed')
+        check('... the fixes over the new release, then the uninstaller: the clean game', rc == 0 and tree(g, state=True) == clean and s1.clean(), '%s %s' % (why, out))
+        link(src, g)
+        s1('install', g, 'fps', '--closed')
+        put(DLL, pack)
+        for n in ('game.exe', 'amalga.toc'):
+            os.remove(os.path.join(g, n))
+        rc, why, out = s1('remove', g, '--gone', '--closed')
+        check('... the game removed before the mod: the fixes go too', rc == 0 and not any(os.path.exists(os.path.join(g, n)) for n in (DLL, pack, INI)), '%s %s' % (why, out))
+
+    def part_patched_all(self):
+        g = self.g
+        self.before(edited(self.ini0), 'fast')
+        for n, p in FIXES.items():
+            L.replace_text(os.path.join(g, n), L.rd(EXP, p))
+        now = os.path.join(self.a.work, 'engine')            # the release NEW with the engine of this repository
+        shutil.copytree(self.new, now, copy_function=os.link)
+        for d, f in (('player', 'restored.py'), ('player', 'known_files.json'), ('tools', 'sm3_t11.py')):
+            if os.path.exists(os.path.join(now, f)):
+                os.remove(os.path.join(now, f))
+            shutil.copyfile(os.path.join(TOPIC, d, f), os.path.join(now, f))
+        rc, out = self.front(now, 'check', g, 'fast')
+        check('the whole game, both fixes by hand: check says it is whole and names them', rc == 0 and all(n in out for n in FIXES), out)
+        rc, out = self.front(now, 'install', g, 'fast')
+        check('... the update: the new set, the new DLL, his values, nothing asked or kept aside', rc == 0 and tree(g) == self.whole(self.kept) and 'изменил' not in out
+              and not os.path.exists(os.path.join(g, '.sm3mod', 'forced')), out)
+        rc, out = self.front(now, 'remove', g, 'fast')
+        check('... remove: the clean game, no state folder', rc == 0 and tree(g, state=True) == self.clean, out)
+
+    def part_room(self):
+        g, a = self.g, self.a
+        src, (old, new), (was, want) = self.small()
+        ini, full = edited(self.ini0), self.whole(self.kept, want)
+        st = os.path.join(a.work, 'originals')
+        link(src, g)
+        for x in ('install', 'fps-on'):
+            self.front(old, x, g, 'fast')
+        L.replace_text(os.path.join(g, INI), ini)
+        link(g, self.beta)
+        link(src, g)
+        self.front(old, 'fps-on', g, 'fast')
+        L.replace_text(os.path.join(g, INI), ini)
+        link(g, self.only)
+        self.front(old, 'install', g, 'fast')
+        swapped = link(g, os.path.join(a.work, 'swapped'))
+
+        def go(how, *more):
+            p = subprocess.run([sys.executable, '-B', '-I', '-c', 'import os\nos.fsync = lambda fd: None\n' + B.DRIVER.replace('T = R.T\n', 'T = R.T\nT.running_game = lambda: []\n'), new, json.dumps(how), 'install', g, *more], capture_output=True, text=True)
+            return p.returncode, p.stdout + p.stderr
+        for what, start in (('the old release', self.beta), ('the graphics put in first', swapped), ('only the old graphics', self.only)):
+            for two in (False, True):
+                seen, bad = [], []
+                for mb in range(0, 104, 4):
+                    link(start, g)
+                    M.wipe(st)
+                    if two:                              # the disk of the game has room, that of the originals has not
+                        os.rename(os.path.join(g, '.sm3mod'), st)
+                    before = tree(g, state=True), tree(st, state=True)
+                    rc, out = go({'rooms': [1 << 34, mb << 20]}, '--state=' + st) if two else go({'room': mb << 20})
+                    seen.append(rc)
+                    ok = tree(g) == full if rc == 0 else rc == 1 and (tree(g, state=True), tree(st, state=True)) == before and 'места' in out
+                    if not ok:
+                        bad.append((mb, rc, M.differ(tree(g), before[0]), out[-400:]))
+                enough = seen.index(0) * 4 if 0 in seen else None
+                check('%s, %s: with 0, 4, 8 ... 100 MB free the update goes through (from %s MB) or is refused with nothing written' % (what, 'the originals on another disk' if two else 'one disk', enough),
+                      not bad and enough and not any(seen[seen.index(0):]), '%s %s' % (seen, bad[:2]))
+
     def part_kill_all(self):
         g, beta = self.g, self.beta
         self.before(edited(self.ini0), 'fast')
@@ -329,7 +533,7 @@ def main():
     ap.add_argument('--set2')
     ap.add_argument('--work', default=os.path.join(WORK, 'test_update'))
     ap.add_argument('--key', action='append', default=[])
-    ap.add_argument('--part', action='append', choices=PARTS + ('prep', 'cut', 'again'))
+    ap.add_argument('--part', action='append', choices=PARTS + ('patched_all', 'prep', 'cut', 'again'))
     ap.add_argument('--state')
     ap.add_argument('--at', type=int)
     ap.add_argument('--shard', default='1/1')

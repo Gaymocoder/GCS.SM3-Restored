@@ -42,6 +42,7 @@ import t11_formats as F
 
 TOOL = 'sm3_t11'
 STATE_DIRNAME = '.sm3mod'
+KNOWN = {}                                            # {path in small letters: sums}: files of ours given out one by one, see load_known
 STATE_DIR = None                                      # another place for it, set by the program that uses this module (--state goes first)
 TMP_SUFFIX = '.t11tmp'
 PATCH_FORMAT = 1
@@ -598,7 +599,7 @@ def classify(root, store, known=()):
     recorded = {f['path']: f for j in jours for f in j['files']}
     for rel, f in sorted(recorded.items()):
         cur = sha1_or_none(os.path.join(root, *rel.split('/')))
-        if cur != f['after'] and not edited_settings(f, cur):
+        if cur != f['after'] and not edited_settings(f, cur) and not known_fix(rel, cur):
             bad.append('%s is not as the installer left it' % rel)
     exe = sha1_or_none(os.path.join(root, 'game.exe'))
     exe_of = [n for n, p in PROFILES.items() if exe in p['exe']]
@@ -1167,6 +1168,20 @@ def cmd_detect(a):
     return 0 if prof and verdict not in ('unknown', 'interrupted') else 1
 
 
+def load_known(folder):
+    """known_files.json of a download, or of the uninstaller: fixes a player was given as single files and put over an installed module by hand.
+    Such a file is replaced and removed like one the installer wrote. No list, or a damaged one: nothing is known, such a file is foreign."""
+    try:
+        with open(os.path.join(folder, 'known_files.json'), encoding='utf-8') as f:
+            return {rel.lower(): frozenset(sums) for rel, sums in json.load(f)['files'].items()}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+
+
+def known_fix(rel, sha):
+    return sha is not None and sha in KNOWN.get(rel.lower(), ())
+
+
 def edited_settings(f, cur):
     """A file the player may edit (an ini): there, with other content than the installer wrote. Not a sign of damage."""
     return bool(f.get('settings')) and cur is not None and cur != f['after']
@@ -1174,7 +1189,7 @@ def edited_settings(f, cur):
 
 def journal_state(store, root, j, later=()):
     """Per-file state of a journal against the disk: 'after' (as this patch wrote it, or as the last later patch
-    that touched the same file wrote it) | 'before' | 'other'."""
+    that touched the same file wrote it) | 'before' | 'known' (a fix of ours put in by hand) | 'other'."""
     out = []
     for f in j['files']:
         want = f['after']
@@ -1183,7 +1198,7 @@ def journal_state(store, root, j, later=()):
                 if g['path'] == f['path']:
                     want = g['after']
         cur = sha1_or_none(os.path.join(root, *f['path'].split('/')))
-        out.append((f['path'], 'after' if cur == want or edited_settings(f, cur) else 'before' if cur == f['before'] else 'other', cur))
+        out.append((f['path'], 'after' if cur == want or edited_settings(f, cur) else 'before' if cur == f['before'] else 'known' if known_fix(f['path'], cur) else 'other', cur))
     return out
 
 
@@ -1212,7 +1227,7 @@ def cmd_status(a):
     print('installed patches (oldest first):')
     for j, fs in active_states(store, root):
         jid = j['id']
-        ok = all(s == 'after' for _, s, _ in fs)
+        ok = all(s in ('after', 'known') for _, s, _ in fs)
         bad = bad or not ok or j['status'] != 'applied'
         print('  %s  patch %s v%s, %s, status %s, files %s' % (jid, j['patch']['id'], j['patch']['version'], j['applied_at'],
                                                              j['status'], 'intact' if ok else 'CHANGED'))
@@ -1220,7 +1235,7 @@ def cmd_status(a):
             print('      TEST ONLY, held back from players: %s' % j['patch']['hold'])
         for path, s, cur in fs:
             if s != 'after':
-                print('      %s: %s' % (path, 'as before the patch' if s == 'before' else 'modified (sha1 %s)' % cur))
+                print('      %s: %s' % (path, 'as before the patch' if s == 'before' else 'a known fix, put in by hand' if s == 'known' else 'modified (sha1 %s)' % cur))
     return 1 if bad else 0
 
 
@@ -1240,7 +1255,9 @@ def cmd_check(a):
     for j, fs in active_states(store, root):
         jid = j['id']
         for path, s, cur in fs:
-            if s != 'after':
+            if s == 'known':
+                print('a known fix, put in by hand: %s' % path)
+            elif s != 'after':
                 bad += 1
                 print('journal %s: %s is %s' % (jid, path, 'back to the original' if s == 'before' else 'modified (sha1 %s)' % cur))
         if j['status'] != 'applied':
@@ -1637,7 +1654,7 @@ def do_rollback(root, store, jid, force=False, quiet=False, purge=False, leave=(
         cur = sha1_or_none(path)
         if cur == f['before']:
             continue                                     # already original (interrupted apply / earlier partial rollback)
-        if cur != f['after'] and (f['path'] in leave or not edited_settings(f, cur)):
+        if cur != f['after'] and (f['path'] in leave or not edited_settings(f, cur) and not known_fix(f['path'], cur)):
             if f['path'] in leave:
                 print('left as it is, changed by something else: %s' % f['path'])
                 continue
@@ -1663,7 +1680,7 @@ def do_rollback(root, store, jid, force=False, quiet=False, purge=False, leave=(
     for f in todo:
         path = os.path.join(root, *f['path'].split('/'))
         cur = sha1_or_none(path)
-        if force and cur is not None and cur not in (f['before'], f['after']) and not edited_settings(f, cur):
+        if force and cur is not None and cur not in (f['before'], f['after']) and not edited_settings(f, cur) and not known_fix(f['path'], cur):
             keep_aside(root, store, jid, f['path'])          # somebody changed it after the install
         if f['before'] is None:
             if os.path.isfile(path):
@@ -1710,7 +1727,7 @@ def salvage_files(root, store, j, wrong, ready=None):
             if j['status'] == 'applied':
                 j['status'] = 'rolling-back'
                 store.save_journal(j)
-            if cur not in (None, f['after']) and not edited_settings(f, cur):
+            if cur not in (None, f['after']) and not edited_settings(f, cur) and not known_fix(rel, cur):
                 keep_aside(root, store, j['id'], rel)
             if f['before'] is None:
                 remove_file(path)
@@ -1785,7 +1802,7 @@ def remove_modules(root, store, st, drop, force, ready):
     for rel in over:
         if now_sha[rel] is not None and rel in settings:
             want[rel] = now_sha[rel]                     # what the player made of it is the right content
-        if now_sha[rel] not in (want[rel], base[rel], None):  # a file that is gone or the original already: nothing to lose
+        if now_sha[rel] not in (want[rel], base[rel], None) and not known_fix(rel, now_sha[rel]):  # a file that is gone or the original already: nothing to lose
             problems.append('%s is not the file the installer wrote: it changed after the install' % rel)
     if problems and not force:
         raise Refuse(problems + ['nothing was changed; --force goes on and keeps the changed files in %s' % os.path.join(store.dir, 'forced')])
@@ -1840,7 +1857,7 @@ def remove_modules(root, store, st, drop, force, ready):
                 raise Refuse('%s: the backup is not the original recorded before the first install; nothing was changed, '
                              'the backups are in %s' % (rel, os.path.join(store.dir, 'backup')))
             cur = now_sha[rel] if rel in now_sha else sha1_or_none(os.path.join(root, *rel.split('/')))
-            if cur is not None and rel in want and cur not in (want[rel], base[rel], to):
+            if cur is not None and rel in want and cur not in (want[rel], base[rel], to) and not known_fix(rel, cur):
                 keep_aside(root, store, tail[0]['id'], rel)
             files.append({'path': rel, 'from': cur, 'to': to, 'src': os.path.relpath(p, store.dir).replace(os.sep, '/') if p else None})
         check_space([(root, max([os.path.getsize(view.resolve(f['path'])) for f in files if f['to']] or [0]))])
@@ -1871,7 +1888,7 @@ def finish_tx(root, store, salvage=False):
         cur = sha1_or_none(path)
         if cur == f['to']:
             continue
-        foreign = cur not in (f['from'], None)           # a file that is gone has nothing to lose: write the right one
+        foreign = cur not in (f['from'], None) and not known_fix(f['path'], cur)           # a file that is gone has nothing to lose: write the right one
         if foreign and not salvage:
             raise Refuse('%s changed while a removal was unfinished (sha1 %s); move the file away and run "recover"' % (f['path'], cur))
         src = os.path.join(store.dir, *f['src'].split('/')) if f['src'] else None
@@ -2000,7 +2017,8 @@ def leftovers(root, store, patches):
             if not path or not os.path.isfile(path):
                 continue
             after = op['after'] if op['op'] == 'delta' else patch.payload_sha1.get(op['data']) if isinstance(op['data'], str) else None
-            ours = after and os.path.getsize(path) == op.get('size', os.path.getsize(path)) and sha1_file(path) == after
+            ours = after and os.path.getsize(path) == op.get('size', os.path.getsize(path)) and sha1_file(path) == after or \
+                op['path'].lower() in KNOWN and known_fix(op['path'], sha1_file(path))
             if ours:
                 (changed if op.get('before', op.get('expect')) else mine).append(op['path'])
             elif op.get('settings'):
@@ -2279,6 +2297,7 @@ def unfinished(a):
 
 
 if __name__ == '__main__':
+    KNOWN = load_known(os.path.dirname(os.path.abspath(__file__)))
     code = main()
     try:
         sys.stdout.flush()
