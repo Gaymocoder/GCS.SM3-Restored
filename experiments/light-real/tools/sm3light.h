@@ -208,9 +208,9 @@ static void suit_constants(void *dev) // registers the game does not know. It is
 {
     // c200 sky, sun, highlight; c201 how far edge and highlight take the colour of the cloth, the rest to 1, relief, power; c202 is the shader's own;
     // c203, c204 the light, factor - 1. The black suit has no colour to lose: white edge, full highlight, the light as it is. All 0 = the release
-    const bool black = g_black || g_force_black;
+    const bool black = city_event::g_black_suit = g_black || g_force_black;
     const float k = g_on ? g_out : 0.f, r = black ? 0.f : k, tint = black ? 0.f : 1.f;
-    const float edge = k * (1 + 0.8f * city_event::g_lamp_eye) + r * g_suit[6], shine = k * (black ? 2 : 1) + r * g_suit[7];
+    const float edge = k * (1 + 0.8f * city_event::g_lamp_eye) + r * g_suit[6], shine = k * (black ? 2 - 1.5f * city_event::g_lamp_eye : 1) + r * g_suit[7]; // so near a lamp that highlight made the black suit pale
     const float c[20] = {edge * g_p.rim_sky, edge * g_p.rim_sun, shine * g_p.shine, 0.0001f, tint, 1 - tint, r * g_p.relief, black ? 3.f : 4.f, 0, 0, 0, 0,
         r * g_suit[0], r * g_suit[1], r * g_suit[2], 0, r * g_suit[3], r * g_suit[4], r * g_suit[5], 0};
     constants(dev, 200, c, 5);

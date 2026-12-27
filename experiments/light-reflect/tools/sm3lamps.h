@@ -331,38 +331,31 @@ static bool own_supply(uint32_t mat, uint32_t obj)
 }
 typedef void(__attribute__((thiscall)) * Draw)(uint32_t);
 // The boards. What moves on them is made by small programs of the material (its +0x14), called for each piece before it is drawn (0x4EA6F0) with the time in what +0x170: the next picture of a row goes to +0x184, the
-// shift of a strip to the matrix at +0xC0. Without light the time stands still for them; hands of a clock stop where they were. And what had a picture that moves is a dark sheet
+// shift of a strip to the matrix at +0xC0, the colours of the piece to the one at +0x80. Without light the time stands still for them; hands of a clock stop where they were
 static const uint32_t MOVES_AT = 0x4EA6F0, MOVES_WAS = 0x81DA00;
-static float g_board = -0.6f; // the light of a dark board, as g_glass of sm3cityevent.h
+static float g_board = 0.3f; // what a dark board gives back of the light that falls on it: the colours of all of them are full, and beside a wall they looked as if they burnt
 static float g_still_at; // the time of the game when the light went
-static bool g_still, g_own_now, g_board_now;
+static bool g_still, g_own_now, g_board_now; // the last: what is drawn has light of its own in the lit city
 static void __cdecl our_moves(uint32_t program, uint32_t obj, uint32_t what)
 {
     typedef void(__cdecl * Moves)(uint32_t, uint32_t, uint32_t);
     const bool off = city_event::shown() >= 0.5f;
     g_still = g_still && off;
-    if (!program || !off || g_own_now || !city_event::g_told) // the last: the interface
+    if (!off || g_own_now || !city_event::g_told) // the last: the interface
         return ((Moves)MOVES_WAS)(program, obj, what);
     float *const time = (float *)(uintptr_t)(what + 0x170), now = *time;
     if (!g_still)
         g_still_at = now, g_still = true;
-    const uint32_t picture = rd(what + 0x184);
-    uint32_t was[16];
-    memcpy(was, (const void *)(uintptr_t)(what + 0xC0), sizeof(was));
     *time = g_still_at;
     ((Moves)MOVES_WAS)(program, obj, what);
     *time = now;
-    bool moves = rd(what + 0x184) != picture;
-    for (uint32_t i = 0; i < 16 && !moves; ++i)
-        moves = was[i] != rd(what + 0xC0 + 4 * i);
-    void *const dev = (void *)(uintptr_t)rd(0x10FFA24);
-    if (!moves || !dev)
+    if (!g_board_now)
         return;
-    const float gone = city_event::shown(), sign[4] = {signs::g_now[0], signs::g_lit[1] * (1 + (g_board - 1) * gone), signs::g_now[2], signs::g_now[3]};
-    float c[4];
-    city_event::own_constant(c), c[0] = (g_board - 1) * gone;
-    reflect::constants(dev, 217, sign, 1), reflect::constants(dev, city_event::OWN_AT, c, 1);
-    g_board_now = true, ++g_boards_drawn;
+    const float k = 1 + (g_board - 1) * city_event::shown();
+    float *const colour = (float *)(uintptr_t)(what + 0x80); // of the picture: rows for red, green, blue, and what is added
+    for (int i = 0; i < 15; ++i)
+        colour[i] *= (i & 3) == 3 ? 1 : k;
+    ++g_boards_drawn;
 }
 static void __attribute__((thiscall)) our_draw(uint32_t node) // a piece of the class sm_phat; +0x14 its material
 {
@@ -371,12 +364,9 @@ static void __attribute__((thiscall)) our_draw(uint32_t node) // a piece of the 
         return ((Draw)0x4F9510)(node);
     if (!own_supply(rd(node + 0x14), rd(node + 0xC)))
     {
+        const uint32_t mat = rd(node + 0x14);
+        g_board_now = mat > 0x10000 && (rd(mat + 0x3C) || rf(mat + 0x68) > 0.05f);
         ((Draw)0x4F9510)(node);
-        if (!g_board_now)
-            return;
-        float c[4];
-        reflect::constants(dev, 217, signs::g_now, 1);
-        city_event::own_constant(c), reflect::constants(dev, city_event::OWN_AT, c, 1);
         return (void)(g_board_now = false);
     }
     const float lit[4] = {signs::g_lit[0], signs::g_lit[1], signs::g_now[2], signs::g_lit[3]};
@@ -399,7 +389,7 @@ static Beam g_beam[BEAMS];
 static int g_n_beam;
 static uint32_t g_beam_at; // when they were made: no cars any more, a room, the light switched off - then our node may not be asked again
 static uint32_t g_pieces, g_walls; // pieces lit since the start; walls in this picture
-static float g_low = 0.035f, g_grow = 0.5f; // in the event: how high the light of the road lies, metres; how much it makes the road itself brighter. More of either and feet and tyres burn out, they stand in it
+static float g_low = 0.012f, g_grow = 0.3f; // in the event: how high the light of the road lies, metres; how much it makes the road itself brighter. More of either and feet and tyres burn out, they stand in it
 static float g_long = 42, g_on_road = 0.28f, g_on_things = 0.9f, g_on_walls = 0.30f, g_in_air = 0.06f; // how far, metres; how bright; for the pilot
 static const float COS_IN = 0.985f, COS_OUT = 0.915f, TAN_OUT = 0.441f, FULL_TO = 2; // 10 and 24 degrees from the middle of the beam; metres
 static const float TINT[3] = {1, 0.92f, 0.76f};
@@ -426,6 +416,25 @@ static float falls_off(float d) // light of the lamps d metres away, 1 near them
     const float t = d < 0 ? 0 : d / g_long, k = t < 1 ? 1.3f * (1 - t) * (1 - t) : 0;
     return k < 1 ? k : 1;
 }
+static void add_lamp(uint32_t *l, const Beam &b, float d, float much, const float *to_piece, float inverse)
+{
+    const float a = d < FULL_TO ? FULL_TO : d < 0.95f * b.far_ ? d : 0.95f * b.far_, game = (b.far_ * b.far_ - a * a) / (b.far_ * b.far_ - FULL_TO * FULL_TO), k = b.k * falls_off(a) / game;
+    float *const f = (float *)l + 4 * l[0], q = 0;
+    float *const place = f + 0x70 / 4, *const back = f + 0xB0 / 4, *const colour = f + 0xF0 / 4, *const falls = f + 0x130 / 4;
+    for (int i = 0; i < 3; ++i)
+    {
+        place[i] = b.at[0] * to_piece[i] + b.at[1] * to_piece[4 + i] + b.at[2] * to_piece[8 + i] + to_piece[12 + i];
+        back[i] = -(b.ahead[0] * to_piece[i] + b.ahead[1] * to_piece[4 + i] + b.ahead[2] * to_piece[8 + i]), q += back[i] * back[i];
+        colour[i] = TINT[i] * (k < b.k ? k : b.k) * much;
+    }
+    q = 1 / root(q > 1e-12f ? q : 1);
+    for (int i = 0; i < 3; ++i)
+        back[i] *= q;
+    const float far2 = b.far_ * b.far_ * inverse * inverse, near2 = FULL_TO * FULL_TO * inverse * inverse;
+    place[3] = 1, back[3] = 0, colour[3] = 0;
+    falls[0] = 1 / (near2 - far2), falls[1] = -far2 * falls[0], falls[2] = 1 / (COS_IN - COS_OUT), falls[3] = -COS_OUT * falls[2];
+    ++l[0];
+}
 static void add_lights(uint32_t *l, uint32_t obj, const float *centre, const float *to_piece)
 {
     const uint32_t mesh = rd(obj + 0x80), how = rd(obj + 0x88);
@@ -448,32 +457,111 @@ static void add_lights(uint32_t *l, uint32_t obj, const float *centre, const flo
                 d[1] = e, best[1] = i;
         }
     for (int j = 0; j < 2 && best[j] >= 0 && l[0] < 4; ++j)
-    {
-        const Beam &b = g_beam[best[j]];
-        const float a = d[j] < FULL_TO ? FULL_TO : d[j] < 0.95f * b.far_ ? d[j] : 0.95f * b.far_, game = (b.far_ * b.far_ - a * a) / (b.far_ * b.far_ - FULL_TO * FULL_TO), k = b.k * falls_off(a) / game;
-        float *const f = (float *)l + 4 * l[0], q = 0;
-        float *const place = f + 0x70 / 4, *const back = f + 0xB0 / 4, *const colour = f + 0xF0 / 4, *const falls = f + 0x130 / 4;
-        for (int i = 0; i < 3; ++i)
-        {
-            place[i] = b.at[0] * to_piece[i] + b.at[1] * to_piece[4 + i] + b.at[2] * to_piece[8 + i] + to_piece[12 + i];
-            back[i] = -(b.ahead[0] * to_piece[i] + b.ahead[1] * to_piece[4 + i] + b.ahead[2] * to_piece[8 + i]), q += back[i] * back[i];
-            colour[i] = TINT[i] * (k < b.k ? k : b.k);
-        }
-        q = 1 / root(q > 1e-12f ? q : 1);
-        for (int i = 0; i < 3; ++i)
-            back[i] *= q;
-        const float far2 = b.far_ * b.far_ * inverse * inverse, near2 = FULL_TO * FULL_TO * inverse * inverse;
-        place[3] = 1, back[3] = 0, colour[3] = 0;
-        falls[0] = 1 / (near2 - far2), falls[1] = -far2 * falls[0], falls[2] = 1 / (COS_IN - COS_OUT), falls[3] = -COS_OUT * falls[2];
-        ++l[0];
-    }
+        add_lamp(l, g_beam[best[j]], d[j], 1, to_piece, inverse);
     g_pieces += best[0] >= 0;
+}
+// The hero. The two lamps are chosen for each thing at once; on him everybody sees it when a car behind the camera comes or goes: he was red and a moment later black. His lamps come and go in half a second, three
+// may be lit at a time. And hardly any light of the dark sky comes to people: without a lamp he was a flat black shape. He gets a faint light from behind the camera, from above, as much as the walls around him have
+struct His { Beam b; float w; bool on; };
+static His g_his[3];
+static float g_him[3], g_night = 0.07f, g_on_black = 0.55f; // the last: how much of the lamps the black suit gets, it was a grey haze in the beam
+static uint32_t g_him_at;
+static void where_he_is()
+{
+    const uint32_t world = rd(0x10D2F20), hero = world ? rd(world + 0x214) : 0, m = hero && fr::there(hero + 0x10, 4) ? rd(hero + 0x10) : 0;
+    if (m && fr::there(m + 0x30, 12))
+        memcpy(g_him, (const void *)(uintptr_t)(m + 0x30), 12), g_him[1] += 1, g_him_at = GetTickCount() | 1; // the matrix stands at his feet
+}
+static bool his(uint32_t obj, const float *centre) // a piece of him, or what is right beside him
+{
+    float q = 0;
+    for (int i = 0; i < 3; ++i)
+    {
+        const float d = centre[0] * rf(obj + 4 * i) + centre[1] * rf(obj + 0x10 + 4 * i) + centre[2] * rf(obj + 0x20 + 4 * i) + rf(obj + 0x30 + 4 * i) - g_him[i];
+        q += d * d;
+    }
+    return q < 1.5f * 1.5f;
+}
+static void his_lamps() // once a picture, after the beams
+{
+    static uint32_t before;
+    const uint32_t now = GetTickCount();
+    const float step = (now - before < 100 ? (float)(now - before) : 100.f) / 500;
+    before = now;
+    int best[2] = {-1, -1};
+    float d[2] = {1e9f, 1e9f}, e;
+    for (int i = 0; i < g_n_beam; ++i)
+        if (reaches(g_beam[i], g_him, 1, &e) && falls_off(e - 1) * g_beam[i].k > 0.02f)
+        {
+            if (e < d[0])
+                d[1] = d[0], best[1] = best[0], d[0] = e, best[0] = i;
+            else if (e < d[1])
+                d[1] = e, best[1] = i;
+        }
+    bool known[BEAMS] = {};
+    for (His &h : g_his)
+    {
+        h.on = false;
+        for (int i = 0; i < g_n_beam && h.w > 0; ++i)
+        {
+            const float x = g_beam[i].at[0] - h.b.at[0], y = g_beam[i].at[1] - h.b.at[1], z = g_beam[i].at[2] - h.b.at[2];
+            if (known[i] || x * x + y * y + z * z > 3 * 3 || g_beam[i].ahead[0] * h.b.ahead[0] + g_beam[i].ahead[1] * h.b.ahead[1] + g_beam[i].ahead[2] * h.b.ahead[2] < 0.8f)
+                continue;
+            h.b = g_beam[i], h.on = i == best[0] || i == best[1], known[i] = true; // the same car, a little further
+            break;
+        }
+    }
+    for (int j = 0; j < 2; ++j)
+        if (best[j] >= 0 && !known[best[j]])
+        {
+            His *to = nullptr;
+            for (His &h : g_his)
+                if (!h.on && (!to || h.w < to->w))
+                    to = &h;
+            to->b = g_beam[best[j]], to->w = 0, to->on = true;
+        }
+    for (His &h : g_his)
+        h.w += h.on ? step : -step, h.w = h.w < 0 ? 0 : h.w > 1 ? 1 : h.w;
+}
+static void add_his(uint32_t *l, uint32_t obj, const float *to_piece)
+{
+    const uint32_t how = rd(obj + 0x88);
+    const float size = rf(obj + 0x8C), inverse = how && (rd(how) & 2) && size > 0 ? 1 / size : 1, suit = city_event::g_black_suit ? g_on_black : 1;
+    for (const His &h : g_his)
+        if (h.w > 0 && l[0] < 4)
+            add_lamp(l, h.b, (g_him[0] - h.b.at[0]) * h.b.ahead[0] + (g_him[1] - h.b.at[1]) * h.b.ahead[1] + (g_him[2] - h.b.at[2]) * h.b.ahead[2], h.w * h.w * (3 - 2 * h.w) * suit, to_piece, inverse);
+}
+static void add_night(uint32_t *l, const float *to_piece)
+{
+    float e[3], d = 0, p = 0;
+    const uint32_t world = rd(0x10D2F20);
+    if (l[0] >= 4 || !world)
+        return;
+    for (int i = 0; i < 3; ++i)
+        e[i] = rf(world + 0x110 + 4 * i) - g_him[i], d += e[i] * e[i];
+    d = 20 / root(d > 0.01f ? d : 1);
+    float *const f = (float *)l + 4 * l[0];
+    static const float BLUE[3] = {0.85f, 0.97f, 1.15f};
+    const float from[3] = {g_him[0] + e[0] * d, g_him[1] + e[1] * d + 14, g_him[2] + e[2] * d};
+    for (int i = 0; i < 3; ++i)
+        f[0x70 / 4 + i] = from[0] * to_piece[i] + from[1] * to_piece[4 + i] + from[2] * to_piece[8 + i] + to_piece[12 + i], f[0xB0 / 4 + i] = to_piece[4 + i], p += to_piece[4 + i] * to_piece[4 + i], f[0xF0 / 4 + i] = BLUE[i] * g_night * (city_event::g_black_suit ? 2 : 1) * city_event::g_lamp_eye; // black cloth gives little back
+    p = 1 / root(p > 1e-12f ? p : 1);
+    for (int i = 0; i < 3; ++i)
+        f[0xB0 / 4 + i] *= p;
+    f[0x70 / 4 + 3] = 1, f[0xB0 / 4 + 3] = 1, f[0xF0 / 4 + 3] = 0;                          // 1: whatever the angle
+    f[0x130 / 4] = 0, f[0x134 / 4] = 1, f[0x138 / 4] = 0, f[0x13C / 4] = 1; // and the distance
+    ++l[0];
 }
 typedef void(__attribute__((thiscall)) * Lights)(void *, uint32_t, const float *, uint32_t, const float *, uint32_t, uint32_t, uint32_t, uint32_t);
 static void __attribute__((thiscall)) our_lights(void *l, uint32_t obj, const float *centre, uint32_t a, const float *to_piece, uint32_t b, uint32_t c, uint32_t d, uint32_t e) // instead of the call at 0x828258
 {
     ((Lights)0x827F20)(l, obj, centre, a, to_piece, b, c, d, e);
-    if (g_n_beam && city_event::g_told && GetTickCount() - g_beam_at < 300)
+    if (!city_event::g_told || !rd(obj + 0x80))
+        return;
+    const uint32_t now = GetTickCount();
+    if (g_him_at && now + 1 - g_him_at < 300 && his(obj, centre))
+        return add_his((uint32_t *)l, obj, to_piece), add_night((uint32_t *)l, to_piece);
+    if (g_n_beam && now - g_beam_at < 300)
         add_lights((uint32_t *)l, obj, centre, to_piece);
 }
 typedef void(__attribute__((thiscall)) * Submit)(void *, uint32_t, uint32_t, uint32_t);
@@ -675,7 +763,7 @@ static int in_the_air(int out, uint32_t list, const float *eye) // on the walls 
     }
     return out;
 }
-static int patches(uint32_t list, int cars, float dark) // vertices
+static int patches(uint32_t list, int cars, float dark, const float *eye) // vertices
 {
     static const float AT[PARTS + 1] = {0, 0.06f, 0.14f, 0.26f, 0.42f, 0.66f, 1}; // the light is strongest near the car, there the pieces are short
     const float LONG = dark > 0 ? 17 + (g_long - 17) * dark : 17, WIDE = dark > 0 ? 4 + 3.5f * dark : 4;
@@ -685,7 +773,7 @@ static int patches(uint32_t list, int cars, float dark) // vertices
         const uint32_t o = rd(list + 4) + 64 * (uint32_t)g_car[i][0]; // rows: right, up, ahead, place
         if (g_car[i][2] < 0.01f)
             continue;
-        const float lift = 0.06f + (dark > 0 ? (g_low - 0.06f) * dark : 0) + g_car[i][1] * 0.0015f, from = CARS_AT[g_kind[i]].front.ahead - 3 - 0.3f; // far away the depth is coarse; from under the bumper on
+        const float lift = 0.06f + g_car[i][1] * 0.0015f, from = CARS_AT[g_kind[i]].front.ahead - 3 - 0.3f; // far away the depth is coarse; from under the bumper on
         const bool shadow = dark > 0 && g_thing[i] < LONG; // of a car in the middle of it: soft, and no wider than that car. The light runs on beside and under it
         for (int p = 0; p < PARTS * (shadow ? 4 : 1); ++p)
         {
@@ -699,6 +787,11 @@ static int patches(uint32_t list, int cars, float dark) // vertices
                 if (shadow && side == 0)
                     k *= 1 - 0.8f * smooth(LONG * t, g_thing[i], g_thing[i] + SHADOW);
                 c[j] = {rf(o + 48) + rf(o) * w + rf(o + 32) * a, rf(o + 52) + rf(o + 4) * w + rf(o + 36) * a + lift, rf(o + 56) + rf(o + 8) * w + rf(o + 40) * a, side, t, k};
+                if (dark > 0) // what stands in it is painted over as high as it lies: as low as the depth allows at this place and not at the car
+                {
+                    const float x = c[j].x - eye[0], y = c[j].y - eye[1], z = c[j].z - eye[2], own = g_low + 0.0015f * root(x * x + y * y + z * z);
+                    c[j].y += (own - lift) * dark;
+                }
             }
             for (int j : ORDER)
                 g_v[out++] = c[j];
@@ -783,12 +876,12 @@ static void draw(void *dev, uint32_t list)
         right[i] = m[4 * i], up[i] = m[4 * i + 1], a += right[i] * right[i], b += up[i] * up[i];
     for (int i = 0; i < 3; ++i)
         right[i] /= root(a > 0 ? a : 1), up[i] /= root(b > 0 ? b : 1);
-    const int n = patches(list, cars, dark), glow = lights(list, cars, eye, right, up), n2 = dark > 0.01f ? in_the_air(glow, list, eye) : glow;
+    const int n = patches(list, cars, dark, eye), glow = lights(list, cars, eye, right, up), n2 = dark > 0.01f ? in_the_air(glow, list, eye) : glow;
     reflect::method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, const float *, uint32_t)>(dev, 0x178)(dev, 0, m, 4);
     for (int p = 0; p < 3 && n; ++p) // twice "the road, lit": picture * (1 + light); once a little light of its own, a black road would stay black; more of it in the event, when the road is black. The colour is that of the lamp
     {
         const float a_ = (p < 2 ? (dark > 0 ? 1.5f + (g_grow - 1.5f) * dark : 1.5f) : dark > 0 ? 0.22f + g_on_road * dark : 0.22f) * k, c[4] = {a_, 0.92f * a_, 0.76f * a_, 0};
-        state(dev, 19, p < 2 ? 9 : 2), state(dev, 20, 2);
+        state(dev, 19, p < 2 ? 9 : dark > 0.5f ? 10 : 2), state(dev, 20, 2); // 10: times what is missing to white, many lamps at one place do not burn it out
         reflect::constants(dev, 0, c, 1);
         reflect::method<int32_t(__attribute__((stdcall)) *)(void *, int, uint32_t, const void *, uint32_t)>(dev, 0x14C)(dev, 4, (uint32_t)n / 3, g_v, sizeof(Vertex));
     }
@@ -806,8 +899,15 @@ static void __cdecl our_node(uint32_t list)
 {
     LAMPS_HERE;
     void *dev = (void *)(uintptr_t)rd(0x10FFA24);
+    if (city_event::g_told || city_event::g_lamp_eye > 0)
+        where_he_is();
     if (dev && list && g_strength > 0)
         draw(dev, list);
+    if (city_event::g_told)
+        GetTickCount() - g_beam_at < 300 ? (void)0 : (void)(g_n_beam = 0), his_lamps();
+    else
+        for (His &h : g_his)
+            h.w = 0;
 }
 static void lost()
 {

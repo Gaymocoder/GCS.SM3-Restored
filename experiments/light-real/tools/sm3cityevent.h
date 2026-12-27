@@ -29,6 +29,7 @@ static float g_few_light;               // brightness of the few windows of the 
 static float g_open_wide; // 0..1: how far the eye is opened further than that
 static float g_lamp_eye; // 0..1: lamps and the edge of the suit are drawn brighter for this eye. By the light of the city and not by g_mix: they are in the picture that is measured
 static bool g_eye_open;       // the two states of the eye have a value
+static bool g_black_suit; // on the hero; sm3light.h says it, the lamps ask
 static float g_keep; // 0..1: how far g_calm is used. 0 in the first seconds and when the light comes back
 static float g_taken_over;    // 0..1: the eye is ours. Goes up at the start, and down only when all is lit again
 static float g_panes = 1;                // how much of the city the glass of the houses shows: hardly any while half of it is dark, or a dark window has the pink of a sign across the street

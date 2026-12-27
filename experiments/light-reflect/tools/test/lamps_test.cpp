@@ -22,6 +22,8 @@ static void __attribute__((thiscall)) fake_draw(uint32_t) { for (int i = 0; i < 
 static uint32_t g_have_lights;
 static double __attribute__((cdecl)) floor_(double x) { const double i = (double)(int)x; return i > x ? i - 1 : i; }
 static void __attribute__((thiscall)) fake_lights(uint32_t *l, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t) { for (uint32_t i = 0; i < 0x220 / 4; ++i) l[i] = 0; l[0] = g_have_lights; }
+static int g_board_seen;
+static void __attribute__((thiscall)) note_board(uint32_t) { g_board_seen = lamps::g_board_now; }
 static void __attribute__((thiscall)) fake_none(uint32_t) { __asm__ volatile(""); }
 static float g_wall_z = 1e9f, g_wall_n[3] = {0, 0, -1};
 static uint32_t g_wall_ent;
@@ -108,19 +110,27 @@ static void dark_city(uintptr_t world, uintptr_t clock, uintptr_t list, uintptr_
         const uintptr_t ctx = alloc(0x400), who = alloc(0x100), bits_ = alloc(0x400), row = alloc(0x40), frames = alloc(64), strip = alloc(0x40); w32(who + 0x84, bits_); { const uint32_t fl = (uint32_t)&floor_; fr::poke(0xA43284, (const uint8_t *)&fl, 4); }
         w32(row, 0xA8E4AC), wfl(row + 4, 5.f / 12), w32(row + 0xC, 12), w32(row + 0x10, frames); for (uint32_t i = 0; i < 12; ++i) { const uintptr_t f = alloc(16); w32(frames + 4 * i, f), w32(f + 4, 0x1000 + i); }
         w32(strip, 0xA8C590), wfl(strip + 4, 0.1f), wfl(strip + 8, 1);
-        const auto show = [&](uintptr_t program, float t) { for (int i = 0; i < 16; ++i) wfl(ctx + 0xC0 + 4 * i, i % 5 ? 0.f : 1.f); w32(ctx + 0x184, 7), wfl(ctx + 0x170, t), g_n_sent = 0, lamps::g_board_now = false; const uintptr_t holder = who + 0x40; w32(holder, program), lamps::our_moves(holder, who, ctx); };
-        const auto kinds = [&] { uint32_t first = 0; bool still = true, sheet = true; float at0 = -9; for (int i = 0; i < 30; ++i) { show(row, 100 + 0.13f * (float)i); const uint32_t now = g32(ctx + 0x184); first = i ? first : now, still = still && now == first && now >= 0x1000; sheet = sheet && lamps::g_board_now && g_n_sent == 2 && g_sent_c[1].c[0] < -1.5f && g_sent_c[0].c[1] < -1; sheet = sheet && rfl(ctx + 0x170) == 100 + 0.13f * (float)i; }
+        bool shines = true;
+        const auto show = [&](uintptr_t program, float t) { for (int i = 0; i < 16; ++i) wfl(ctx + 0xC0 + 4 * i, i % 5 ? 0.f : 1.f); w32(ctx + 0x184, 7), wfl(ctx + 0x170, t), g_n_sent = 0, lamps::g_board_now = shines; for (int i = 0; i < 16; ++i) wfl(ctx + 0x80 + 4 * i, i % 5 ? 0.f : 1.f); const uintptr_t holder = who + 0x40; w32(holder, program), lamps::our_moves(holder, who, ctx); };
+        const auto kinds = [&] { uint32_t first = 0; bool still = true, sheet = true; float at0 = -9; for (int i = 0; i < 30; ++i) { show(row, 100 + 0.13f * (float)i); const uint32_t now = g32(ctx + 0x184); first = i ? first : now, still = still && now == first && now >= 0x1000; sheet = sheet && !g_n_sent && close_(rfl(ctx + 0x80), lamps::g_board) && close_(rfl(ctx + 0xA8), lamps::g_board) && rfl(ctx + 0xBC) == 1; sheet = sheet && rfl(ctx + 0x170) == 100 + 0.13f * (float)i; }
             for (int i = 0; i < 30; ++i) { show(strip, 100 + 0.13f * (float)i); float s = 0; for (int j = 0; j < 16; ++j) s += rfl(ctx + 0xC0 + 4 * j) * (float)(j + 1); at0 = i ? at0 : s, still = still && s == at0; } return (still ? 1 : 0) | (sheet ? 2 : 0); };
         check(kinds() == 3, "a board without light shows one picture and is dark, the time of the game is put back");
+        shines = false, show(row, 100.f), check(rfl(ctx + 0x80) == 1, "a thing that never shone keeps its colours"), shines = true;
+        show(0, 100.f), check(close_(rfl(ctx + 0x80), lamps::g_board), "a board without moving pictures is dark too");
         ev::g_lights = 1, ev::g_told = false; const int lit_ = kinds(); check(!lit_ && !g_n_sent, "with light it goes on, and nothing is sent"); ev::g_lights = 0, ev::g_told = true;
         lamps::g_own_now = true, show(row, 100.f); const uint32_t a_ = g32(ctx + 0x184); show(row, 100.9f); check(a_ != g32(ctx + 0x184) && !g_n_sent, "what has a light of its own goes on too"), lamps::g_own_now = false, lamps::g_board_now = false, g_n_sent = 0;
+    }
+    { // whether a piece has light of its own is asked in our_draw
+        put_jump(0x4F9510, (const void *)&note_board); int got = 0; const uint32_t p3c = g32(mat + 0x3C), p68 = g32(mat + 0x68);
+        w32(mat + 0x3C, 0), wfl(mat + 0x68, 0), piece(mat, 0x1234), got = g_board_seen; wfl(mat + 0x68, 0.3f), piece(mat, 0x1234), got |= g_board_seen << 1; wfl(mat + 0x68, 0), w32(mat + 0x3C, 0x20000), piece(mat, 0x1234), got |= g_board_seen << 2; piece(mat, 0xB53AA6D4), got |= g_board_seen << 3;
+        check(got == 6 && !lamps::g_board_now, "a board is what has a picture that shines or a strength for it, and no light of its own"); w32(mat + 0x3C, p3c), w32(mat + 0x68, p68), put_jump(0x4F9510, (const void *)&fake_draw);
     }
     // the light on the road
     w32(0xF28A58, 0xF289F8), w32(0xF289F8, 0xA939FC), w32(0xF28A4C, 0xF28A50), w32(0xF28A50, 0xA93A8C), w32(0xEEA704, 1), w32(0xEEA708, 1);
     wfl(world + 0x110, 12), wfl(world + 0x114, 1.5f), wfl(world + 0x118, 15), w32(at + 12, lamps::TAG | 0xF1);
     turn(23, 1);
     const float end = g_road[0].z; (void)end;
-    check(g_passes == 4 && g_verts[0] == 36 && g_col[0][0] == 0.5f && g_col[2][0] > 0.49f && g_col[2][0] < 0.51f && lamps::g_n_beam == 1 && g_asked == 1, "dark: as many passes and vertices for the road, twice the light of its own, and what stands in it is hardly made brighter");
+    check(g_passes == 4 && g_verts[0] == 36 && close_(g_col[0][0], 0.3f) && g_col[2][0] > 0.49f && g_col[2][0] < 0.51f && lamps::g_n_beam == 1 && g_asked == 1, "dark: as many passes and vertices for the road, a third more light of its own, and what stands in it is hardly made brighter");
     const auto reach = [&] { float z = 0; for (int i = 0; i < 36; ++i) z = lamps::g_v[i].z > z ? lamps::g_v[i].z : z; return z; };
     check(reach() > 41 && reach() < 42 && g_verts[3] == 48, "it reaches 42 m, and there is light in the air before both lamps");
     g_wall_z = 20, turn(23, 1);
@@ -164,6 +174,20 @@ static void dark_city(uintptr_t world, uintptr_t clock, uintptr_t list, uintptr_
     g_have_lights = 3, check(place(0, 15, 0, 1) == 4, "three of a room: ours is the fourth"), g_have_lights = 4, check(place(0, 15, 0, 1) == 4, "four: nothing is added"), g_have_lights = 0;
     g_now += 400, check(!place(0, 15, 0, 1), "the cars were not looked for in the last 0.3 s (a room): none"), turn(23, 1), check(place(0, 15, 0, 1) == 1, "and again");
     ev::g_told = false, check(!place(0, 15, 0, 1), "without the event no thing has a lamp of ours"), ev::g_told = true;
+    { // the hero without a lamp on him: a faint light from the side of the camera, on him only
+        const uintptr_t hero_ = alloc(0x40), hm = alloc(0x40); w32(world + 0x214, hero_), w32(hero_ + 0x10, hm), wfl(hm + 0x30, 5), wfl(hm + 0x34, -0.5f), wfl(hm + 0x38, -30); wfl(world + 0x118, -36); turn(23, 1);
+        const int on_him = place(5, -30, 0.4f, 1); const float front = shade(0, 0, 0, 0), up_ = rfl(L + 0x74), to_ = rfl(L + 0x78); check(on_him == 1 && front > 0.05f && front < 0.08f && up_ > 10 && to_ < -5, "the hero is never a flat black shape in the dark"), check(!place(8, -30, 0, 1), "nobody else gets that light");
+        // a car comes and is gone: soft, both ways, and never to black
+        wfl(hm + 0x30, 0), wfl(hm + 0x38, 15), wfl(world + 0x118, 9);
+        const auto sum = [&] { const int n = place(0, 15, 0, 1); float all = 0; for (int i = 0; i < n; ++i) all += shade(i, 0, 0, 0); return all; };
+        turn(23, 0), g_now += 400, turn(23, 0); float last = sum(), most = 0, least = 9, top = 0; const float bare = last;
+        for (int f = 0; f < 120; ++f) { g_now += 16, turn(23, f < 60 ? 1 : 0); const float x = sum(), jump = x > last ? x - last : last - x; most = jump > most ? jump : most, least = x < least ? x : least, top = x > top ? x : top, last = x; }
+        say("  the hero, a car comes and goes: %d", (int)(bare * 1000)), say(" .. %d thousandths", (int)(top * 1000)), say(", at most %d a picture\n", (int)(most * 1000));
+        check(bare > 0.05f && least >= bare * 0.99f && close_(last, bare) && top > 0.4f && most < 0.05f, "a car behind the camera lights the hero softly and leaves him softly");
+        for (int f = 0; f < 60; ++f) g_now += 16, turn(23, 1); const float red = sum(); ev::g_black_suit = true; const float black = sum(); ev::g_black_suit = false; check(black < 0.75f * red && black > 0.2f, "the black suit gets less of a beam");
+        wfl(hm + 0x30, 5), wfl(hm + 0x38, -30), wfl(world + 0x118, -36);
+        ev::g_told = false; check(!place(5, -30, 0, 1), "nor he without the event"), ev::g_told = true, w32(world + 0x214, 0), lamps::g_him_at = 0, wfl(world + 0x118, 15), turn(23, 1); }
+    { float most = 0; for (uint32_t i = 0; i < g_verts[0]; ++i) most = lamps::g_v[i].y > most ? lamps::g_v[i].y : most; check(lamps::g_v[1].y < 0.045f && most < 0.08f, "the light lies as low as can be near the camera"); }
     // and the shader for it: 0x4E5340 of the game makes the table
     ((void(__cdecl *)())0x4E5340)();
     const auto kind = [](int horizon, int lamps_, int quality) { return (int)*(uint8_t *)(0xDE7C28 + ((quality << 4 | lamps_) << 1 | horizon)); };
