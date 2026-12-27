@@ -117,15 +117,21 @@ def cz1_go(p: vec, r: num, i: num):                # Eddie runs to p; gives up w
         t -= get_time_inc()
         WF()
 
+def cz1_look(a: num) -> num:                       # a = seconds since he began to look around, 0 = begin.  The clip is 3.7 s long and not a loop (+0x20 of its header is 0, 1 in the clips of Idle and Punk_Dance): after it he falls
+    if a > 0 and a < 3.8: return a + get_time_inc()        # into Idle_Walk_Run, the fighting stance of the punks.  So again, just after the end: the same order before the end may be lost
+    puppet_play_anim(D[436], "Look_Around", 1, 1, 0)
+    return 0.001
+
 def cz1_pick(i: num, way: vec, p: vec):            # by the way point to the place under the camera i, then the camera is his
     t = 0
     if D[440 + i] > 0: return
     cz1_go(way, 2.0, i)
     cz1_go(p, 1.8, i)
     D[436].set_xz_facing(D[304 + i].get_abs_position() - D[436].get_abs_position())
-    puppet_play_anim(D[436], "Look_Around", 1, 1, 0)
+    a = 0
     while t < 2.0:                                 # he needs two seconds to find it and get it down; the state of the punks, without it he stands in their fighting stance (beta 2)
         if D[440 + i] > 0: return
+        a = cz1_look(a)
         t += get_time_inc()
         WF()
     if D[440 + i] > 0: return
@@ -139,6 +145,7 @@ def cz1_pick(i: num, way: vec, p: vec):            # by the way point to the pla
         t = 0
         if D[484] == 1: t = -2.0
         while t < 4.0:
+            a = cz1_look(a)
             t += get_time_inc()
             WF()
 

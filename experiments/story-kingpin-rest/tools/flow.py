@@ -454,17 +454,18 @@ PACKS = {'PUNK_LIGHT_VAR1', 'PUNK_LIGHT_VAR2', 'PUNK_LIGHT_VAR3', 'PUNK_LIGHT_VA
 ROUND2 = 42.6      # s, beta 2 in this model: from the start of the race to the fifth camera; the owner does not want another difficulty
 
 
+LOOK = 3.7        # LTPKLOOKAROUND: seconds at +0x24 of the clip, and +0x20 = 0: it does not repeat, whatever the third number of puppet_play_anim (seen in the game 28.12: 3.7 s, then the stance)
 def race(roofs=(), first=True):
     """the mission from its first line, with a hero who takes no camera of the street; roofs: seconds after which he has three more of the roofs.  What Eddie does is noted at every step"""
     w = World('BROCK_BEATDOWN', '_brock_beatdown', {'puppet_goto_and_face_complex(entity,vector3d,vector3d,num,num,num,num,num)', 'puppet_play_anim(entity,str,num,num,num)', 'wait_for_district(str)', '#9b75dd74', '#42d6d985', '#8bacf19d', '#b77bd2dd'})
-    w.hero.pos = [2100.0, 0.6, 697.0]; w.idle = w.act = w.stand = 0.0; w.order = ''; w.t0 = None; w.loop = 0; w.ready = {}; w.dark = False; w.shown = None; w.took = {}; w.bare = []; w.asked = []; w.gv['gv(28, 0)'] = 0.0 if first else 1.0
+    w.hero.pos = [2100.0, 0.6, 697.0]; w.idle = w.act = w.stand = w.since = 0.0; w.order = ''; w.t0 = None; w.cut = 0; w.ready = {}; w.dark = False; w.shown = None; w.took = {}; w.bare = []; w.asked = []; w.gv['gv(28, 0)'] = 0.0 if first else 1.0
     s0, n0, r0 = w.script, w.native, w.run; goal = [None]
     def run(k, s):
         if k[1] == 'cz1_say(entity,str)': w.asked.append(s[-1])
         return r0(k, s)
     def script(f, a):
         if f.startswith('puppet_goto'): goal[0] = a[1:4]; w.order = 'goto'
-        if f.startswith('puppet_play_anim'): goal[0] = None; w.order, w.loop = a[1:3]
+        if f.startswith('puppet_play_anim'): w.cut += w.order == a[1] and goal[0] is None and w.since < LOOK; goal[0] = None; w.order = a[1]; w.since = 0.0
         return s0(f, a)
     def native(c, f, a):
         up = lambda n: w.ready.get(n, 1e9) <= w.t
@@ -492,17 +493,17 @@ def race(roofs=(), first=True):
         if g:
             d = [y - x for x, y in zip(e.pos, g)]; n = sum(x * x for x in d) ** .5
             if n > 1.0: e.pos = [x + y / n * min(n, 6.0 * DT) for x, y in zip(e.pos, d)]; w.stand = 0.0; return
-        w.stand += DT
-        if w.order == 'Look_Around' and (w.loop or w.stand < 2.6): w.act += DT; return      # LTPKLOOKAROUND lasts 2.6 s; the third number of puppet_play_anim: again and again
-        w.idle = max(w.idle, w.stand)
+        w.since += DT
+        if w.order == 'Look_Around' and w.since <= LOOK: w.act += DT; w.stand = 0.0; return
+        w.stand += DT; w.idle = max(w.idle, w.stand)
     w.spawn('_brock_beatdown(num)', [0.0]); w.play(lambda w: w.t0 is not None and w.t > w.t0 + 110, each); return w
 
 
 ROOFS = (30, 70)
 def masks():
     n = [e.kind for e in race(ROOFS).ents if e.kind in (PUNK, MASK)]; return None if (n.count(MASK), n.count(PUNK)) == (1, 6) else '%d men in the mask of Spider-Man, %d street punks' % (n.count(MASK), n.count(PUNK))
-def busy():
-    w = race(); return None if w.idle < .6 and w.act > 5 else 'Eddie stands for %.1f s on end, %.1f s with something to do' % (w.idle, w.act)
+def busy():        # steps of 0.1 s: 0.3 here is the 0.1 s between the end of the clip and the next order, 0.4 the moment before his first run
+    w = race(); return None if w.idle < .45 and w.act > 5 and not w.cut else 'Eddie stands for %.1f s on end without an animation, %.1f s with one, %d begun again before the end' % (w.idle, w.act, w.cut)
 def white():
     w = race(ROOFS); return w.bare and '%d packs with textures of the punks are not in memory: %s' % (len(set(w.bare)), sorted(set(w.bare)))
 def before(first):
