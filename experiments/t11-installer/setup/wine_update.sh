@@ -28,7 +28,8 @@ again() { cp -al --remove-destination "$R/clean_ru/." "$T/"; }     # the player 
 
 [ -d prefix ] || { $WN wineboot -i >/dev/null 2>&1; $WB/wineserver -w; }
 ok "before: the clean game" "$(sums clean)" "[]"
-SV=$(find "$PF/users" -maxdepth 2 -name 'Documents' | grep -v Public | head -1)/Activision/Spider-Man 3; mkdir -p "$SV"; echo save > "$SV/main_save_data"; echo events > "$SV/sm3fix_events.dat"; list "$SV" > saves.txt
+D=$(find "$PF/users" -maxdepth 2 -name Documents | grep -v -e Public -e Default | head -1); [ -L "$D" ] && rm "$D" && mkdir "$D"     # Wine links it to the real documents of this computer
+SV="$D/Activision/Spider-Man 3"; [ -d "$D" ] && mkdir -p "$SV" && echo save > "$SV/main_save_data" && echo events > "$SV/sm3fix_events.dat"; list "$SV" > saves.txt
 if run 1; then echo "== 1 the setup of the first beta, the settings changed, the new setup"; aim
 ok "first beta" "$(ins "$E1")" 0; ok "its files" "$(sums mod) $(f1 "$T/d3d9.dll")" "$both $D1"; ok "its version" "$(val "$UN" DisplayVersion)" "$VER1"
 before=$(cd "$PF/ProgramData/SM3-Restored" && find . -path '*/backup/*' -type f ! -name '*.json' -print0 | sort -z | xargs -0 sha1sum | cut -c1-40 | sort -u)
@@ -80,5 +81,5 @@ fi; if run 11; then echo "== 11 the new setup on a clean game"; aim
 ok "the new setup" "$(ins "$E2")" 0; ok "packs, DLL, the ini as it is in the release" "$(sums new) $(f1 "$T/d3d9.dll") $(f1 "$T/sm3fix.ini")" "$both $D2 $(f1 "$NEW/SM3-Restored/fps/files/sm3fix.ini")"
 ok "version" "$(val "$UN" DisplayVersion)" "$REL"; gone "uninstall"
 fi
-ok "the saves in the documents are as they were" "$(list "$SV" | cmp -s - saves.txt && echo same)" same
+ok "the saves in the documents are as they were" "$(list "$SV" | cmp -s - saves.txt && echo same) $(grep -c "Spider-Man 3" saves.txt)" "same 2"
 [ $bad = 0 ] && echo "ALL PASS" || echo "SOMETHING FAILED"; exit $bad
