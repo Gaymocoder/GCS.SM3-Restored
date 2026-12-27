@@ -41,6 +41,7 @@ struct World // what is seen in one step
 {
     bool city;                  // the city stands, he is in it, nothing is being loaded
     bool mission, event, scene; // runs, begins or ends; a street event runs; a scene plays
+    bool covered;               // nothing of the city is to be seen: the screen has been black for a while, or a loading picture stands before it
     bool outside, dark;         // under the sky; the sky is that of the night
     bool picture;               // the picture can be shown
     float shown;                // how much of it is there, 0..1
@@ -103,6 +104,19 @@ static bool within(const uint8_t *few, const uint8_t *many)
         if (few[i] & ~many[i])
             return false;
     return true;
+}
+// Does the state of the game's mission manager belong to a mission? A street event goes through the same states. Its start and that of a mission are told apart by the flag that 0x5721B0 itself asks when it
+// makes 4 or 5 of a 3 (the name that the manager gives there may still be the one before). What comes after a 4 or a 5 belongs to what has run. A mission that is over (7) is the free city, its clearing away as well
+//  1 the city | 2, 3 starts | 4 a mission runs | 5 an event runs | 6 done | 7 waits until he has gone away | 8, 9 cleared away | 10, 11 he is put to another place | 12..15 a window asks, after a failure for one | above: a mission begins, a save is loaded
+static bool a_mission(bool &free, uint32_t status, bool mission_starts, bool event_starts, bool in_line) // free: kept from step to step
+{
+    if (status == 1 || status == 5 || status == 7)
+        free = true;
+    else if (status == 2 || status == 3 || status == 10 || status == 11)
+        free = event_starts;
+    else if (!(status == 6 || status == 8 || status == 9 || (status >= 12 && status <= 15)))
+        free = false;
+    return !free || mission_starts || in_line;
 }
 static float since_six(float h) { return h >= 18 ? h - 18 : h + 6; } // 0 = 18:00, 7 = 1:00, 21 = 15:00
 static float turn(float x) { x -= (float)(int)x; return x < 0 ? x + 1 : x; }
@@ -291,7 +305,8 @@ static void recognize(Director &d, const World &w, Orders &o)
 static Orders step(Director &d, const World &w, float dt, int days)
 {
     Orders o = {};
-    if (d.coming && (!w.city || w.mission)) // nothing slow under a loading screen or in a mission
+    const float turned = d.x < 0 || w.hour < 0 ? 0 : since_six(w.hour) - d.x;
+    if (d.coming && (!w.city || w.covered || turned > 0.25f || turned < -0.1f)) // nothing slow where nobody sees it, or after a clock that was turned
         o.stop = o.at_once = true, d.coming = false;
     else if (d.coming && w.shown <= 0)
         d.coming = false;
@@ -381,7 +396,7 @@ static Orders step(Director &d, const World &w, float dt, int days)
             ++a.times, a.last = w.played, a.missed = a.evening = 0, a.moons = a.won = 0, a.phase = 0, o.save = true, o.news = "it has happened";
         const bool full = d.seen >= COUNTS;
         if (w.mission)
-            leave(d, o, true, full ? "over: a mission begins" : "broken off by a mission, it comes again");
+            leave(d, o, w.covered, full ? "over: a mission begins" : "broken off by a mission, it comes again"); // without a loading screen it goes as it always does
         else if (!w.picture)
         {
             leave(d, o, true, full ? "over: the picture is gone" : "broken off, the picture is gone, it comes again");

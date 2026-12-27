@@ -13,6 +13,8 @@ namespace city
 
 static const uintptr_t MANAGER = 0xDEAD88, WORLD = 0x10D2F20, GAME = 0xDEAA1C, ADVANCE = 0x542460, REGION = 0x809840;
 static const uint8_t P_MANAGER[] = {0xA1, 0x88, 0xAD, 0xDE, 0x00}, P_RUNS[] = {0x8B, 0x81, 0x50, 0x01, 0x00, 0x00, 0x83, 0xF8, 0x04, 0x74, 0x08, 0x83, 0xF8, 0x05}, P_FLAGS[] = {0x8B, 0x81, 0xD4, 0x01, 0x00, 0x00, 0x83, 0xE0, 0x01},
+    P_WHOSE[] = {0xF6, 0x86, 0xD4, 0x01, 0x00, 0x00, 0x01, 0x74, 0x13, 0x83, 0xA6, 0xD4, 0x01, 0x00, 0x00, 0xFE, 0xC7, 0x86, 0x50, 0x01, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0xEB, 0x11, 0x83, 0xA6, 0xD4, 0x01, 0x00, 0x00, 0xFD, 0xC7, 0x86, 0x50, 0x01, 0x00, 0x00, 0x05, 0x00, 0x00, 0x00},
+    P_LOADING[] = {0xC7, 0x06, 0x14, 0xA4, 0xA7, 0x00}, P_SHOWN[] = {0x8B, 0x41, 0x14, 0x83, 0xE0, 0x01, 0xC3},
     P_ONE_OFF[] = {0x8B, 0x81, 0x78, 0x01, 0x00, 0x00, 0x8B, 0x48, 0x08, 0x8B, 0x41, 0x5C, 0xC1, 0xE8, 0x07}, P_PLACE[] = {0x8D, 0x8E, 0x54, 0x01, 0x00, 0x00, 0xE8, 0x2E, 0xF3, 0xFC, 0xFF},
     P_COPY[] = {0x8B, 0x47, 0x18, 0x89, 0x46, 0x18, 0x8B, 0x4F, 0x1C, 0x89, 0x4E, 0x1C, 0x8B, 0x57, 0x20, 0x89, 0x56, 0x20}, P_HERO[] = {0xA1, 0x20, 0x2F, 0x0D, 0x01, 0x8B, 0x88, 0x14, 0x02, 0x00, 0x00},
     P_WHERE[] = {0x8B, 0x41, 0x10, 0x8B, 0x50, 0x30, 0x83, 0xC0, 0x30}, P_SCENE[] = {0xB8, 0xB0, 0x12, 0x0D, 0x01},
@@ -21,7 +23,8 @@ static const uint8_t P_MANAGER[] = {0xA1, 0x88, 0xAD, 0xDE, 0x00}, P_RUNS[] = {0
     P_DONE[] = {0x8B, 0x81, 0xE8, 0x01, 0x00, 0x00, 0x8B, 0x4C, 0x24, 0x04, 0x8D, 0x04, 0x88}, P_PLAYED[] = {0x01, 0x9E, 0xD0, 0x00, 0x00, 0x00}, P_CLOCK[] = {0x8B, 0x81, 0xDC, 0x00, 0x00, 0x00, 0xDB, 0x81, 0xDC, 0x00, 0x00, 0x00},
     P_ADVANCE[] = {0x56, 0x8B, 0xB1, 0xDC, 0x00, 0x00, 0x00, 0xB8, 0x89, 0x88, 0x88, 0x88}, P_SAVES[] = {0x8B, 0x15, 0x1C, 0xAA, 0xDE, 0x00, 0x8B, 0x8A, 0xD8, 0x01, 0x00, 0x00}, P_SLOT[] = {0x8B, 0x55, 0x04, 0x8D, 0x4A, 0x2C},
     P_SLOTS[] = {0x39, 0x02, 0x0F, 0x83}, P_REGION[] = {0x8B, 0x0D, 0x20, 0x2F, 0x0D, 0x01, 0x8D, 0x81, 0xE0, 0x00, 0x00, 0x00, 0x85, 0xC0, 0x74, 0x25, 0x8B, 0x89, 0x10, 0x02, 0x00, 0x00, 0x6A, 0x00, 0x83, 0xC0, 0x30, 0x50};
-static const mod::Proof PROOFS[] = {{0x45DEAC, P_MANAGER, sizeof(P_MANAGER), "the missions"}, {0x542300, P_RUNS, sizeof(P_RUNS), "what runs"}, {0x542080, P_FLAGS, sizeof(P_FLAGS), "a mission that starts"},
+static const mod::Proof PROOFS[] = {{0x45DEAC, P_MANAGER, sizeof(P_MANAGER), "the missions"}, {0x542300, P_RUNS, sizeof(P_RUNS), "what runs"}, {0x542080, P_FLAGS, sizeof(P_FLAGS), "a mission that starts"}, {0x5722D2, P_WHOSE, sizeof(P_WHOSE), "a mission or an event starts"},
+    {0x70251E, P_LOADING, sizeof(P_LOADING), "the loading picture"}, {0x646DC0, P_SHOWN, sizeof(P_SHOWN), "a picture that is shown"},
     {0x542383, P_ONE_OFF, sizeof(P_ONE_OFF), "the kind of an event"}, {0x572E57, P_PLACE, sizeof(P_PLACE), "the event that is taken"}, {0x5421B0, P_COPY, sizeof(P_COPY), "the place of an event"}, {0x551EFB, P_HERO, sizeof(P_HERO), "the hero"},
     {0x551F1A, P_WHERE, sizeof(P_WHERE), "where he is"}, {0x886D0A, P_SCENE, sizeof(P_SCENE), "the scenes"}, {0x883890, P_RUNNING, sizeof(P_RUNNING), "a scene that runs"}, {0x883870, P_BEHIND, sizeof(P_BEHIND), "a scene in the background"},
     {0x6EBC6C, P_MENU, sizeof(P_MENU), "the menus"}, {0x6965C0, P_WHICH, sizeof(P_WHICH), "which menu"}, {0x4346C1, P_BLACK, sizeof(P_BLACK), "the black screen"}, {0x5424B0, P_DONE, sizeof(P_DONE), "the missions that are done"},
@@ -83,6 +86,8 @@ static director::World g_seen;
 static uint32_t (*g_minute)();   // of the computer's clock, events_disk.h
 static const char *g_sky = "";   // for the pilot
 static bool g_joined;            // he has been near the event that runs, until it is over
+static bool g_free;              // director::a_mission: what has run is no mission
+static int g_black;              // steps that the screen has been black
 static int g_look;               // steps until the region is looked up again
 static bool g_out;
 static int g_moon_at = -1;
@@ -112,6 +117,12 @@ static bool scene_now()
             return true;
     }
     return screen && b(screen + 0x1E); // black
+}
+static bool covered() // the game takes a second and a half to become black, and says so from the first moment on
+{
+    const uint32_t screen = p(0xE8A9EC), front = p(0xE8A9DC), s = front && p(front) == 0xA7CDF0 ? p(front + 0x74) : 0, loading = s && p(s) == 0xA766C8 ? p(s + 0x9C) : 0;
+    g_black = !screen || !b(screen + 0x1E) ? 0 : g_black > 45 ? g_black : g_black + 1;
+    return g_black > 45 || (loading && p(loading) == 0xA7A414 && (p(loading + 0x14) & 1));
 }
 static bool outside(uint32_t world) // the subway and the sewers are rooms as well
 {
@@ -144,6 +155,7 @@ static void look(director::World &w)
 {
     memset(&w, 0, sizeof(w));
     w.hour = -1, w.played = ~0u, w.slot = -1, w.speed = 10; // the moon counts real play at the speed of the game, whatever day_speed says
+    w.covered = covered();
     const uint32_t m = p(MANAGER), world = p(WORLD), hero = world ? p(world + 0x214) : 0, at = hero ? p(hero + 0x10) : 0;
     if (!m || !at || !mod::there(m + 0xD0, 0x190))
         return;
@@ -161,11 +173,10 @@ static void look(director::World &w)
             w.done[n >> 3] = (uint8_t)((w.done[n >> 3] & ~(1 << (n & 7))) | (g_fake[n >> 3] & 1 << (n & 7)));
     const uint32_t s = p(m + 0xDC);
     w.hour = (float)(s % 86400) / 3600;
-    if (status != 5)
-        g_joined = false;
-    // 1: the free city. 5: a street event, at once ours when he comes near. 7: it is over, the game waits until he has gone away
-    w.mission = (status != 1 && status != 5 && status != 7) || (p(m + 0x1D4) & 1) || !queue || p(queue + 8);
-    w.event = status == 5 && (g_joined = near_event(m, at) || g_joined);
+    const uint32_t flags = p(m + 0x1D4);
+    w.mission = director::a_mission(g_free, status, flags & 1, flags & 2, !queue || p(queue + 8));
+    g_joined = status == 5 ? near_event(m, at) || g_joined : status >= 12 && status <= 15 && g_joined; // a street event is ours as soon as he comes near; 12..15: a window in the middle of it
+    w.event = g_joined;
     w.scene = scene_now();
     if (--g_look < 0)
         g_out = outside(world), g_look = 7; // four times a second
@@ -248,7 +259,7 @@ static bool init()
 {
     if (!mod::wanted("city_events") || !mod::proven(PROOFS, sizeof(PROOFS) / sizeof(PROOFS[0])))
         return false;
-    director::begin(g_d), g_joined = false, g_look = 0, g_out = false, g_moon_at = -1, g_faked = -1, g_unsaved = false;
+    director::begin(g_d), g_joined = g_free = false, g_black = 0, g_look = 0, g_out = false, g_moon_at = -1, g_faked = -1, g_unsaved = false;
     g_unwritten = false;
     if (!event_link::g_picture)
         mod::say("nobody draws: nothing will ever come");

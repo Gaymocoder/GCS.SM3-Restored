@@ -61,16 +61,24 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     // why it waits, one by one
     hour(23.6f), seconds(1); check(why() == director::NOT_SETTLED, "23:36: only ten seconds of peace are missing");
     w32(m + 0x150, 4), seconds(1), check(why() & director::MISSION, "status 4: a mission"), w32(m + 0x150, 17), seconds(1), check(why() & director::MISSION, "17: one begins"), w32(m + 0x150, 1), w32(m + 0x1D4, 1), seconds(1), check(why() & director::MISSION, "the flag of the start"), w32(m + 0x1D4, 0);
-    w32(m + 0x150, 5), wf(m + 0x16C, 500), wf(m + 0x174, 0), seconds(1), check(!(why() & (director::EVENT | director::MISSION)), "a street event 500 m away is not his"), wf(at + 0x30, 450), seconds(1), check(why() & director::EVENT, "50 m: his");
+    w32(m + 0x150, 2), seconds(1), check(why() & director::MISSION, "2 without a flag: a mission, to be sure"), w32(m + 0x150, 5), wf(m + 0x16C, 500), wf(m + 0x174, 0), seconds(1), check(!(why() & (director::EVENT | director::MISSION)), "a street event 500 m away is not his"), wf(at + 0x30, 450), seconds(1), check(why() & director::EVENT, "50 m: his");
     wf(at + 0x30, 0), seconds(1), check(why() & director::EVENT, "and stays his until it is over"), w32(m + 0x150, 7), seconds(1), check(!(why() & (director::EVENT | director::MISSION)), "7: it is over");
     w32(reg + 0x94, 0x80), seconds(1), check(why() & director::INSIDE, "a room"), w32(reg + 0x94, 0), g_region = 0, seconds(1), check(why() & director::INSIDE, "no region at all"), g_region = reg;
     w32(0x10D12B0, alloc(0x40)), *(uint8_t *)0x10D1371 = 1, seconds(1), check(why() & director::SCENE, "a scene"), *(uint8_t *)0x10D1371 = 0;
     const uint32_t black = alloc(0x40); w32(0xE8A9EC, black), *(uint8_t *)(uintptr_t)(black + 0x1E) = 1, seconds(1), check(why() & director::SCENE, "a black screen"), *(uint8_t *)(uintptr_t)(black + 0x1E) = 0;
     light(0.12f, 0.25f), seconds(1), check(why() & director::LIGHT, "23 o'clock, but the light is that of the evening"), light(0.034f, 0.18f); w32(0xF3AB28, 0), seconds(1), check(!(why() & director::LIGHT) && city::g_sky[5] == 'b', "no light found: the hour"), w32(0xF3AB28, 2);
     g_shown = -1, seconds(1), check(why() & director::NO_PICTURE, "the picture says that it cannot"), g_shown = 0;
-    // it runs
-    hour(23.6f), seconds(12), check(city::g_d.running && g_asked[event_link::START] == 1, "it starts"), seconds(100), check(!a->times, "112 s"), g_writes = 0, seconds(20), check(a->times == 1 && g_writes && !g_hold, "two minutes: it has happened, written, the moon goes on");
-    w32(m + 0x150, 4), seconds(1), check(!city::g_d.running && g_asked[event_link::STOP_NOW] == 1, "a mission: ended at once"), w32(m + 0x150, 1);
+    // it runs, and street events come and go: 2 and 3 have the flag 2, the others follow the 5
+    hour(23.6f), seconds(12), check(city::g_d.running && g_asked[event_link::START] == 1, "it starts");
+    static const uint8_t WON[] = {2, 3, 5, 6, 7, 8, 9, 1, 2, 3, 5, 8, 9, 1, 2, 3, 5, 12, 13, 5, 8, 9, 1};
+    for (const uint8_t s : WON) w32(m + 0x150, s), w32(m + 0x1D4, s == 2 || s == 3 ? 2 : 0), mod::step(1.f / 30), check(city::g_d.running && !city::g_seen.mission, "a street event, won, over, lost: it goes on");
+     seconds(100), check(!a->times, "112 s"), g_writes = 0, seconds(20), check(a->times == 1 && g_writes && !g_hold, "two minutes: it has happened, written, the moon goes on");
+    w32(m + 0x1D4, 1), seconds(1), check(!city::g_d.running && g_asked[event_link::STOP] == 1 && !g_asked[event_link::STOP_NOW], "a mission begins: it goes slowly"), w32(m + 0x1D4, 0), w32(m + 0x150, 1);
+    // under a black screen, and under a loading picture
+    const uint32_t front = alloc(0x100), part = alloc(0x100), loading = alloc(0x20); w32(0xE8A9DC, front), w32(front, 0xA7CDF0), w32(front + 0x74, part), w32(part, 0xA766C8), w32(part + 0x9C, loading), w32(loading, 0xA7A414);
+    *(uint8_t *)(uintptr_t)(black + 0x1E) = 1, seconds(1.4f), check(!city::g_seen.covered, "it is becoming black"), seconds(0.3f), check(city::g_seen.covered, "it is black"), *(uint8_t *)(uintptr_t)(black + 0x1E) = 0, seconds(0.1f), check(!city::g_seen.covered, "and no more");
+    w32(loading + 0x14, 1), seconds(0.1f), check(city::g_seen.covered, "a loading picture"), w32(loading + 0x14, 0), seconds(0.1f), check(!city::g_seen.covered, "it is gone");
+    city::g_d.coming = true, g_shown = 0.5f, seconds(0.1f), check(!g_asked[event_link::STOP_NOW], "still going"), w32(loading + 0x14, 1), seconds(0.1f), check(g_asked[event_link::STOP_NOW] == 1 && !city::g_d.coming, "loading: the rest at once"), w32(loading + 0x14, 0);
     mod::stop(), mod::start(L, 1, true), seconds(3), a = &city::g_d.book.a[city::g_d.me], check(a->times == 1 && a->kind == director::FINISHED, "the next start of the game: read from the file");
     hour(23), seconds(60), check(!city::g_d.running && (why() & director::NO_LOT), "and not a second time");
     // the pilot
