@@ -83,6 +83,7 @@ if __name__=='__main__':
     one=lambda c,**k: eye(np.full((9,16,3),1.)*c,.055,.9,grain=0,**k).mean((0,1)); much=lambda c:(c.max()-c.min())/c.max()
     red,blue=one([.22,.035,.03]),one([.03,.05,.22]); check(red[0]>2*red[2] and blue[2]>1.9*blue[0],'in a beam the suit is red %s and blue %s'%(np.round(red*255),np.round(blue*255)))
     d=np.array([.02,.008,.004]); a,b=one(d),one(d,rest=0); check(much(a)>.6*much(d) and much(b)<.25 and a.max()<.13,'the same red without a light: %s, all rods %s'%(np.round(a*255),np.round(b*255)))
+    b,g=one([.045,.002,.002]),one([.045]*3); check(b.max()<1.5*g.max() and much(b)>.6,'a red board that is as light as the wall beside it does not burn: %s, wall %s'%(np.round(b*255),np.round(g*255)))
     g=one([.02]*3); check(1.1*g[0]<g[2]<1.3*g[0] and np.abs(g-one([.02]*3,rest=0)).max()<.006,'a grey wall without a light stays bluish: %s'%np.round(g*255)); k=[one([v]*3).mean() for v in np.linspace(0,1,60)]; check(np.diff(k).min()>-.004,'more light is never darker')
     for v in (.02,.2,.4,.9):
         t=np.array([v,v*.9,v*.8]); L=t@[.05,.53,.42]; w=np.clip(2*v-.9,0,1)**2; q=L/(L+.055)*np.array([.72,.88,1.12])*.34; q=q+w*(t-q); check(np.abs(eye(np.full((9,16,3),1.)*t,.055,1,grain=0,sky=True)-q).max()<.02,'the sky at %.2f is as before'%v)
