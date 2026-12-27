@@ -13,11 +13,16 @@ DROP = [r'/listings?/', r'/logs?/', r'/work\d*/', r'transcri', r'whisper', r'\.s
 SUB = [(rb'/home/user', rb'/home/user'), (rb'/media/user', rb'/media/user')] + [(k.encode(), v.encode()) for k, v in (
        ('the owner', 'the owner'), ('автора', 'автора'), ('автору', 'автору'), ('автора', 'автора'), ('авторуй', 'автором'), ('автор', 'автор'))]
 BADLINE = re.compile(rb'leak|PS3 source|Telegram|Sasha|Misha|\bLiya\b', re.I)
+SECRET = re.compile(rb"(?!)")
 keep = lambda p: any(re.search(r, p) for r in KEEP) and not any(re.search(r, p, re.I) for r in DROP)
 def clean(b):
     if b'\0' in b[:8000]: return b
     for a, c in SUB: b = b.replace(a, c)
     return b
+def secret(b, where):
+    m = b'\0' not in b[:8000] and SECRET.search(b)
+    if m: found.append(b'%s: %s' % (where.strip()[-90:], b[max(0, m.start() - 40):m.end() + 30].replace(b'\n', b' ')))
+found = []
 blobs, remap, sent, tree = {}, {}, set(), 0
 line = I.readline(); last = None; n = k = 0
 def data(l): return I.read(int(l[5:]))
@@ -52,11 +57,14 @@ while line:
         for op in real:
             if op[:1] == b'M':
                 r = op.split(b' ')[2]
-                if r in blobs: b = clean(blobs.pop(r)); O.write(b'blob\nmark %s\ndata %d\n' % (r, len(b)) + b + b'\n')
+                if r in blobs: b = clean(blobs.pop(r)); secret(b, op); O.write(b'blob\nmark %s\ndata %d\n' % (r, len(b)) + b + b'\n')
         msg = clean(b'\n'.join(x for i, x in enumerate(msg.split(b'\n')) if i == 0 or not BADLINE.search(x)))
+        if SECRET.search(msg): msg = b'NOCODE | The plan is updated\n'
+        secret(msg, b'message')
         O.write(head[0] + b'mark ' + mark + b'\n' + b''.join(head[1:]) + b'data %d\n' % len(msg) + msg + b'\n' + (b'from ' + parent + b'\n' if parent else b'') + b''.join(real) + b'\n')
         remap[mark] = last = mark; k += 1
         continue
     if line.startswith(b'reset '): O.write(line)
     line = I.readline()
 print('commits %d -> %d, files %d' % (n, k, len(sent)), file=sys.stderr)
+if found: sys.exit(b'\n'.join([b'NOT YET FOR THE COPY, do not publish:'] + found).decode('utf8', 'replace'))
