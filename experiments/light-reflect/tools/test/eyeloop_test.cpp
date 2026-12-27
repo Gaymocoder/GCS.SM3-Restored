@@ -151,6 +151,23 @@ extern "C" __attribute__((used)) void real_main(long *sp)
                 begin(fps, SKY_, 24); const float was = ev::night_sky(); View car = SKY_; car.sky = 0.8f, car.lamps = 0.2f, car.lamp = 0.6f;
                 watch(fps, car, car, 0, 1, 0, false); check(was > 0.9f && ev::night_sky() < 0.3f, "headlights take the second sky away within a second");
             }
+    // the beams of the headlights (sm3lamps.h): a car goes by, its light on the road is so many thousandths of the picture for 4 s, up and down in 0.5 s. What becomes of the second sky and of the width of the eye
+    for (int high = 1; high >= 0; --high)
+        for (int share = 5; share <= 80; share *= 2)
+        {
+            wfl(him + 0x114, high ? 370.f : 2.f), g_late = 2;
+            View v = high ? ROOF : STREET; begin(60, v, 24); View car = v; car.lamps = 0.001f * (float)share, car.lamp = 0.33f / 1.8f;
+            float n0 = 9, h0 = 9, h1 = 0, worst = 0, last = ev::g_half; const float n = ev::night_sky(), h = ev::g_half;
+            for (int i = 0; i < 12 * 60; ++i)
+            {
+                const float t = (float)i / 60, k = t < 0.5f ? t * 2 : t < 4.5f ? 1 : t < 5 ? (5 - t) * 2 : 0;
+                picture(60, mix(v, car, k));
+                const float now = ev::night_sky(), g = ev::g_half, jump = g > last ? g / last - 1 : last / g - 1;
+                n0 = now < n0 ? now : n0, h0 = g < h0 ? g : h0, h1 = g > h1 ? g : h1, worst = jump > worst ? jump : worst, last = g;
+            }
+            say("  a car goes by, %s, %d thousandths: second sky %d -> %d %%, half %d -> %d..%d ten thousandths, at most %d thousandths a picture\n", high ? "roof" : "street", share, (int)(n * 100), (int)(n0 * 100), (int)(h * 10000), (int)(h0 * 10000), (int)(h1 * 10000), (int)(worst * 1000));
+            check(worst < (share > 40 ? 0.1f : 0.03f), "no jump of the eye from one picture to the next"), check(share > 20 || n0 > 0.9f * n, "one car takes no star away");
+        }
     // for the eye of a man: how it goes on a roof, in the square and in a street, off and back; the light of a lit city with a sky over it
     const char *const NAME[3] = {"roof", "square", "street"}; const View PLACE[3] = {ROOF, {0.12f, 0, 0.063f, 0, 0}, STREET};
     for (int p = 0; p < 3; ++p)

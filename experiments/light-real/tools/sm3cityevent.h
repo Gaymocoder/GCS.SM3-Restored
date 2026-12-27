@@ -255,9 +255,10 @@ static void eye(float dt, const float *at, float high)
 {
     if (!g_light_at || (int32_t)(GetTickCount() - g_light_at) > 1000)
         g_light = 0.003f + (0.15f - 0.1f * high) * in_view(at, high);
-    g_x = log_2(g_light > DARKEST ? g_light : DARKEST);
+    const float x = log_2(g_light > DARKEST ? g_light : DARKEST);
     if (!g_eye_open)
-        g_fast = g_slow = g_x, g_eye_open = true;
+        g_fast = g_slow = g_x = x, g_eye_open = true;
+    g_x += (x - g_x) * near_by(dt, 0.12f); // the card answers in every sixth picture or so: without this the picture goes down in steps when a car with its lamps on has gone by
     g_fast += (g_x - g_fast) * near_by(dt, g_x > g_fast ? g_eye.fast_light : g_eye.fast_dark);
     g_slow += (g_x - g_slow) * near_by(dt, g_x > g_slow ? g_eye.slow_light : g_eye.slow_dark);
     g_lack = ((g_fast + g_slow) * 0.5f - g_x) * g_eye.deep - g_eye.enough, g_lack = g_lack > 0 ? g_lack : 0;
@@ -352,9 +353,12 @@ static const uint32_t OWN_AT = 61; // see ps_cityevent.py
 static bool g_zero; // the device has been told that it is 0, once; a Reset forgets that
 static bool g_told; // OWN_AT of the pixel shaders is not 0
 static void constant(void *dev, uint32_t at, const float *c) { ((int32_t(__attribute__((stdcall)) *)(void *, uint32_t, const float *, uint32_t))(*(void ***)dev)[0x1B4 / 4])(dev, at, c, 1); }
+static void own_constant(float *c) { const float gone = shown(); c[0] = (g_glass - 1) * gone, c[1] = -gone, c[2] = gone, c[3] = (g_mirror - 1) * gone; }
 static void own_light(void *dev) // the world begins
 {
-    const float gone = shown(), c[4] = {(g_glass - 1) * gone, -gone, gone, (g_mirror - 1) * gone};
+    const float gone = shown();
+    float c[4];
+    own_constant(c);
     if (g_wanted && (gone > 0 || g_told || !g_zero))
         constant(dev, OWN_AT, c), g_told = gone > 0, g_zero = true;
 }
