@@ -80,6 +80,7 @@ class World:
         if n == 'spiderman_get_mode': return [float(s.mode)]
         if n == 'spiderman_set_desired_mode': assert a[0] == 1 and s.mode == 2 and not s.ctrl; s.mode = 1; s.dropped += 1; return []
         if n == 'was_button_triggered': r = s.press if s.ctrl else 0; s.press = 0; return [float(r)]
+        if n == 'to_string_hash': return [sh(a[0].lower())]
         if n == 'get_abs_position': return list(s.pos)
         if n == 'get_z_facing': return list(s.face)
         if n == 'blackscreen_on':
@@ -205,7 +206,8 @@ def main():
         bad[0] += not ok
         if v or not ok: print('  %-4s %s' % ('ok' if ok else 'BAD', n))
     for n in ('gcs_door_thread()', 'gcs_voice()', 'gcs_suit()'): case('%s is started by the constructor on every way' % n, S.get(n, False))
-    w = W(); case('names on the map: %s' % w.poi, [(p[0], p[1], p[2]) for p in w.poi] == [([round(q, 1) for q in spot(r, 1, 0)[:3]], float(M.ICON), float(STREET[r][7])) for r in ROOMS if STREET[r][7]])
+    if len(B['gcs_door_map()'][1]) == 1: print('names on the map: not here any more, map-places/tools/check_places.py looks at them')
+    else: w = W(); case('names on the map: %s' % w.poi, [(p[0], p[1], p[2]) for p in w.poi] == [([round(q, 1) for q in spot(r, 1, 0)[:3]], float(M.ICON), float(STREET[r][7])) for r in ROOMS if STREET[r][7]])
     if M.BEAT in B:
         w = World(B); w.go(47); case('sign of life every 5 s, triangle: %s' % w.shown, len(w.shown) == 8 and all(b == '~triangle' for t, b in w.shown)); w = World(B); w.event = 1; w.go(41); case('sign of life while an event runs: circle', w.shown and all(b == '~circle' for t, b in w.shown[2:]))
         w = World(B); w.threads = [t for t in w.threads if t[1] != 'gcs_door_thread()']; w.go(41); case('sign of life when the thread of the doors is dead: web', w.shown and all(b == '~web' for t, b in w.shown))
