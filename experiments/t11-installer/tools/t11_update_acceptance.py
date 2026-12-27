@@ -42,14 +42,15 @@ def main():
     M.known(a.clean)
     clean = tree(a.clean)
     want = M.expected(clean, a.set2 or a.set)
+    was = M.expected(clean, a.set)                           # fps-on and fps-off leave the packs of the first beta
     ini0, ini1 = L.rd(old, 'fps', 'files', INI), L.rd(new, 'fps', 'files', INI)
     dll1 = L.sha(os.path.join(new, 'fps', 'files', DLL))
     name = L.rd(new, 'release.txt').decode().strip()
     kept = edited(ini1)
     g, beta, only = [os.path.join(a.work, x) for x in ('g', 'beta', 'only')]
 
-    def whole(ini):
-        return dict(want, **{DLL: dll1, INI: T.sha1_bytes(ini)})
+    def whole(ini, packs=want):
+        return dict(packs, **{DLL: dll1, INI: T.sha1_bytes(ini)})
 
     link(a.clean, g)
     r = [front(old, x, g)[0] for x in ('install', 'fps-on')]
@@ -66,16 +67,21 @@ def main():
     rc, out = front(new, 'remove', g)
     check('remove: the clean game, no state folder', rc == 0 and tree(g, state=True) == clean, out)
 
-    for cmd in ('install', 'fps-on'):
+    def cut_long_ago():
+        lock = os.path.join(g, '.sm3mod', 'lock')            # killed between making the lock and writing it: the installer waits a minute with such a one
+        if os.path.exists(lock):
+            os.utime(lock, (1, 1))
+
+    for cmd, packs in (('install', want), ('fps-on', was)):
         link(beta, g)
         L.replace_text(os.path.join(g, INI), edited(ini0))
         rc, out = front(new, cmd, g)
-        check('%s over an edited ini: his values, the new key and the new text' % cmd, rc == 0 and L.rd(g, INI) == kept and b'\nsteady_houses=1' in kept and tree(g) == whole(kept), out)
+        check('%s over an edited ini: his values, the new key and the new text' % cmd, rc == 0 and L.rd(g, INI) == kept and b'\nsteady_houses=1' in kept and tree(g) == whole(kept, packs), out)
         rc, out = front(new, cmd, g)
-        check('... once more: nothing changed', rc == 0 and 'nothing changed' in out and tree(g) == whole(kept), out)
+        check('... once more: nothing changed', rc == 0 and 'nothing changed' in out and tree(g) == whole(kept, packs), out)
     link(g, only)
     rc, out = front(new, 'fps-off', g)
-    check('... fps-off: only the packs are left', rc == 0 and tree(g) == want, out)
+    check('... fps-off: only the packs are left', rc == 0 and tree(g) == was, out)
     link(only, g)
     rc, out = front(new, 'remove', g)
     check('... remove: the clean game, no state folder', rc == 0 and tree(g, state=True) == clean, out)
@@ -100,6 +106,7 @@ def main():
         for cmd, end in (('fps-on', dict(clean, **{DLL: dll1, INI: T.sha1_bytes(kept)})), ('remove', clean)):
             link(only, g)
             ok = M.killed(lambda: call('fps-on', g), at)
+            cut_long_ago()
             rc, out = front(new, cmd, g)
             if not ok or rc or tree(g, state=cmd == 'remove') != end:
                 bad.append((at, cmd, rc, M.differ(tree(g), end), out[-200:]))
@@ -112,6 +119,7 @@ def main():
     for at in range(2, n + 1, max(5, n // 12)):
         link(only, g)
         ok = M.killed(lambda: call('install', g), at)
+        cut_long_ago()
         rc, out = front(new, 'install', g)
         if not ok or rc or tree(g) != whole(kept):
             bad.append((at, rc, M.differ(tree(g), whole(kept)), out[-300:]))
