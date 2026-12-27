@@ -72,8 +72,8 @@ class World:
                 if self.over: return
     def walk(self, p, sec=2.0): self.hero.pos = [float(x) for x in p]; self.go(sec)
     def press(self):
-        """the hero uses the nearest switch that is on, 2.5 m at most"""
-        c = [e for e in self.ents if e.valid and e.on and 'switch' in e.ino and math.dist(e.pos, self.hero.pos) < 2.5]
+        """the hero uses the nearest switch that is on: 2.5 m at most, 1.5 m below him to 2 m above (0x5990c0)"""
+        c = [e for e in self.ents if e.valid and e.on and 'switch' in e.ino and math.dist(e.pos[::2], self.hero.pos[::2]) <= 2.5 and -1.5 <= e.pos[1] - self.hero.pos[1] <= 2]
         if c: self.fire(min(c, key=lambda e: math.dist(e.pos, self.hero.pos)), TOGGLE)
         return bool(c)
 
@@ -234,19 +234,22 @@ RID = lambda c: ((1351 if c % 10 == 0 else 1354), (1357 + 3 * (c // 10 - 1) + c 
 def left(w): return [n for n, v in (('black', w.black), ('trackers', any(q.valid for q in w.trk)), ('widgets', any(q.valid for q in w.wid)), ('things', any(q.valid for q in w.ents))) if v]
 def END(w, *tail): return [('log %s' % w.log[-6:], tuple(w.names()[-len(tail):]) == tail), ('over', w.over), ('left %s' % left(w), not left(w)), ('bad %s' % w.bad[:4], not w.bad), ('ends', sum(str(x).startswith('end') for x in w.names()) == 1)]
 def hang(p): n, u = p['face'], p['up']; return [float(x) + 0.0 for x in (*n, n[1] * u[2] - n[2] * u[1], n[2] * u[0] - n[0] * u[2], n[0] * u[1] - n[1] * u[0])]      # set_facing: the normal of the page, its right side
+WATER = (PL[12]['flyer'][0] + .6, -1.93, PL[12]['flyer'][2])      # the hero before the page of riddle 12
 def flyer(w): return [e for e in w.ents if e.valid and e.kind == 'itm_flyer_hint' and e.on]
+def sheets(w): return [e for e in w.ents if e.valid and e.kind == 'itm_flyer_hint' and math.dist(e.pos, GIVER) > 60]      # without the one in the museum
 def take(w, k):
-    n = len(w.names()); w.walk([PL[k]['flyer'][0], PL[k]['flyer'][1], PL[k]['flyer'][2] + 100]); w.walk(PL[k]['stand'] if k < 12 else PL[k]['flyer'], 1.2 if k < 12 else .3); f = flyer(w); ok = w.press() if k < 12 else True; w.go(4)
-    return ok and len(f) == 1 and [round(x, 3) for x in f[0].pos] == [round(x, 3) for x in PL[k]['flyer']] and f[0].face == hang(PL[k])
+    n = len(w.names()); w.walk([PL[k]['flyer'][0], PL[k]['flyer'][1], PL[k]['flyer'][2] + 100]); w.walk(PL[k]['stand'] if k < 12 else WATER, 1.2 if k < 12 else .3); f, sh2, hands = flyer(w), sheets(w), [e for e in w.ents if e.valid and e.on and e.kind == 'nullo']; ok = w.press() if k < 12 else True; w.go(4)
+    want = [PL[k]] + ([dict(PL[k], **PL[k]['twin'])] if 'twin' in PL[k] else []); near3 = lambda a, b: math.dist(a, b) < .002
+    return ok and len(f) == (0 if 'hand' in PL[k] else len(want)) and len(sh2) == len(want) and all(near3(e.pos, q['flyer']) and e.face == hang(q) for e, q in zip(sh2, want)) and [e.pos for e in hands] == [q for q in (PL[k].get('hand'),) if q]
 def to_giver(w): w.walk((-1002.0, 6.0, -345.0)); w.walk((GIVER[0] + 1.5, 6.0, GIVER[2] + 1.5), 12)
 
 if FAST:
     for k in (1, 6, 12):
         w = World(answers=[0] * (k - 1) + [1]); w.go(35); offers = [x[1][0] for x in w.names() if x[0] == '?']
-        case('fast: riddle %d chosen, hero at its clue' % k, ('offers %s' % offers, offers == [1357 + 3 * i for i in range(k)]), ('progress %s' % w.gv[SLOT], w.gv[SLOT] == 10 * k or k == 12 and w.over), ('pos', math.dist(w.hero.pos, PL[k]['stand']) < .1), ('screen', not w.black), ('bad %s' % w.bad[:3], not w.bad), ('flyer', len(flyer(w)) == 1 or k == 12 and w.over))
+        case('fast: riddle %d chosen, hero at its clue' % k, ('offers %s' % offers, offers == [1357 + 3 * i for i in range(k)]), ('progress %s' % w.gv[SLOT], w.gv[SLOT] == 10 * k or k == 12 and w.over), ('pos', math.dist(w.hero.pos, PL[k]['stand']) < .1), ('screen', not w.black), ('bad %s' % w.bad[:3], not w.bad), ('flyer', len(sheets(w)) == 1 + ('twin' in PL[k]) or k == 12 and w.over))
     w = World(answers=[0] * 12); w.go(40); case('fast: nothing chosen = the hunt from the beginning', ('progress', w.gv[SLOT] == 0), ('running', not w.over)); to_giver(w); case('  the librarian speaks', ('voice %s' % w.voice, w.voice[:2] == ['CI2_G02A_001A_LIBR', 'CI2_G02A_002A_SPID']))
     w = World(answers=[0] * 11 + [1]); w.go(30); 
-    if not w.over: w.walk(PL[12]['flyer'], 8)
+    if not w.over: w.walk(WATER, 8)
     w.go(20); case('fast: the last riddle ends the hunt', *END(w, 'won', w.names()[-2], 'end 1'))
 else:
     w = World(); w.go(8); case('start: hero in the museum, librarian marked', ('pos', math.dist(w.hero.pos, (-998.8037, 6.009219, -343.91074)) < .1), ('screen', not w.black), ('mark', [q.of.kind for q in w.trk if q.valid] == ['giver']), ('no windows', not w.names()), ('bad %s' % w.bad, not w.bad))
@@ -254,9 +257,13 @@ else:
     w.walk((-957.5, 16.0, -370.0)); w.press(); w.go(4); case('museum clue: riddle 1, goal 1395', ('log %s' % w.log, w.names() == [RID(10)]), ('goal %s' % w.obj, w.obj[1:] == [('done', 0), ('on', 1395)]), ('saved', w.gv[SLOT] == 10)); w.go(6)
     w.press(); w.go(3); case('the clue in the museum works once', ('log', len(w.names()) == 1))
     for k in range(1, 13):
-        ok = take(w, k); case('riddle %d: clue at %s' % (k, PL[k]['name']), ('flyer %s' % [(e.pos, e.face) for e in flyer(w)], ok), ('window %s' % w.names()[-4:], (RID(10 * k + 10) if k < 12 else (1351, (1393,))) in w.names()), ('bad %s' % w.bad[:4], not w.bad))
+        ok = take(w, k); case('riddle %d: clue at %s' % (k, PL[k]['name']), ('sheets %s' % [(e.pos, e.face) for e in sheets(w)], ok), ('window %s' % w.names()[-4:], (RID(10 * k + 10) if k < 12 else (1351, (1393,))) in w.names()), ('bad %s' % w.bad[:4], not w.bad))
         if 'support' in PL[k]: x = [e for e in w.ents if e.kind == 'itm_flyer_hint' and math.dist(e.pos, PL[k]['flyer']) < 1]; edge = [x[-1].pos[0] + q * .3235 * x[-1].scale for q in (-1, 1)] if x else [0, 0]; case('  the page is not wider than the post it hangs on', ('page %s post %s' % (edge, PL[k]['support']), edge[0] >= PL[k]['support'][0] and edge[1] <= PL[k]['support'][1]))
     w.go(15); case('the hunt is won: +150, progress is empty again', *END(w, 'won', w.names()[-2], 'end 1'), ('points %s' % w.points, w.points == 150), ('slot', w.gv[SLOT] == 0), ('zone %s' % (w.zone,), w.zone[1] == 8.0), ('doors %s' % dict(w.unl), w.unl['MD1I01'] >= 1 and w.unl['MD1I02'] >= 1))
+    # up on the wall over a low page the switch of the page is out of reach (run SHEETS2: 4 and 8 at the second press, 2 and 7 not at all), its hand is not
+    for k in [k for k in PL if 'hand' in PL[k]]:
+        q = PL[k]
+        for up in (0, 1, 2): w = World(10 * k); w.go(8); w.walk([q['flyer'][0], q['flyer'][1], q['flyer'][2] + 100]); w.walk((q['hand'][0], q['stand'][1] + up, q['hand'][2]), 1.5); ok = w.press(); w.go(4); on = len([e for e in w.ents if e.valid and e.on and e.kind == 'nullo']); case('riddle %d taken by a hero %d m up the wall' % (k, up), ('taken', ok), ('window %s' % w.names(), w.names() == [RID(10 * k + 10)]), ('the hand is off', not on), ('bad %s' % w.bad[:3], not w.bad))
     # riddle 6, report of a player of beta 2: a save that waits here, pages in both rooms, the rooms locked again on the way (metro, another room: malor)
     for hint in (60, 62):
         for name, relock in (('', 0), (', the rooms were locked again on the way', 1)):
@@ -273,7 +280,7 @@ else:
     w = World(0); w.go(8); to_giver(w); w.unload = True; w.walk((-1000, 6, -300), 3); case('museum clue gone with the district: it is there again', ('things', [e.kind for e in w.ents if e.valid] == ['itm_flyer_hint', 'nullo']), ('one goal %s' % w.obj, w.obj == [('on', 1394)]), ('bad %s' % w.bad[:3], not w.bad))
     w.walk((-957.5, 16.0, -370.0)); w.press(); w.go(4); case('  and works', ('log %s' % w.log, w.names() == [RID(10)]), ('slot', w.gv[SLOT] == 10))
     # hero low at the middle bridge, never under it: swimming on both sides, hanging on the side of the deck; then the places that must not count
-    for name, p, yes in (('swims south of the bridge', (-1645, -1.6, -120.0), 1), ('swims north of the bridge', (-1640, -1.6, -136.0), 1), ('water at the west bank', (-1654.5, -1.6, -128), 1), ('hangs on the side of the deck', (-1642, -.3, -121.3), 1), ('stands on the deck', (-1643, 1.6, -128), 0), ('is on the bank by the bridge', (-1656, 1.0, -120), 0), ('swims at the next bridge', (-1672, -1.6, -95), 0)):
+    for name, p, yes in (('swims on the one side of the bridge', (-1645, -1.6, -120.0), 1), ('swims on the other side of the bridge', (-1642, -1.6, -134.2), 1), ('swims to the bridge, both pages before the eyes', (-1643, -1.6, -115.0), 0), ('swims to the bridge from the other side', (-1642, -1.6, -136.0), 0), ('hangs on the side of the deck', (-1642, -.3, -121.3), 1), ('stands on the deck', (-1643, 1.6, -128), 0), ('is on the bank by the bridge', (-1656, 1.0, -120), 0), ('swims at the next bridge', (-1672, -1.6, -95), 0)):
         w = World(120); w.go(8); w.walk((-1643, 30, -60), 2); w.walk(p, 1.5); got = (1351, (1393,)) in w.names(); case('riddle 12: hero %s: %s' % (name, 'solved' if yes else 'nothing'), ('window %s' % w.names(), got == bool(yes)), ('bad %s' % w.bad[:3], not w.bad))
     for wait in (0.2, 1.2, 3.0):
         w = World(120); w.go(8); w.walk((-1643, 30, -60), 2); w.walk((-1645, -1.6, -120.0), wait); w.fire(w.hero, 'psig(0x61e2ac73)'); w.go(60); case('180c, DESTROYED of the hero %.1f s after the bridge: won, no failure' % wait, *END(w, 'won', w.names()[-2] if len(w.names()) > 1 else '', 'end 1'), ('one congratulation', w.names().count((1351, (1393,))) == 1), ('points', w.points == 150), ('slot', w.gv[SLOT] == 0))

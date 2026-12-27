@@ -45,27 +45,34 @@ print('  my own choice at the same place', wall(-957.56, 15.0, -370.0, 3))
 put(1, 'castle', 'entity n06_castle (-921.07; 38.74; -121.07) in N06', wall(-926, 22.76, -114, want=(0, 0, -1)))
 # 180g and 180h: the page was not taken because the hero had his back to it, not because of its height (180i took all of them).
 # The corner post of the belfry is drawn as a cross, its flat faces are only 0.22 and 0.32 m wide; the inner side of the parapet (x = -2187.5, y 59.3 ... 60.0) is flat and the same in the mesh and in the collision
-put(2, 'clock tower', 'entity q04_clocktowr (-2183; 0; -600) in Q04, inner side of the parapet of the belfry', dict(flyer=[-2187.47, 59.72, -602.6], up=[0.0, 1.0, 0.0], face=[1.0, 0.0, 0.0], stand=[-2186.9, 60.299, -602.6]))
-put(3, 'billboard', 'entity q05_billb_nips_25x25 (-2335; 15; -430) in Q05', wall(-2335, 16.3, -431, 14))
-put(4, 'lighthouse', 'lighthouse tower of N23 (north end of Roosevelt Island), wall at the ground', wall(-1403.5, 0, 1452, want=(0, 0, 1), wide=.2) or wall(-1412, 0, 1443, 12, wide=.2))
+put(2, 'clock tower', 'entity q04_clocktowr (-2183; 0; -600) in Q04, inner side of the parapet of the belfry', dict(flyer=[-2187.47, 59.72, -602.6], up=[0.0, 1.0, 0.0], face=[1.0, 0.0, 0.0], stand=[-2186.9, 60.299, -602.6], hand=[-2187.1, 61.3, -602.6]))
+# in front of the board runs a railing: top 17.85, middle bar 17.0, posts at x -2343.2, -2335.1, -2327.0, 1.8 m from the board.  The page hangs above it and between the posts
+w3 = wall(-2335, 16.3, -431, 14); w3['flyer'][:2] = [-2333.0, 18.15]; w3['stand'] = [-2333.0, 17.3, -432.08]
+put(3, 'billboard', 'entity q05_billb_nips_25x25 (-2335; 15; -430) in Q05', w3)
+put(4, 'lighthouse', 'lighthouse tower of N23 (north end of Roosevelt Island), wall at the ground', dict(wall(-1403.5, 0, 1452, want=(0, 0, 1), wide=.2) or wall(-1412, 0, 1443, 12, wide=.2), hand=[-1403.493, 2.4, 1447.0]))
 # the flat side of the drum under the mast is 0.5 m wide
 put(5, 'empire state', 'entity cell K05, terrace under the mast', dict(wall(657.5, 370, 75, 8) or wall(662, 365, 75, 8), scale=[1.0, .66, 1.0]))
 # beta 2 had (2276.009; 4.401; 682.853): the collision is a wall there, the drawn mesh is the window md1i01_glass02 beside the street door, behind the back of a hero who comes in.
 # Both places below are measured on the drawn meshes too (vo2_courthouse.py): stone and wood, not glass.  The collision stands 4.5 cm out of the stone and 5 cm out of the desk, the pages are 1 cm before it: behind it X does not reach them (0x5990c0 shoots a ray from the hero to the page).  The page in the courtroom is where the riddle and hint 1374 send the player
 put(6, 'courthouse', 'courthouse in G17, lobby MD1I01, stone of the west wall, no wall between it and the four street doors', dict(flyer=[2264.685, 4.401, 708.2], up=[0.0, 1.0, 0.0], face=[1.0, 0.0, 0.0], stand=[2266.03, 4.301, 708.2],
     second=dict(source='courtroom, MD1I02: front of the desk of the judge, opposite the door', cell='MD1I02', flyer=[2333.5, 14.671, 733.265], up=[0.0, 1.0, 0.0], face=[0.0, 0.0, -1.0], stand=[2333.5, 14.571, 731.924])))
-put(7, 'battery park', 'cell E06, park at the water, trunk of a tree', dict(wall(3692, 0, 561, 40, wide=.12), scale=[1.0, .45, 1.0]))
+# the collision of the tree is a box 0.5 m wide (front z = 563.50), the drawn trunk is round, 0.25 m thick, its middle at (3689.533; 563.77): measured on two frames of the run SHEETS2 (036, 038).
+# The page touches the trunk, that is 0.1 m inside the box, where the ray of 0x5990c0 does not come: it is taken by its "hand"
+w7 = wall(3692, 0, 561, 40, wide=.12); w7['flyer'] = [3689.533, w7['flyer'][1], 563.605]; w7['stand'][0] = 3689.533
+put(7, 'battery park', 'cell E06, park at the water, trunk of a tree', dict(w7, scale=[1.0, .45, 1.0], hand=[3689.533, 2.45, 563.0]))
 # the post is 0.30 m wide (x 2738.68 ... 2738.98), the page 0.65: the page is centred on it and made narrower, 0.29 wide, 0.43 high; no wider support within 25 m
 w8 = wall(2739.4, 0, 356.5, 9, wide=.05); w8['flyer'][0] = w8['stand'][0] = 2738.83
-put(8, 'basketball', 'courts behind g05_cityhall', dict(w8, scale=[1.0, .45, 1.0], support=[2738.68, 2738.98]))
+put(8, 'basketball', 'courts behind g05_cityhall', dict(w8, scale=[1.0, .45, 1.0], support=[2738.68, 2738.98], hand=[2738.83, 2.4, 355.04]))
 put(9, 'power station', 'cell K02, office', wall(750, 0, -844, 10))
 put(10, 'smokestacks', 'twin stacks 139 m in Q20', wall(-2602, 30, -100, 12))
 put(11, 'containers', 'containers on the pier in L14', wall(-171, 0, -980, 8))
-# measured by hand on the static collision of P05: deck 0.57, underside -1.62, west abutment -1646.6 (z = -131) ... -1647.2 (z = -125), water boxes of the cell: surface -2.25, bottom -4.8
+# measured on the static collision of P05: deck 0.57, underside -1.62, west abutment -1646.6 (z = -131) ... -1647.2 (z = -125), water boxes of the cell: surface -2.25, bottom -4.8
 # the channel has three bridges: (-1672; -95), (-1643; -128) and p04_bridge: this is the middle one
-# The page is on the abutment as it is DRAWN; the collision has a pillar there (z -123.7 ... -122.4) 0.31 m before the drawn wall, so a page on the pillar floats. It is not taken with X, the zone counts. 1.2 m from open water: the space under the bridge is 0.63 m high and nobody has proved that the hero fits.
-# zone: the bridge (x -1654 ... -1632, z -134.3 ... -120.5) + 3 m, below the deck; low in it = found (vo2_under)
-put(12, 'bridge', 'middle of the three bridges over the channel of the park, P05: corner of the west abutment above the water', dict(flyer=[-1647.426, -1.945, -123.25], up=[0.0, 1.0, 0.0], face=[.9936, 0.0, .1133], stand=[-1643.0, 1.6, -128.0], look=[0.0, 0.0, 1.0], zone=dict(x=[-1657.0, -1629.0], z=[-137.3, -117.5], below=.6)))
+# The four corners of the bridge are pillars, p05_ent_castlepillar at (-1647.993; -4.993; -122.870) and three more: 1.6 m wide, flat from the bottom up to -1.61, drawn and solid in the same place.  The first round of 28.12
+# took the pillar for a bare collision and put the page behind it, on the wall of the abutment: inside the pillar, nobody could see it.  Now it is 3 cm before the side of the pillar that looks at the channel, 0.1 m above the water
+# The same page ("twin") is on the south-east pillar, for those who come from the south (the bank hides the south-west one): the space under the bridge is 0.63 m high and nobody has proved that the hero fits
+# zone: the channel between the pillars, 3 m beyond them in the north and 1 m in the south (there the low bank hides the pages), below the deck; low in it = found (vo2_under).  A page is seen from every place of it and before it, from both sides
+put(12, 'bridge', 'middle of the three bridges over the channel of the park, P05: north-west and south-east pillar (p05_ent_castlepillar), the side to the channel, above the water', dict(flyer=[-1647.166, -1.93, -122.778], up=[0.0, 1.0, 0.0], face=[.9939, 0.0, .1103], stand=[-1643.0, 1.6, -128.0], look=[0.0, 0.0, 1.0], twin=dict(flyer=[-1639.111, -1.93, -132.516], face=[-.9939, 0.0, -.1103]), zone=dict(x=[-1647.0, -1641.0], z=[-134.8, -118.8], below=.6)))
 for k in R:
     if 'flyer' not in R[k]: print('NOT FOUND', k)
 json.dump(dict(generated='Generated by Claude (Opus 5.6), 25.12.2026', places=R), open(OUT, 'w'), indent=1)

@@ -10,7 +10,7 @@ sys.path[:0] = [X + x for x in ('t12-cells/tools', 'con2-x360/tools', 't10-x360/
 import numpy as np, x360mesh
 from hashdict import sh
 NAME = 'VOLUNTARY_2_TREASURE'; path = lambda c: next((p for p in (CELLS + '/%s.PCPACK' % c, HOME + 'sm3-exp/res/t11-installer/clean_ru/packs/%s.PCPACK' % c) if os.path.exists(p)), None)
-PL = json.load(open(H + '/../data/places.json'))['places']; WHERE = [(k, p) for k, q in PL.items() for p in (q, q.get('second')) if p]
+PL = json.load(open(H + '/../data/places.json'))['places']; WHERE = [(k, p) for k, q in PL.items() for p in (q, q.get('second'), 'twin' in q and dict(q, **q['twin'])) if p]
 # collision: the reader of t12-cells
 G = {}; src = open(X + 't12-cells/tools/cell_verify.py').read(); sys.argv = ['x', '/none']; G.update(__name__='c', path=path)
 exec(src[src.index('import json, collections'):src.index('D = sys.argv[1]')], G); exec(src[src.index('def recs(p)'):src.index('np.set_printoptions')], G); a = src[src.index('def tris(b)'):]; exec(a[:a.index('        return best') + len('        return best')], G); tris0 = G['tris']
@@ -37,30 +37,40 @@ print('sheet: %.3f x %.3f m, front %s, top %s, right %s, from %.3f to %.3f along
 with tempfile.TemporaryDirectory() as t:
     for a in (['get', '%s/%s.PCPACK' % (PACK, NAME), NAME, t + '/a.sx'], ['dis', t + '/a.sx', '-o', t + '/a.sxa']): subprocess.run([sys.executable, '-I', HOME + 'sm3-exp/t1/tools/sxasm.py'] + a, check=True, capture_output=True)
     L = open(t + '/a.sxa').read().split('\n')
-f = '#%08x' % sh('vo2_flyer(num,vector3d,vector3d,vector3d)'); pages = []; nums = lambda q: [float(x) for y in q for k in re.findall(r'PSH_NL +\[(.*)\]', y) for x in k.split(',')]
+f = '#%08x' % sh('vo2_flyer(num,vector3d,vector3d,vector3d)'); pages, hands = [], []; nums = lambda q: [float(x) for y in q for k in re.findall(r'PSH_N(?:L +\[|UM +)([^\]]*)', y) for x in k.split(',')]
 for i, l in enumerate(L):
-    if 'BSR' in l and f in l: v = nums(L[i - 4:i])[-9:]; e = next(j for j in range(i, i + 9) if 'RETS' in L[j] or L[j].startswith('@') or 'set_render_scale' in L[j]); pages.append((np.array(v[:3]), np.array(v[3:6]), np.array(v[6:]), np.array(nums(L[i:e])[:3] if 'set_render_scale' in L[e] else [1.0, 1, 1])))
+    if 'BSR' in l and f in l: v = nums(L[i - 4:i])[-9:]; e = next(j for j in range(i, i + 60) if 'RETS' in L[j] or L[j].startswith('@') or 'set_render_scale' in L[j]); pages.append((np.array(v[:3]), np.array(v[3:6]), np.array(v[6:]), np.array(nums(L[i:e])[:3] if 'set_render_scale' in L[e] else [1.0, 1, 1])))
+
+    if 'BSR' in l and 'create_entity_at_point_facing(' in l and 'nullo' in L[i - 3]:
+        v = nums(L[i - 2:i])[:3]
+        if v[0] != -957.5: hands.append((np.array(v), 2.5))      # the switch without a sheet; not the one of the museum
 
 
-def drawn(cell, c):
-    """triangles of the region meshes and of the placed ones within 3 m"""
+def reach(ray, at, h, up=UP, far=2.5):
+    """0x5990c0: the hero at h with his "up" takes the switch at "at": 2.5 m along his plane, from 1.5 m below to 2 m above, no collision between (the page is an entity without a body).  Not checked: he must not have it behind his back"""
+    d = at - h; v = d @ up; e = np.linalg.norm(d); return np.linalg.norm(d - up * v) <= far and -1.5 <= v <= 2 and (e < .01 or ray(h, d / e) > e - .003)
+
+
+def drawn(cell, c, R=3):
+    """triangles of the region meshes and of the placed ones within R m.  Only the first of the units with the same thing names the mesh, the others refer to it by idx"""
     T, S = [], {}
     for q in ('MEGACITY_STRIP_' + ('MD1' if cell.startswith('MD1') else cell[0]), cell):
-        R = load(path(q))[0] if path(q) else None
-        for r in R.res if R else []:
+        K = load(path(q))[0] if path(q) else None
+        for r in K.res if K else []:
             if r.kind == 'MESH': S[r.hash] = r
     def put(r, M):
         try: W = world(r, M) or []
         except Exception: return
-        for q, _ in W: T.append(q[((q.max(1) > c - 3) & (q.min(1) < c + 3)).all(1)])
+        for q, _ in W: T.append(q[((q.max(1) > c - R) & (q.min(1) < c + R)).all(1)])
     own = lambda r: r.name.lower().startswith(cell.lower() + 'r')
     for r in S.values():
         if own(r): put(r, None)
-    for u in G['cell_units'](path(cell)):
+    U = G['cell_units'](path(cell))
+    for u in U:
         try: M = G['inst'](u)
         except Exception: continue
         if np.linalg.norm(M[3, :3] - c) < 250:
-            for h in {w for (w,) in struct.iter_unpack('<I', u['raw'][:len(u['raw']) & ~3]) if w in S and not own(S[w])}: put(S[h], list(np.asarray(M, float).reshape(-1)))
+            for h in {w for (w,) in struct.iter_unpack('<I', U[u['idx']]['raw'][:len(U[u['idx']]['raw']) & ~3]) if w in S and not own(S[w])}: put(S[h], list(np.asarray(M, float).reshape(-1)))
     T = np.concatenate(T) if T else np.zeros((0, 3, 3)); E1, E2 = T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]
     def ray(p, d):
         h = np.cross(d, E2); a = (E1 * h).sum(1); f = np.divide(1, a, out=np.zeros_like(a), where=abs(a) > 1e-9); s = p - T[:, 0]; k = np.cross(s, E1); u, v, t = f * (s * h).sum(1), f * (k @ d), f * (E2 * k).sum(1); i = (f != 0) & (u >= -1e-6) & (v >= -1e-6) & (u + v <= 1 + 1e-6) & (t > 1e-4)
@@ -87,6 +97,39 @@ for c, a, b2, sc in pages:
     say = lambda d: ', '.join('nothing' if x > 9 else '%.3f' % x for x in (min(d), max(d)))
     if seen: check(-.002 < min(ds) and max(ds) < (.045 if cell.startswith('MD1') else .02), 'gap to the drawn wall over %.2f x %.2f m: %s' % (w, h, say(ds)))
     else: print('  --   the drawn wall is not among the meshes this tool can place')
-    if zone: print('  --   gap to the collision %s; the page is not taken with X' % say(dc)); continue
+    ray = coll(cell)
+    if zone:
+        check(min(dc) + .001 > back + .005 and max(dc) < .045, 'gap to the collision: %s' % say(dc)); check(c[1] - h / 2 > -2.25 + .05, 'bottom of the page %.2f m above the water' % (c[1] - h / 2 + 2.25)); continue
+    # places on foot before the page: 0.4 ... 1.5 m from it, up to 60 degrees aside, the floor of the stand, 0.3 m of room around
+    side = np.cross(n, UP); hand = next((q for q, _ in hands if np.linalg.norm(q - c) < 4), None); at = c + n * .005 if hand is None else hand; room = lambda q, m=.3: all(ray(q, np.array([x, 0, y])) > m for x, y in ((1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0))); foot, wall = [], []
+    for t in np.arange(.4, 1.51, .1):
+        for g_ in np.radians(np.arange(-60, 61, 15)):
+            q = c + (n * np.cos(g_) + side * np.sin(g_)) * t; q[1] = p['stand'][1] + .5; fl = ray(q, -UP)
+            if .9 < fl < 1.9 and room(q): q[1] += 1.0 - fl; foot.append(q.copy())
+    # and on the wall over the page (or on the parapet it hangs on), up to 2.5 m above the floor of the stand
+    for o in (.45, -.28):
+        for x in (-.5, 0, .5):
+            for y in np.arange(0, 2.51, .25):
+                q = c + n * o + side * x; q[1] = p['stand'][1] + y
+                if room(q, .25) and (o > 0 or .8 < ray(q, -UP) < 1.6): wall.append(q)
+    a, b_ = [sum(reach(ray, at, q) for q in k_) for k_ in (foot, wall)]; check(foot and a == len(foot), 'on foot within 1.5 m: X takes it from %d places of %d' % (a, len(foot)))
+    low = k in ('2', '4', '7', '8')
+    if low: check(wall and b_ == len(wall), 'on the wall or the parapet over it: from %d of %d' % (b_, len(wall)))
+    else: print('  --   on the wall over it: from %d of %d' % (b_, len(wall)))
+    if hand is not None: check(np.linalg.norm(hand - c) < 2, 'its switch hangs at %s, %.2f m from the wall' % (hand.tolist(), (hand - c) @ n)); check(min(dc) < 9, 'collision behind the page, %s' % say(dc)); continue
     check(min(dc) + .001 > back + .005 and max(dc) < .045, 'gap to the collision: %s' % say(dc)); e = c + n * .005; h0 = np.array(p['stand']); d = e - h0; r = np.linalg.norm(d); check(coll(cell)(h0, d / r) > r - .003, 'nothing between the hero at the stand and the page, %.2f m, %+.2f m in height' % (r, d[1]))
-check(len(pages) == 13, '%d pages in the script' % len(pages)); print('RESULT: %s, %d of %d lie flat' % ('ok' if not bad else '%d FAILED' % bad, flat, len(pages))); sys.exit(bool(bad))
+# riddle 12: from every place that counts, and from the water before it, a page is before the eyes (drawn meshes and collision)
+Z = PL['12']['zone']; two = [(c, a / np.linalg.norm(a)) for c, a, *_ in pages if np.linalg.norm(c - PL['12']['flyer']) < 15]; mid = np.array(PL['12']['flyer']); rd, rc = drawn('P05', mid, 40), coll('P05')
+def seen12(e):
+    for c, n in two:
+        d = c + n * .004 - e; L_ = np.linalg.norm(d); d = d / L_
+        if -d @ n > .2 and rd(e, d) > L_ - .02 and rc(e, d) > L_ - .02: return 1
+    return 0
+def eye(x, z):
+    """just over the water, or 1.5 m over the bank where the bank covers the water; None = the hero on that bank is too high to count"""
+    e = np.array([x, -1.7, z]); up_ = rd(e, UP) if not -134.6 < z < -121.4 else 1e9
+    if up_ > 3: return e
+    e[1] += up_ + 1.5; return e if e[1] - .5 < Z['below'] else None
+for what, zs in (('in the zone', np.arange(Z['z'][0], Z['z'][1] + .1, 1.0)), ('in the water before it, 3 m', np.r_[np.arange(Z['z'][0] - 3, Z['z'][0], .75), np.arange(Z['z'][1] + .75, Z['z'][1] + 3.1, .75)])):
+    E = [e for e in (eye(x, z_) for x in np.arange(Z['x'][0] + 1.6, Z['x'][1] + .1, .6) for z_ in zs) if e is not None and (what == 'in the zone' or e[1] == -1.7)]; q = [seen12(e) for e in E]; check(sum(q) == len(q), 'riddle 12, eyes low %s: a page is seen from %d places of %d%s' % (what, sum(q), len(q), '' if sum(q) == len(q) else ', not from %s' % [e[[0, 2]].round(1).tolist() for e, y in zip(E, q) if not y][:8]))
+want = len(WHERE); check(len(pages) == want, '%d pages in the script, %d places' % (len(pages), want)); check(len(hands) == sum('hand' in q for q in PL.values()), '%d switches without a sheet' % len(hands)); print('RESULT: %s, %d of %d lie flat' % ('ok' if not bad else '%d FAILED' % bad, flat, len(pages))); sys.exit(bool(bad))
