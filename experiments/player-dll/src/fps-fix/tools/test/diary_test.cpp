@@ -250,6 +250,38 @@ static void game()
     check(!has(f, "left out"), "nothing is left out"), check(!diary::g_lost_lines, "no line is lost"), check(g_region_asked < 400, "the region is asked for twice a second");
     say("%u bytes in %u s, region asked %u times\n", diary::g_size, (g_now - diary::g_t0) / 1000, g_region_asked);
 }
+static void long_mission() // forty goals one after another, lost, a second try
+{
+    diary::g_level = 1, diary::prove(0);
+    const uint32_t rows = g32(g32(g32(0xDEAA1C) + 0x88) + 8), first = g_rec - 8;
+    uint32_t last = first;
+    static uint32_t rec[40];
+    char name[] = "GOAL 00";
+    log_file("goals.log"), status(1), run_us(1e6), status(4);
+    for (int i = 0; i < 40; ++i)
+    {
+        name[5] = (char)('0' + i / 10), name[6] = (char)('0' + i % 10);
+        const uint32_t row = (uint32_t)alloc(16), next = g32(last), k = i ? (uint32_t)alloc(0x40) : first;
+        w32(row + 4, text(name)), w32(rows + (1015 + 800 + (uint32_t)i) * 4, row);
+        rec[i] = k + 8, w32(rec[i], (uint32_t)i + 1), w32(rec[i] + 4, 800 + (uint32_t)i), w32(rec[i] + 0x18, 0);
+        if (i)
+            w32(k, next), w32(last, k), w32(rec[i - 1] + 0x18, 1);
+        last = k, run_us(0.5e6);
+    }
+    run_us(3e6), diary::flush(0);
+    const char *f = whole();
+    int once = 0, done = 0;
+    for (int i = 0; i < 40; ++i)
+    {
+        static char a[] = "goal: \"GOAL 00", b[] = "goal done: \"GOAL 00";
+        a[12] = b[17] = (char)('0' + i / 10), a[13] = b[18] = (char)('0' + i % 10);
+        once += times(f, a) == 1, done += times(f, b) == 1;
+    }
+    say("a long mission: %d goals of 40 written once, %d of 39 as done\n", once, done);
+    check(once == 40 && done == 39, "every goal of a long mission, once");
+    status(12), run_us(1e6), diary::flush(0), check(has(whole(), "last goal \"GOAL 39"), "the last goal of the failure is the last one");
+    status(4), run_us(2e6), diary::flush(0), check(times(whole(), "\"GOAL 00") == 3, "the second try writes its goals again");
+}
 static void proof_tests() // a byte that differs takes out the lines of its group, not the others
 {
     *(uint8_t *)0x44C4DE ^= 1, diary::prove(0);
@@ -277,7 +309,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     ring_tests(), race_tests(), cap_tests(), split_tests(), crash_tests();
     check(fix::install(fix::Config{true, true, 0}, &say_fix), "installed");
     interp_jumps(), jump_to(0x8C9980, (uintptr_t)&toy_present);
-    game(), proof_tests();
+    game(), long_mission(), proof_tests();
     say("%d checks, %d failed\n", g_checks, g_failed);
     sys(1, g_failed ? 1 : 0);
 }

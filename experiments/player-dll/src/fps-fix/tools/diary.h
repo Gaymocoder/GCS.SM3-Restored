@@ -317,8 +317,9 @@ static void read_mission()
     if (name_of(p(mm + 0x158), p(mm + 0x154), now, sizeof(now)))
         memcpy(g.name, now, sizeof(now));
 }
-static uint32_t g_goal_seen[16], g_mission_at;
-static int g_goals;
+static const uint32_t GOALS = 512; // what a mission has written: a goal and its end are two. A power of two, twice what is looked at in the list, so nothing in it is ever forgotten too early
+static uint32_t g_goal_seen[GOALS], g_mission_at;
+static uint32_t g_goals; // written in this mission; the newest lies over the oldest
 static char g_goal_text[200]; // the last one
 static uint32_t mix(const char *t) { uint32_t h = 5381; for (; *t; ++t) h = h * 33u + (uint8_t)*t; return h ? h : 1; }
 static void goals()
@@ -331,17 +332,17 @@ static void goals()
             continue;
         const uint32_t in = p(n + 0x10);
         uint32_t k = in ? p(in) : 0;
-        for (int j = 0; k && k != in && j < 16; ++j, k = p(k))
+        for (int j = 0; k && k != in && j < (int)GOALS / 2; ++j, k = p(k))
         {
             const int text = (int)p(k + 0xC);
             const bool done = p(k + 0x20) != 0;
             const uint32_t id = p(k + 8) * 65536u + (uint32_t)text * 2 + 2 + done;
             bool seen = false;
-            for (int q = 0; q < g_goals; ++q)
-                seen = seen || g_goal_seen[q] == id;
-            if (seen || g_goals == 16)
+            for (uint32_t q = 0; q < g_goals && q < GOALS && !seen; ++q)
+                seen = g_goal_seen[q] == id;
+            if (seen)
                 continue;
-            g_goal_seen[g_goals++] = id;
+            g_goal_seen[g_goals++ % GOALS] = id;
             T w, t;
             text_of(row_text(text), w, 90);
             t.s(done ? "goal done: \"" : "goal: \"").s(w.b).s("\" (text ").i(text).c(')');
