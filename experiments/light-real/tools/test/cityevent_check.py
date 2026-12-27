@@ -55,10 +55,10 @@ def swapped(text,E):
     L=[l.strip() for l in text.split('\n')]
     for a,b in E: i=L.index(a); L[i:i+1]=b.split('\n')
     return '\n'.join(L)
-def dome(D,k,T,band=.65):
+def dome(D,k,T,band=.6):
     D=D*np.array([1,1/.6,1]) # the vertex shader of the dome flattens it
     # what the screen shows: k = how far the eye is used to the dark. The night dome of light_tune.h at strength 2, darkened; what stars add comes out as measured on 26.12: 0.92 x ^ 1.34
-    n=D/np.linalg.norm(D,axis=-1,keepdims=True); low=np.clip(1-n[...,1:2],0,1); base=1-2**(-2*(.12*np.array([.045,.062,.110])+.36*np.array([.048,.064,.118])*low**2))
+    n=D/np.linalg.norm(D,axis=-1,keepdims=True); low=np.clip(1-n[...,1:2],0,1); base=1-2**(-2*(.08*np.array([.045,.062,.110])+.24*np.array([.048,.064,.118])*low**2))
     c=[.9+(2.0-.9)*k,.09+(.004-.09)*k,1,0]; z=np.zeros(D.shape[:2]+(4,)); R=run(swapped(S.DEFS+'\n'+S.STAR,Q.DOME),D.shape[:2],{'v0':np.append(D,z[...,:1],2),'r1':z},{'c223':np.array(c),'c205':np.array([0,0,band*k,0])},{15:(T,False),14:(np.repeat(FINE[...,None]/255.,4,-1),True)})
     return np.clip(base+.92*np.clip(R['r1'][...,:3],0,1)**1.34,0,1)
 def eye(im,half,mix=1.,dazzle=0.,grain=.014,now=0,glow=None):
@@ -66,7 +66,7 @@ def eye(im,half,mix=1.,dazzle=0.,grain=.014,now=0,glow=None):
     C={'c0':[.05,.53,.42,grain/most],'c1':[.72*most,.88*most,1.12*most,half],'c2':[mix,0,10 if glow is not None else 0,.5/tall],'c3':[.5/w,.5/h,0,0],'c4':[now*37%499,now*71%503,2.0,-.9],'c5':[1.2*tall/w,1.2*tall/h,.6*dazzle if glow is not None else 0,.3*dazzle]}
     return np.clip(run(Q.EYE,(h,w),{'v0':uv,'vP0':v},{k:np.array(x,float) for k,x in C.items()},{0:(im,True),1:(glow if glow is not None else im,True)})['oC0'][...,:3],0,1)
 def save(a,n): Image.fromarray((np.clip(a,0,1)*255+.5).astype(np.uint8)).save(sys.argv[1]+'/'+n)
-half=lambda a:.09*2**((1-a)*3.15)
+half=lambda a:.055*2**((1-a)*3.15)
 if __name__=='__main__':
     T,n=faint(); print('faint stars in the picture: %d, real ones %d'%(n,len(SKY)))
     for name,yaw,pitch in (('north_west',215,38),('zenith',0,80),('south',10,35),('south_east',45,30)):
@@ -76,8 +76,8 @@ if __name__=='__main__':
         im=Image.open(f).convert('RGB'); im.thumbnail((960,960)); im=np.asarray(im)/255.; g=np.asarray(Image.fromarray((np.clip((im-.55)*2.2,0,1)*255).astype(np.uint8)).resize((160,120)).resize((160,120)))/255.; g=np.append(g,np.ones(g.shape[:2]+(1,)),2)
         save(np.concatenate([np.concatenate([im,eye(im,.8)],1),np.concatenate([eye(im,half(.6),now=3,glow=g),eye(im,half(1),now=5,glow=g)],1)]),'eye_'+os.path.splitext(os.path.basename(f))[0]+'.png')
     r=np.random.default_rng(1).random((90,160,3)); r=np.round(r*255)/255; check(np.abs(eye(r,.09,0,0)-r).max()<.004,'EYE with nothing to do gives the picture back')
-    g=eye(np.full((90,160,3),.08),.09); check(.07<g.mean()<.2 and g[...,1].std()<.02,'a wall of 20 of 255 is seen: %.0f, grain +-%.1f'%(g.mean()*255,g[...,1].std()*255)); check(eye(np.full((90,160,3),.05),.8).max()<.05,'right after the start it is not')
-    red,cyan=(eye(np.full((9,16,3),1.)*c,.09,grain=0).mean() for c in ([.12,0,0],[0,.08,.08])); check(cyan>2*red,'red is black, blue-green is light: %.0f, %.0f'%(red*255,cyan*255))
+    g=eye(np.full((90,160,3),.045),.055); check(.07<g.mean()<.2 and g[...,1].std()<.02,'a wall of 11 of 255 is seen: %.0f, grain +-%.1f'%(g.mean()*255,g[...,1].std()*255)); check(eye(np.full((90,160,3),.05),.8).max()<.05,'right after the start it is not')
+    red,cyan=(eye(np.full((9,16,3),1.)*c,.055,grain=0).mean() for c in ([.07,0,0],[0,.045,.045])); check(cyan>2*red,'red is black, blue-green is light: %.0f, %.0f'%(red*255,cyan*255))
     # quarters: the words of both shaders against the rule of the header, at places all over the city
     q=np.random.default_rng(2).uniform(-4200,4200,(40,50,2)); C=np.zeros((40,50,4)); C[...,0]=np.floor(q[...,0]*.4+.5); C[...,2]=np.floor(q[...,1]*.4+.5); C[...,1]=20; frac=lambda x:x-np.floor(x); sq=lambda v:np.floor(v/48+128.005); hx,hz=(np.floor(v*.4/48+128.005) for v in (657,75))
     a,b=sq(C[...,0]),sq(C[...,2]); rank=22/(25+(a-hx)**2+(b-hz)**2)+.12*frac(a*.618034+b*.414214)

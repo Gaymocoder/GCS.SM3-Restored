@@ -553,6 +553,7 @@ static bool g_sent_off; // step() has told the device that the suit and the city
 static void lost() // before a Reset and before another device: everything that was made with this one
 {
     g_sent_off = g_no_ps = g_smoke_known = false; // a Reset forgets all constants
+    city_event::g_zero = false;
     const uint32_t bound = rd(0x1100AE4); // the pixel shader the game believes to be set
     for (void *&p : g_ps)
     {
@@ -591,6 +592,7 @@ static void __cdecl our_post()
     void *dev = (void *)(uintptr_t)rd(0x10FFA24);
     if (!dev)
         return;
+    city_event::world_done(dev);
     const uint32_t now = GetTickCount(), ms = now - g_last;
     const float dt = ms > 200 ? 0.2f : (float)ms * 0.001f;
     const bool seen = g_seen; // the city has been lit in this picture: not a menu

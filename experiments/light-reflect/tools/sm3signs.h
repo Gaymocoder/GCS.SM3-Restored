@@ -117,11 +117,12 @@ static void __cdecl our_world() // instead of the call of 0x8CD420 at 0x80BD26, 
     amounts(h < 0 ? 12 : h, g_out, g_now, &g_halo_now);
     city_event::g_part[2] = g_taken > 0 && g_bright > 0;
     if (const float left = city_event::g_lights; left < 0.999f)
-        g_now[0] = left > 0.0001f ? left : 0.0001f, g_now[1] *= left, g_now[3] *= left, g_halo_now *= left;
+        g_now[0] = left > 0.0001f ? left : 0.0001f, g_now[1] *= city_event::to(city_event::g_glass), g_now[3] *= left, g_halo_now *= left;
     const Hours t = hours(h < 0 ? 12 : h);
     g_window_now = 1.3f * (float)g_windows * 0.01f * g_out * (t.night + 0.6f * t.dusk) * (city_event::g_phase == city_event::FULL ? 0.4f : 1.f);
     g_now[2] = g_window_now > 0.004f || (g_tight && g_halo_now > 0.004f) ? (g_tight ? (g_whole ? 8.f : 0.2f) : 1.f) : 0.f; // the mark
     reflect::constants(dev, 217, g_now, 1);
+    city_event::own_light(dev);
     if (g_each)
         g_each(dev, h);
 }

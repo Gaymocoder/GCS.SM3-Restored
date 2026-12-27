@@ -3,6 +3,7 @@
 //   quarters   the city is cut into quarters of 120 x 120 m; the far ones change first and those around him last, in patches, both when the light goes and when it comes (dark()). The shaders of the houses ask the same
 //              (quarter() of ps_cityevent.py). The hero's own is the last. What knows no place in its shader (street light, signs) follows his quarter, or from high up the mean of all
 //   the eye    c / (c + g_half): the smaller g_half, the more is seen. It follows the light in the picture (eye()): up when that falls, down over some seconds. The pass is EYE of ps_cityevent.py, drawn in sm3light.h
+//   things     what shines by itself loses that light in its shader (THINGS), by what its material says and not by where it stands; clouds go the same way
 //   shaders    are those of the other parts with some instructions exchanged (Swap). Each has to be found exactly once and the card has to take the result, or that shader is made as always and ready() is false
 #ifndef __SM3CITYEVENT_H__
 #define __SM3CITYEVENT_H__
@@ -18,17 +19,24 @@ static uint32_t g_have;                 // what was made with our words: bits 0.
 static int g_signs;                     // and how many of the signs
 static bool g_part[4];                  // light, windows, signs and stars are at work; each says so in every picture
 static bool g_sky_failed;               // a picture of the sky could not be made
+static bool g_thing_failed;             // a shader of THINGS was not taken
+static int g_things, g_thing_sites;     // how many were made, how many calls are ours
 static Phase g_phase = NONE;
 static float g_t, g_long = 6, g_since;  // seconds in the phase; how long the quarters take; seconds since the last quarter has changed, below 0 = not yet
 static float g_p, g_middle[2];          // the share of the quarters that are dark; the one he was in when it began to change, all are ranked by the way from it
 static float g_lights = 1;              // street light and signs, 0..1
 static float g_few_light;               // brightness of the few windows of the event, 0 = there are none yet
+static float g_open_wide; // 0..1: how far the eye is opened further than that
 static bool g_eye_open;       // the two states of the eye have a value
 static float g_taken_over;    // 0..1: the eye is ours. Goes up at the start, and down only when all is lit again
 static float g_panes = 1;                // how much of the city the glass of the houses shows: hardly any while half of it is dark, or a dark window has the pink of a sign across the street
-static float g_mix, g_half = 0.09f, g_adapted, g_dazzle; // the eye: how much of the picture is that of the rods; see above; 0..1 how far it is used to it; blinded for a moment at the end
+static float g_mix, g_half = 0.055f, g_adapted, g_dazzle; // the eye: how much of the picture is that of the rods; see above; 0..1 how far it is used to it; blinded for a moment at the end
 // numbers to be tried out by the pilot
-static float g_moon = 0.5f, g_fill = 0.6f, g_sky = 0.12f, g_least = 0.09f, g_most = 0.8f, g_grain = 0.024f, g_band = 0.65f, g_clouds = 0, g_few = 0.0033f;
+static float g_moon = 0.18f, g_fill = 0.18f, g_sky = 0.08f, g_least = 0.055f, g_most = 0.8f, g_grain = 0.024f, g_band = 0.6f, g_clouds = 0, g_few = 0.0033f;
+static float g_streets = 0.6f; // what is left of the light that lies in the streets up to 75 m (two tables of 8 heights, the lower and the upper side of things), then without a colour
+static float g_mirror = 0.07f; // what is left of the pictures that things and the water mirror: they show a lit city
+static float g_wide = 0.6f;    // in a street as dark as 0.001 the eye opens further: g_least times this. From 0.0022 on it is g_least
+static float g_glass = -0.15f; // the light of what shines by itself: below 0 a screen takes some of the light around it, and is dark glass and no white sheet
 static const float SIDE[8] = {1.f / 48, 128.005f, 0.618034f, 0.414214f, 25, 22, 0.12f, 0}; // the middle of a room is counted in steps of 2.5 m: 48 = 120 m; 128 keeps the numbers of the squares above 0
 
 // ---- shaders
@@ -79,7 +87,77 @@ static const uint32_t *changed(const uint32_t *from, int most, const Swap *s, in
     }
     return g_room[side];
 }
-static bool ready() { return g_wanted && (g_have & 63) == 63 && g_signs >= CITY_SIGNS && !g_sky_failed && g_part[0] && g_part[1] && g_part[2] && g_part[3]; } // may it be shown now
+// Of THINGS all that the game has made have to be ours: g_thing_failed. How many it makes, and when, is its own affair, so no number is asked for
+static bool ready() { return g_wanted && (g_have & 63) == 63 && g_signs >= CITY_SIGNS && !g_sky_failed && !g_thing_failed && g_things > 0 && g_part[0] && g_part[1] && g_part[2] && g_part[3]; } // may it be shown now
+
+// ---- what shines by itself. The game makes a shader with "push code; push device; call [ecx+0x1A8]"; at 319 of these calls it comes here
+typedef int32_t(__attribute__((stdcall)) *Make)(void *, const uint32_t *, void **);
+static void (*g_refused)(uint32_t code, int32_t answer); // for the log
+static int g_refusals;                                   // all of them, the log names three
+static int32_t __attribute__((stdcall)) make_thing(void *dev, const uint32_t *code, void **out)
+{
+    const Make make = (Make)(*(void ***)dev)[0x1A8 / 4];
+    for (const Thing &t : THINGS)
+        if (t.code == (uint32_t)(uintptr_t)code)
+        {
+            const uint32_t *ours = changed(code, 3000, t.s, t.n);
+            int32_t r = 0;
+            *out = 0;
+            if (ours && (r = make(dev, ours, out)) >= 0 && *out)
+                return ++g_things, 0;
+            if (g_wanted && ++g_refusals <= 3 && g_refused)
+                g_refused(t.code, r);
+            g_thing_failed = g_thing_failed || g_wanted, *out = 0;
+            break;
+        }
+    return make(dev, code, out);
+}
+// The water comes with GAME.PCPACK: the loader makes the shaders of a pack at the first two calls, and again after a Reset at the other two. Only one has the words of WATER, all others go through as they are
+static const uint32_t PACKED[] = {0x8D71CE, 0x8DAFEC, 0x8C5AC6, 0x8C5B3A};
+static int g_waters;
+static int32_t __attribute__((stdcall)) make_packed(void *dev, const uint32_t *code, void **out)
+{
+    const Make make = (Make)(*(void ***)dev)[0x1A8 / 4];
+    if (const uint32_t *ours = changed(code, 3000, WATER, 1))
+    {
+        void *made = 0;
+        const int32_t r = make(dev, ours, &made);
+        if (r >= 0 && made)
+            return *out = made, ++g_waters, 0;
+        if (++g_refusals <= 3 && g_refused)
+            g_refused((uint32_t)(uintptr_t)code, r);
+        g_thing_failed = true;
+    }
+    return make(dev, code, out);
+}
+static bool there(uint32_t at, const uint8_t *b, int n)
+{
+    for (int i = 0; i < n; ++i)
+        if (((volatile uint8_t *)(uintptr_t)at)[i] != b[i])
+            return false;
+    return true;
+}
+// Before the game makes its shaders. A call that somebody else has changed stays his. poke: writes to code; the exe is known to be the right one here
+static int things(bool on, bool (*poke)(uintptr_t, const uint8_t *, int))
+{
+    int n = 0, p = 0;
+    const auto turn = [&](uint32_t at, const void *to, uint8_t by) // by: 0x91 = call [ecx + ...], 0x92 = call [edx + ...]
+    {
+        const uint32_t way = (uint32_t)(uintptr_t)to - (at + 5);
+        const uint8_t own[6] = {0xFF, by, 0xA8, 0x01, 0, 0}, ours[6] = {0xE8, (uint8_t)way, (uint8_t)(way >> 8), (uint8_t)(way >> 16), (uint8_t)(way >> 24), 0x90};
+        return there(at, on ? own : ours, 6) && poke(at, on ? ours : own, 6);
+    };
+    for (const uint32_t at : PACKED)
+        p += turn(at, (const void *)&make_packed, at >= 0x8D0000 ? 0x92 : 0x91);
+    for (const Thing &t : THINGS)
+    {
+        const uint32_t c = t.code;
+        const uint8_t push[6] = {0x68, (uint8_t)c, (uint8_t)(c >> 8), (uint8_t)(c >> 16), (uint8_t)(c >> 24), 0x50};
+        n += there(t.push, push, 6) && turn(t.push + 6, (const void *)&make_thing, 0x91);
+    }
+    g_thing_failed = on && (n != (int)(sizeof(THINGS) / sizeof(THINGS[0])) || p != (int)(sizeof(PACKED) / sizeof(PACKED[0])));
+    return g_thing_sites = on ? n : 0, n;
+}
 
 // ---- how it goes
 static float part(float x) { const int i = (int)x; return x - (float)(x < (float)i ? i - 1 : i); }
@@ -112,7 +190,7 @@ static void start(bool on, float seconds) // on = false, seconds = 0: at once an
     float at[3] = {0, 0, 0};
     if (!on && seconds <= 0)
     {
-        g_phase = NONE, g_p = g_few_light = g_mix = g_adapted = g_taken_over = g_dazzle = 0, g_lights = g_panes = 1, g_eye_open = false;
+        g_phase = NONE, g_p = g_few_light = g_mix = g_adapted = g_taken_over = g_dazzle = g_open_wide = 0, g_lights = g_panes = 1, g_eye_open = false;
         return;
     }
     if (on == (g_phase == COMES || g_phase == FULL) || (!on && g_phase == NONE))
@@ -140,6 +218,7 @@ static struct Eye
     float dazzle;                                       // seconds until a dazzle has gone to 1/e
 } g_eye = {0.1f, 0.5f, 1.5f, 5.0f, 1.6f, 0.5f, -5.5f, -7.5f, 0.6f};
 static float g_light = 0.05f, g_x, g_fast, g_slow, g_lack, g_over; // light in the picture, linear, 0..0.25; its logarithm; the states; steps of light missing, steps too many
+static const float DARKEST = 0.0048f; // the city without light, seen from a roof. The sky alone is darker still, but whoever is used to such a city loses no star by looking up
 static uint32_t g_light_at;   // when the card has said so last, 0 = never
 static void light_seen(float y) { g_light = y, g_light_at = GetTickCount() | 1; } // from sm3stars.h: the mean of the picture before glow and eye, no point more than 0.25, the middle counts twice
 static float log_2(float x)
@@ -172,7 +251,7 @@ static void eye(float dt, const float *at, float high)
 {
     if (!g_light_at || (int32_t)(GetTickCount() - g_light_at) > 1000)
         g_light = 0.003f + (0.15f - 0.1f * high) * in_view(at, high);
-    g_x = log_2(g_light > 1.f / 4096 ? g_light : 1.f / 4096);
+    g_x = log_2(g_light > DARKEST ? g_light : DARKEST);
     if (!g_eye_open)
         g_fast = g_slow = g_x, g_eye_open = true;
     g_fast += (g_x - g_fast) * near_by(dt, g_x > g_fast ? g_eye.fast_light : g_eye.fast_dark);
@@ -181,7 +260,9 @@ static void eye(float dt, const float *at, float high)
     g_over = g_x > g_slow ? g_x - g_slow : 0;
     g_taken_over += g_phase == NONE ? -dt * 0.5f : dt, g_taken_over = g_taken_over < 0 ? 0 : g_taken_over > 1 ? 1 : g_taken_over;
     g_mix = slope(g_fast, g_eye.colour_from, g_eye.colour_none) * g_taken_over;
-    g_half = g_least * power2(g_lack < 8 ? g_lack : 8), g_half = g_half < g_most ? g_half : g_most;
+    const float wide = g_light_at && g_phase != NONE ? (1 - high) * (1 - slope(log_2(g_light > 0.0001f ? g_light : 0.0001f), -9.97f, -8.83f)) : 0; // 0.001 and 0.0022. Not from high up: nothing else changes the sky there
+    g_open_wide += (wide - g_open_wide) * near_by(dt, wide > g_open_wide ? 2.f : 0.7f);
+    g_half = g_least * (1 + (g_wide - 1) * g_open_wide) * power2(g_lack < 8 ? g_lack : 8), g_half = g_half < g_most ? g_half : g_most;
     g_adapted = g_mix * (1 - slope(g_lack, 0.2f, 2));
     const float now = (g_over - 1) * (1.f / 3) * g_taken_over;
     g_dazzle -= g_dazzle * near_by(dt, g_eye.dazzle), g_dazzle = now > g_dazzle ? (now < 1 ? now : 1) : g_dazzle > 0.003f ? g_dazzle : 0;
@@ -230,10 +311,18 @@ static void lights(float *o) // what 0x824620 has made and light_tune.h has chan
     if (shown() > 0)
         three(o + 0x10, to(g_moon)), three(o + 0x20, to(g_fill)), three(o + 0x2C, g_lights);
 }
-static void fog(float *e)
+static void fog(float *e) // what 0x82E4C0 has made: the light of the streets by height, e[0] and e[0x20], and the haze
 {
     if (shown() > 0)
+    {
+        for (int i = 0; i < 0x40; i += 4)
+        {
+            const float grey = (0.30f * e[i] + 0.59f * e[i + 1] + 0.11f * e[i + 2]) * g_streets;
+            for (int k = 0; k < 3; ++k)
+                e[i + k] += (grey - e[i + k]) * shown();
+        }
         three(e + 0x98, to(0.15f)), three(e + 0x9C, to(0.15f)), e[0x9F] *= to(0.55f);
+    }
 }
 static void windows(float *when, float *c) // c250 and c220 of sm3windows.h
 {
@@ -252,6 +341,22 @@ static void quarters(void *dev) // c251 to c253 of the vertex shaders of the hou
     for (int i = 0; i < 8; ++i)
         c[4 + i] = SIDE[i];
     ((int32_t(__attribute__((stdcall)) *)(void *, uint32_t, const float *, uint32_t))(*(void ***)dev)[0x178 / 4])(dev, 251, c, 3);
+}
+static const uint32_t OWN_AT = 61; // see ps_cityevent.py
+static bool g_zero; // the device has been told that it is 0, once; a Reset forgets that
+static bool g_told; // OWN_AT of the pixel shaders is not 0
+static void constant(void *dev, uint32_t at, const float *c) { ((int32_t(__attribute__((stdcall)) *)(void *, uint32_t, const float *, uint32_t))(*(void ***)dev)[0x1B4 / 4])(dev, at, c, 1); }
+static void own_light(void *dev) // the world begins
+{
+    const float gone = shown(), c[4] = {(g_glass - 1) * gone, -gone, gone, (g_mirror - 1) * gone};
+    if (g_wanted && (gone > 0 || g_told || !g_zero))
+        constant(dev, OWN_AT, c), g_told = gone > 0, g_zero = true;
+}
+static void world_done(void *dev) // the interface has things of the same kinds, they keep their light
+{
+    static const float NONE_[4] = {0, 0, 0, 0}, AS_MADE[4] = {1, 1, 0, 0};
+    if (g_told)
+        constant(dev, OWN_AT, NONE_), constant(dev, 217, AS_MADE), g_told = false;
 }
 } // namespace city_event
 #endif

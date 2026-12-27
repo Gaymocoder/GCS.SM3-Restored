@@ -43,6 +43,7 @@ static void all(const char *how, bool game)
     for (const auto &s : windows::HOUSES) { if (game) put("game", (const uint32_t *)s.code); if (*(uint8_t *)(s.push + 6) == 0xE8) at_call(NAMED("house"), s.push, s.code, 0); }
     for (const auto &s : reflect::GLASS) if (*(uint8_t *)(s.push + 6) == 0xE8) at_call(NAMED("glass"), s.push, s.code, windows::g_part > 0 ? 1 : 0);
     for (const auto &s : signs::SIGNS) { if (game) put("game", (const uint32_t *)s.code); if (*(uint8_t *)(s.push + 6) == 0xE8) at_call(NAMED("sign"), s.push, s.code, 0); }
+    for (const auto &s : city_event::THINGS) if (*(uint8_t *)(s.push + 6) == 0xE8) { if (game) put("game", (const uint32_t *)s.code); at_call(NAMED("thing"), s.push, s.code, 0); }
 }
 extern "C" __attribute__((used)) void real_main(long *sp)
 {

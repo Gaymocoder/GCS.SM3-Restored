@@ -76,6 +76,8 @@ static void begin_game(const char *zero, bool no_sky)
     for (const auto &s : windows::HOUSES) game_makes(s.push, s.code);
     for (const auto &s : signs::SIGNS) game_makes(s.push, s.code);
     for (const auto &s : stars::DOMES) game_makes(s.push, s.code);
+    ev::g_things = 0;
+    if (const auto &s = ev::THINGS[0]; *(const uint8_t *)(s.push + 6) == 0xE8) game_makes(s.push, s.code); // one of the many, the room of this test is small
     say("  after the shaders: made %x, signs %d\n", ev::g_have, ev::g_signs);
 }
 static void pictures(int n) // the step of the world, the scene begins, the last pass

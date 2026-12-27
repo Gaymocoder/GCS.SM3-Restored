@@ -47,10 +47,21 @@ static bool init()
         if (!suit_code(i) || !mod::patch(make_site(i), make_was(i), b, 6))
             mod::say("suit or sky stay as they are: another shader than expected", SUITS[i].code), g_suit_code[i][0] = 0;
     }
+    if (city_event::g_wanted)
+    {
+        city_event::g_refused = [](uint32_t code, int32_t answer) { refused::note("city event, thing", code, answer); };
+        mod::say("calls for shaders of things", (uint32_t)city_event::things(true, &fr::poke));
+    }
     return true;
 }
+static void off()
+{
+    if (city_event::g_thing_sites)
+        city_event::things(false, &fr::poke);
+    lost();
+}
 static void step_dt(float) { step(); }
-static const mod::Module MODULE = {"light", false, &init, &step_dt, 0, &lost, &lost};
+static const mod::Module MODULE = {"light", false, &init, &step_dt, 0, &lost, &off};
 static void told(uint32_t cost, uint32_t period) // once a game: our passes are too dear for this card
 {
     char t[200];

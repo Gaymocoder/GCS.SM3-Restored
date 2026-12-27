@@ -5,14 +5,14 @@
 namespace ev = city_event;
 static uint32_t g_wants = 1;
 static uint32_t ini4(const char *k, uint32_t o) { return same_text(k, "city_events") ? g_wants : same_text(k, "light") ? 2 : o; }
-static uint32_t g_codes[160][3328], g_len[160], g_of[160], g_txs[16], g_sky_px[2][262144], g_sky_vt[24];
+static uint32_t g_codes[512][3328], g_len[512], g_of[512], g_txs[16], g_sky_px[2][262144], g_sky_vt[24];
 static int g_made, g_skies, g_no_sky, g_sent, g_ours, g_refuse_ours;
 static bool ours(const uint32_t *c) { return (c >= ev::g_room[0] && c < ev::g_room[1] + 3328) || c == ev::PS_EYE; }
 static int32_t make_any(const uint32_t *c, uint32_t *o)
 {
     const uint32_t n = (uint32_t)ev::words_of(c, 1 << 16);
     g_ours += ours(c);
-    if (g_made == 160 || !n || n > 3328 || (g_refuse_ours && ours(c))) return -1;
+    if (g_made == 512 || !n || n > 3328 || (g_refuse_ours && ours(c))) return -1;
     memcpy(g_codes[g_made], c, n * 4), g_len[g_made] = n, *o = thing(0), g_of[g_made++] = *o;
     return 0;
 }
@@ -29,6 +29,8 @@ static int32_t W o_sky_done(void *, uint32_t) { return 0; }
 static int32_t W d_stage(void *, uint32_t at, uint32_t t) { g_txs[at & 15] = t; return 0; }
 static float g_quarter[12];
 static int32_t W d_vconst(void *, uint32_t at, const float *c, uint32_t n) { if (at == 251 && n == 3) memcpy(g_quarter, c, 48), ++g_sent; return 0; }
+static float g_own[4]; static int g_owns;
+static int32_t W d_pconst(void *, uint32_t at, const float *c, uint32_t n) { if (at == ev::OWN_AT && n == 1) memcpy(g_own, c, 16), ++g_owns; return 0; }
 static void game_makes(uint32_t push, uint32_t code)
 {
     const uint32_t s = push + 6; uint32_t out = 0;
@@ -41,6 +43,7 @@ static void all_shaders()
     for (const auto &s : windows::HOUSES) game_makes(s.push, s.code);
     for (const auto &s : signs::SIGNS) game_makes(s.push, s.code);
     for (const auto &s : stars::DOMES) game_makes(s.push, s.code);
+    ev::g_things = 0; for (const auto &t : ev::THINGS) { uint32_t o; if (*(uint8_t *)(t.push + 6) == 0xE8) game_makes(t.push, t.code); else make_any((const uint32_t *)t.code, &o); }
     light::g_no_eye = false, light::g_eye_ps = 0, light::eye_make(g_devo);
 }
 static bool close(float a, float b, float d = 0.003f) { return a - b < d && b - a < d; }
@@ -52,21 +55,22 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     g_vt[0x1A8 / 4] = g_vt[0x16C / 4] = (uint32_t)&d_make2, g_obj_vt[4] = (uint32_t)&o_code, g_vt[0x178 / 4] = (uint32_t)&d_vconst;
     g_vt[0x5C / 4] = (uint32_t)&d_sky, g_vt[0x104 / 4] = (uint32_t)&d_stage;
     memcpy(g_sky_vt, g_obj_vt, sizeof(g_sky_vt)), g_sky_vt[2] = (uint32_t)&o_release, g_sky_vt[0x4C / 4] = (uint32_t)&o_sky, g_sky_vt[0x50 / 4] = (uint32_t)&o_sky_done;
+    g_vt[0x1B4 / 4] = (uint32_t)&d_pconst;
     mod::g_number = &ini4, mod::g_line = &say_l;
     static const mod::Module *const ALL[] = {&light::MODULE, &reflect::MODULE, &windows::MODULE, &signs::MODULE, &lamps::MODULE, &stars::MODULE};
     // shaders
     g_wants = 0, mod::start(ALL, 6, true), all_shaders();
-    static uint32_t plain[160]; const int made = g_made;
+    static uint32_t plain[512]; const int made = g_made;
     const auto sum = [](int i) { uint32_t s = 0; for (uint32_t k = 0; k < g_len[i]; ++k) s = s * 31 + g_codes[i][k]; return s; };
     for (int i = 0; i < made; ++i) plain[i] = sum(i);
     check(!g_ours && !ev::g_have && !ev::ready(), "city_events=0: no shader has a word of it"), mod::stop();
     g_wants = 1, mod::start(ALL, 6, true), all_shaders();
     say("have %x, signs %d of %d, shaders with our words %d\n", ev::g_have, ev::g_signs, ev::CITY_SIGNS, g_ours);
-    check(ev::g_have == 63 && ev::g_signs == ev::CITY_SIGNS, "every shader of the event is made");
+    check(ev::g_have == 63 && ev::g_signs == ev::CITY_SIGNS && ev::g_things == 319 && ev::g_thing_sites == 319 && !ev::g_thing_failed, "every shader of the event is made");
     g_refuse_ours = 1, all_shaders(), g_refuse_ours = 0;
     int same = 0; for (int i = 0; i < g_made && i < made; ++i) same += sum(i) == plain[i];
-    check(g_made == made && same == made && !ev::g_have && !ev::ready(), "all of them refused: word by word the shaders without the event, and it never comes");
-    all_shaders();
+    check(g_made == made && same == made && !ev::g_have && !ev::g_things && ev::g_thing_failed && !ev::ready(), "all of them refused: word by word the shaders without the event, and it never comes");
+    ev::g_thing_failed = false, all_shaders();
     // the course of it
     const uintptr_t world = alloc(0x200); const auto at = [&](float x, float y, float z) { float *p = (float *)(world + 0x110); p[0] = x, p[1] = y, p[2] = z; };
     w32(0x10D2F20, world), at(657, 5, 75); ((float *)(world + 0x100))[2] = 1; // looks to the east
@@ -109,7 +113,28 @@ extern "C" __attribute__((used)) void real_main(long *sp)
         ev::start(false, 0), ev::g_light_at = 0, ev::start(true, 6), go(20);
     }
     go(600), check(ev::g_phase == ev::FULL && close(ev::g_half, ev::g_least) && ev::shown() == 1, "ten minutes later the same");
-    ev::lights(o), check(o[0x10] < 0.5f && o[0x2C] == 0, "the light of the streets is gone"), ev::quarters(g_devo), check(g_sent == 1 && g_quarter[0] == 0, "the houses are asked for the few windows");
+    ev::lights(o), check(o[0x10] < 0.5f && o[0x2C] == 0, "the light of the streets is gone"), ev::fog(e), check(close(e[0], 0.7f * ev::g_streets) && close(e[0x3E], e[0]) && e[3] == 0.7f, "the light that lies in the streets is weaker"), ev::quarters(g_devo), check(g_sent == 1 && g_quarter[0] == 0, "the houses are asked for the few windows");
+    ev::own_light(g_devo), ev::world_done(g_devo), g_owns = 0; // the first 0 to a new device
+    // what shines by itself: one constant while the world is drawn, 0 before the interface; nothing is sent without the event
+    ev::own_light(g_devo), check(close(g_own[0], ev::g_glass - 1) && g_own[1] == -1 && g_own[2] == 1, "lamps, screens and clouds are told"), ev::world_done(g_devo), check(!g_own[0] && !g_own[1] && !g_own[2] && g_owns == 2, "and the interface keeps its light");
+    ev::world_done(g_devo), check(g_owns == 2, "once");
+    check(close(g_own[3], 0) , "mirrors as made for the interface"), ev::own_light(g_devo), check(close(g_own[3], ev::g_mirror - 1), "things mirror hardly anything"), ev::world_done(g_devo);
+    // the water of GAME.PCPACK, made by the loader of packs, and another shader at the same call
+    {
+        static uint32_t water[12] = {0xFFFF0300}, other[5] = {0xFFFF0300, 0x02000001, 0x800F0000, 0x80E40000, 0xFFFF}; uint32_t out = 0;
+        memcpy(water + 1, ev::WATER_F0, sizeof(ev::WATER_F0)), water[6] = 0xFFFF;
+        const uint32_t site = ev::PACKED[0]; typedef int32_t(W *Make)(void *, const uint32_t *, uint32_t *); const Make make = (Make)(site + 5 + g32(site + 1));
+        const int was = ev::g_waters, first = (int)g_made; const auto pool = g_objs; const auto alive = g_alive; check(*(uint8_t *)site == 0xE8 && *(uint8_t *)ev::PACKED[1] == 0xE8 && *(uint8_t *)ev::PACKED[2] == 0xE8 && *(uint8_t *)ev::PACKED[3] == 0xE8 && make(g_devo, water, &out) >= 0 && out && ev::g_waters == was + 1 && g_len[first] == 12, "the water has our words");
+        out = 0, check(make(g_devo, other, &out) >= 0 && out && ev::g_waters == was + 1 && g_len[first + 1] == 5, "another one goes through as it is");
+        g_refuse_ours = 1, out = 0, check(make(g_devo, water, &out) >= 0 && out && ev::g_thing_failed, "refused: the game's own water"), g_refuse_ours = 0, ev::g_thing_failed = false;
+        g_made = first, g_objs = pool, g_alive = alive; // the toy device has room for 400 objects
+    }
+    // a street that is darker still: the eye opens further, but not on a roof, and not where there is as much light as in the square
+    {
+        const float none[3] = {0, 0, 0}, dt = 1.f / 60; const auto see = [&](float y, float high) { for (int i = 0; i < 1200; ++i) ev::light_seen(y), ev::eye(dt, none, high); return ev::g_half; };
+        const float street = see(0.001f, 0), square = see(0.0043f, 0), roof = see(0.001f, 1), roof2 = see(0.0022f, 0); say("half: street %d, square %d, roof %d %d\n", (int)(street * 10000), (int)(square * 10000), (int)(roof * 10000), (int)(roof2 * 10000));
+        check(close(street, ev::g_least * ev::g_wide, 0.001f) && close(square, ev::g_least, 0.0005f) && close(roof, ev::g_least, 0.0005f) && close(roof2, ev::g_least, 0.0005f), "only the street changes"), ev::g_light_at = 0, go(20);
+    }
     // light that comes from afar or from nearby
     ev::start(false, 10); float m = 0, z = 0; for (int i = 0; i < 100; ++i) { go(0.1f); m = ev::g_dazzle > m ? ev::g_dazzle : m; if (i % 10 == 9) say("  back +%d s: light %d thousandths, mix %d, adapted %d, dazzle %d\n", i / 10 + 1, (int)(ev::g_light * 1000), (int)(ev::g_mix * 100), (int)(ev::g_adapted * 100), (int)(ev::g_dazzle * 100)); }
     check(m > 0.1f && m <= 1 && ev::g_phase == ev::NONE && ev::g_mix == 0, "the light blinds as much as there is of it"), (void)z;
@@ -136,6 +161,8 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     ev::start(false, 10), go(0.5f), check(ev::shown() == 1, "it does not come back at once"), go(10), check(ev::g_phase == ev::NONE && ev::shown() == 0, "after 10 s all is back");
     go(6), check(!ev::active() && ev::to(0.3f) == 1, "and the eye with it"), stars::every_frame(g_devo, 23);
     check(!stars::g_sky2 && !stars::g_band && !g_txs[14] && g_txs[15] == (uint32_t)stars::g_sky, "the two pictures are given back");
+    g_owns = 0, ev::own_light(g_devo), ev::world_done(g_devo), check(!g_owns, "no constant for lamps any more");
+    ev::g_zero = false, g_own[0] = 1, ev::own_light(g_devo), ev::own_light(g_devo), check(g_owns == 1 && !g_own[0] && !g_own[1] && !g_own[2] && !g_own[3], "a new device is told 0, once"), light::lost(), check(!ev::g_zero, "and again after a Reset"), ev::own_light(g_devo);
     g_sent = 0, ev::quarters(g_devo), ev::quarters(g_devo), check(g_sent == 1 && g_quarter[0] == 0, "the houses are told once, then nothing more is sent");
     for (int i = 0; i < 40; ++i) // stopped at any moment
     {

@@ -32,6 +32,7 @@ static void light_start() // with strength 0 every hook passes through and the e
         uint8_t code[6];
         light::make_ours(i, code), fr::poke(light::make_site(i), code, 6);
     }
+    logf("pilot: calls for shaders of things: %d", city_event::things(true, &fr::poke));
     int put = 0;
     for (const light::Site &s : light::CALLS)
         put += light_call(s.at, s.from, (uint32_t)(uintptr_t)s.to);
