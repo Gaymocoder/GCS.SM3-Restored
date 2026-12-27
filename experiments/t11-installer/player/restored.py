@@ -238,15 +238,20 @@ def release_name(version):
 
 
 def carry_settings(path, old):
-    """The values the player had set go into the ini of the new version, for the keys it still has."""
+    """The values the player had set go into the ini of the new version. A key that it has no more may still be obeyed: such a line is kept at the end,
+    but not a plain 1, a part that is on needs no line."""
     now = read_settings(path)
     todo = {k: v for k, v in old.items() if k in now and now[k] != v}
-    if not todo:
+    more = {k: v for k, v in old.items() if k not in now and v != '1'}
+    if not todo and not more:
         return
     with open(path, 'rb') as f:
         text = f.read().decode('utf-8', 'surrogateescape')
     for k, v in todo.items():
         text = re.sub(r'(?mi)^([ \t]*%s[ \t]*=[ \t]*)[^;\r\n]*?(?=[ \t]*(;|\r?$))' % re.escape(k), lambda m: m.group(1) + v, text)
+    if more:
+        end = '\r\n' if '\r\n' in text else '\n'
+        text += ('' if text.endswith('\n') else end) + ''.join('%s=%s%s' % (k, v, end) for k, v in more.items())
     T.write_atomic(path, text.encode('utf-8', 'surrogateescape'))
 
 
