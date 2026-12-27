@@ -69,7 +69,7 @@ static void goblin_state(Str &s)
         const float x = goblin_cam::real(e + 0x20), y = goblin_cam::real(e + 0x24), z = goblin_cam::real(e + 0x28);
         s.s(" look_yaw=").f(goblin_math::angle(z, x) / goblin_math::DEG, 1).s(" look_up=").f(goblin_math::angle(y, goblin_math::root(x * x + z * z)) / goblin_math::DEG, 1).s(" round=").i(menu_at(cam + 0x26C) == menu_at(cam + 0x224));
     }
-    s.s(" off=").f(goblin_cam::g_said[0] / goblin_math::DEG, 1).s(" climb=").f(goblin_cam::g_said[1], 2).s(" idle=").f(goblin_cam::g_said[3], 1).s(" layout=").u(menu_at(0x11545BC)).s(" polls=").u(g_gpolls);
+    s.s(" off=").f(goblin_cam::g_said[0] / goblin_math::DEG, 1).s(" climb=").f(goblin_cam::g_said[1], 2).s(" view=").f(goblin_cam::g_said[2] / goblin_math::DEG, 1).s(" rest=").f(goblin_cam::g_rest / goblin_math::DEG, 1).s(" idle=").f(goblin_cam::g_said[3], 1).s(" layout=").u(menu_at(0x11545BC)).s(" polls=").u(g_gpolls);
     // the way of a key, from the front to the back: our byte for W, the pad that the game makes of it (left stick x+ x- y+ y-, "fly" 0x3F), his stick, his buttons, his flight
     const uint32_t pad = menu_at(goblin_cam::VPAD), val = mod::there(pad, 0x40) ? menu_at(pad + 0x3C) : 0, parts = menu_at(hero + 0x1C);
     const uint32_t me = mod::there(parts, 0x30) ? ((uint32_t(__attribute__((thiscall)) *)(uint32_t, uint32_t))0x413FE0)(parts, 0xB) : 0; // as 0x660AE3: his player_interface

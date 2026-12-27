@@ -14,16 +14,18 @@ The camera upgrades (`photo_upgrade` in `../city-extras/dll`) are not in the pla
 sets `gv_playthrough_as_goblin` to 0 and shows text 256. That is the way of the release itself, written for a deleted pack.
 Read in the code, not run: the check is made only for the first save loaded since the start of the program (`0x808A05`: flag 4 of the variables). When another save was loaded before it, he stays the goblin, whose pack is in every installation.
 
-## The modern control (`goblin_camera=1`). Not seen in the game yet
+## The modern control (`goblin_camera=1`)
+The run of 27.12.2026 showed that keys and mouse arrive, R rises and the release's control comes back; it also showed two faults, see "The angle of the flight". The repaired reckoning has not been in the game yet.
+
 | Input | As in the game | Modern |
 |---|---|---|
-| mouse | his left stick: steers him, the camera hangs behind him | turns the camera round him, with the game's own sensitivity and inversion; 84 degrees up and down |
-| W S A D | W down, S up (while he flies ahead: his nose), A D turn | fly where the camera looks: ahead, back, left, right. A look up and W climbs; from 14 degrees down to 2 degrees up he flies level |
+| mouse | his left stick: steers him, the camera hangs behind him | turns the camera round him, with the game's own sensitivity and inversion; at most 76 degrees up and 60 to 67 down |
+| W S A D | W down, S up (while he flies ahead: his nose), A D turn | fly where the camera looks: ahead, back, left, right. Level until the mouse raises or lowers the view by more than 3 degrees from where the camera rests; 60 degrees up is a climb of 80, 73 down a dive of 70 |
 | R, C | nothing (d-pad up and down: his bindings in `0x652E20` have none, Spider-Man's in `0x64CFD0` do) | straight up, straight down |
 | Space | flies ahead | the same, where the camera looks |
 | all others, the gamepad | | as in the game |
 
-1.5 s after the last movement of the mouse the camera comes round behind him, softly, the more the faster he flies; not when he hovers or flies towards it.
+1.5 s after the last movement of the mouse the camera comes round behind him, softly, the more the faster he flies; not when he hovers, and not with W or S alone: then his way is the camera's already.
 A gamepad stick half way puts the release's control back until the mouse moves. So does the game when it forbids flying ahead (`0xE86808`).
 
 | Place | What |
@@ -31,7 +33,17 @@ A gamepad stick half way puts the release's control back until the mouse moves. 
 | `0x8AF41E`, `0x8AF468`, `0x8AF4C6`, `0x8AF512` | "is he the goblin?" in the reading of mouse and sticks: asks our byte |
 | `0xA6DA48` | his step (`0x669230`) in the table of goblin_player_interface: afterwards stick and button are given back, and the camera's next mode (`+0x270`) too while its mode (`+0x26C`) is "looks round" |
 | `0x669245` | in his step, the step of all heroes (`0x560170`), which reads the devices anew: our stick and our "fly" button go in behind it |
+| `0x648A08` | the end of the view upwards, the address of a number (2.4 rad from "up"): our number, 2.9 while the camera is ours |
 | `0x669E4E` | the turn of his way (`0x577240`) towards the wanted one: gets our way |
+
+### The angle of the flight
+In the first run W alone lifted him steeper and steeper (the view 3 -> 17 degrees in a second behind him, 9 -> 70 when the mouse had turned the camera). The way came out of the picture, and the camera hangs on him:
+behind him it takes his climb over; in "looks round" (`0x648A60`, `0x658720`) its angles are counted from **his** up (`0x647570`), so it tips over with him, also past the vertical (the view jumped from 40 to -139 degrees).
+Now: the byte `+0x08` of that mode is 1 while he is flown this way, then `0x6476A0` says "from the world's up". The way comes from the mode's two angles (`+0x10` round, `+0x14` from "up"), which only the mouse moves (and we,
+round him, after 1.5 s), and it is level where the camera stood when the mode began. "Looks round" is asked for from the first step on, without the mouse. All of that is read in the code, and the test runs a camera and a flight that hang on each other, 10 s at 30, 60 and 144 steps a second.
+
+The top: above 1185.5 m `0x7EFF70` finds no region, and in the run he hung at 1185.6 m and did not move. The last 90 m make a climb flatter, at 1180 m he slides along. If he is above 1183 m all the same, any key takes him down a little first;
+whether the game still moves him there is a guess.
 
 Input is read and he is moved in steps of the world, 30 a second at any frame rate, so a turn is the same with 30, 60 or 144 pictures: `dll/test/goblin_cam_test.cpp` runs the game's own reading of the mouse,
 turn, limits and camera mode; his step itself is a stand-in there. With `goblin_camera=0` nothing is changed. The keys for his bindings can be changed in the menu; the default ones that are taken: W A S D, arrows, Space, LShift, LCtrl, CapsLock, Tab, F, Q, E, 1, Enter, M, Esc.

@@ -31,32 +31,39 @@ static float share(float k, float dt)
     return 1 - 1 / (1 + a * (1 + a / 2 * (1 + a / 3 * (1 + a / 4 * (1 + a / 5)))));
 }
 
-// How steep he flies for a look so steep. The camera rests a little above him and looks down some degrees; that is level flight, not a slow sinking.
-static const float LEVEL_UP = 2 * DEG, LEVEL_DOWN = -14 * DEG, STEEP = 85 * DEG;
-static float climb(float look)
+// How steep he flies when the mouse has raised the view by so much from where the camera rests (not from the horizon: it rests below him and looks up at him). Upwards the camera runs into
+// its end sooner than downwards, so there he climbs faster than the view does.
+static const float LEVEL = 3 * DEG, MOST_UP = 60 * DEG, MOST_DOWN = 73 * DEG, STEEP_UP = 80 * DEG, STEEP_DOWN = 70 * DEG;
+static float climb(float raised)
 {
-    const float up = (look - LEVEL_UP) / (80 * DEG - LEVEL_UP), down = (LEVEL_DOWN - look) / (LEVEL_DOWN + 80 * DEG);
-    return up > 0 ? limit(up, 0, 1) * STEEP : down > 0 ? -limit(down, 0, 1) * STEEP : 0;
+    const float up = (raised - LEVEL) / (MOST_UP - LEVEL), down = (-raised - LEVEL) / (MOST_DOWN - LEVEL);
+    return up > 0 ? limit(up, 0, 1) * STEEP_UP : down > 0 ? -limit(down, 0, 1) * STEEP_DOWN : 0;
 }
+// The regions of the city end at 1185.5 m, and there the game takes no step of his any more, not even a turn. So he comes out of the climb below it and goes on along it.
+static const float TOP = 1180, STUCK = 1183, SOON = 90;
 
 struct Keys { float forward, right, up; bool thrust; }; // forward: W 1, S -1; right: D 1, A -1; up: 1, -1; thrust: the key of the game for "fly", or the boost
-// Where to. look: forward of the camera; side: its right. false: no key asks for a way
-static bool way(V look, V side, const Keys &k, V *to)
+// Where to. ahead: the way the camera looks, on the ground, length 1; raised: see climb(). false: no key asks for a way
+static bool way(V ahead, float raised, const Keys &k, V *to)
 {
     const bool keys = mag(k.forward) + mag(k.right) > 0.1f;
     if (!keys && !k.thrust)
         return false;
-    side.y = 0, side = unit(side, V{1, 0, 0});
-    V flat = {look.x, 0, look.z}; // straight up or down there is no "forward" on the ground: it is what stands across "right", on the side where the camera was looking
-    V ahead = {-side.z, 0, side.x};
-    const float along = dot(flat, ahead);
-    if (along < 0 || (along == 0 && look.y < 0))
-        ahead = V{-ahead.x, 0, -ahead.z};
-    const float e = climb(angle(look.y, root(look.x * look.x + look.z * look.z))), c = cosine(e), s = sine(e);
+    const V side = {ahead.z, 0, -ahead.x}; // to the right
+    const float e = climb(raised), c = cosine(e), s = sine(e);
     const V f = {ahead.x * c, s, ahead.z * c};
     const float w = keys ? k.forward : 1, d = keys ? k.right : 0;
     *to = unit(V{f.x * w + side.x * d, f.y * w + k.up * 0.7f, f.z * w + side.z * d}, f);
     return true;
+}
+static V below_top(V to, V ahead, float y) // a way that ends below the top of the world
+{
+    const float most = limit((TOP - y) / SOON, -0.3f, 1);
+    if (to.y <= most)
+        return to;
+    const V flat = unit(V{to.x, 0, to.z}, ahead);
+    const float c = root(1 - most * most);
+    return V{flat.x * c, most, flat.z * c};
 }
 static float between(V a, V b) // both of length 1; good for small angles too
 {
