@@ -86,6 +86,7 @@ def case(name, plan, want, **k):
     w = W(plan, **k)
     try: w.go(); r = want(w) and w.marks == 0 and not any(e.seen for e in w.made if 'nullo' in str(e.name if hasattr(e, 'name') else e))
     except AssertionError as e: r = False; print('      ', repr(e)[:200])
+    z = w.gv.get('gv(15028, 1)', 0.0); r = r and (z == 10001.0 if w.won else z < 10000)          # a win puts the event to sleep: 10000 + the street events won, this one too (ambush_fix.py)
     bad += not r; print('%s %-88s end %s at %5.1f s, won %s, %d bandits, train called %s, stands after (s, x) %s' % ('ok  ' if r else 'FAIL', name, w.end, w.t, w.won, len(w.foes), w.called, w.stood)); return w
 E = lambda a, b, won, n=None: lambda w: w.end is not None and a <= w.t <= b and w.won is won and (n is None or len(w.foes) == n)
 every = lambda w, t: w.kill()

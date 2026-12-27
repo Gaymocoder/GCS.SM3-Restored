@@ -36,6 +36,9 @@ Each one fails on the build before the review of 26.12.2026.
 | Tool | What it proves |
 |---|---|
 | `ambush_flow.py BACK.sxa` | 22 endings of the ambush: black screen lifted, station late or never there, it always ends and gives `gv(44)` back |
+| `ambush_fix.py SET H04.PCPACK OUT` | #24: the second record of the ambush off, sleep of 15 won events after a win, flag 0x200 for the gangs of the sewer, no hint 2002 during the ambush |
+| `ambush_check.py SET [FIX] --h04 H04.PCPACK` | the choice, the start flags and the end by the code of the exe, the two threads of MEGACITY; fails on beta 2 (`PYTHONPATH=unicorn-pylib`) |
+| `ambush_saves.py SAVE OUT` | two saves for the run: the ambush asleep, and about to wake |
 | `shsw05_floor.py BACK.sxa` | a floor under every spawn point and post in the subway |
 | `csi_flow.py PACK_DIR WORK_DIR` | when the rating drops and when it does not, all six events |
 | `pole_flow.py PACK WORK_DIR` | the lesson abandoned at 16 moments on both kinds of pole |

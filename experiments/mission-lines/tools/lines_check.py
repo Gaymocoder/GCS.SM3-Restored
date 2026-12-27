@@ -149,6 +149,7 @@ class VM:
             elif op in ('GT_K', 'LT_K', 'EQ_K'): w = st.pop(); st.append(float({'GT_K': w > float(a), 'LT_K': w < float(a), 'EQ_K': w == float(a)}[op]))
             elif op == 'LNT': st.append(float(not st.pop()))
             elif op == 'INC': st.append(st.pop() + 1)
+            elif op in ('ADD', 'SUB'): w = st.pop(); st.append(st.pop() + (w if op == 'ADD' else -w))
             elif op == 'BF':
                 if not st.pop(): i = lab[a]
             elif op == 'BRA': i = lab[a]
