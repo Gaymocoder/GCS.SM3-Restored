@@ -99,14 +99,14 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     mod::stop(), mod::g_number = &ini, g_all_off = false; // light_all=0 has put its own function there
 
     static const char *const ONE[][2] = {{"light", "light"}, {"light_black", "light"}, {"windows", "windows"}, {"reflect_houses", "reflect"}, {"reflect_sun", "reflect"}, {"reflect_sky", "reflect"}, {"signs", "signs"},
-        {"signs_halo", "signs"}, {"headlights", "lamps"}, {"stars", "stars"}, {"moon", "stars"}, {"reset_retry", "reset_retry"}, {"wall_camera", "wall_camera"}, {"wall_combat", "wall_combat"}, {"combo_special", "combo special"}, {"haze", "haze"}, {"far_blur", "far_blur"}, {"map_places", "map_places"}, {"goblin", "goblin"}, {"goblin_camera", "goblin_camera"}, {"day_speed", "day_speed"}, {"example", "example"}};
+        {"signs_halo", "signs"}, {"headlights", "lamps"}, {"stars", "stars"}, {"moon", "stars"}, {"reset_retry", "reset_retry"}, {"wall_camera", "wall_camera"}, {"wall_combat", "wall_combat"}, {"combo_special", "combo special"}, {"haze", "haze"}, {"far_blur", "far_blur"}, {"map_places", "map_places"}, {"goblin", "goblin"}, {"city_events", "city event"}, {"goblin_camera", "goblin_camera"}, {"day_speed", "day_speed"}, {"example", "example"}};
     g_quiet = true;
     for (const auto &o : ONE)
     {
         g_only = o[0], parts_on();
         const int n = differ(g_released);
         say("%s alone: %d part, %d patches, %d bytes\n", o[0], mod::g_n, mod::g_patches, n);
-        check(mod::g_n == 1 + is_on("light_news") && is_on(o[1]) && (n > 0) != same_text(o[0], "example"), "only this part is on"), mod::stop();
+        check(mod::g_n == 1 + is_on("light_news") && is_on(o[1]) && (n > 0) != (same_text(o[0], "example") || same_text(o[0], "city_events")), "only this part is on"), mod::stop();
         check(!mod::g_patches && !differ(g_released), "and off again: as released");
     }
     g_only = 0, g_quiet = false;
@@ -127,8 +127,18 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     int n = 0;
     for (const char *w : USUAL)
         n += is_on(w);
-    check(n == 10 && mod::g_n == 18 && is_on("light_news") && is_on("alt_tab") && is_on("reset_retry") && is_on("steady") && is_on("map_places") && is_on("goblin") && is_on("goblin_camera") && is_on("day_speed"), "eleven parts are on, the news about the light, the sound at Alt+Tab, the steady houses, the places of the map, the goblin and the goblin and his camera, the faster day"), check(g_early == windows::N_HOUSES, "the windows have the calls of the houses before the first step"), check(!g_unknown, "every key that is asked for is in the new ini");
+    check(n == 10 && mod::g_n == 19 && is_on("light_news") && is_on("alt_tab") && is_on("reset_retry") && is_on("steady") && is_on("map_places") && is_on("goblin") && is_on("city event") && is_on("goblin_camera") && is_on("day_speed"), "eleven parts are on, the news about the light, the sound at Alt+Tab, the steady houses, the places of the map, the goblin and the goblin and his camera, the faster day"), check(g_early == windows::N_HOUSES, "the windows have the calls of the houses before the first step"), check(!g_unknown, "every key that is asked for is in the new ini");
     keep(g_as_new);
+    { // the game's own call of a step of the world, as sm3fix.cpp leaves it, reaches the city events: once for a step. What the game does in it is left out
+        static const uint8_t LEAVE[3] = {0xC2, 4, 0};
+        uint8_t was[3];
+        fix::steps_for_parts(&line), memcpy(was, (const void *)fix::VA_ADVANCE, 3);
+        const uint32_t to = fix::VA_STEP + 5 + g32(fix::VA_STEP + 1), steps = city::g_steps;
+        check(fr::poke(fix::VA_ADVANCE, LEAVE, 3) && to == (uint32_t)(uintptr_t)&fix::step, "the step of the world is ours");
+        for (int i = 0; i < 3; ++i)
+            ((void(__attribute__((thiscall)) *)(void *, float))(uintptr_t)to)(0, 1.0f / 30);
+        check(fr::poke(fix::VA_ADVANCE, was, 3) && city::g_steps == steps + 3, "three steps of the world are three steps of the city events");
+    }
     { // the line "halos": the numbers of the ini are its MEDIUM, and the whole of it reaches those who draw
         menu::halo::Numbers k;
         check(menu::fps_line::g_three && !menu::fps_line::g_original && halo_link::get(&k) && k.v[0] == 100 && k.v[1] == 35 && k.v[2] == 100 && k.v[3] == 100 && menu::halo::nearest(k) == menu::halo::MEDIUM, "halos: the ini is the level MEDIUM");
@@ -181,7 +191,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     const fix::Config c = fix::config(&ini, &line);
     check(!g_unknown && c.fps == 0 && c.qte_keys && c.web_slam, "the ini of v6: its own keys are read"), parts_on();
     say("the ini of v6: %d parts on, %d keys are not in it\n", mod::g_n, g_unknown);
-    check(mod::g_n == 18 && !differ(g_as_new), "and the parts it does not know are as with the new ini, byte by byte"), mod::stop();
+    check(mod::g_n == 19 && !differ(g_as_new), "and the parts it does not know are as with the new ini, byte by byte"), mod::stop();
 
     g_ini = 0, g_everything = true, parts_on();
     say("everything on: %d parts of %d, %d patches of %d\n", mod::g_n, mod::MAX, mod::g_patches, mod::PATCHES);

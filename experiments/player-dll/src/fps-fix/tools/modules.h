@@ -18,6 +18,7 @@
 #include "mod_lamps.h"
 #include "mod_stars.h"
 #include "mod_light_news.h"
+#include "mod_city_events.h"
 #include "mod_wall.h"
 #include "mod_wallcam.h"
 #include "mod_combo.h"
@@ -44,6 +45,7 @@ static const Module *const LIST[] = {
     &signs::MODULE, // after light and reflect
     &lamps::MODULE,
     &stars::MODULE, // after light and signs
+    &city::MODULE, // asks the parts of the light only in its steps (events_wire.h)
     &wallmod::MODULE,
     &wallcam::MODULE,
     &combo::MODULE,

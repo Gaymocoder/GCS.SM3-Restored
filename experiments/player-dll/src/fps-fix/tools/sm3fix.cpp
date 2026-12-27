@@ -27,6 +27,7 @@ extern "C" void *memcpy(void *d, const void *s, size_t n)
 #include "sm3fix.h"
 #include "device.h"
 #include "modules.h"
+#include "events_disk.h"
 #include "diary_win.h"
 #include "stall_watch.h"
 
@@ -109,6 +110,7 @@ static void start()
     whose = GetCurrentThreadId();
     const bool known = known_exe();
     mod::g_number = &number, mod::g_line = &say, mod::g_behind = &fix::behind;
+    city::disk(), event_wire::connect(&city::light_on);
     if (known)
     {
         device::g_buffers = (int)number("back_buffers", 1); // before the game makes its device

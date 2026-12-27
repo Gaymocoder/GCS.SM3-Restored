@@ -6,7 +6,7 @@ HERE=$(cd "$(dirname "$0")" && pwd); X=$HERE/..; C=$HOME/.cache/claude-tools; [ 
 O=$(cd "$1" && pwd); PILOT_TREE=${PILOT_TREE:-$C/sm3-exp/res/player-dll/base/experiments}; V6=${V6:-$C/sm3-exp/res/player-dll/build_v6/sm3fix.ini}; export GAME_EXE=${GAME_EXE:-$C/sm3-vm/installed/game.exe}
 export PYTHONPATH=$C/kurs-py:$C/sm3-vm/pylib PYTHONDONTWRITEBYTECODE=1; W=$(mktemp -d); trap 'rm -rf "$W"' EXIT; mkdir -p "$O/logs"; : > "$O/logs/SUMMARY.txt"
 B=$W/experiments; mkdir -p "$B"; cp -r "$PILOT_TREE"/. "$B/"; bash "$HERE/assemble.sh" "$W/ours"; cp -r "$W/ours"/. "$B/" # our files win
-cp "$X/photo-hero/dll/wallcam_test.cpp" "$X"/goblin/dll/test/*_test.cpp "$X"/day-clock/dll/test/*_test.cpp "$B/fps-fix/tools/test/"; T=$B/fps-fix/tools; F=$T/test/run_fix_tests.sh; P=$B/t13-pilot/tools/pilot
+cp "$X/photo-hero/dll/wallcam_test.cpp" "$X"/goblin/dll/test/*_test.cpp "$X"/city-events/dll/test/events_test.cpp "$X"/day-clock/dll/test/*_test.cpp "$B/fps-fix/tools/test/"; T=$B/fps-fix/tools; F=$T/test/run_fix_tests.sh; P=$B/t13-pilot/tools/pilot
 run() { n=$1; shift; mkdir -p "$W/s/$n"; "$@" > "$O/logs/$n.log" 2>&1; echo "$n: rc $? | $(grep -a 'checks,' "$O/logs/$n.log" | tail -2 | tr '\n' ' ')| $(tail -n 1 "$O/logs/$n.log" | cut -c1-120)" >> "$O/logs/SUMMARY.txt"; }
 cc() { clang++ -m32 -std=c++17 -O1 -g -Wall -Wextra -Wno-unused-function -Wno-unused-variable -ffreestanding -fno-exceptions -fno-rtti -fno-builtin -fno-stack-protector -fno-threadsafe-statics -fno-pie \
     -msse2 -mstackrealign -nostdlib -static -Wl,-Ttext-segment=0x20000000 -DSM3_PILOT -I"$P/test/mock" -I"$P" "$T/test/$1.cpp" -o "$W/$1"; }
@@ -15,6 +15,7 @@ addresses() { (ulimit -v 3000000; python3 "$HERE/check_addresses.py" "$O/logs/pa
 wallcam() { mkdir -p "$W/wc"; cc wallcam_test && "$W/wallcam_test" "$GAME_EXE" "$W/wc/"; }
 places() { cc places_test && "$W/places_test" "$GAME_EXE"; }
 goblin() { cc goblin_test && "$W/goblin_test" "$GAME_EXE"; }
+city_events() { cc events_test && "$W/events_test" "$GAME_EXE"; }
 goblin_cam() { cc goblin_cam_test && "$W/goblin_cam_test" "$GAME_EXE"; }
 day() { cc day_test && "$W/day_test" "$GAME_EXE"; }
 steady() { cc steady_test && "$W/steady_test" "$GAME_EXE"; }
@@ -30,7 +31,7 @@ wait
 else
 ( run dll bash "$F" $S/dll dll; run diary bash "$F" $S/diary diary; run wall_combat wall; run alttab bash "$F" $S/alttab mon alttab; run question bash "$F" $S/question mon question; run even bash "$F" $S/even even; run card bash "$F" $S/card card ) & # four at a time; addresses reads the log of parts, glass_and_windows the output of light
 ( run menu env BASE="$B" bash "$X/menu-smoke/tools/test/run_menu_test.sh" $S/menu "$T/sm3fix.ini"; run choice bash "$F" $S/choice choice; run interp bash "$P/test/run_interp_tests.sh" $S/interp; run interp_check env CHECK=1 bash "$P/test/run_interp_tests.sh" $S/interp_check ) &
-( run parts parts; run addresses addresses; run wall_camera wallcam; run reset_retry retry; run steady_houses steady; run map_places places; run goblin goblin; run goblin_camera goblin_cam; run day_speed day; run combo env BASE="$B" bash "$X/combat-extras/tools/test/run_combo_test.sh" $S/combo
+( run parts parts; run addresses addresses; run wall_camera wallcam; run reset_retry retry; run steady_houses steady; run map_places places; run goblin goblin; run city_events city_events; run histories bash "$X/city-events/dll/test/run_director_test.sh"; run goblin_camera goblin_cam; run day_speed day; run combo env BASE="$B" bash "$X/combat-extras/tools/test/run_combo_test.sh" $S/combo
   run shaders env LIGHT="$X/light-real" bash "$X/light-reflect/tools/test/run_shader_test.sh" "$B" $S/shaders
   run light_modules env LIGHT="$X/light-real" bash "$X/light-reflect/tools/test/run_module_test.sh" "$B" $S/light_modules ) &
 ( run light bash "$X/light-real/tools/test/run_light_tests.sh" "$B" $S/light
