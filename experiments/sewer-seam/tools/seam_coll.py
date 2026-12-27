@@ -2,13 +2,14 @@
 # Without it the hero walks through the collar and falls out of the world: the released tubes do not meet, and at their sides there is neither a floor nor a wall.  Only static_colgeom changes.
 # usage: slot.sh python3 -B seam_coll.py SET_DIR RELEASE_DIR DUMP_DIR WORK_DIR OUT_DIR CELL...
 #   SET_DIR: the packs of the cells; DUMP_DIR: seam_dump.py of the set WITHOUT the new strip (places of the tubes); WORK_DIR: npz of sewer-walk/tools/sw_extract.py for the same packs; OUT_DIR gets the packs and work/ with the new boxes
-import hashlib, json, os, shutil, struct, sys
+import ctypes, hashlib, json, os, shutil, struct, subprocess, sys
 import seam_build as B, numpy as np
 E, W, L = B.E, B.W, B.L; X = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SET, REL, DUMP, WORK, OUT, *CELLS = sys.argv[1:]; os.makedirs(OUT + '/work', exist_ok=True); SW = X + '/sewer-walk/tools/'; import cellkit, pack_rebuild, sgc_model
+subprocess.run(['g++', '-O3', '-march=native', '-ffast-math', '-shared', '-fPIC', '-o', OUT + '/seam_inside.so', os.path.dirname(os.path.abspath(__file__)) + '/seam_inside.cpp'], check=True); LIB = ctypes.CDLL(OUT + '/seam_inside.so')
 PX, X0, Y0, NX, NY = .25, -45.0, -45.0, 360, 360; s = open(SW + 'sw_close.py').read(); exec(s[s.index('def dil('):s.index('def inside(')]); exec(s[s.index('ANG = '):s.index('# joints given by hand')])      # dil, ero, cover: rectangles over a shape in the plane
 CL = {}; ADD = {}; s = open(SW + 'sw_build.py').read(); exec(s[s.index('def boxes'):s.index('for c in CELLS')].replace('    if not add:', '    add += ADD.get(c, [])\n    if not add:'))                  # boxes(cell, record) -> record, number
-XX, YY = np.meshgrid(X0 + (np.arange(NX) + .5) * PX, Y0 + (np.arange(NY) + .5) * PX); THICK = .12; done = {}
+XX, YY = np.meshgrid(X0 + (np.arange(NX) + .5) * PX, Y0 + (np.arange(NY) + .5) * PX); THICK = .12; GROW = .3; done = {}; ENDS = {}
 
 
 def poly(q):
@@ -28,20 +29,70 @@ def wall(q, o):
 def collision(deep, mid, n, r, u, T, h):
     """[(middle, half sizes, axes)] in the frame of the mesh"""
     q, o, s, f, _ = B.lines(T, h, deep, .3); X = np.stack([r, u]); out = []; at = lambda p, d=0.: mid + n * (B.PAST + d) + p @ X
-    for x, y, hx, hy, t in wall(q, o): a, b = r * np.cos(t) + u * np.sin(t), -r * np.sin(t) + u * np.cos(t); out.append((at(np.array([x, y]), -THICK), [hx, hy, THICK], [a, b, np.cross(a, b)]))
-    flat = s[:, 1] <= s[:, 1].min() + 1e-6; k = np.where(flat[:-1] & flat[1:])[0]; sides = [(i, i + 1) for i in range(len(s) - 1) if i not in k] + [(k[0], k[-1] + 1)]      # the floor is one piece
+    for x, y, hx, hy, t in wall(q, o): a, b = r * np.cos(t) + u * np.sin(t), -r * np.sin(t) + u * np.cos(t); out.append((at(np.array([x, y]), -THICK), [hx + .15, hy + .15, THICK], [a, b, np.cross(a, b)]))
+    flat = s[:, 1] <= s[:, 1].min() + 1e-6; k = np.where(flat[:-1] & flat[1:])[0]; sides = [(i, i + 1) for i in range(len(s) - 1) if i not in k] + [(k[0], k[-1] + 1)] + [(i, i + 1) for i in k if max(f[i][1], f[i + 1][1]) > f[:, 1].min() + 1e-6]      # the floor is one piece; its corners at the far end rise
     for i, j in sides:
-        a, b, c, d = at(s[i]), at(s[j]), at(f[i], B.SLEEVE), at(f[j], B.SLEEVE); t = b - a; w = np.linalg.norm(t); t /= w; l = (c + d - a - b) / 2; l -= t * (l @ t); g = np.linalg.norm(l); l /= g; v = np.cross(t, l); m = (a + b + c + d) / 4; v = v if v @ (m - mid) > 0 else -v
-        out.append((m + v * THICK, [w / 2 + .15, THICK, g / 2 + .1], [t, v, l]))
+        a, b, c, d = at(s[i]), at(s[j]), at(f[i], B.SLEEVE), at(f[j], B.SLEEVE)
+        for t, m in [(b - a, (a + b + c + d) / 4)] + [(d - c, (c + d) / 2 - (c + d - a - b) / 4)] * int(np.linalg.norm(d - c - b + a) > .1):      # a ramp has corners that are not flat: one box keeps to the near edge, one to the far
+            w = np.linalg.norm(t); t = t / w; l = (c + d - a - b) / 2; l = l - t * (l @ t); g = np.linalg.norm(l); l /= g; v = np.cross(t, l); v = v if v @ (m - mid) > 0 else -v; out.append((m + v * THICK, [w / 2 + GROW, THICK, g / 2 + GROW], [t, v, l]))
     return out
+
+
+def inside(X, tubes):
+    """which of the points X lie in one of the tubes [(triangles closed at the mouths, low, high)]: the winding number"""
+    res = np.zeros(len(X), bool)
+    for t, lo, hi in tubes:
+        k = np.flatnonzero(((X > lo) & (X < hi)).all(1) & ~res); x = X[k].astype('<f4'); o = np.zeros(len(k), 'u1'); t = np.ascontiguousarray(t, '<f4'); LIB.inside(t.ctypes.data_as(ctypes.c_void_p), len(t), x.ctypes.data_as(ctypes.c_void_p), len(k), o.ctypes.data_as(ctypes.c_void_p)); res[k] = o > 0
+    return res
+
+
+def cut(o, r, u):
+    """the collision in the plane through o, as cells"""
+    n = np.cross(r, u); d = (SOUP - o) @ n; k = (d.min(1) < 0) & (d.max(1) >= 0) & (np.linalg.norm(SOUP[:, 0] - o, axis=1) < 120); g = np.zeros((NY, NX), bool)
+    for t, e in zip(SOUP[k] - o, d[k]):
+        p = [t[i] + (t[j] - t[i]) * e[i] / (e[i] - e[j]) for i, j in ((0, 1), (1, 2), (2, 0)) if (e[i] < 0) != (e[j] < 0)]; a, b = (np.array([q @ r, q @ u]) for q in p); q = a + (b - a) * np.linspace(0, 1, int(np.linalg.norm(b - a) / .05) + 2)[:, None]
+        i, j = ((q[:, 0] - X0) / PX).astype(int), ((q[:, 1] - Y0) / PX).astype(int); m = (i >= 0) & (j >= 0) & (i < NX) & (j < NY); g[j[m], i[m]] = 1
+    return g
+
+
+def strips(a):
+    """what the big rectangles leave: rows or columns of cells, neighbours of the same length together"""
+    best = None
+    for turn in (0, 1):
+        b = a.T if turn else a; run, out = {}, []
+        for y in range(b.shape[0] + 1):
+            e = np.flatnonzero(np.diff(np.r_[0, b[y].astype(int), 0])) if y < b.shape[0] else []; now = set(zip(e[::2], e[1::2]))
+            for k in [k for k in run if k not in now]: out.append((*k, run.pop(k), y))
+            for k in now: run.setdefault(k, y)
+        if best is None or len(out) < len(best[1]): best = turn, out
+    return [(X0 + (x0 + x1) / 2 * PX, Y0 + (y0 + y1) / 2 * PX, (x1 - x0) / 2 * PX + .03, (y1 - y0) / 2 * PX + .03, 0.) if not best[0] else (X0 + (y0 + y1) / 2 * PX, Y0 + (x0 + x1) / 2 * PX, (y1 - y0) / 2 * PX + .03, (x1 - x0) / 2 * PX + .03, 0.) for x0, x1, y0, y1 in best[1]]
+
+
+def cap(deep, mid, n, r, u, T, h, M, tubes):
+    """the far end of the sleeve is shut wherever no tube goes through it: else the hero walks round the next tube and out of the world.  Boxes in the world"""
+    f = B.lines(T, h, deep, .3)[3]; X = np.stack([r, u]); shape = poly(np.vstack([f, f[:1]]) if (f[0] != f[-1]).any() else f); W3 = lambda p, d=0.: np.c_[mid + n * (B.PAST + B.SLEEVE + d) + p @ X, np.ones(len(p))] @ M
+    g = np.stack([X0 + (np.arange(0, NX, 2)[None] + 1) * PX + np.zeros((NY // 2, 1)), Y0 + (np.arange(0, NY, 2)[:, None] + 1) * PX + np.zeros((1, NX // 2))], 2).reshape(-1, 2); near = dil(shape, 2)[1::2, 1::2].ravel(); w = np.zeros(len(g), bool); w[near] = inside(W3(g[near]), tubes); w = np.kron(w.reshape(NY // 2, NX // 2), np.ones((2, 2), bool)) & ~cut(W3(np.zeros((1, 2)))[0], r @ M[:3], u @ M[:3]); go = ero(w, 14)
+    while True:                                                # from the middle of the tubes up to their collision: it stands up to 2 m before the wall that is seen, and behind it he would pass
+        g = dil(go, 1) & w
+        if g.sum() == go.sum(): break
+        go = g
+    need = shape & ~go; low = go.copy(); low[4:] &= ~go[:-4]                      # rows go up: free cells less than a metre over a floor, nothing may stand there
+    rects, left = cover(need, dil(need, 1) & ~low, 80); rects = [(x, y, hx + .05, hy + .05, t) for x, y, hx, hy, t in rects] + strips(left); left = left & False; R3 = M[:3]; out = []
+    for x, y, hx, hy, t in rects: a, b = r * np.cos(t) + u * np.sin(t), -r * np.sin(t) + u * np.cos(t); out.append((W3(np.array([[x, y]]), THICK)[0].tolist(), [hx, hy, THICK], np.array([a, b, np.cross(a, b)]) @ R3))
+    return out, shape.sum() * PX * PX, need.sum() * PX * PX, left.sum() * PX * PX
 
 
 loc = {}; J = json.load(open(WORK + '/cells.json')); sums = []; recs = lambda b: {(t, h): b[o:o + z] for h, t, o, z in B.packx._m.read_dir(b)[2]}
 d = open(REL + '/MEGACITY_STRIP_SEW_C.PCPACK', 'rb').read(); A = W.parse(next(d[o:o + z] for h, t, o, z in B.packx._m.read_dir(d)[2] if t == 54)); Q = [R for R in A.res if R.kind == 'MESH' and R.name.endswith('000') and ('_tun_' in R.name or '_trans' in R.name)]
 fin = B.ends('', E.shell(next(R for R in Q if '_tun_15' in R.name)), ())[0][4:]
-for R in Q: P = E.shell(R); f = 'bin' in E.room_geom.sections(R)[0]['E']; loc[R.hash] = (P, [collision(not f and B.is_deep(R.name), *x) for x in B.ends(R.name, P, fin if f else None)]); print(R.name, [len(x) for x in loc[R.hash][1]], flush=True)
+for R in Q: P = E.shell(R); f = 'bin' in E.room_geom.sections(R)[0]['E']; ENDS[R.hash] = [(not f and B.is_deep(R.name), *x) for x in B.ends(R.name, P, fin if f else None)]; loc[R.hash] = (P, [collision(not f and B.is_deep(R.name), *x) for x in B.ends(R.name, P, fin if f else None)]); print(R.name, [len(x) for x in loc[R.hash][1]], flush=True)
 for f in os.listdir(WORK): shutil.copy(WORK + '/' + f, OUT + '/work/')
-ALL = []
+ALL = []; PLACED = []; SOUP = []; FACES = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]; SG = np.array([[(n >> 2 & 1) * 2 - 1, (n >> 1 & 1) * 2 - 1, (n & 1) * 2 - 1] for n in range(8)], float)
+for c in J['cells']:                                           # the collision that stands there already
+    if not c.startswith(('SEW_B', 'SEW_C', 'SEW_D')): continue
+    z = np.load('%s/%s.npz' % (WORK, c)); SOUP.append(z['F'].reshape(-1, 3, 3)); b = z['B']
+    if len(b): b = b[(z['bf'][:, 1] & 1) == 0]; k = b[:, None, 0] + np.einsum('ni,mi,mij->mnj', SG, b[:, 4], b[:, 1:4]); SOUP += [k[:, [f[i] for i in g]] for f in FACES for g in ((0, 1, 2), (0, 2, 3))]
+SOUP = np.concatenate(SOUP)
 for c in CELLS:
     z = np.load('%s/%s.npz' % (DUMP, c)); names = json.load(open('%s/%s.json' % (DUMP, c)))['units']
     for k, n in enumerate(names):
@@ -49,6 +100,19 @@ for c in CELLS:
             P, ends = loc[h]; T = z['P'][(z['U'] == k) & (z['H'] == h)][:len(P)]; a = np.c_[P.reshape(-1, 3), np.ones(3 * len(P))]; M = np.linalg.lstsq(a, T.reshape(-1, 3), rcond=None)[0]; assert abs(a @ M - T.reshape(-1, 3)).max() < .1, n
             U, _, V = np.linalg.svd(M[:3]); R3 = U @ V; assert abs(R3 - M[:3]).max() < .01, n
             ALL += [(c, ((np.r_[m, 1] @ M).tolist(), [float(x) for x in hf], (np.array(ax) @ R3).tolist())) for e in ends for m, hf, ax in e]
+            PLACED.append((c, n, h, M))
+TUBES = []
+for c, n, h, M in PLACED:                                      # every tube with a lid on each mouth
+    P = loc[h][0]; t = [P]
+    for _, mid, nn, r, u, T, rad in ENDS[h]: o = mid + (np.cos(T) * rad)[:, None] * r + (np.sin(T) * rad)[:, None] * u; k = np.stack([np.tile(mid, (len(o), 1)), o, np.roll(o, -1, 0)], 1); g = np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0]); s_ = np.sign((g * (P.mean(1) - P.reshape(-1, 3).mean(0))).sum()); f_ = np.sign((np.cross(k[:, 1] - k[:, 0], k[:, 2] - k[:, 0]) @ nn).sum()); t.append(k if s_ == f_ else k[:, ::-1])
+    t = (np.concatenate(t).reshape(-1, 3) @ M[:3] + M[3]).reshape(-1, 3, 3); TUBES.append((t, t.min((0, 1)) - .01, t.max((0, 1)) + .01))
+KEEP = [np.array(J['cells'][c]['box']) for c in J['cells'] if c not in CELLS]
+for c, n, h, M in PLACED:
+    for e in ENDS[h]:
+        m = np.r_[e[1], 1] @ M
+        if m[1] < -262: continue                               # the lower tier is not shut yet
+        far = np.r_[e[1] + e[2] * 14, 1] @ M; other = min((np.maximum(0, abs(far - b[0]) - b[1]).max() for b in KEEP)); add, all_, need, left = cap(*e, M, TUBES) if other > 1 else ([], 0, 0, 0)
+        print('  end of %s/%s at (%.0f; %.0f; %.0f): %s' % (c, n, *m, 'sleeve %.0f m2, shut %.0f, left %.1f, %d boxes' % (all_, need, left, len(add)) if other > 1 else 'the next cell is not ours, no lid'), flush=True); ALL += [(c, (p, [float(x) for x in hf], ax.tolist())) for p, hf, ax in add]
 def touches(c, p, h, a):
     """the game asks a cell only while the question touches the region of the cell (t5-colgeom/NOTES.md): a box across a border goes to both cells"""
     b, r = map(np.array, J['cells'][c]['box']); lo, hi = map(np.array, sgc_model.obb_aabb(p, a, h)); return all(lo[i] < b[i] + r[i] and hi[i] > b[i] - r[i] for i in (0, 2))
