@@ -8,8 +8,12 @@ def check(ok,what):
     global bad; bad+=not ok; print('ok  ' if ok else 'FAIL',what,flush=True)
 import re; T=np.zeros((256,256,4))
 for x,z,a,b,m,c in [tuple(map(int,m)) for m in re.findall(r'\{(\d+), (\d+), (\d+), (\d+), (\d+), (\d+)\}',open(H+'/../stars_sky.inc').read())]: T[z,x]=np.array([a,b,m,c])/255
-def run(D,base,c223,c206=(0,0,0,0),c207=(0,0,0,0),c218=(0,1,0,0),c219=(0,0,0,0),moon=True): # D: directions (h, w, 3); base: the sky (h, w, 3)
-    n=D.shape[:2]; C={k:np.array(v,float) for k,v in dict(c223=c223,c206=c206,c207=c207,c218=c218,c219=c219).items()}; R={'v0':np.append(D,np.zeros(n+(1,)),2),'r1':np.append(base,np.zeros(n+(1,)),2).astype(float)}; on=[np.ones(n+(1,),bool)]
+def low(y): return (400-min(max(y,0),400))/8000 # how far the middle of the dome is above the camera, 0x4EE870
+def mesh(D,y=400): # the v0 of the dome where one looks along D: v0 * (1, .6, 1) + the middle lies on that line, |v0| = 1; vertex shader 0xA9BAE8
+    D=np.asarray(D,float); k=1/.36; d=low(y); a=D[...,0]**2+D[...,2]**2+k*D[...,1]**2; b=k*D[...,1]*d; t=(b+np.sqrt(b*b-a*(k*d*d-1)))/a; return np.stack([t*D[...,0],(t*D[...,1]-d)/.6,t*D[...,2]],-1)
+def aimed(way,y=400): v=mesh(way,y)*[1,.6,1]; return v/np.linalg.norm(v) # as on_dome() of sm3stars.h
+def run(D,base,c223,c206=(0,0,0,0),c207=(0,0,0,0),c218=(0,1,0,0),c219=(0,0,0,0),moon=True,y=400): # y: the height of the camera; D: directions (h, w, 3); base: the sky (h, w, 3)
+    n=D.shape[:2]; C={k:np.array(v,float) for k,v in dict(c223=c223,c206=c206,c207=c207,c218=c218,c219=c219).items()}; R={'v0':np.append(mesh(D,y),np.zeros(n+(1,)),2),'r1':np.append(base,np.zeros(n+(1,)),2).astype(float)}; on=[np.ones(n+(1,),bool)]
     def src(s):
         neg=s[0]=='-'; s=s.lstrip('-'); ab=s[0]=='|'; r,_,w=s.strip('|').partition('.'); w=w or 'xyzw'; w+=w[-1]*(4-len(w)); v=(C if r in C else R)[r][...,['xyzw'.index(q) for q in w]]; v=np.abs(v) if ab else v; return -v if neg else v
     star=S.STAR.split('\n'); code=(S.DEFS+'\n'+S.MOON_DEFS).split('\n')+(star[:-3]+S.MOON.split('\n')+star[-3:] if moon else star)
@@ -38,10 +42,10 @@ def tune(h,sun): r=np.zeros(14,np.float32); s=np.array(sun,np.float32); L.sky(F(
 WAY={20:(.165,.502,-.849),21:(.016,.622,-.782),22:(-.123,.736,-.666),0:(-.421,.859,-.292),4:(-.738,.502,.451),19.5:(.248,.445,-.861)} # 0x824620 of the game on the city's record, run in an emulator
 def sky(D,h,way): # the dome of light-real as light, then the exposure of the game, as the shader ends
     r=tune(h,way); d=D/np.linalg.norm(D,axis=-1,keepdims=True); k=np.clip(1-d[...,1:2],0,1); s=np.clip((d@np.array(way))[...,None]*.5+.5,0,1)**2; c=r[4:7]+k*k*r[0:3]+k*s*r[8:11]; return 1-2**(-2.*c)
-def consts(h,phase,percent=100,way=None): # as moon() of sm3stars.h
-    way=way or WAY[h]; way=np.array(way)/np.linalg.norm(way); r=tune(h,way); side,front=np.sin(2*np.pi*phase),-np.cos(2*np.pi*phase); lit=.5+.5*front
-    m=percent*.01*min(1,3*r[12])*ramp(lit,.03,.08); y=np.sin(np.radians((22-h)*10)) if 18<h<22 else 0; v=int(r[13]*ramp(y,.02,.14)*percent)
-    return dict(c206=(*r[:3],side),c207=(*r[4:7],front),c218=(*way,m),c219=(*r[8:11],v+y if v>=1 else 0)),way
+def consts(h,phase,percent=100,way=None,cam=400): # as moon() of sm3stars.h
+    way=WAY[h] if way is None else way; way=np.array(way)/np.linalg.norm(way); r=tune(h,way); side,front=np.sin(2*np.pi*phase),-np.cos(2*np.pi*phase); lit=.5+.5*front
+    m=percent*.01*min(1,3*r[12])*ramp(lit,.03,.08); y=np.sin(np.radians((22-h)*10)) if 18<h<22 else 0; y=max(0,aimed((0,y,-np.sqrt(1-y*y)),cam)[1]); v=int(r[13]*ramp(y,.02,.14)*percent)
+    return dict(c206=(*r[:3],side),c207=(*r[4:7],front),c218=(*aimed(way,cam),m),c219=(*r[8:11],v+y if v>=1 else 0)),way
 def c223(limit,dark=1.): return [(.4+.2*min(max(limit,0),3))*min(1,dark*5),max(.02,(5.2-(limit-4*(1-dark)**2))/6.66),.45,1.7]
 def shown(P): return np.clip(255*.92*np.clip(P,0,1)**1.34,0,255) # measured for the stars, NOTES.md 16
 def near(way,n=60,step=.0008): # directions round a point, the right of who looks there, up
@@ -54,9 +58,20 @@ for name,p in (('thin',49/360),('half',.25),('full',.5),('half, going',.75)):
     if p==.5: check(20<=x[-1]-x[0]+1<=24 and 20<=y[-1]-y[0]+1<=24,'the full disc is %d x %d points of 1920 x 1080'%(x[-1]-x[0]+1,y[-1]-y[0]+1)); d=P[on]; check(np.percentile(d,10)<.72*np.percentile(d,95),'its seas are seen: %.2f against %.2f'%(np.percentile(d,10),np.percentile(d,95)))
 W=near(WAY[22],200); c,way=consts(22,.5); B=sky(W,22,way); r=np.linalg.norm(np.indices((401,401))-200,axis=0); G=lum(run(W,B,[0,1,.45,1.7],**c)-B); print('     glow at 1, 2, 4, 8 degrees: '+' '.join('%.3f'%G[np.abs(r-k*np.pi/180/.0008)<1.5].mean() for k in (1,2,4,8))); check(G[np.abs(r-22)<1.5].mean()>.05>.02>G[np.abs(r-175)<2].mean(),'a faint glow, gone after a few degrees')
 c,_=consts(22,0.); D=near(WAY[22]); B=sky(D,22,WAY[22]); check(c['c218'][3]==0 and np.array_equal(run(D,B,c223(4.6),**c),run(D,B,c223(4.6),moon=False)),'new moon: no disc, the sky with its stars as without us'); c,_=consts(22,.5,0); check(np.array_equal(run(D,B,c223(4.6),**c),run(D,B,c223(4.6),moon=False)),'moon=0: nothing')
-import stars_sky as K; sirius=K.way(6.752*np.pi/12,np.radians(-16.716)); D=near(sirius); B=sky(D,22,WAY[22]); bright=lum(run(D,B,c223(4.6))-B); c,way=consts(22,.5,way=sirius); one=run(D,B,[1,.02,.45,1.7],**c)-run(D,B,[0,.02,.45,1.7],**c); check(bright.max()>.3 and one[50:71,50:71].max()<1e-9,'a star behind the disc is hidden')
-c,_=consts(20,.5); y=c['c219'][3]%1; v=(0,y,-np.sqrt(1-y*y)); D=near(v); B=sky(D,20,WAY[20]); V=lum(run(D,B,c223(4.6),**{**c,'c218':(0,1,0,0)})-B); print('     Venus at 20:00: %.1f degrees high, sum %.1f, brightest %.2f, points over a third %d; Sirius sum %.1f, brightest %.2f'%(np.degrees(np.arcsin(y)),V.sum(),V.max(),(V>.33).sum(),bright.sum(),bright.max())); check(V.sum()>1.5*bright.sum() and V.max()>=bright.max(),'Venus is brighter than Sirius'); j,i=np.unravel_index(V.argmax(),V.shape); check(max(abs(j-60),abs(i-60))<=2,'and stands where it is sent')
+import stars_sky as K; sirius=np.array(K.way(6.752*np.pi/12,np.radians(-16.716)))*[1,.6,1]; sirius/=np.linalg.norm(sirius); D=near(sirius); B=sky(D,22,WAY[22]); bright=lum(run(D,B,c223(4.6))-B); c,way=consts(22,.5,way=sirius); one=run(D,B,[1,.02,.45,1.7],**c)-run(D,B,[0,.02,.45,1.7],**c); check(bright.max()>.3 and one[50:71,50:71].max()<1e-9,'a star behind the disc is hidden')
+c,_=consts(20,.5); y=np.sin(np.radians(20)); v=(0,y,-np.sqrt(1-y*y)); D=near(v); B=sky(D,20,WAY[20]); V=lum(run(D,B,c223(4.6),**{**c,'c218':(0,1,0,0)})-B); print('     Venus at 20:00: %.1f degrees high, sum %.1f, brightest %.2f, points over a third %d; Sirius sum %.1f, brightest %.2f'%(np.degrees(np.arcsin(y)),V.sum(),V.max(),(V>.33).sum(),bright.sum(),bright.max())); check(V.sum()>1.5*bright.sum() and V.max()>=bright.max(),'Venus is brighter than Sirius'); j,i=np.unravel_index(V.argmax(),V.shape); check(max(abs(j-60),abs(i-60))<=2,'and stands where it is sent')
 hs=np.arange(18,24,.25); w=[consts(x,.5,way=WAY[20])[0]['c219'][3] for x in hs]; print('     Venus is there from %.2f to %.2f'%(hs[np.array(w)>0][0],hs[np.array(w)>0][-1])); back=-D; check(np.abs(run(back,B,[0,1,.45,1.7],**{**c,'c218':(0,1,0,0)})-B).max()==0,'none in the east')
+# round on the screen and where the light is, at any height, from a street and from the sky over the houses. From a street the dome overhead is farther, so the disc is up to 7 percent smaller there. In the middle of the picture a step is the same angle both ways, so is a point of the screen
+def axes(W): # of a spot: long and short, and its middle
+    j,i=np.indices(W.shape); w=W/W.sum(); y,x=(w*j).sum(),(w*i).sum(); e=np.linalg.eigvalsh([[(w*(i-x)**2).sum(),(w*(i-x)*(j-y)).sum()],[(w*(i-x)*(j-y)).sum(),(w*(j-y)**2).sum()]]); up=(w*(j-y)**2).sum()/(w*(i-x)**2).sum(); return np.sqrt(up),np.sqrt(e[0]/e[1]),x,y
+for high in (10,30,60,85):
+    for cam in (2,150,400):
+        e=np.radians(high); way=np.array([-.6*np.cos(e),np.sin(e),-.8*np.cos(e)]); c,_=consts(22,.5,way=way,cam=cam); D=near(way,60,.0004); G=lum(run(D,np.zeros(D.shape),[0,1,.45,1.7],y=cam,**c)); f,g,x,y=axes((G>.45*G.max())*1.); wide=.0004*2*np.sqrt((G>.45*G.max()).sum()/np.pi)*180/np.pi
+        D=near(way,60,.0024); H2=lum(run(D,np.zeros(D.shape),[0,1,.45,1.7],y=cam,**c)); f2,g2,_,_=axes((H2>.03)*1.)
+        c,_=consts(22,.25,way=way,cam=cam); D=near(way,60,.0004); Q=lum(run(D,np.zeros(D.shape),[0,1,.45,1.7],y=cam,**c)); part=(Q>.25*Q.max()).sum()/(G>.25*G.max()).sum()
+        off=np.degrees(.0004)*np.hypot(x-60,y-60); print('     %2d degrees high, camera at %3d: height : width of the disc %.3f, short : long %.3f, of the glow %.3f, %.2f degrees wide, %.3f off its place, half moon %.2f'%(high,cam,f,g,g2,wide,off,part))
+        check(.97<=f<=1.03 and g>=.97 and g2>=.95 and off<.05 and .92<wide<1.1 and .4<part<.6,'round, and where the light comes from')
+e=np.radians(36); q=np.array([-.6*np.cos(e),np.sin(e),-.8*np.cos(e)]); v=mesh(q); seen=np.degrees(np.arcsin(.6*v[1]/np.linalg.norm(v*[1,.6,1]))); check(abs(seen-36)<1e-6 and abs(np.degrees(np.arctan(.6*np.tan(np.radians(30))))-19.1)<.1,'the dome of this check is that of the game')
 a=[L.lit(F(23),F(m)) for m in (1,.6)]; check(abs(a[1]/a[0]-.6)<1e-3 and L.lit(F(12),F(.6))==L.lit(F(12),F(1)),'the light of the night at new moon: %.2f of the full, by day not touched'%(a[1]/a[0]))
 if len(A)>1:
     from PIL import Image,ImageDraw

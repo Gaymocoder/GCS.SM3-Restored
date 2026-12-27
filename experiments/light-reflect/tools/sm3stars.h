@@ -287,6 +287,19 @@ static bool way_now(float *to) // where the light of the city comes from now: wh
         }
     return false;
 }
+// The way for the shader of the dome, which goes by (x, 0.6 y, z) of its v0: 0x4EE870 puts the middle of the dome at the camera, but never lower than 400, so from a street all of it stands up to three
+// degrees higher than it says. way + the camera = a point of the dome; to = that point as seen from the middle
+static float square_root(float x) { __asm__("sqrtss %1, %0" : "=x"(x) : "x"(x)); return x; }
+static void on_dome(const float *way, float *to)
+{
+    const uint32_t world = rd(0x10D2F20);
+    const float y = world ? reflect::rf(world + 0x114) : 400, d = y < 400 ? (y > 0 ? 400 - y : 400) / 8000 : 0, k = 1 / 0.36f;
+    const float a = way[0] * way[0] + way[2] * way[2] + k * way[1] * way[1], b = k * way[1] * d;
+    const float t = (b + square_root(b * b - a * (k * d * d - 1))) / a, p[3] = {t * way[0], t * way[1] - d, t * way[2]};
+    const float n = 1 / square_root(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]);
+    for (int i = 0; i < 3; ++i)
+        to[i] = p[i] * n;
+}
 static void venus(float h, float *to) // from sunset on, down in the west, gone before 22:00
 {
     const float y = h > 18 && h < 22 ? wave((22 - h) * 10 / 360) : 0;
@@ -309,8 +322,10 @@ static void moon(void *dev, float h, float dark)
         return; // by day nothing is sent, and the shader leaves at once
     g_moon_sent = m > 0 || v >= 1;
     const light::Sky &s = light::g_sky; // the free places in the constants of its sky, SHARED.md; it sends them after this picture, with 0 there
+    float at[3], low[3] = {0, g_venus[1], -wave(0.25f + (22 - h) * 10 / 360)}; // the cosine of its height
+    on_dome(g_way, at), on_dome(low, low);
     const float a[8] = {s.rise[0], s.rise[1], s.rise[2], side, s.top[0], s.top[1], s.top[2], front};
-    const float b[8] = {m > 0 ? g_way[0] : s.sun[0], m > 0 ? g_way[1] : s.sun[1], m > 0 ? g_way[2] : s.sun[2], m, s.warm[0], s.warm[1], s.warm[2], v >= 1 ? v + g_venus[1] : 0};
+    const float b[8] = {m > 0 ? at[0] : s.sun[0], m > 0 ? at[1] : s.sun[1], m > 0 ? at[2] : s.sun[2], m, s.warm[0], s.warm[1], s.warm[2], v >= 1 ? v + (low[1] > 0 ? low[1] : 0) : 0};
     reflect::constants(dev, 206, a, 2), reflect::constants(dev, 218, b, 2);
 }
 static void every_frame(void *dev, float h) // from signs::our_world

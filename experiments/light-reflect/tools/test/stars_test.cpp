@@ -136,6 +136,19 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     at(1, 23), stars::g_shift = .5f, hour(23), check(near(stars::g_phase, 1.f / 6), "the shift waits for the day"), hour(12), check(near(stars::g_phase, 4.f / 6), "then it counts");
     stars::g_hold_new = true, hour(23), check(g_c[218][3] > .9f, "holding a new moon waits as well"), stars::moon_again(), hour(23), check(g_c[218][3] == 0 && near(light::g_moonlight, .6f), "or at once"), at(3, 23), check(g_c[218][3] == 0, "and it stays new");
     played(BAD[0]), hour(12), check(stars::g_phase == 0, "without a counter too"), stars::g_hold_new = false, stars::g_shift = __builtin_nanf(""), check(at(3, 23) > .9f && near(stars::g_phase, .5f), "taken back, and nonsense for the shift is no shift"), stars::g_shift = 0;
+    { // the dome is flat, 0.6, and its middle is never lower than 400: the point it is sent to lies on the way of the light all the same
+        const uint32_t world = g32(0x10D2F20), w = alloc(0x200); w32(0x10D2F20, w);
+        const auto high = [&](float y) { union { float f; uint32_t u; } v = {y}; w32(w + 0x114, v.u); at(3, 0); };
+        static const float YS[] = {0, 2, 150, 399, 400, 2000};
+        for (const float y : YS)
+        {
+            high(y);
+            const float *c = g_c[218], d = y < 400 ? (400 - y) / 8000 : 0, l = 1 / stars::square_root(c[0] * c[0] + c[1] * c[1] / .36f + c[2] * c[2]);
+            const float p[3] = {c[0] * l, c[1] * l + d, c[2] * l}, n = 1 / stars::square_root(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]);
+            check(near(p[0] * n, -.421f) && near(p[1] * n, .859f) && near(p[2] * n, -.292f), "seen from the camera it is where the light comes from");
+        }
+        high(__builtin_nanf("")), check(near(g_c[218][1], .859f), "nonsense for the height of the camera: the middle of the dome"), w32(0x10D2F20, world);
+    }
     way(__builtin_nanf(""), 0, 0), at(3, 23), check(near(g_c[218][0], -.421f), "nonsense for the way: the last good one"), way(-.421f, .859f, -.292f);
     for (int i = 206; i < 220; ++i) g_c[i][3] = -7;
     at(3, 21), at(3, 12), check(g_c[218][3] == 0 && g_c[219][3] == 0, "at noon it is taken back"), g_c[218][3] = -7, hour(13), hour(-1), check(g_c[218][3] == -7, "and nothing more is sent by day");

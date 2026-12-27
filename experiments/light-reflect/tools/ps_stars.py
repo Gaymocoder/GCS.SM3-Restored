@@ -54,6 +54,8 @@ mad r1.xyz, r20, r22.x, r1'''
 # The moon and Venus, put before the last three lines of STAR (r20 = the way we look, r22.x = how much of a star is here). Without moon= they are not in the shader at all. A pixel far from both and any
 # pixel by day leave at the two "if". c218.xyz = the way to the light of the night (the same numbers as light-real's), c218.w = the moon, 0..2; c206.w, c207.w = sine and minus cosine of its phase
 # (0 = new); c219.w = Venus: whole part = brightness in percent, the rest = the sine of its height; it stands exactly in the west, -z, where the cross streets look.
+# The dome is not a ball: its vertex shader 0xA9BAE8 puts the vertices at v0 * (8000, 4800, 8000) round the camera. So the way we really look is (x, 0.6 y, z) of v0, and the moon and Venus go by that:
+# a disc is a circle on the screen and stands where its light comes from. The stars stay on v0 as they were chosen by eye.
 # The disc: 1.03 degrees wide, q = the place on it, 1 = its edge; a ball lit from the side, eight soft dark seas, a little light on the dark side. The glow grows with the square of the lit part.
 P.OPS.setdefault('crs',(33,3))
 MOON_DEFS='''def c180, 0.96, 0, 1, 0.5
@@ -72,8 +74,10 @@ def c192, 0.96, 0.03, 4, 0
 def c193, 0.93, 0.90, 0.82, 0
 def c194, 0.150, 0.180, 0.235, 0
 def c195, 230000, 1.5, 0.01, 0
-def c196, 1, 0.97, 0.88, 0'''
-MOON='''dp3 r25.x, r20, c218
+def c196, 1, 0.97, 0.88, 0.6'''
+MOON='''mul r21.xyz, r20, c196.xwxx
+nrm r20.xyz, r21
+dp3 r25.x, r20, c218
 add r25.y, r25.x, -c180.x
 mul r25.y, r25.y, c218.w
 ifc_gt r25.y, c180.y
