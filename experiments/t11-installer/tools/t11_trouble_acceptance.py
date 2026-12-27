@@ -664,6 +664,20 @@ class Tests:
         rc, out = g.run('fps-on', path=real, how=how)
         check('the game is not in Program Files: nothing in VirtualStore is touched', rc == 0 and have(os.path.join(real, ini)) == text and os.path.exists(os.path.join(v[0], ini)) and whole(foreign), out)
         shutil.rmtree(top)
+        logs = os.path.join(real, 'sm3fix_logs')
+        for case in ('a link', 'closed'):
+            v, how, foreign = fresh()
+            g.run('fps-on', path=real, how=how)
+            away = os.path.join(top, 'away') if case == 'a link' else logs
+            log = os.path.join(away, '2026-12-27_21-15-03.log')
+            os.makedirs(away)
+            put(log, b'log')
+            os.symlink(away, logs) if case == 'a link' else os.chmod(away, 0)
+            rc, out = g.run('fps-off', path=real, how=how)
+            os.chmod(away, 0o755)
+            check('the folder of the old logs is %s: it stays, the graphics are out, no error' % case, rc == 0 and have(log) == b'log' and os.path.islink(logs) == (case == 'a link')
+                  and not os.path.exists(os.path.join(real, ini)) and 'Traceback' not in out and ('sm3fix_logs' in out) == (case == 'closed'), out)
+            shutil.rmtree(top)
 
     def fps_json(self, sums=None, **kv):
         with open(os.path.join(self.dist, 'fps', 'patch.json')) as f:

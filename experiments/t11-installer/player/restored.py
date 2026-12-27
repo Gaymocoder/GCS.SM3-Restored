@@ -12,6 +12,7 @@ GAME is the folder with game.exe; it may be left out if the mod folder lies insi
 -v shows everything, --force goes on over files changed after the install, --state=DIR keeps the originals in DIR and not in GAME/.sm3mod. The work is done by sm3_t11.py."""
 import os
 import re
+import stat
 import sys
 
 sys.dont_write_bytecode = True
@@ -288,9 +289,28 @@ def virtual_files(game, names):
 
 
 def old_logs(game):
-    """The logs of earlier sessions, of this game folder and of its copies in VirtualStore, and the folders they lie in. Whatever else is there is not ours."""
-    folders = [d for d in (os.path.join(x, FPS_LOG_DIR) for x in [game] + virtual_folders(game)) if os.path.isdir(d) and not os.path.islink(d)]
-    return [p for d in folders for n in sorted(os.listdir(d)) if FPS_OLD_LOG.fullmatch(n) for p in [os.path.join(d, n)] if os.path.isfile(p)], folders
+    """The logs of earlier sessions, of this game folder and of its copies in VirtualStore, the folders they lie in, and a word on what cannot be read. Whatever else is there is not ours."""
+    files, folders, closed = [], [], []
+    for d in (os.path.join(x, FPS_LOG_DIR) for x in [game] + virtual_folders(game)):
+        try:
+            s = os.lstat(d)
+            if not stat.S_ISDIR(s.st_mode) or getattr(s, 'st_reparse_tag', 0) == 0xA0000003:   # a junction, islink says no to it: what is behind it is not ours
+                continue
+            files += [p for n in sorted(os.listdir(d)) if FPS_OLD_LOG.fullmatch(n) for p in [os.path.join(d, n)] if os.path.isfile(p)]
+            folders.append(d)
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            closed.append('Старые журналы остались, папка не открывается: %s / The old logs were left, the folder cannot be read. (%s)' % (d, e.strerror))
+    return files, folders, closed
+
+
+def drop_empty(folder):
+    try:
+        if not os.listdir(folder):
+            os.rmdir(folder)
+    except OSError:
+        pass
 
 
 def main():
@@ -383,14 +403,13 @@ def main():
     def drop_log():
         for p in [os.path.join(game, n) for n in FPS_LOGS] + virtual_files(game, (FPS_INI,) + FPS_LOGS):
             drop(p)
-        files, folders = old_logs(game)
+        files, folders, closed = old_logs(game)
         for p in files:
             drop(p)
         for d in folders:
-            try:
-                os.rmdir(d)                              # only when it is empty
-            except OSError:
-                pass
+            drop_empty(d)
+        for x in closed:
+            say.real(x)
 
     def drop_virtual_ini(taken):
         """As long as a copy is there, the game reads the copy. The one whose values are in the file of the game folder now goes, any other is renamed."""

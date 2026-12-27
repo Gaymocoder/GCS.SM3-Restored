@@ -176,7 +176,7 @@ def sweep_gone(talk, game, root):
         except OSError as e:
             left.append('%s: %s' % (rel, e))
     if dll:
-        old, folders = restored.old_logs(game)
+        old, folders, closed = restored.old_logs(game)
         for p in [os.path.join(game, n) for n in restored.FPS_LOGS] + restored.virtual_files(game, (restored.FPS_INI,) + restored.FPS_LOGS) + old:
             try:
                 if os.path.isfile(p):
@@ -184,10 +184,9 @@ def sweep_gone(talk, game, root):
             except OSError as e:
                 left.append('%s: %s' % (p, e))
         for d in folders:
-            try:
-                os.rmdir(d)                              # only when it is empty
-            except OSError:
-                pass
+            restored.drop_empty(d)
+        for x in closed:
+            talk.say(x)
     for d in (os.path.join(game, 'packs'), game):
         try:
             if not os.listdir(d):                        # rmdir alone would take a junction off whatever it leads to
