@@ -5,11 +5,11 @@ phrases that were left out of the PC release, plus new light, headlights, lit wi
 
 Not connected with Activision, Treyarch or Marvel. You need your own copy of the game.
 
-**State: beta.** The mod works in our test runs, but nobody has played it from start to end yet.
+**State: second beta.** The mod works in our test runs, but nobody has played it from start to end yet.
 
 ## For players
 
-Everything is on the [Releases](https://github.com/Gaymocoder/GCS.SM3-Restored/releases) page: `SM3-Resurrection-28.exe` is the setup for Windows, `SM3-Restored-28.zip` is for Linux.
+Everything is on the [Releases](https://github.com/Gaymocoder/GCS.SM3-Restored/releases) page: `SM3-Resurrection-1.0.0-beta2.exe` is the setup for Windows, `SM3-Restored-1.0.0-beta2.zip` is for Linux.
 It needs the **Russian** PC version of 2007; if the files of the game are not the original ones, it writes nothing and says so.
 How to install, remove and what is inside: [Russian](experiments/t11-installer/player/README.ru.md),
 [English](experiments/t11-installer/player/README.en.md).
