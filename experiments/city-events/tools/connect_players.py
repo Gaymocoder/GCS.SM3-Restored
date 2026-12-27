@@ -17,7 +17,7 @@ STEPS = r'''    { // the game's own call of a step of the world, as sm3fix.cpp l
 '''
 # file: (pattern, what instead, how many times)
 EDITS = {
-    P + 'assemble.sh': [(r'("\$X"/goblin/dll/\S+)', r'\1 "$X"/city-events/dll/{events_link.h,story_list.inc,director.h,events_wire.h,mod_city_events.h,events_disk.h}', 1)],
+    P + 'assemble.sh': [(r'("\$X"/goblin/dll/\S+)', r'\1 "$X"/city-events/dll/{events_link.h,story_list.inc,story_way.inc,director.h,events_wire.h,mod_city_events.h,events_disk.h}', 1)],
     P + 'test.sh': [(r'("\$X"/goblin/dll/test/\*_test\.cpp)', r'\1 "$X"/city-events/dll/test/events_test.cpp', 1),
                     (r'(\ngoblin\(\) \{[^\n]*\n)', r'\1city_events() { cc events_test && "$W/events_test" "$GAME_EXE"; }\n', 1),
                     (r'(run goblin goblin;)', r'\1 run city_events city_events; run histories bash "$X/city-events/dll/test/run_director_test.sh";', 1)],
