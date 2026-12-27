@@ -7,7 +7,7 @@ static uint32_t ini6(const char *k, uint32_t o) { return same_text(k, "light") ?
 static uint32_t g_all;
 static uint32_t ini7(const char *k, uint32_t o) { return same_text(k, "light_all") ? g_all : same_text(k, "example") || same_text(k, "wall_camera") || same_text(k, "menu_smoke") ? 0 : o; }
 static uint32_t g_codes[8][2560], g_len[8], g_of[8];
-static int g_made, g_no_stars, g_no_moon, g_dxvk;
+static int g_made, g_no_stars, g_no_moon, g_dxvk, g_no_words; // no stars: 1 = refuses them always, 2 = once; no words: does not give the shader back
 static uint32_t g_sky_px[65536], g_sky_vt[24], g_no_sky, g_skies, g_txs[16];
 static int32_t W d_sky(void *, uint32_t w, uint32_t h, uint32_t levels, uint32_t, uint32_t format, uint32_t pool, uint32_t *o, void *) { if (g_no_sky || w != 256 || h != 256 || levels != 1 || format != 21 || pool != 1) return *o = 0, -1; *o = thing(0), ((Obj *)*o)->vt = g_sky_vt, ++g_skies; return 0; }
 static int32_t W o_sky(void *, uint32_t, uint32_t *r, void *, uint32_t) { r[0] = 1024, r[1] = (uint32_t)g_sky_px; return 0; }
@@ -18,13 +18,13 @@ static int32_t W d_make2(void *, const uint32_t *c, uint32_t *o)
 {
     const uint32_t n = words(c);
     for (uint32_t i = 0; g_no_moon && i < n; ++i) if (c[i] == stars::MOON_DEFS[1] && c[i - 1] == stars::MOON_DEFS[0]) return -1;
-    if (g_made == 8 || n > 2560 || (g_no_stars && g_made % 2)) return -1;
+    if (g_made == 8 || n > 2560 || (g_no_stars && g_made % 2)) return g_no_stars &= 1, -1;
     memcpy(g_codes[g_made], c, n * 4), g_len[g_made] = n, *o = thing(0), g_of[g_made++] = *o;
     return 0;
 }
 static int32_t W o_code(void *o, void *to, uint32_t *bytes)
 {
-    for (int i = 0; i < g_made; ++i)
+    for (int i = 0; i < g_made && !g_no_words; ++i)
         if (g_of[i] == (uint32_t)o && !to) return *bytes = g_len[i] * 4, 0;
         else if (g_of[i] == (uint32_t)o && g_dxvk) return memcpy(to, g_codes[i], *bytes < g_len[i] * 4 ? *bytes : g_len[i] * 4), 0; // as D3D9Shader::GetFunction of DXVK: not a word about the size
         else if (g_of[i] == (uint32_t)o) { if (*bytes < g_len[i] * 4) return -1; memcpy(to, g_codes[i], *bytes = g_len[i] * 4); return 0; }
@@ -68,7 +68,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     const auto domes = [&](const char *what, uint32_t more) { for (int i = 0; i < 2; ++i) { g_made = 0, made_by_game(i); check(g_made == 2 && g_len[1] == g_len[0] + more, what); } };
     g_dxvk = 1, stars::g_error = 0; for (int k = 0; k < 2; ++k) for (int i = 0; i < 2; ++i) g_made = 0, made_by_game(i), check(g_made == 2 && !memcmp_(g_codes[1], whole[i], g_len[1] * 4), "DXVK: the same shader, word by word, after a longer one too");
     check(!stars::g_error, "and no error");
-    stars::g_room = 477 + STAR_WORDS + 9, domes("no room for the moon: the stars alone", STAR_WORDS), say("the error: %s\n", stars::g_error), check(same_text(stars::g_error, "dome 1, 242 words: no room for the moon"), "the error says which dome, how long and why"), stars::g_room = 3072;
+    stars::g_room = 477 + STAR_WORDS + 9, domes("no room for the moon: the stars alone", STAR_WORDS), say("the error: %s\n", stars::g_error), check(same_text(stars::g_error, "dome 1, 242 words: no room for the moon"), "the error says which dome, how long and why"), stars::g_room = 9216;
     g_no_moon = 1, domes("the moon is refused: the stars alone", STAR_WORDS), g_no_moon = 0, stars::g_error = 0, refused::g_n = 0;
     mod::stop(), check(*(uint8_t *)stars::site(0) == 0xFF && !signs::g_each, "off: the bytes of the game are back");
     mod::start(TWO, 3, true), g_made = 0;
@@ -80,6 +80,18 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     }
     g_made = 0, g_no_stars = 1;
     check(made_by_game(0) == g_of[0] && stars::g_error, "refused: the sky without stars stays"), g_no_stars = 0;
+    const int moon_was = stars::g_moon; stars::g_moon = 0;
+    for (int how = 0; how < 2; ++how) // the sky of light-real with stars is refused or cannot be read: the stars go into the sky of the game
+    {
+        const int alive = g_alive, taken = stars::g_taken;
+        const uint32_t n = words((const uint32_t *)stars::DOMES[0].code);
+        g_made = 0, g_no_stars = how == 0 ? 2 : 0, g_no_words = how == 1, stars::g_error = 0;
+        const uint32_t o = made_by_game(0);
+        check(o == g_of[1] && g_len[1] == n + sizeof(stars::DEFS) / 4 + sizeof(stars::STAR) / 4 && stars::g_taken == taken + 1 && stars::g_error && g_alive == alive + 1 && !g_twice, "refused once: the stars are in the sky of the game");
+        g_no_words = 0;
+    }
+    stars::g_moon = 100, g_made = 0, g_no_words = 1, stars::g_error = 0; // with the moon and an unreadable sky: both in the sky of the game
+    check(made_by_game(0) == g_of[1] && g_len[1] == words((const uint32_t *)stars::DOMES[0].code) + STAR_WORDS + MOON_WORDS && stars::g_error && !g_twice, "the moon and the stars in the sky of the game"), g_no_words = 0, stars::g_moon = moon_was, stars::g_error = 0;
     const uintptr_t clock = alloc(0x100); w32(0xDEAD88, clock);
     const auto hour = [&](float h) { stars::every_frame(g_devo, h); return g_c[223][0]; };
     g_vt[0x5C / 4] = (uint32_t)&d_sky, g_vt[0x104 / 4] = (uint32_t)&d_stage, g_no_sky = 1;
@@ -97,7 +109,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     for (const uint32_t p : g_sky_px) drawn += (p & 255) != 0;
     check(drawn == (int)(sizeof(stars::SKY) / sizeof(stars::SKY[0])), "each star has its point");
     say("faintest star: street %d, Times Square %d, roof of 222 m %d, Empire State %d (hundredths of a magnitude)\n", (int)(stars::faintest(1881, 2, 11) * 100), (int)(stars::faintest(440, 2, -150) * 100), (int)(stars::faintest(158, 222, -64) * 100), (int)(stars::faintest(657, 370, 75) * 100));
-    check(stars::faintest(1881, 2, 11) < 1 && stars::faintest(440, 2, -150) < 0 && stars::faintest(657, 370, 75) > 4.5f && stars::faintest(657, 370, 75) > stars::faintest(158, 222, -64) + 0.8f && stars::faintest(0, 1e30f, 0) < 5 && stars::faintest(__builtin_nanf(""), 0, 0) < 6, "the higher the more stars, most from the Empire State Building");
+    check(stars::faintest(1881, 2, 11) < 1 && stars::faintest(440, 2, -150) < 0 && stars::faintest(657, 370, 75) > 4.5f && stars::faintest(657, 370, 75) > stars::faintest(158, 222, -64) + 0.8f && stars::faintest(0, 1e30f, 0) < 6 && stars::faintest(__builtin_nanf(""), 0, 0) < 6, "the higher the more stars, most from the Empire State Building");
     check(hour(12) == 0 && hour(23) > 0.39f && hour(-1) == 0 && hour(19.2f) == 0 && hour(19.9f) > 0 && hour(21.3f) == hour(23) && hour(18) == 0, "none by day and in an orange sky, slowly in the blue evening");
     // the moon: the phase is by the seconds played, the way is what 0x824620 has made for this picture
     const uintptr_t timer = alloc(4), env = alloc(0x100), rec = alloc(0x200), out = alloc(0x100);

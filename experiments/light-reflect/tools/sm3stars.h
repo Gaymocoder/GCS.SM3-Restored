@@ -14,13 +14,14 @@ static const mod::Module *g_whose; // set by our init()
 #endif
 using reflect::rd;
 #include "stars_ps.inc"
+#include "stars_eye.inc"
 #include "stars_map.inc"
 #include "stars_sky.inc"
 static const int N_DOMES = 2;
 static const uint32_t STAGE = 15; // of no shader of the game
 static int g_strength; // percent, 0 = off
-static bool g_real;    // the sky of a city: hardly a star over the streets, more from the roofs. false = everywhere as from a high roof
-static float g_fixed = -9; // the faintest star by hand, magnitudes; -9 = by the place
+static bool g_real;    // the sky of a city: as many as the light around lets through. false = everywhere as from a high roof
+static float g_fixed = -9; // the faintest star by hand, magnitudes; -9 = by the light
 static float g_limit = -9; // the faintest star to be seen now; -9: not known yet
 static void *g_sky, *g_sky_dev; // the picture of the sky, one point for each cell, and the device it belongs to
 static uint32_t g_last;
@@ -44,7 +45,7 @@ static int length(const uint32_t *w, int n)
             return i + 1;
     return 0;
 }
-static int g_room = 3072; // words for a shader with everything of ours, not more than "room" of make_dome has
+static int g_room = 9216; // words for a shader with everything of ours, not more than "room" of make_dome has
 static const char *g_not; // why with_stars() gave 0
 static int with_stars(const Dome &d, const uint32_t *w, int n, uint32_t *to, bool moon) // words, 0 = not as expected
 {
@@ -56,9 +57,7 @@ static int with_stars(const Dome &d, const uint32_t *w, int n, uint32_t *to, boo
             ++k;
         if (k == d.n)
         {
-            if (at >= 0)
-                return g_not = "its last line is there twice", 0;
-            at = i;
+            at = i; // the last one, if there are several
         }
     }
     const int defs = sizeof(DEFS) / 4, star = sizeof(STAR) / 4, moon_defs = moon ? sizeof(MOON_DEFS) / 4 : 0, moon_n = moon ? sizeof(MOON) / 4 : 0;
@@ -84,11 +83,13 @@ static int with_stars(const Dome &d, const uint32_t *w, int n, uint32_t *to, boo
     }
     return o;
 }
+// The stars must not be lost with somebody else's part of the sky: first the shader of whoever was here before us (light-real), then the game's own one, each with the stars. Only when the card takes
+// neither the sky stays as it came
 static int32_t __attribute__((stdcall)) make_dome(void *dev, const uint32_t *code, void **out)
 {
     STARS_HERE;
     typedef int32_t(__attribute__((stdcall)) * Make)(void *, const uint32_t *, void **);
-    static uint32_t was[2048], room[3072];
+    static uint32_t was[8192], room[9216];
     const Make make = (Make)(*(void ***)dev)[0x1A8 / 4];
     int i = 0;
     while (i < N_DOMES && DOMES[i].code != (uint32_t)(uintptr_t)code)
@@ -99,22 +100,33 @@ static int32_t __attribute__((stdcall)) make_dome(void *dev, const uint32_t *cod
         return r;
     typedef int32_t(__attribute__((stdcall)) * Code)(void *, void *, uint32_t *);
     const Code get = reflect::method<Code>(*out, 0x10);
-    uint32_t bytes = 0;
     void *ours = 0;
-    const int32_t asked = get(*out, 0, &bytes);
-    int n = (int)(bytes / 4);
-    if (asked < 0 || bytes > sizeof(was) || get(*out, was, &bytes) < 0)
-        return wrong(i, n, bytes > sizeof(was) ? "longer than our buffer" : "its code was not given"), r;
-    if (const int end = length(was, n))
-        n = end;
-    else
-        return wrong(i, n, "it has no end"), r;
-    int32_t took = -1;
-    for (int moon = g_moon > 0; moon >= 0 && !ours; --moon) // the stars are never lost with the moon
-        if (!with_stars(DOMES[i], was, n, room, moon))
-            wrong(i, n, g_not);
-        else if ((took = make(dev, room, &ours)) < 0 || !ours)
-            ours = 0, refused::note(moon ? "sky with the moon" : "sky with stars", DOMES[i].code, took), wrong(i, n, moon ? "refused with the moon, stars only" : "refused, the sky stays without stars");
+    for (int game = 0; game < 2 && !ours; ++game)
+    {
+        uint32_t bytes = 0;
+        if (!game && (get(*out, 0, &bytes) < 0 || bytes > sizeof(was) || get(*out, was, &bytes) < 0))
+        {
+            wrong(i, (int)(bytes / 4), bytes > sizeof(was) ? "longer than our buffer" : "its code was not given");
+            continue;
+        }
+        const uint32_t *const w = game ? code : was;
+        const int n = length(w, game ? 2048 : (int)(bytes / 4));
+        if (!n)
+        {
+            wrong(i, (int)(bytes / 4), "it has no end");
+            continue;
+        }
+        for (int moon = g_moon > 0; moon >= 0 && !ours; --moon) // the stars are never lost with the moon
+        {
+            int32_t took = -1;
+            if (!with_stars(DOMES[i], w, n, room, moon))
+                wrong(i, n, g_not);
+            else if ((took = make(dev, room, &ours)) < 0 || !ours)
+                ours = 0, refused::note(moon ? "sky with the moon" : "sky with stars", DOMES[i].code, took), wrong(i, n, moon ? "refused with the moon" : "refused with stars");
+            else if (game)
+                wrong(i, n, "stars in the game's own sky"); // not without a word: the colours of light-real are missing there
+        }
+    }
     if (!ours)
         return r;
     reflect::release(*out);
@@ -140,37 +152,8 @@ static bool ours_at(int i, uint8_t *was, uint8_t *b) // what is there now (the g
     fr::jump(b, 0xE8, site(i), (uintptr_t)&make_dome, 6);
     return true;
 }
-// How much light the signs around throw, 0..1 = Times Square: a map made of the packs. Only the place counts, so turning the camera changes nothing
-static float signs_at(float x, float z)
-{
-    float u = (x - (float)MAP_X) / (float)MAP_STEP, v = (z - (float)MAP_Z) / (float)MAP_STEP;
-    u = u > 0 ? u : 0, v = v > 0 ? v : 0; // the other way round for a number that is none
-    u = u < MAP_W - 1.01f ? u : MAP_W - 1.01f, v = v < MAP_H - 1.01f ? v : MAP_H - 1.01f;
-    const int i = (int)u, j = (int)v;
-    const float a = u - (float)i, b = v - (float)j;
-    const unsigned char *const m = MAP + j * MAP_W + i;
-    return (((float)m[0] * (1 - a) + (float)m[1] * a) * (1 - b) + ((float)m[MAP_W] * (1 - a) + (float)m[MAP_W + 1] * a) * b) / 255;
-}
-// The faintest star to be seen, in magnitudes: 0.5 in a street, 1.9 on a roof at 100 m, 3.5 at 220 m, 4.6 on the terrace of the Empire State Building (370 m, the highest place of the city). The
-// signs around take up to 1.3 of it, a dark corner (the park) gives 0.7; both count less with the height
-static float faintest(float x, float y, float z)
-{
-    const float up = (y - 15) / 355, k = up > 0 ? (up < 1 ? up : 1) : 0, roof = (y - 20) / 70 > 0 ? (y - 20) / 70 : 0, s = signs_at(x, z);
-    return 0.5f + 4.1f * k * (1.6f - 0.6f * k) + (0.7f * (s < 0.15f ? 1 - s / 0.15f : 0) - 1.3f * s) / (1 + roof * roof);
-}
-static void look_up() // slowly, as eyes do: from a street to the highest roof in four seconds; at once when he has been put somewhere else
-{
-    static float at[3];
-    const uint32_t world = rd(0x10D2F20), now = GetTickCount(), ms = now - g_last;
-    g_last = now;
-    if (!world)
-        return void(g_limit = -9);
-    const float x = reflect::rf(world + 0x110), y = reflect::rf(world + 0x114), z = reflect::rf(world + 0x118), dx = x - at[0], dy = y - at[1], dz = z - at[2];
-    const float want = g_fixed > -9 ? g_fixed : g_real ? faintest(x, y, z) : 3.5f, step = (float)(ms > 100 ? 100 : ms) * 0.0012f;
-    g_limit = g_limit <= -9 || dx * dx + dy * dy + dz * dz > 60 * 60 ? want : want > g_limit ? (g_limit + step < want ? g_limit + step : want) : (g_limit - step > want ? g_limit - step : want);
-    at[0] = x, at[1] = y, at[2] = z;
-}
 static bool g_shown; // stars are in the sky now
+#include "stars_glow.h" // how many stars one sees: the light around him, added up
 static void bind(void *dev)
 {
     typedef int32_t(__attribute__((stdcall)) * State)(void *, uint32_t, uint32_t, uint32_t);
@@ -194,6 +177,7 @@ static void lost()
     if (g_sky && g_sky_dev == (void *)(uintptr_t)rd(0x10FFA24))
         reflect::method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, void *)>(g_sky_dev, 0x104)(g_sky_dev, STAGE, 0);
     reflect::release(g_sky), g_sky_dev = 0, g_shown = false;
+    eye_lost();
 }
 static bool picture(void *dev)
 {
@@ -308,7 +292,7 @@ static void venus(float h, float *to) // from sunset on, down in the west, gone 
 static void moon(void *dev, float h, float dark)
 {
     if (g_moon <= 0)
-        return void(light::g_moonlight = 1);
+        return void((g_moon_lit = light::g_moonlight != 1 ? 0 : g_moon_lit, light::g_moonlight = 1)); // switched off just now; later the pilot may set it by hand
     g_phase = phase_now(h);
     const float side = wave(g_phase), front = -wave(g_phase + 0.25f), lit = 0.5f + 0.5f * front; // front: 1 = full, -1 = new
     light::g_moonlight = 0.6f + 0.4f * lit;
@@ -318,6 +302,7 @@ static void moon(void *dev, float h, float dark)
         m = g_way[1] > 0 ? m : 0;
     m = g_way[1] > 0.03f ? m : 0;
     const float v = h < 0 ? 0 : (float)(int)(g_venus[0] * (float)g_moon);
+    g_moon_lit = m > 0 ? lit * (m < 1 ? m : 1) : 0; // its light hides the faint stars, stars_glow.h; from the next picture on
     if (m <= 0 && v < 1 && !g_moon_sent)
         return; // by day nothing is sent, and the shader leaves at once
     g_moon_sent = m > 0 || v >= 1;
@@ -330,14 +315,19 @@ static void moon(void *dev, float h, float dark)
 }
 static void every_frame(void *dev, float h) // from signs::our_world
 {
-    look_up();
+    look_up(h);
     // the sky itself decides, not the clock: none while it is orange or bright blue, first the few bright ones, all when nothing of the day is left
     const float dark = h < 0 ? 0 : light::sky_dark(h), seen = dark * 5 < 1 ? dark * 5 : 1, limit = g_limit - 4 * (1 - dark) * (1 - dark);
     // a star as bright as the faintest is not there, one two magnitudes brighter has 3/4 of its light, four brighter all; at the horizon three magnitudes less are seen
-    const float bright = (5.2f - limit) / 6.66f;
-    // where few are seen those few are dim as well: 0.4 in a street, whole from a limit of 3 on (a roof at 190 m)
-    const float open = g_limit > 0 ? (g_limit < 3 ? 0.4f + 0.2f * g_limit : 1) : 0.4f;
-    float c[4] = {open * (float)g_strength * 0.01f * seen, bright > 0.02f ? bright : 0.02f, 0.45f, 1.7f};
+    const float bright = (TOP - limit) / SPAN > 0.02f ? (TOP - limit) / SPAN : 0.02f;
+    float gx = g_eye.gx / SPAN, gz = g_eye.gz / SPAN;
+    const float slope = root(gx * gx + gz * gz), most = bright - 0.02f; // on the dark side the empty cells must stay empty
+    if (slope > most)
+        gx *= most / slope, gz *= most / slope;
+    // where few are seen those few are dim as well: 0.4 in a street, whole from a limit of 3 on, a quarter more where the sky is as dark as it gets over a city
+    const float open = g_limit > 0 ? (g_limit < 3 ? 0.4f + 0.2f * g_limit : g_limit < 5 ? 1 + 0.125f * (g_limit - 3) : 1.25f) : 0.4f;
+    // 1 + gx: the far houses may take -c223.z for the share of the city that is dark, so it is never below 0 but in an event, and there the dome takes no slope
+    float c[4] = {open * (float)g_strength * 0.01f * seen, bright, 1 + gx, gz};
     if (c[0] > 0 && !picture(dev))
         c[0] = 0;
     g_shown = c[0] > 0;

@@ -28,7 +28,7 @@ static bool init()
             if (!mod::proven(&p, 1))
                 return false;
         }
-        if (!mod::call(c.at, c.from, c.to))
+        if (!mod::call(c.at, c.from, c.to) || !mod::call(signs::BEFORE_CALL.at, signs::BEFORE_CALL.from, signs::BEFORE_CALL.to))
             return false;
     }
     for (int i = 0; i < N_DOMES; ++i)
@@ -37,10 +37,10 @@ static bool init()
     for (const uint32_t at : CLEAR_AT)
         if (!mod::call(at, CLEAR, (const void *)&our_clear))
             return mod::say("other bytes where the pictures are taken off", at), false;
-    signs::g_each = &every_frame;
+    signs::g_each = &every_frame, signs::g_look = &eye_look, signs::g_look_lost = &eye_lost;
     return true;
 }
-static void off() { signs::g_each = 0, light::g_moonlight = 1, lost(); }
+static void off() { signs::g_each = 0, signs::g_look = 0, signs::g_look_lost = 0, light::g_moonlight = 1, lost(); }
 static const mod::Module MODULE = {"stars", false, &init, 0, 0, &lost, &off};
 } // namespace stars
 #endif

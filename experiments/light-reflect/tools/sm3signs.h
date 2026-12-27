@@ -86,6 +86,8 @@ static void amounts(float h, float out, float *c, float *halo) // light of the s
 }
 static float g_halo_now, g_window_now;
 static void (*g_each)(void *dev, float hour); // more work for every picture: the stars
+static void (*g_look)(void *dev);             // the same when the world is drawn, before any glow: how much light is in the picture
+static void (*g_look_lost)();                 // its things go before a Reset with ours
 static void __cdecl our_world() // instead of the call of 0x8CD420 at 0x80BD26, right after the scene of the world has begun
 {
     SIGNS_HERE;
@@ -256,6 +258,8 @@ static void __cdecl our_before() // in place of 0x79A150 at 0x798585, the last t
     light::g_cover = 0;
     if (dev && *(volatile uint8_t *)0xDE30E8) // see our_glow
     {
+        if (g_look)
+            g_look(dev);
         if (g_tight && (g_halo_now > 0.004f || g_window_now > 0.004f))
             tight_halo(dev);
         else if (g_window_now > 0.004f)
@@ -311,6 +315,8 @@ static void lost()
     light::g_cover = 0, g_no_cover = g_no_ps = false;
     reflect::release(g_cover);
     g_clock.lost(), g_window_clock.lost();
+    if (g_look_lost)
+        g_look_lost();
 }
 static const reflect::Site WORLD_CALL = {0x80BD26, 0x8CD420, (const void *)&our_world};
 static const reflect::Site BEFORE_CALL = {0x798585, 0x79A150, (const void *)&our_before};

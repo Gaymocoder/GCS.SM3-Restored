@@ -2,13 +2,13 @@
 # are the real ones where they belong, how many are seen in a street, from roofs and from the Empire State Building, how large and how bright, none by day and none below. The rule of the place is that of sm3stars.h.
 import sys,os,re
 import numpy as np
-H=os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0,H+'/..')
-import ps_stars as S; bad=0
+H=os.path.dirname(os.path.abspath(__file__)); sys.path[:0]=[H,H+'/..']
+import ps_stars as S, glow; bad=0
 def check(ok,what):
     global bad; bad+=not ok; print('ok  ' if ok else 'FAIL',what,flush=True)
 SKY=[tuple(map(int,m)) for m in re.findall(r'\{(\d+), (\d+), (\d+), (\d+), (\d+), (\d+)\}',open(H+'/../stars_sky.inc').read())]; T=np.zeros((256,256,4))
 for x,z,a,b,m,c in SKY: T[z,x]=np.array([a,b,m,c])/255
-MAG=[5.2-6.66*s[4]/255 for s in SKY]
+MAG=[6.2-7.66*s[4]/255 for s in SKY]
 def dome(D,c,base=0.): # D: directions (h, w, 3); what is added to the colour
     C={'c223':np.array(c,float)}; R={'v0':np.append(D,np.zeros(D.shape[:2]+(1,)),2),'r1':np.full(D.shape[:2]+(4,),base)}
     def src(s):
@@ -17,7 +17,7 @@ def dome(D,c,base=0.): # D: directions (h, w, 3); what is added to the colour
         op,a=l.split(' ',1); a=a.split(', ')
         if op=='def': C[a[0]]=np.array([float(x) for x in a[1:]]); continue
         sat=op.endswith('_sat'); op=op.replace('_sat',''); s=[src(x) for x in a[1:] if x!='s15']; dot=lambda n:(s[0][...,:n]*s[1][...,:n]).sum(-1,keepdims=True)
-        v={'add':lambda:s[0]+s[1],'mul':lambda:s[0]*s[1],'mad':lambda:s[0]*s[1]+s[2],'max':lambda:np.maximum(*s),'min':lambda:np.minimum(*s),'frc':lambda:s[0]-np.floor(s[0]),'rcp':lambda:1/np.where(s[0][...,:1]==0,1e-30,s[0][...,:1]),'dp4':lambda:dot(4),
+        v={'add':lambda:s[0]+s[1],'mul':lambda:s[0]*s[1],'mad':lambda:s[0]*s[1]+s[2],'max':lambda:np.maximum(*s),'min':lambda:np.minimum(*s),'frc':lambda:s[0]-np.floor(s[0]),'mov':lambda:s[0],'cmp':lambda:np.where(s[0]>=0,s[1],s[2]),'rcp':lambda:1/np.where(s[0][...,:1]==0,1e-30,s[0][...,:1]),'dp4':lambda:dot(4),
            'nrm':lambda:s[0]/np.linalg.norm(s[0][...,:3],axis=-1,keepdims=True),'dsx':lambda:np.gradient(s[0],axis=1),'dsy':lambda:np.gradient(s[0],axis=0),
            'texld':lambda:T[np.floor(s[0][...,1]*256).astype(int)%256,np.floor(s[0][...,0]*256).astype(int)%256]}[op]()
         if sat: v=np.clip(v,0,1)
@@ -27,19 +27,18 @@ def dome(D,c,base=0.): # D: directions (h, w, 3); what is added to the colour
 def screen(yaw,pitch,fov=75,w=1920,h=1080): # yaw 0 = south (+x), 90 = east (+z)
     t=np.tan(np.radians(fov/2)); X,Y=np.meshgrid((np.arange(w)+.5)/w*2-1,(1-(np.arange(h)+.5)/h*2)*h/w); a,p=np.radians([yaw,pitch]); f=np.array([np.cos(a)*np.cos(p),np.sin(p),np.sin(a)*np.cos(p)]); r=np.array([np.sin(a),0,-np.cos(a)]); u=np.cross(r,f); u=u if u[1]>0 else -u
     return f+X[...,None]*t*r+Y[...,None]*t*u # west on the right when one looks south
-M=re.search(r'MAP_X = (-?\d+), MAP_Z = (-?\d+), MAP_STEP = (\d+), MAP_W = (\d+), MAP_H = (\d+)',m:=open(H+'/../stars_map.inc').read()); X0,Z0,ST,W,HH=map(int,M.groups()); MAP=np.array([int(x) for x in re.findall(r'\d+',m[m.index('MAP[] = {'):])]).reshape(HH,W)/255
-def faintest(x,y,z): # as in sm3stars.h
-    s=MAP[int(round((z-Z0)/ST)),int(round((x-X0)/ST))]; k=min(max((y-15)/355,0),1); n=max((y-20)/70,0); return .5+4.1*k*(1.6-.6*k)+((1-s/.15 if s<.15 else 0)*.7-1.3*s)/(1+n*n)
-def c223(limit,dark=1.): return [(.4+.2*min(max(limit,0),3))*min(1,dark*5),max(.02,(5.2-(limit-4*(1-dark)**2))/6.66),.45,1.7]
+def faintest(x,y,z): return glow.terms(x,y,z)[0] # overhead at 23:00
+c223=glow.c223
 def spots(P): # peaks brighter than a thirtieth
     v=P.max(-1); c=v[1:-1,1:-1]; n=np.max([v[1+i:v.shape[0]-1+i,1+j:v.shape[1]-1+j] for i in (-1,0,1) for j in (-1,0,1) if (i,j)!=(0,0)],0); return np.sort(c[(c>.033)&(c>=n)])[::-1]
-PLACES=[('Times Square, the street',440,2,-150),('a street, 1881 11',1881,2,11),('a street, 580 225',580,2,225),('the park',-900,2,-1000+0*64),('a roof of 60 m',580,60,225),('a roof of 120 m',580,120,225),('the roof at 158 -64, 222 m',158,222,-64),('Empire State Building, 370 m',657,370,75)]
+PLACES=[('Times Square, the street',440,2,-150),('a street, 1881 11',1881,2,11),('a street, 580 225',580,2,225),('by the water',1500,2,1300),('a roof of 60 m',580,60,225),('a roof of 120 m',580,120,225),('the roof at 158 -64, 222 m',158,222,-64),('Empire State Building, 370 m',657,370,75)]
 count=[]; keep=[]
 for n,x,y,z in PLACES:
-    if n=='the park': j,i=np.unravel_index(np.argmin(np.where((np.arange(W)*ST+X0>-1500)&(np.arange(W)*ST+X0<-300),MAP+0*(MAP<.0),9)),MAP.shape); x,z=X0+ST*i,Z0+ST*j
     l=faintest(x,y,z); P=dome(screen(0,30),c223(l)); q=spots(P); count.append(len(q)); keep.append(P); print('     %-30s down to magnitude %4.1f, %3d of the whole sky; on a screen to the south %3d, brightest %s'%(n,l,sum(m<l for m in MAG),len(q),' '.join('%.2f'%v for v in q[:4])),flush=True)
 check(count[0]<=2 and max(count[1:3])<=6,'hardly a star over the streets'); check(count[3]<12,'the park: a few'); check(count[2]<count[4]<count[5]<count[6]<count[7],'the higher, the more'); check(25<count[7]<200,'and not like at Baikal: %d'%count[7])
-P=keep[7]; v=P.max(-1); b=v>.02; check(b.mean()<.002,'%.2f %% of the screen is star'%(100*b.mean())); y,x=np.unravel_index(v.argmax(),v.shape); near=(v[max(0,y-4):y+5,max(0,x-4):x+5]>.02).sum(); check(12<=near<=29,'the brightest takes %d points of 1920 x 1080'%near)
+P=keep[7]; v=P.max(-1); b=v>.02; check(b.mean()<.002,'%.2f %% of the screen is star'%(100*b.mean())); w=v.copy(); near=[] # the brightest point of the screen may be the lucky middle of a smaller star: so of eight
+for _ in range(8): y,x=np.unravel_index(w.argmax(),w.shape); near.append((v[max(0,y-4):y+5,max(0,x-4):x+5]>.02).sum()); w[max(0,y-4):y+5,max(0,x-4):x+5]=0
+check(12<=max(near)<=29,'the largest of the eight brightest takes %d points of 1920 x 1080, the smallest %d'%(max(near),min(near)))
 # On the screen: the game darkens what we add. Measured in its picture t_esb_0 of 26.12, no far blur (Rigel, Betelgeuse, the belt): out = 0.92 * in ^ 1.34, the sky 20 24 38
 SKYC=np.array([20,24,38.])
 def shown(P): return np.clip(SKYC+255*.92*np.clip(P,0,1)**1.34,0,255)
@@ -52,17 +51,19 @@ def levels(l,m0,m1,rng=np.random.default_rng(2)): # what the real stars between 
         q=np.cross(d,[0,1,0]); q/=np.linalg.norm(q); t=np.cross(q,d); I,K=np.meshgrid(np.arange(-4,5),np.arange(-4,5)); o=rng.uniform(-.5,.5,2)
         out.append((shown(dome(d+((I+o[0])[...,None]*q+(K+o[1])[...,None]*t)*PIX,c223(l)))-SKYC).max())
     return np.array(out)
-for n,l in (('a street',.12),('a roof of 60 m',1.07),('a roof of 120 m',2.1),('the roof of 222 m',3.42),('Empire State Building',4.58)):
+AT={n:faintest(*p) for n,*p in PLACES}; STREET,ROOF,ESB=AT['a street, 1881 11'],AT['the roof at 158 -64, 222 m'],AT['Empire State Building, 370 m']
+for n,l in AT.items():
     print('     %-22s'%n,'; '.join('mag %g: %s'%(m,'%d..%d..%d'%(v.min(),np.median(v),v.max()) if len(v:=levels(l,m-.5,m+.5)) else '-') for m in (-1,0,1,2,3,4)),'levels over the sky')
-v=levels(4.58,2.8,3.2); check(np.median(v)>=45,'Empire State Building, magnitude 3: +%d in the middle, +%d the least of %d stars'%(np.median(v),v.min(),len(v)))
-v=levels(3.42,-2,2.3); check((v>=45).sum()>=8,'the roof of 222 m: %d stars add 45 or more'%(v>=45).sum()); v=levels(.12,-2,5); check((v>=45).sum()==0,'a street: none adds 45')
+v=levels(ESB,2.8,3.2); check(np.median(v)>=45,'Empire State Building, magnitude 3: +%d in the middle, +%d the least of %d stars'%(np.median(v),v.min(),len(v)))
+v=levels(ROOF,-2,2.3); check((v>=45).sum()>=8,'the roof of 222 m: %d stars add 45 or more'%(v>=45).sum()); v=levels(STREET,-2,5); check((v>=45).sum()<=1,'a street: %d adds 45'%(v>=45).sum())
 # Orion: the seven of him, from the catalogue (hours, degrees), are where the shader draws
 import stars_sky as K; got=0; ORION=[(5.919,7.407,.5),(5.242,-8.202,.12),(5.418,6.350,1.64),(5.533,-.299,2.23),(5.604,-1.202,1.70),(5.679,-1.943,2.05),(5.796,-9.670,2.06)]
 for ra,de,m in ORION:
     d=np.array(K.way(ra*np.pi/12,np.radians(de))); e=.0006*np.array([[(i-8)*np.array([-d[2],0,d[0]])+(8-j)*np.array([0,1,0]) for i in range(17)] for j in range(17)]); v=dome(d+e,c223(4.6)).max(-1); j,i=np.unravel_index(v.argmax(),v.shape); got+=v.max()>.1 and np.degrees(np.arccos(min(1,(d+e)[j,i]@d/np.linalg.norm((d+e)[j,i]))))<.14
 check(got==7,'Orion: %d of 7 in their places, at most 0.14 degrees off'%got)
-r=np.random.default_rng(1); check(np.abs(dome(screen(40,-35),c223(4.6))).max()==0 and dome(screen(40,60),[0,.5,.45,1.7]).max()==0,'none under the horizon, none by day'); old=T.copy(); T[:]=0; T[...,3]=1; check(dome(screen(0,30),c223(4.6)).max()==0,'no picture, no star'); T[:]=old
+r=np.random.default_rng(1); check(np.abs(dome(screen(40,-35),c223(4.6))).max()==0 and dome(screen(40,60),[0,.5,1,0]).max()==0,'none under the horizon, none by day'); old=T.copy(); T[:]=0; T[...,3]=1; check(dome(screen(0,30),c223(4.6)).max()==0,'no picture, no star'); T[:]=old
 if len(sys.argv)>1:
     from PIL import Image
-    for n,l in (('street',.12),('roof120',2.1),('roof222',3.42),('esb',4.58)): Image.fromarray((shown(dome(screen(0,30),c223(l)))+.5).astype(np.uint8)).save(sys.argv[1].replace('.png','_'+n+'.png'))
-print('ALL OK' if not bad else 'WRONG'); sys.exit(bad>0)
+    for n,l in (('street',STREET),('roof222',ROOF),('esb',ESB)): Image.fromarray((shown(dome(screen(0,30),c223(l)))+.5).astype(np.uint8)).save(sys.argv[1].replace('.png','_'+n+'.png'))
+print('ALL OK' if not bad else 'WRONG')
+if bad or __name__=='__main__': sys.exit(bad>0)

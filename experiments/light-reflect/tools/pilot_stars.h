@@ -24,11 +24,28 @@ static void stars_start()
         if (!fr::same(at, from, 5) || !fr::poke(at, to, 5))
             return (void)(g_stars_why = "other bytes where the pictures are taken off"), logf("pilot: MISMATCH at 0x%X: \"stars\" is off", (unsigned)at);
     }
-    signs::g_each = &stars::every_frame, g_stars_why = "";
+    signs::g_each = &stars::every_frame, signs::g_look = &stars::eye_look, signs::g_look_lost = &stars::eye_lost, g_stars_why = "";
     logf("pilot: stars: ready");
+}
+static void glow_command(const Args &a) // stars glow: what lets the faint stars vanish, stars_glow.h
+{
+    const char *id = a.w[0];
+    float screen = stars::g_screen_part * 100, lit = stars::g_moon_lit * 100;
+    if (a.pos_ > 3 || !known_opts(a, "screen lit") || !opt_num(a, "screen", 0, 500, &screen) || !opt_num(a, "lit", 0, 100, &lit))
+        return result(id, "stars", "refused", "stars glow [screen=0..500] [lit=0..100]   screen: how much the light in the picture counts, percent; lit: how much of a full moon shines (a moon that is drawn sets it itself)");
+    stars::g_screen_part = screen * 0.01f, stars::g_moon_lit = lit * 0.01f;
+    const stars::Terms &t = stars::g_terms; // what each adds to the background, 1 = 80 nanolamberts
+    Str s;
+    s.s("limit=").f(stars::g_limit).s(" wanted=").f(t.zenith).s(" place=").f(t.place).s(" far=").f(t.wide).s(" side=").f(t.side).s(" to=").f(t.gx).s(",").f(t.gz).s(" screen=").f(t.screen).s(" moon=").f(t.moon).s(" sum=").f(t.sum);
+    s.s(" picture=").f(stars::g_seen_light * 100).s("% answers=").i(stars::g_eye_answers).s(" late=").i(stars::g_eye_late).s(" drawn=").i(stars::g_shown);
+    if (stars::g_error)
+        s.s(" ERROR ").s(stars::g_error);
+    result(id, "stars", "done", s.b);
 }
 static void stars_command(const Args &a)
 {
+    if (a.pos_ >= 3 && ieq(a.w[2], "glow"))
+        return glow_command(a);
     const char *id = a.w[0], *w = a.pos_ >= 3 ? a.w[2] : "";
     if (*g_stars_why)
         return result(id, "stars", "error", g_stars_why);

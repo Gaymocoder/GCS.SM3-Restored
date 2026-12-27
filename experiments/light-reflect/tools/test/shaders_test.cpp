@@ -59,6 +59,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     wsprintfA(g_name, "pass of light"), g_objs = 0, light::shaders(g_devo);
     wsprintfA(g_name, "pass of signs"), g_objs = 0, signs::shaders(g_devo);
     wsprintfA(g_name, "lamps"), g_objs = 0, lamps::ready(g_devo);
+    put("light in the picture", stars::PS_EYE);
     check(light::g_ps[light::N_PS - 1] && signs::g_ps[signs::N_PS - 1] && lamps::g_ps2, "every pass has been made");
     mod::stop(), g_objs = 0;
     memset(reflect::g_code, 0, sizeof(reflect::g_code));
