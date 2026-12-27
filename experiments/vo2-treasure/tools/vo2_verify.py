@@ -7,7 +7,7 @@ H = os.path.dirname(os.path.abspath(__file__)); EXP = H + '/../..'; sys.path[:0]
 import pt3_verify as V
 from stack_check import FIX, conflicts, funcs, named, norm, reach
 from pt3_verify import check, run_sx, packx, toc_patch, sh
-C = os.path.expanduser('~/.cache/claude-tools'); W = C + '/sm3-exp/res/vo2-treasure/work'; NAME = 'VOLUNTARY_2_TREASURE'; CLS = '_voluntary_2_treasure'; P5 = '_pretty_theft_5_lost'
+C = os.path.expanduser('~/.cache/claude-tools'); W = os.environ.get('VO2_WORK', C + '/sm3-exp/res/vo2-treasure/work'); NAME = 'VOLUNTARY_2_TREASURE'; CLS = '_voluntary_2_treasure'; P5 = '_pretty_theft_5_lost'
 rd = lambda p: open(p, 'rb').read(); d, v, base = sys.argv[1:4]
 print('== pack'); data = rd('%s/%s.PCPACK' % (d, NAME)); rr = packx.read_dir(data)[2]; rec = {(t, h): bytes(data[o:o + s]) for h, t, o, s in rr}; key = sh(NAME); fl = sh('itm_flyer_hint')
 check(set(rec) == {(4, fl), (13, key), (54, key)} and rec[13, key] == rd('%s/%s.sx' % (W, v)), 'three records: the flyer entity, the built script (%d B), the archive; pack %d B' % (len(rec[13, key]), len(data)))
@@ -42,9 +42,10 @@ print('      natives of the live code that no release mission uses (they exist i
 print('== names'); T1 = toc_patch.TOC(rd(d + '/amalga.toc')); T0 = toc_patch.TOC(rd(base + '/amalga.toc')); E = {e[1]: e for e in T1.entries}; O = {e[1]: e for e in T0.entries}; up = {x.upper() for x in E}
 for c in sorted(set(re.findall(r'PSH_STR +"([A-Z]+\d+[iI]?\d*)"\n +\+BSL +global::to_string_hash', lt))): check(c.upper() in up, 'district %s is in amalga.toc' % c)
 check('VOICE_CI02_RU' in up, 'voice pack VOICE_CI02_RU is in amalga.toc')
-diff = sorted(x for x in E if x not in O or bytes(E[x][0]) != bytes(O[x][0])); check(set(diff) == {NAME, 'MEGACITY'} and not set(O) - set(E), 'TOC: only %s differ from the set' % diff)
+diff = sorted(x for x in E if x not in O or bytes(E[x][0]) != bytes(O[x][0])); AGAIN = NAME in O      # the set has the mission already: only its pack is replaced, MEGACITY.PCPACK of DIR is a link to the one of the set
+check(set(diff) == {NAME} | (set() if AGAIN else {'MEGACITY'}) and not set(O) - set(E), 'TOC: only %s differ from the set' % diff)
 k = [struct.unpack_from('<II', e[0], 0) for e in T1.entries]; check(k == sorted(k), 'TOC sorted by (hash, type)')
 for x in diff: check([struct.unpack_from('<I', E[x][0], o)[0] for o in (0x24, 0x38)] == [os.path.getsize('%s/%s.PCPACK' % (d, x))] * 2, '%s: size fields = file size' % x)
-a, b = ({(t, h): bytes(q[o:o + s]) for h, t, o, s in packx.read_dir(q)[2] if t in (13, 27, 30)} if 0 else {(t, h): hash(bytes(q[o:o + s])) for h, t, o, s in packx.read_dir(q)[2]} for q in (rd(base + '/MEGACITY.PCPACK'), rd(d + '/MEGACITY.PCPACK')))
-check(set(a) == set(b) and [x for x in a if a[x] != b[x]] == [(13, sh('_megacity'))] or [x[0] for x in a if a[x] != b[x]] == [13], 'MEGACITY: only the header script differs %s' % [(x[0], hex(x[1])) for x in a if a[x] != b.get(x)])
+a, b = ({(t, h): bytes(q[o:o + s]) for h, t, o, s in packx.read_dir(q)[2] if t in (13, 27, 30)} if 0 else {(t, h): hash(bytes(q[o:o + s])) for h, t, o, s in packx.read_dir(q)[2]} for q in (rd(base + '/MEGACITY.PCPACK'), rd(d + '/MEGACITY.PCPACK'))) if not os.path.samefile(base + '/MEGACITY.PCPACK', d + '/MEGACITY.PCPACK') else ({}, {})
+check(set(a) == set(b) and [x for x in a if a[x] != b[x]] == ([] if AGAIN else [(13, sh('_megacity'))]) or [x[0] for x in a if a[x] != b[x]] == [13], 'MEGACITY: only the header script differs %s' % [(x[0], hex(x[1])) for x in a if a[x] != b.get(x)])
 check(os.path.getsize(d + '/MEGACITY.PCPACK') <= 0x883F000, 'MEGACITY fits the slot of the city, %d left' % (0x883F000 - os.path.getsize(d + '/MEGACITY.PCPACK')))

@@ -35,7 +35,7 @@ class Obj(dict):
 class World:
     def __init__(self, progress=0.0, answers=(), giver=True):
         self.gv = collections.defaultdict(float, {44: 0.0}); self.gv[SLOT] = float(progress); self.t = 0.0; self.th = []; self.sig = []; self.log = []; self.over = False; self.black = self.icon = True; self.lit = None; self.bad = []; self.answers = list(answers)
-        self.hero = Ent('hero', (-1003.5, 2.0, -310.0)); self.s = collections.defaultdict(lambda: -12345.0); self.s.update({52: Obj('goal'), 56: [], 60: 0.0, 104: Obj('csi')}); self.trig = []; self.ents = []; self.trk = []; self.wid = []; self.has = giver; self.giver = None; self.voice = []; self.obj = []; self.unl = collections.Counter(); self.points = 0; self.dead = False; self.unload = False; self.zone = (0, 0)
+        self.hero = Ent('hero', (-1003.5, 2.0, -310.0)); self.s = collections.defaultdict(lambda: -12345.0); self.s.update({52: Obj('goal'), 56: [], 60: 0.0, 104: Obj('csi')}); self.trig = []; self.open = set(); self.ents = []; self.trk = []; self.wid = []; self.has = giver; self.giver = None; self.voice = []; self.obj = []; self.unl = collections.Counter(); self.points = 0; self.dead = False; self.unload = False; self.zone = (0, 0)
         self.start(self.main())
     def main(self): yield from self.run(M, M + '(num)', [0.0])
     def start(self, g): self.th.append(g)
@@ -49,7 +49,7 @@ class World:
         return len(hit)
     def loaded(self, c):
         if c == 'N05I01': return math.dist(self.hero.pos, GIVER) < 120
-        p = [v for v in PL.values() if v['cell'] == c][0]['flyer']; return math.dist(self.hero.pos, p) < (30 if 'I0' in c else 260)
+        p = [v for q in PL.values() for v in (q, q.get('second', q)) if v['cell'] == c][0]['flyer']; return math.dist(self.hero.pos, p) < (30 if 'I0' in c else 260) and ('I0' not in c or c in self.open)
     def go(self, sec):
         for _ in range(int(sec * 10 + .5)):
             if self.over: return
@@ -170,7 +170,7 @@ class World:
                 if f == 'get_member_abs_position(str)': s += [0.0, e.pos[1] + (0.1 if arg[1] == 'BIP01 HEAD' else 0.0), 0.0]; continue
                 if f == 'to_string_hash(str)': s.append(arg[0].upper()); continue
                 if f == 'is_district_loaded(uint)': s.append(b(self.loaded(arg[0]))); continue
-                if f == 'unlock_district(uint)': self.unl[arg[0]] += 1; continue
+                if f == 'unlock_district(uint)': self.unl[arg[0]] += 1; self.open.add(arg[0]); continue
                 if f == 'is_blackscreen()': s.append(b(self.black)); continue
                 if f == 'get_zone(vector3d)': s.append(8.0); continue
                 if f == 'find_entity(str)': s.append(self.giver or Ent('nothing')); s[-1].valid = self.giver is not None; continue
@@ -204,7 +204,7 @@ class World:
                 elif f.startswith('blackscreen_'):
                     self.black = f.startswith('blackscreen_on')
                     if not self.black and self.lit is None: self.lit = round(self.t, 1)
-                elif f == 'malor(vector3d,num)': self.hero.pos = arg[:3]
+                elif f == 'malor(vector3d,num)': self.hero.pos = arg[:3]; self.open.clear()      # 0x8056C0: the rooms are locked again
                 elif f == 'add(num)': self.points += arg[-1]
                 elif f == 'register_mission_objective(num,num)': self.obj.append(('on', int(arg[1])))
                 elif f == 'set_mission_objective_complete(num)': self.obj.append(('done', int(arg[0])))
@@ -255,7 +255,16 @@ else:
     for k in range(1, 13):
         ok = take(w, k); case('riddle %d: clue at %s' % (k, PL[k]['name']), ('flyer %s' % [(e.pos, e.face) for e in flyer(w)], ok), ('window %s' % w.names()[-4:], (RID(10 * k + 10) if k < 12 else (1351, (1393,))) in w.names()), ('bad %s' % w.bad[:4], not w.bad))
         if 'support' in PL[k]: x = [e for e in w.ents if e.kind == 'itm_flyer_hint' and math.dist(e.pos, PL[k]['flyer']) < 1]; edge = [x[-1].pos[0] + q * .215 * x[-1].scale for q in (-1, 1)] if x else [0, 0]; case('  the page is not wider than the post it hangs on', ('page %s post %s' % (edge, PL[k]['support']), edge[0] >= PL[k]['support'][0] and edge[1] <= PL[k]['support'][1]))
-    w.go(15); case('the hunt is won: +150, progress is empty again', *END(w, 'won', w.names()[-2], 'end 1'), ('points %s' % w.points, w.points == 150), ('slot', w.gv[SLOT] == 0), ('zone %s' % (w.zone,), w.zone[1] == 8.0), ('doors %s' % dict(w.unl), w.unl['MD1I01'] >= 1))
+    w.go(15); case('the hunt is won: +150, progress is empty again', *END(w, 'won', w.names()[-2], 'end 1'), ('points %s' % w.points, w.points == 150), ('slot', w.gv[SLOT] == 0), ('zone %s' % (w.zone,), w.zone[1] == 8.0), ('doors %s' % dict(w.unl), w.unl['MD1I01'] >= 1 and w.unl['MD1I02'] >= 1))
+    # riddle 6, report of a player of beta 2: a save that waits here, pages in both rooms, the rooms locked again on the way (metro, another room: malor)
+    for hint in (60, 62):
+        for name, relock in (('', 0), (', the rooms were locked again on the way', 1)):
+            for room, q in (('lobby', PL[6]), ('courtroom', PL[6].get('second'))):
+                w = World(hint); w.go(8); w.walk((2290, 30, 640), 2); 
+                if relock: w.open.clear(); w.go(1)
+                w.walk(q['stand'], 1.5); f = [e for e in flyer(w) if math.dist(e.pos, q['flyer']) < .01 and e.face == [float(x) for x in q['up'] + q['face']]]; ok = w.press(); w.go(4)
+                case('riddle 6 from a save (%d), page in the %s%s' % (hint, room, name), ('page %d' % len(f), len(f) == 1), ('taken', ok), ('window %s' % w.names(), w.names() == [RID(70)]), ('slot %s' % w.gv[SLOT], w.gv[SLOT] == 70), ('both pages gone', not flyer(w)), ('bad %s' % w.bad[:3], not w.bad))
+    w = World(60); w.go(8); w.walk(PL[6]['stand'], 2); n = len(flyer(w)); w.walk((0, 0, 0), 2); m = len(flyer(w)); w.walk(PL[6]['stand'], 2); case('  pages go with the distance and come back', ('%d %d %d' % (n, m, len(flyer(w))), (n, m, len(flyer(w))) == (1, 0, 1)), ('bad %s' % w.bad[:3], not w.bad))
     w = World(); w.go(6); w.walk((-1003, 2, -100)); w.go(6); case('leaving the museum without a clue: abandoned', *END(w, 'end abandoned'))
     w = World(0); w.go(8); to_giver(w); w.unload = True; w.walk((-1000, 6, -300), 3); case('museum clue gone with the district: it is there again', ('things', [e.kind for e in w.ents if e.valid] == ['itm_flyer_hint', 'nullo']), ('one goal %s' % w.obj, w.obj == [('on', 1394)]), ('bad %s' % w.bad[:3], not w.bad))
     w.walk((-957.5, 16.0, -370.0)); w.press(); w.go(4); case('  and works', ('log %s' % w.log, w.names() == [RID(10)]), ('slot', w.gv[SLOT] == 10))

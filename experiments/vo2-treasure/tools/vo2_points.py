@@ -49,7 +49,10 @@ put(2, 'clock tower', 'entity q04_clocktowr (-2183; 0; -600) in Q04, corner post
 put(3, 'billboard', 'entity q05_billb_nips_25x25 (-2335; 15; -430) in Q05', wall(-2335, 16.3, -431, 14))
 put(4, 'lighthouse', 'lighthouse tower of N23 (north end of Roosevelt Island), wall at the ground', wall(-1403.5, 0, 1452, want=(0, 0, 1), wide=.2) or wall(-1412, 0, 1443, 12, wide=.2))
 put(5, 'empire state', 'entity cell K05, terrace under the mast', wall(657.5, 370, 75, 8) or wall(662, 365, 75, 8))
-put(6, 'courthouse', 'cell G17 g17_courthouse, lobby MD1I01', wall(2276, 3.3, 690, 14))
+# beta 2 had (2276.009; 4.401; 682.853): the collision is a wall there, the drawn mesh is the window md1i01_glass02 beside the street door, behind the back of a hero who comes in.
+# Both places below are measured on the drawn meshes too (vo2_courthouse.py): stone and wood, not glass.  The collision stands 4.5 cm out of the stone and 5 cm out of the desk, the pages are 3 cm before it.  The page in the courtroom is where the riddle and hint 1374 send the player
+put(6, 'courthouse', 'courthouse in G17, lobby MD1I01, stone of the west wall, no wall between it and the four street doors', dict(flyer=[2264.705, 4.401, 708.2], up=[0.0, 1.0, 0.0], face=[1.0, 0.0, 0.0], stand=[2266.03, 4.301, 708.2],
+    second=dict(source='courtroom, MD1I02: front of the desk of the judge, opposite the door', cell='MD1I02', flyer=[2333.5, 14.671, 733.245], up=[0.0, 1.0, 0.0], face=[0.0, 0.0, -1.0], stand=[2333.5, 14.571, 731.924])))
 put(7, 'battery park', 'cell E06, park at the water', wall(3692, 0, 561, 40, wide=.12))
 # the post is 0.30 m wide (x 2738.68 ... 2738.98), the page 0.43: the page is centred on it and made smaller, 0.28 x 0.42; no wider support within 25 m
 w8 = wall(2739.4, 0, 356.5, 9, wide=.05); w8['flyer'][0] = w8['stand'][0] = 2738.83

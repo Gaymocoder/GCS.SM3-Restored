@@ -58,7 +58,7 @@ OK = lambda n: '+PSH %s\n+BSL entity::is_valid()\n' % S(n)
 D3 = '+BSL global::distance3d(vector3d,vector3d)\n'
 END = lambda s: 3.0 if s == 'lost' else 4.0
 
-DIED, DARK, FLOW, CUR, MADE, FLY, APP, FND, BUSY, TRKON, TALK, NULLO, MFLY, WET = range(132, 188, 4); SIZE = 188; GIVER, TRK, GLOW = 88, 84, 92
+DIED, DARK, FLOW, CUR, MADE, FLY, APP, FND, BUSY, TRKON, TALK, NULLO, MFLY, WET, FLY2 = range(132, 192, 4); SIZE = 192; GIVER, TRK, GLOW = 88, 84, 92
 CELL = {1: 'N06', 2: 'Q04', 3: 'Q05', 4: 'N23', 5: 'K05', 6: 'MD1I01', 7: 'E06', 8: 'F16', 9: 'K02', 10: 'Q20', 11: 'L14', 12: 'P05'}
 for k, v in PL.items(): assert v['cell'] == CELL[k] or v['cell'], k
 START = dict(pos=(-998.8037, 6.009219, -343.91074), facing=(-.3677, 0.0, -.92995))
@@ -152,20 +152,30 @@ SPA -4
 
 # ---- C
 CH = lambda f: ''.join('+PSH sp(-4)\nEQ_K %d.0\nBF @Ln%d\n' % (k, k) + f(k) + '@Ln%d:\n' % k for k in range(1, 13))
-new('vo2_near(num)', CH(lambda k: HERO + 'PSH_NL %s\n' % vec(PL[k]['flyer']) + D3 + 'DUP sp(-8)\nRETS -4\n') + '+PSH_NUM 99999.0\nDUP sp(-8)\nRETS -4', '0xd', 4)
+# riddle 6 has two pages, any of them solves it: in the lobby and in the courtroom ("second" of places.json).  A room of the city is locked again by every malor() of the game, so while the hero is
+# near, its districts are unlocked at every step: unlock_district() (0x7F9160) only clears a bit of the one region it is given
+SEC = [k for k in PL if 'second' in PL[k]]; OPEN = lambda k: ''.join(UNLOCK(c) for c in [PL[k]['cell']] + [PL[k]['second']['cell']] * (k in SEC))
+def near(k):
+    d = lambda p: HERO + 'PSH_NL %s\n' % vec(p['flyer']) + D3
+    if k not in SEC: return d(PL[k]) + 'DUP sp(-8)\nRETS -4\n'
+    return d(PL[k]['second']) + d(PL[k]) + '+PSH sp(-4)\nPSH sp(-12)\nLT\nBF @Lsec%d\n+DUP sp(-12)\nRETS -8\n@Lsec%d:\nSPA -4\nDUP sp(-8)\nRETS -4\n' % (k, k)
+new('vo2_near(num)', CH(near) + '+PSH_NUM 99999.0\nDUP sp(-8)\nRETS -4', '0xd', 4)
 new('vo2_loaded(num)', CH(lambda k: HASH % PL[k]['cell'] + '+BSL global::is_district_loaded(uint)\nDUP sp(-8)\nRETS -4\n') + '+PSH_NUM 0.0\nDUP sp(-8)\nRETS -4', '0xd', 4)
 s, e = span(T, MAIN, '#aebef7f0'); t = T[s:e].split('\n', 1)[1]; i, j = t.index(fmt('+PSH.12 sp(-40)\nPSH_NUM 50.0')), t.index(fmt('+PSH sp(-12)\n+BSL entity::create_switch_obj_interface()'))
 fl = (t[:i] + t[j:]).replace('sp(-12)', 'sp(-4)').replace('sp(-60)', 'sp(-52)').replace('sp(-56)', 'sp(-48)').replace('RETS           -52', 'RETS           -44').replace('display_clue(num)', 'vo2_found(num)'); assert fl.count('sp(-52)') == 1 and fl.count('RETS           -44') == 1 and fl.count('vo2_found') == 1
 add_func(MAIN, '.func new vo2_flyer(num,vector3d,vector3d,vector3d) parms=40 flags=0xd\n' + fl)
 new('vo2_make(num)', CH(lambda k: '+PSH sp(-4)\nPSH_NL %s\nPSH_NL %s\nPSH_NL %s\n+BSR %s\nPOP %s\n' % (vec(PL[k]['flyer']), vec(PL[k]['up']), vec(PL[k]['face']), F('vo2_flyer(num,vector3d,vector3d,vector3d)'), S(FLY)) + ('+PSH %s\nPSH_NL %s\n+BSL entity::set_render_scale(vector3d)\n' % (S(FLY), vec([PL[k]['scale']] * 3)) if 'scale' in PL[k] else '') + '+RETS -4\n') + '+RETS -4', parms=4)
-new('vo2_drop()', '+PSH %s\nBF @Lend\n' % S(MADE) + SET(MADE, 0) + OK(FLY) + 'BF @Lend\n+PSH %s\n+BSL global::destroy_entity(entity)\n@Lend:\nRET' % S(FLY))
+new('vo2_second(num)', ''.join('+PSH sp(-4)\nEQ_K %d.0\nBF @Ls%d\n' % (k, k) + OPEN(k) + '+PSH %s\nBF @Lfree%d\n+BRA @Ls%d\n@Lfree%d:\n' % (S(BUSY), k, k, k) + OK(FLY2) + 'LNT\nBF @Ls%d\n' % k + HASH % PL[k]['second']['cell'] + '+BSL global::is_district_loaded(uint)\nBF @Ls%d\n' % k
+    + '+PSH sp(-4)\nPSH_NL %s\nPSH_NL %s\nPSH_NL %s\n+BSR %s\nPOP %s\n@Ls%d:\n' % (*(vec(PL[k]['second'][x]) for x in ('flyer', 'up', 'face')), F('vo2_flyer(num,vector3d,vector3d,vector3d)'), S(FLY2), k) for k in SEC) + '+RETS -4', parms=4)
+new('vo2_drop()', KILLENT(FLY2, 'two') + '+PSH %s\nBF @Lend\n' % S(MADE) + SET(MADE, 0) + OK(FLY) + 'BF @Lend\n+PSH %s\n+BSL global::destroy_entity(entity)\n@Lend:\nRET' % S(FLY))
 new('vo2_found(num)', RUN % '@Lend' + '+PSH %s\nBF @Lfree\n+BRA @Lend\n@Lfree:\n' % S(BUSY) + CALL('vo2_k()') + 'PSH sp(-8)\nEQ\nBF @Lend\n' + SET(BUSY, 1) + OK(FLY) + 'BF @Lgone\n+PSH %s\nPSH_NUM 0.0\n+BSL entity::switch_set_enabled(num)\n' % S(FLY) + DETECT(FLY, 0)
-    + '@Lgone:\n+PSH sp(-4)\nPSH_NUM 1.0\nADD\nPSH_NUM 10.0\nMUL\n' + CALL('display_clue(num)') + SET(BUSY, 0) + RUN % '@Lend' + '+PSH sp(-4)\nEQ_K 12.0\nBF @Lend\n+PSH_NUM 2.0\nPOP gv(44, 0)\n@Lend:\nRETS -4', parms=4)
+    + '@Lgone:\n' + OK(FLY2) + 'BF @Lone\n+PSH %s\nPSH_NUM 0.0\n+BSL entity::switch_set_enabled(num)\n' % S(FLY2) + DETECT(FLY2, 0) + '@Lone:\n+PSH sp(-4)\nPSH_NUM 1.0\nADD\nPSH_NUM 10.0\nMUL\n' + CALL('display_clue(num)') + SET(BUSY, 0) + RUN % '@Lend' + '+PSH sp(-4)\nEQ_K 12.0\nBF @Lend\n+PSH_NUM 2.0\nPOP gv(44, 0)\n@Lend:\nRETS -4', parms=4)
 # riddle 12 is solved in the water at the bridge or low on its side: a box around the bridge, wider than it by 3 m, below the deck (the hero on the deck is at 1.6)
 Z12 = PL[12]['zone']; AX = lambda c, op, v: HERO + '+BSL vector3d::%s()\n%s %.2f\nBF @Lno\n' % (c, op, v)
 new('vo2_under()', AX('y', 'LT_K', Z12['below']) + AX('x', 'GT_K', Z12['x'][0]) + AX('x', 'LT_K', Z12['x'][1]) + AX('z', 'GT_K', Z12['z'][0]) + AX('z', 'LT_K', Z12['z'][1]) + '+PSH_NUM 1.0\nRET\n@Lno:\n+PSH_NUM 0.0\nRET', '0xd')
-UNLOCKS = UNLOCK('N05I01') + ''.join('+PSH sp(-4)\nEQ_K %d.0\nBF @Lu%d\n' % (k, k) + UNLOCK(v['cell']) + '@Lu%d:\n' % k for k, v in PL.items() if 'I0' in v['cell'])
+UNLOCKS = UNLOCK('N05I01') + ''.join('+PSH sp(-4)\nEQ_K %d.0\nBF @Lu%d\n' % (k, k) + OPEN(k) + '@Lu%d:\n' % k for k, v in PL.items() if 'I0' in v['cell'])
 new('vo2_city()', '@Lagain:\n' + RUN % '@Lend' + CALL('vo2_k()') + 'PSH %s\nPSH sp(-8)\nEQ\nBF @Lchange\n+BRA @Lsame\n@Lchange:\n' % S(CUR) + '+PSH sp(-4)\nPOP %s\n' % S(CUR) + WAITS(.5) + CALL('vo2_drop()') + SET(APP, 0) + SET(FND, 0) + SET(WET, 0) + UNLOCKS + '@Lsame:\n+PSH sp(-4)\n' + CALL('vo2_near(num)')
+    + '+PSH sp(-4)\nLT_K 200.0\nBF @Lcity\n+PSH sp(-8)\n' + CALL('vo2_second(num)') + '@Lcity:\n'
     + '+PSH %s\nBF @Lmake\n' % S(MADE) + OK(FLY) + 'BF2 @Lv\nPOP\nPSH sp(-4)\nLT_K 250.0\n@Lv:\nBF @Lgone\n+BRA @Lwatch\n@Lgone:\n' + CALL('vo2_drop()') + '+BRA @Lnext\n@Lmake:\n+PSH sp(-4)\nLT_K 200.0\nBF2 @La\nPOP\nPSH %s\nLNT\n@La:\nBF2 @Lb\nPOP\nPSH sp(-8)\n+BSR %s\n@Lb:\nBF @Lnext\n+PSH sp(-8)\n' % (S(BUSY), F('vo2_loaded(num)')) + CALL('vo2_make(num)') + SET(MADE, 1)
     + '@Lwatch:\n+PSH sp(-4)\nLT_K 50.0\nBF2 @Lc\nPOP\nPSH %s\nLNT\n@Lc:\nBF @Lnoapp\n' % S(APP) + SET(APP, 1) + THR('play_approach_vo()') + '+PSH sp(-8)\nEQ_K 1.0\nBF @Lnoapp\n' + SAY(1355, 6) + '@Lnoapp:\n+PSH sp(-4)\nLT_K 2.0\nBF2 @Ld\nPOP\nPSH %s\nLNT\n@Ld:\nBF @Lnofnd\n' % S(FND) + SET(FND, 1) + THR('play_found_it_vo()')
     # nobody has seen a switch used while swimming and the space under the bridge is 0.63 m high: the last clue also counts when the hero is low at the bridge for 0.5 s
