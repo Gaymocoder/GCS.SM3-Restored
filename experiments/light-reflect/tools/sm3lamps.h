@@ -338,7 +338,7 @@ static int g_n_beam;
 static uint32_t g_beam_at; // when they were made: no cars any more, a room, the light switched off - then our node may not be asked again
 static uint32_t g_pieces, g_walls; // pieces lit since the start; walls in this picture
 static float g_long = 42, g_on_road = 0.23f, g_on_things = 0.9f, g_on_walls = 0.30f, g_in_air = 0.06f; // how far, metres; how bright; for the pilot
-static const float COS_IN = 0.985f, COS_OUT = 0.915f, TAN_OUT = 0.441f, NEAR = 2; // 10 and 24 degrees from the middle of the beam
+static const float COS_IN = 0.985f, COS_OUT = 0.915f, TAN_OUT = 0.441f, FULL_TO = 2; // 10 and 24 degrees from the middle of the beam; metres
 static const float TINT[3] = {1, 0.92f, 0.76f};
 static bool reaches(const Beam &b, const float *at, float r, float *d) // a ball and the cone of the light
 {
@@ -391,7 +391,7 @@ static void add_lights(uint32_t *l, uint32_t obj, const float *centre, const flo
         q = 1 / root(q > 1e-12f ? q : 1);
         for (int i = 0; i < 3; ++i)
             back[i] *= q;
-        const float far2 = b.far_ * b.far_ * inverse * inverse, near2 = NEAR * NEAR * inverse * inverse;
+        const float far2 = b.far_ * b.far_ * inverse * inverse, near2 = FULL_TO * FULL_TO * inverse * inverse;
         place[3] = 1, back[3] = 0, colour[3] = 0;
         falls[0] = 1 / (near2 - far2), falls[1] = -far2 * falls[0], falls[2] = 1 / (COS_IN - COS_OUT), falls[3] = -COS_OUT * falls[2];
         ++l[0];
