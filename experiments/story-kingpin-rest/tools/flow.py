@@ -80,6 +80,7 @@ class World:
                 del s[-c:]
             elif op == 'MOD_A1_4' or op == 'MOD_A1_12': ix = int(float(a))
             elif op == 'PARE_L': ix = int(s[at(a)])
+            elif op == 'PAE': ix = int(s.pop())
             elif op == 'DUP':
                 if a: i = at(a); s[i:i + c] = s[-c:]
                 else: s.append(s[-1])
@@ -449,37 +450,73 @@ case('8', 'Brock: Eddie is stuck behind something', stuck)
 PUNK, MASK = 'ch_apl_v1', 'ch_spiderpunk'
 
 
-def race():
-    """the race with a hero who takes no camera; what Eddie does is noted at every step"""
-    w = World('BROCK_BEATDOWN', '_brock_beatdown', {'puppet_goto_and_face_complex(entity,vector3d,vector3d,num,num,num,num,num)', 'puppet_play_anim(entity,str,num,num,num)', 'camera_disabled(num)'})
-    w.hero.pos = [2100.0, 0.6, 697.0]; w.idle = 0.0; w.act = 0.0; w.order = ''; w.stand = 0.0
-    cams = [(2189.3, 5.1, 702.9), (2175.6, 6.0, 690.0), (2179.6, 2.3, 677.5), (2161.5, 5.0, 691.1), (2221.3, 5.1, 705.8), (2183.3, 34.2, 679.0), (2250.1, 18.8, 699.3), (2119.2, 26.5, 691.0), (2171.7, 31.9, 701.2)]
-    for i, p in enumerate(cams): w.D[304 + 4 * i] = w.new('camera', p); w.D[340 + 4 * i] = w.new('trigger', p)
-    s0, n0 = w.script, w.native; goal = [None]; w.D[476] = 1.0; w.D[436] = w.new('ch_ebrun', (2198, 0.6, 697))
+PACKS = {'PUNK_LIGHT_VAR1', 'PUNK_LIGHT_VAR2', 'PUNK_LIGHT_VAR3', 'PUNK_LIGHT_VAR4', 'CITY_PUNK_LIGHT'}      # what a body of ch_apl_v1 needs: thug_bodies.py
+ROUND2 = 42.6      # s, beta 2 in this model: from the start of the race to the fifth camera; the owner does not want another difficulty
+
+
+def race(roofs=(), first=True):
+    """the mission from its first line, with a hero who takes no camera of the street; roofs: seconds after which he has three more of the roofs.  What Eddie does is noted at every step"""
+    w = World('BROCK_BEATDOWN', '_brock_beatdown', {'puppet_goto_and_face_complex(entity,vector3d,vector3d,num,num,num,num,num)', 'puppet_play_anim(entity,str,num,num,num)', 'wait_for_district(str)', '#9b75dd74', '#42d6d985', '#8bacf19d', '#b77bd2dd'})
+    w.hero.pos = [2100.0, 0.6, 697.0]; w.idle = w.act = w.stand = 0.0; w.order = ''; w.t0 = None; w.loop = 0; w.ready = {}; w.dark = False; w.shown = None; w.took = {}; w.bare = []; w.asked = []; w.gv['gv(28, 0)'] = 0.0 if first else 1.0
+    s0, n0, r0 = w.script, w.native, w.run; goal = [None]
+    def run(k, s):
+        if k[1] == 'cz1_say(entity,str)': w.asked.append(s[-1])
+        return r0(k, s)
     def script(f, a):
         if f.startswith('puppet_goto'): goal[0] = a[1:4]; w.order = 'goto'
-        if f.startswith('puppet_play_anim'): goal[0] = None; w.order = a[1]
+        if f.startswith('puppet_play_anim'): goal[0] = None; w.order, w.loop = a[1:3]
         return s0(f, a)
     def native(c, f, a):
-        if f in ('is_pack_pushed', 'is_pack_ready'): return [float(a[0].upper() in w.__dict__.get('up', set()))]
-        if f == 'create_entity' and a[0].endswith(PUNK) and 'CITY_PUNK_LIGHT' not in w.__dict__.get('up', set()): raise Hang(PUNK + ' is created before its pack is loaded')
+        up = lambda n: w.ready.get(n, 1e9) <= w.t
+        if f == 'is_pack_pushed': return [float(a[0].upper() in w.ready)]
+        if f == 'is_pack_ready': return [float(up(a[0].upper()))]
+        if f == 'push_pack': w.ready[a[0].upper()] = w.t + 1.0
+        if f.startswith('blackscreen_'): w.dark = f == 'blackscreen_on'
+        if f == 'get_time_left': return [120.0 - (w.t - w.t0)]
+        if f == 'create_entity':
+            k = a[0].split('\\')[-1]
+            if k == 'ch_ebrun': w.t0 = w.t; w.late = sorted(PACKS - {n for n in PACKS if up(n)})
+            if k == PUNK and not up('CITY_PUNK_LIGHT'): raise Hang(PUNK + ' is created before its pack is loaded')
+            if k == PUNK: w.bare += [n for n in PACKS if not up(n)]
         return n0(c, f, a)
-    w.script, w.native = script, native
+    w.script, w.native, w.run = script, native, run
     def each(w):
+        if w.t0 is None: return
+        w.hero.pos = [2100.0, 0.6, 697.0]                                                   # the fast build puts him next to Eddie
+        for i in range(9):
+            if w.D.get(440 + 4 * i) and i not in w.took: w.took[i] = w.t - w.t0
+        for q in roofs:
+            if w.t - w.t0 > q and w.g(68) < 3 * (roofs.index(q) + 1): w.D[68] = 3.0 * (roofs.index(q) + 1)
         e, g = w.D[436], goal[0]
+        if not e.valid: return
         if g:
             d = [y - x for x, y in zip(e.pos, g)]; n = sum(x * x for x in d) ** .5
             if n > 1.0: e.pos = [x + y / n * min(n, 6.0 * DT) for x, y in zip(e.pos, d)]; w.stand = 0.0; return
         w.stand += DT
-        if w.order == 'Look_Around' and w.stand < 2.6: w.act += DT; return
+        if w.order == 'Look_Around' and (w.loop or w.stand < 2.6): w.act += DT; return      # LTPKLOOKAROUND lasts 2.6 s; the third number of puppet_play_anim: again and again
         w.idle = max(w.idle, w.stand)
-    w.spawn('cz1_eddie()'); w.spawn('cz1_thugs()'); w.D[68] = 0.0; w.play(lambda w: w.t > 7, each); w.D[68] = 3.0; w.play(lambda w: w.t > 9, each); w.D[68] = 6.0; w.play(lambda w: w.t > 40, each); return w
+    w.spawn('_brock_beatdown(num)', [0.0]); w.play(lambda w: w.t0 is not None and w.t > w.t0 + 110, each); return w
 
 
+ROOFS = (30, 70)
 def masks():
-    n = [e.kind for e in race().ents if e.kind in (PUNK, MASK)]; return None if (n.count(MASK), n.count(PUNK)) == (1, 6) else '%d men in the mask of Spider-Man, %d street punks' % (n.count(MASK), n.count(PUNK))
+    n = [e.kind for e in race(ROOFS).ents if e.kind in (PUNK, MASK)]; return None if (n.count(MASK), n.count(PUNK)) == (1, 6) else '%d men in the mask of Spider-Man, %d street punks' % (n.count(MASK), n.count(PUNK))
 def busy():
     w = race(); return None if w.idle < .6 and w.act > 5 else 'Eddie stands for %.1f s on end, %.1f s with something to do' % (w.idle, w.act)
+def white():
+    w = race(ROOFS); return w.bare and '%d packs with textures of the punks are not in memory: %s' % (len(set(w.bare)), sorted(set(w.bare)))
+def before(first):
+    w = race(first=first); return w.late and 'the race begins without %s' % w.late
+def length():
+    w = race(); return None if len(w.took) == 5 and abs(max(w.took.values()) - ROUND2) < 1 else 'he has %d cameras after %.1f s, beta 2: 5 after %.1f s' % (len(w.took), max(w.took.values(), default=0), ROUND2)
+def lines(roofs):
+    w = race(roofs); said = [x[2] for x in w.log if x[1] == 'sound']; return [x for x in w.asked if x not in said and x.startswith('CZ1')] and 'never heard: %s' % [x for x in w.asked if x not in said]
 case('28', 'Brock: one false Spider-Man, the accomplice of the first scene', masks)
 case('29', 'Brock: Eddie never just stands on his way', busy)
+case('30', 'Brock: the street punks have their textures', white)
+case('31', 'Brock: the round of Eddie is as long as in beta 2', length)
+for r_, n in (((), 'the hero takes no camera'), (ROOFS, 'the hero takes the cameras of the roofs')): case('32', 'Brock: every line is heard, ' + n, lambda r_=r_: lines(r_))
+for f_, n in ((True, 'from the first scene'), (False, 'from the checkpoint')): case('33', 'Brock: the packs are there before the race, ' + n, lambda f_=f_: before(f_))
+if TRACE and ONLY:
+    for r_ in ((), ROOFS): w = race(r_); print('  cameras', {k: round(v, 1) for k, v in w.took.items()}, 'lines', [(round(x[0] - w.t0, 1), x[2][4:-5]) for x in w.log if x[1] == 'sound' and x[2].startswith('CZ1')], 'asked', len(w.asked))
 print('RESULT: ' + ('ALL OK' if not FAILS else '%d FAILED, findings %s' % (len(FAILS), ' '.join(sorted(set(FAILS), key=int))))); sys.exit(bool(FAILS))
