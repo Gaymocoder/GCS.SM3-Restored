@@ -13,6 +13,8 @@
 // That mode keeps two angles, +0x10 round him and +0x14 from "up" (90 degrees: level with him). The release counts them from HIS up, so the camera tips over with him. The way he flies must not come
 // from such a camera, or each lifts the other (the run of 27.12.2026). So: the byte +0x08 of the mode makes it count from the up of the world, and we read the two angles, which only the mouse moves,
 // not the picture. Level flight is where the camera stood when the mode began. The end of the view upwards is a number in the code, at 0x648A04: our own number while the mode is ours.
+// The camera itself leaves "looks round" as soon as the left stick is pushed (0x66119A), unless the view was last turned by a mouse (0xDE30CA). With W held and the mouse still it went in and out all the
+// time (the run of 27.12.2026), and each time the angles were taken anew. That question gets a byte of ours: "yes" while he is flown this way, else what the game says.
 // A gamepad: as soon as one of its sticks is half way, all of this is out until the mouse is moved. Out also where the game itself forbids flying ahead (0xE86808), and in scenes.
 // The bytes are changed when the choice is "modern" and put back when it is not, also in the middle of a game. README.md: addresses and what each was checked with.
 #ifndef __GCS_MOD_GOBLIN_CAM_H__
@@ -29,8 +31,8 @@ typedef void(__attribute__((thiscall)) *step_t)(uint32_t, float);
 typedef float *(__cdecl *steer_t)(float *out, const float *now, const float *to, float rate, float dt);
 typedef uint32_t(__attribute__((thiscall)) *ask_t)(uint32_t);
 
-static const uintptr_t STEP = 0x669230, STEP_AT = 0xA6DA48, STEER = 0x577240, STEER_AT = 0x669E4E, BASE = 0x560170, BASE_AT = 0x669245, TOP_AT = 0x648A04;
-static const uintptr_t MOUSE_X = 0xDE30B8, MOUSE_Y = 0xDE30BC, GOBLIN = 0xDE5148, ONLY_STRAFE = 0xE86808, GAME = 0xDEAA1C, VPAD = 0x1154558;
+static const uintptr_t STEP = 0x669230, STEP_AT = 0xA6DA48, STEER = 0x577240, STEER_AT = 0x669E4E, BASE = 0x560170, BASE_AT = 0x669245, TOP_AT = 0x648A04, LEAVE_AT = 0x66119A;
+static const uintptr_t MOUSE_X = 0xDE30B8, MOUSE_Y = 0xDE30BC, GOBLIN = 0xDE5148, BY_MOUSE = 0xDE30CA, ONLY_STRAFE = 0xE86808, GAME = 0xDEAA1C, VPAD = 0x1154558;
 static const uint32_t VT_ROUND = 0xA6C49C;                                                            // the camera mode "the player looks round"
 static const uint32_t FLY = 3 * 0x4C, BOOST = 7 * 0x4C, KEY_UP = 0x15 * 0x4C, KEY_DOWN = 0x16 * 0x4C; // buttons: two of what he does (+0x41C), two of the pad (+0x418)
 static const float LOOK_UP = 2.9f, LOOK_UP_WAS = 2.4f, HOVER = 0.4f, REST = 90 * goblin_math::DEG; // the end of +0x14 upwards: 166 degrees instead of 137.5; share of the top speed for up and down
@@ -51,7 +53,7 @@ static uint32_t g_flown;  // steps with the modern control, for the pilot
 static uint32_t g_cam, g_body; // for on_base: the camera and his flight in this step, 0: the control of the game
 static float g_was[4];         // his stick and "fly" as the devices gave them
 static float g_said[4];   // for the pilot: off, climb of the way, the angle +0x14 of the camera, idle
-extern "C" { __attribute__((used)) volatile uint8_t gcs_goblin_mouse; } // "the mouse is his left stick"
+extern "C" { __attribute__((used)) volatile uint8_t gcs_goblin_mouse, gcs_goblin_stays; } // "the mouse is his left stick"; "the view was turned by a mouse", asked before the camera leaves "looks round"
 
 static volatile uint32_t &at(uint32_t a) { return *(volatile uint32_t *)(uintptr_t)a; }
 static volatile float &real(uint32_t a) { return *(volatile float *)(uintptr_t)a; }
@@ -59,7 +61,7 @@ static volatile uint8_t &byte(uint32_t a) { return *(volatile uint8_t *)(uintptr
 // as 0x795550 asks: not switched off by a script. His own step takes 0x10 off "fly" and "boost" right behind the step of all heroes, so there it does not count
 static bool held(uint32_t button, uint32_t off = 0x1810) { return !(*(volatile uint16_t *)(uintptr_t)(button + 0x4A) & off) && real(button + 0x18) > 0.1f; }
 static bool active() { return g_in && g_keys && !byte(ONLY_STRAFE); }
-static void mouse_goes() { gcs_goblin_mouse = g_seen > 0 && active() ? 0 : byte(GOBLIN); }
+static void mouse_goes() { gcs_goblin_mouse = g_seen > 0 && active() ? 0 : byte(GOBLIN), gcs_goblin_stays = g_round ? 1 : byte(BY_MOUSE); }
 
 static void device() // whose are the sticks? Keys are 0 or 1, a stick passes through the middle
 {
@@ -80,6 +82,7 @@ static void ours(uint32_t round) // 0: as it was
     if ((g_round = round))
         byte(round + 8) = 1;
     g_top = round ? LOOK_UP : LOOK_UP_WAS;
+    gcs_goblin_stays = round ? 1 : byte(BY_MOUSE);
 }
 static uint32_t camera() // the one that follows the hero, or 0: a scene, a photo
 {
@@ -182,19 +185,19 @@ static void __attribute__((fastcall)) on_step(uint32_t hero, int, float dt)
 // ---- comparison and patches
 static const uint8_t P_ASK[] = {0x80, 0x3D, 0x48, 0x51, 0xDE, 0x00, 0x00}; // cmp byte [0xDE5148],0
 static const uintptr_t ASKS[] = {0x8AF41C, 0x8AF466, 0x8AF4C4, 0x8AF510};  // left x, left y, right x, right y
-static const uint8_t P_STEP[] = {0x30, 0x92, 0x66, 0x00}, P_CALL[] = {0xE8, 0xED, 0xD3, 0xF0, 0xFF}, P_BASE[] = {0xE8, 0x26, 0x6F, 0xEF, 0xFF}, P_TOP[] = {0xF3, 0x0F, 0x10, 0x05, 0x10, 0xA5, 0xA6, 0x00}; // movss xmm0,[0xA6A510]
+static const uint8_t P_STEP[] = {0x30, 0x92, 0x66, 0x00}, P_CALL[] = {0xE8, 0xED, 0xD3, 0xF0, 0xFF}, P_BASE[] = {0xE8, 0x26, 0x6F, 0xEF, 0xFF}, P_TOP[] = {0xF3, 0x0F, 0x10, 0x05, 0x10, 0xA5, 0xA6, 0x00}, P_LEAVE[] = {0x80, 0x3D, 0xCA, 0x30, 0xDE, 0x00, 0x00}; // movss xmm0,[0xA6A510]; cmp byte [0xDE30CA],0
 static const uint8_t P_BEGIN[] = {0x55, 0x8B, 0xEC, 0x83, 0xE4, 0xF0, 0x81, 0xEC, 0x14, 0x01, 0x00, 0x00}, P_STEER[] = {0x55, 0x8B, 0xEC, 0x83, 0xE4, 0xF0, 0x83, 0xEC, 0x68};
 static const mod::Proof PROOFS[] = {{0x8AF41C, P_ASK, 7, "mouse or stick, left x"}, {0x8AF466, P_ASK, 7, "mouse or stick, left y"}, {0x8AF4C4, P_ASK, 7, "mouse or stick, right x"},
-                                    {0x8AF510, P_ASK, 7, "mouse or stick, right y"}, {STEP_AT, P_STEP, 4, "the step of the goblin"}, {STEER_AT, P_CALL, 5, "the turn of his way"}, {BASE_AT, P_BASE, 5, "the step of all heroes in it"}, {TOP_AT, P_TOP, 8, "the end of the view upwards"},
+                                    {0x8AF510, P_ASK, 7, "mouse or stick, right y"}, {STEP_AT, P_STEP, 4, "the step of the goblin"}, {STEER_AT, P_CALL, 5, "the turn of his way"}, {BASE_AT, P_BASE, 5, "the step of all heroes in it"}, {TOP_AT, P_TOP, 8, "the end of the view upwards"}, {LEAVE_AT, P_LEAVE, 7, "the camera leaves the mode"},
                                     {STEP, P_BEGIN, sizeof(P_BEGIN), "the beginning of his step"}, {STEER, P_STEER, sizeof(P_STEER), "the turning"}};
 static bool put_in()
 {
-    const uint32_t step = (uint32_t)(uintptr_t)&on_step, flag = (uint32_t)(uintptr_t)&gcs_goblin_mouse, top = (uint32_t)(uintptr_t)&g_top;
+    const uint32_t step = (uint32_t)(uintptr_t)&on_step, flag = (uint32_t)(uintptr_t)&gcs_goblin_mouse, top = (uint32_t)(uintptr_t)&g_top, stays = (uint32_t)(uintptr_t)&gcs_goblin_stays;
     mouse_goes();
     for (uintptr_t a : ASKS)
         if (!mod::patch(a + 2, P_ASK + 2, &flag, 4))
             return false;
-    return mod::patch(STEP_AT, P_STEP, &step, 4) && mod::patch(TOP_AT + 4, P_TOP + 4, &top, 4) && mod::call(STEER_AT, STEER, (const void *)&on_steer) && mod::call(BASE_AT, BASE, (const void *)&on_base);
+    return mod::patch(STEP_AT, P_STEP, &step, 4) && mod::patch(TOP_AT + 4, P_TOP + 4, &top, 4) && mod::patch(LEAVE_AT + 2, P_LEAVE + 2, &stays, 4) && mod::call(STEER_AT, STEER, (const void *)&on_steer) && mod::call(BASE_AT, BASE, (const void *)&on_base);
 }
 static void choose() // between two steps of the world, or before the first
 {

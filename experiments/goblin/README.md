@@ -15,7 +15,7 @@ sets `gv_playthrough_as_goblin` to 0 and shows text 256. That is the way of the 
 Read in the code, not run: the check is made only for the first save loaded since the start of the program (`0x808A05`: flag 4 of the variables). When another save was loaded before it, he stays the goblin, whose pack is in every installation.
 
 ## The modern control (`goblin_camera=1`)
-The run of 27.12.2026 showed that keys and mouse arrive, R rises and the release's control comes back; it also showed two faults, see "The angle of the flight". The repaired reckoning has not been in the game yet.
+The run of 27.12.2026 showed that keys and mouse arrive, R rises and the release's control comes back; it also showed two faults, see "The angle of the flight". In the second run W and W with shift stay level, the mouse up and down sets a climb that stays.
 
 | Input | As in the game | Modern |
 |---|---|---|
@@ -34,6 +34,7 @@ A gamepad stick half way puts the release's control back until the mouse moves. 
 | `0xA6DA48` | his step (`0x669230`) in the table of goblin_player_interface: afterwards stick and button are given back, and the camera's next mode (`+0x270`) too while its mode (`+0x26C`) is "looks round" |
 | `0x669245` | in his step, the step of all heroes (`0x560170`), which reads the devices anew: our stick and our "fly" button go in behind it |
 | `0x648A08` | the end of the view upwards, the address of a number (2.4 rad from "up"): our number, 2.9 while the camera is ours |
+| `0x66119C` | the camera leaves "looks round" when the left stick is pushed, unless a mouse has turned the view (`0xDE30CA`): asks our byte, "a mouse has" while he is flown this way. Before that it went in and out all the time under W |
 | `0x669E4E` | the turn of his way (`0x577240`) towards the wanted one: gets our way |
 
 ### The angle of the flight
@@ -42,8 +43,8 @@ behind him it takes his climb over; in "looks round" (`0x648A60`, `0x658720`) it
 Now: the byte `+0x08` of that mode is 1 while he is flown this way, then `0x6476A0` says "from the world's up". The way comes from the mode's two angles (`+0x10` round, `+0x14` from "up"), which only the mouse moves (and we,
 round him, after 1.5 s), and it is level where the camera stood when the mode began. "Looks round" is asked for from the first step on, without the mouse. All of that is read in the code, and the test runs a camera and a flight that hang on each other, 10 s at 30, 60 and 144 steps a second.
 
-The top: above 1185.5 m `0x7EFF70` finds no region, and in the run he hung at 1185.6 m and did not move. The last 90 m make a climb flatter, at 1180 m he slides along. If he is above 1183 m all the same, any key takes him down a little first;
-whether the game still moves him there is a guess.
+The top: the game throws him back from about 1091 m (runs 385-389, three places of the city; with the control of the release too). The last 90 m make a climb flatter, at 1075 m he slides along.
+Closed (runs 385-389): put at 1100 m he takes no step, with the control of the release neither: that is the game, and nobody gets there by flying. At the edge of the city (z = 1890) and at the top he turns round and flies back.
 
 Input is read and he is moved in steps of the world, 30 a second at any frame rate, so a turn is the same with 30, 60 or 144 pictures: `dll/test/goblin_cam_test.cpp` runs the game's own reading of the mouse,
 turn, limits and camera mode; his step itself is a stand-in there. With `goblin_camera=0` nothing is changed. The keys for his bindings can be changed in the menu; the default ones that are taken: W A S D, arrows, Space, LShift, LCtrl, CapsLock, Tab, F, Q, E, 1, Enter, M, Esc.
@@ -51,14 +52,14 @@ The two schemes in the menu ("standard", "custom") are only sets of key bindings
 
 ## How high can one get
 Nothing stops him: no comparison of the height of a hero or a camera with a constant, apart from the city map (`0x6DAE69`: its camera starts at 500 m at the most; it also fades with 500 to 3000 m).
-**The world ends at 1185.5 m.** The boxes of all 361 regions of the city in MEGACITY.PCPACK reach from -15.5 to 1185.5 m (the Empire State Building: 370 m). Above that `0x7EFF70` finds no region.
+**The regions end at 1185.5 m, the way up ends earlier, at about 1091 m; what stops him there was not found.** The boxes of all 361 regions of the city in MEGACITY.PCPACK reach from -15.5 to 1185.5 m (the Empire State Building: 370 m). Above that `0x7EFF70` finds no region.
 Read in the code, not run: the collecting of the scene (`0x8A53D0`) takes the region of the camera, then the one of the hero, and without either returns with nothing collected (`0x8A5499`), so the city should vanish there;
 the choice of what is loaded (`0x80FE40`) is left without a region too. What the player really sees at 1200 m, a run has to show.
 
 What the game leaves out by distance (`0x414770`, limit in `0xCF5044` by the quality of the graphics): 300, 600, 1500 m, compared as distance² with limit² × 10, that is 949, 1897, 4743 m; at the highest quality × height of the camera instead of × 10, so it never falls behind a climb.
 
 ## The pilot
-`dll/connect_pilot.py TREE` puts the command `goblin` (`dll/pilot_goblin.h`) into a copy of the pilot: `goblin on|off`, `goblin camera 0|1`, `goblin mouse DX DY MS`, `goblin key w+shift MS`, `goblin still`, `goblin` (state).
+`dll/connect_pilot.py TREE` puts the command `goblin` (`dll/pilot_goblin.h`) into a copy of the pilot: `goblin on|off`, `goblin camera 0|1`, `goblin mouse DX DY MS`, `goblin key w+shift MS`, `goblin still`, `goblin` (state), `goblin flight` (does the game carry out the way he wants: speed asked for and reached, fuel, physics, region).
 Its mouse and keys are written where the game has just read the real ones (`0x4114CA`), so all of the game's own way from there on is used.
 The background mode sets whatever `0x4118C0` returns to zero, so in the first run (27.12.2026) no key arrived and he only hovered; `connect_pilot.py` lets it through while a key of ours is down.
-The state shows the way of a key: `W=` the byte, `pad=` left trigger, right trigger, left stick x+ x- y+ y-, `stick=`, `fly,boost,up,down=` value/flags, `fuel=`, `speed=`, `rise=`.
+The state shows the way of a key: `W=` the byte, `pad=` left trigger, right trigger, left stick x+ x- y+ y-, `stick=`, `fly,boost,up,down=` value/flags.

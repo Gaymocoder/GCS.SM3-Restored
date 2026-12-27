@@ -39,8 +39,9 @@ static float climb(float raised)
     const float up = (raised - LEVEL) / (MOST_UP - LEVEL), down = (-raised - LEVEL) / (MOST_DOWN - LEVEL);
     return up > 0 ? limit(up, 0, 1) * STEEP_UP : down > 0 ? -limit(down, 0, 1) * STEEP_DOWN : 0;
 }
-// The regions of the city end at 1185.5 m, and there the game takes no step of his any more, not even a turn. So he comes out of the climb below it and goes on along it.
-static const float TOP = 1180, STUCK = 1183, SOON = 90;
+// The game throws him back from about 1091 m (seen on 27.12.2026 in three places of the city), and whoever is put at 1100 m takes no step any more, not even a turn. So he comes out of the climb below it
+// and goes on along it.
+static const float TOP = 1075, STUCK = 1088, SOON = 90;
 
 struct Keys { float forward, right, up; bool thrust; }; // forward: W 1, S -1; right: D 1, A -1; up: 1, -1; thrust: the key of the game for "fly", or the boost
 // Where to. ahead: the way the camera looks, on the ground, length 1; raised: see climb(). false: no key asks for a way

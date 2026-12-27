@@ -87,11 +87,33 @@ static void goblin_state(Str &s)
             s.s(i ? "," : " fly,boost,up,down=").f(goblin_cam::real(b[i] + 0x18), 1).s("/").x(*(volatile uint16_t *)(uintptr_t)(b[i] + 0x4A));
     }
     if (const uint32_t body = mod::there(me, 0x438) && goblin_cam::byte(goblin_cam::GOBLIN) ? goblin_cam::physics(me) : 0)
-        s.s(" fuel=").f(goblin_cam::real(me + 0x420), 1).s(" speed=").f(goblin_cam::real(body + 0xDC), 1).s(" rise=").f(goblin_cam::real(body + 0xB8), 1).s(" only_hover=").i(goblin_cam::byte(goblin_cam::ONLY_STRAFE));
+        s.s(" only_hover=").i(goblin_cam::byte(goblin_cam::ONLY_STRAFE));
+}
+static uint32_t goblin_part(uint32_t e, uint32_t n) { return mod::there(e, 0x30) ? ((uint32_t(__attribute__((thiscall)) *)(uint32_t, uint32_t))0x413FE0)(e, n) : 0; }
+// Does the game carry out what he wants? v= his way and speed (+0x74), asks= what his step wants (+0xB4), the bits of his physics, what he touches, region= 0: none at his place, 1: not loaded, 2: loaded;
+// ahead=, boost=: the step's own "flies ahead" and "boost"
+static void goblin_flight(Str &s)
+{
+    const uint32_t world = menu_at(0x10D2F20), hero = menu_at(world + 0x214), m = menu_at(hero + 0x10), e = menu_at(hero + 0x1C), me = goblin_part(e, 0xB), ph = goblin_part(e, 1), land = menu_at(world + 0x210);
+    const uint32_t b = mod::there(me, 0x438) && goblin_cam::byte(goblin_cam::GOBLIN) ? goblin_cam::physics(me) : 0;
+    if (!b || !mod::there(m, 0x40))
+    {
+        s.s("he does not fly");
+        return;
+    }
+    using goblin_cam::real;
+    const uint32_t parts = ((uint32_t(__attribute__((thiscall)) *)(uint32_t))0x725D90)(menu_at(me + 8));
+    const uint32_t region = land ? ((uint32_t(__attribute__((thiscall)) *)(uint32_t, uint32_t, uint32_t))0x7EFF70)(land, m + 0x30, 0) : 0;
+    s.s("pos=").f(real(m + 0x30), 1).s(",").f(real(m + 0x34), 1).s(",").f(real(m + 0x38), 1).s(" climb=").f(goblin_cam::g_said[1], 2);
+    s.s(" v=").f(real(b + 0x74), 2).s(",").f(real(b + 0x78), 2).s(",").f(real(b + 0x7C), 2).s("/").f(real(b + 0x80), 1);
+    s.s(" asks=").f(real(b + 0xB4), 1).s(",").f(real(b + 0xB8), 1).s(",").f(real(b + 0xBC), 1).s(" speed=").f(real(b + 0xD8), 2).s("/").f(real(b + 0xDC), 2);
+    s.s(" region=").i(region ? 1 + (((uint32_t(__attribute__((thiscall)) *)(uint32_t))0x7E5810)(region) & 0xFF) : 0).s(" fuel=").f(real(me + 0x420), 1);
+    s.s(" phys=").x(mod::there(ph, 0x20) ? menu_at(ph + 0xC) : 0).s(" touch=").x(menu_at(parts + 0x74)).s("/").x(menu_at(parts + 0x84)).s(" state=").u(menu_at(me + 0x1D8));
+    s.s(" d5=").i(goblin_cam::byte(b + 0xD5)).s(" ahead=").i(goblin_cam::byte(0xE871E4)).s(" boost=").i(goblin_cam::byte(0xE87610)).s(" only_hover=").i(goblin_cam::byte(goblin_cam::ONLY_STRAFE));
 }
 static void goblin_command(const Args &a)
 {
-    static const char *const HELP = "goblin | goblin on | goblin off | goblin camera 0|1 | goblin mouse DX DY MS (counts in each input frame, right and down) | goblin key w+shift MS (w a s d r c q e f space shift ctrl tab enter esc) | goblin still";
+    static const char *const HELP = "goblin | goblin flight | goblin on | goblin off | goblin camera 0|1 | goblin mouse DX DY MS (counts in each input frame, right and down) | goblin key w+shift MS (w a s d r c q e f space shift ctrl tab enter esc) | goblin still";
     const char *id = a.w[0], *what = a.n > 2 ? a.w[2] : "";
     const uint32_t missions = menu_at(0xDEAD88), hero = menu_at(menu_at(0x10D2F20) + 0x214);
     float x = 0, y = 0, ms = 0;
@@ -99,6 +121,12 @@ static void goblin_command(const Args &a)
         return result(id, "goblin", "refused", HELP);
     if (a.n == 2)
         ;
+    else if (a.n == 3 && ieq(what, "flight"))
+    {
+        Str f;
+        goblin_flight(f);
+        return result(id, "goblin", "done", f.b);
+    }
     else if (a.n == 3 && (ieq(what, "on") || ieq(what, "off"))) // as the menu does it (0x6BEFA5): the mission manager carries it out in one of its next steps
     {
         if (!missions || !hero)

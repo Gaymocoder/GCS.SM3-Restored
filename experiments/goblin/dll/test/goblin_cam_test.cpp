@@ -89,8 +89,11 @@ static float g_seen_pitch, g_y;
 static float t_place[16];
 static bool round_mode() { return w(t_cam, 0x26C) == p(t_round); }
 static float climbs() { return angle(f(t_body, 0x78), root(f(t_body, 0x74) * f(t_body, 0x74) + f(t_body, 0x7C) * f(t_body, 0x7C))); }
+static int t_gone; // how often the camera has left "looks round"
 static void picture(float up, float dt) // up: radians a second of the mouse
 {
+    if (round_mode() && f(t_stick, 0x1C) > .1f && !*(const uint8_t *)(uintptr_t)g32(0x66119C)) // 0x66119A: the stick is pushed and no mouse has turned the view: behind him
+        w(t_cam, 0x270) = p(t_chase), ++t_gone;
     const bool was = round_mode();
     camera_step(false);
     if (round_mode() && !was) // 0x658720: the angles from where the camera stands
@@ -109,7 +112,7 @@ static void begin(bool round, float y)
     g_seen_pitch = round ? REST_ROUND : REST_BEHIND, w(t_cam, 0x26C) = round ? p(t_round) : p(t_chase), w(t_cam, 0x270) = 0;
     f(t_round, 0x14, PI / 2 + REST_ROUND), f(t_round, 0x10, wrap(1 + PI));
     for (int i = 0; i < 4; ++i) mod::step(1 / 30.0f); // he has not flown for a while
-    goblin_cam::g_idle = 0, t_steer = true;
+    goblin_cam::g_idle = 0, t_steer = true, t_gone = 0, f(t_stick, 0x1C, 0), *(uint8_t *)0xDE30CA = 0;
 }
 struct Loop { float view, climb, yaw, y, far; }; // the greatest changes, the last height, the way along the ground
 static Loop fly(float seconds, int rate, float speed, float up = 0)
@@ -126,7 +129,7 @@ static Loop fly(float seconds, int rate, float speed, float up = 0)
         if (turned > l.yaw) l.yaw = turned;
         if (mag(g_seen_pitch - view) > l.view) l.view = mag(g_seen_pitch - view);
         const float next = g_y + f(t_body, 0x78) * speed * dt;
-        if (next < 1185.5f) // 0x7EFF70 finds no region above it: the game takes no step at all
+        if (next < 1091) // 0x7EFF70 finds no region above it: the game takes no step at all
             g_y = next, l.far += root(1 - f(t_body, 0x78) * f(t_body, 0x78)) * speed * dt;
         t_place[13] = g_y;
     }
@@ -157,7 +160,7 @@ static void loops()
             begin(k & 1, 500), keys(1, 0, false, false, k & 2);
             const Loop l = fly(10, r, k & 2 ? 60 : 24);
             say("   %s, %s: in 10 s the view moves by %d, the climb is %d, the turn %d (1/1000 degree), height %d cm\n", k & 2 ? "W and shift" : "W", k & 1 ? "looks round" : "behind him", milli(l.view / DEG), milli(l.climb / DEG), milli(l.yaw / DEG), (int)((l.y - 500) * 100));
-            check(l.view < 1 * DEG && l.climb < 1 * DEG && l.yaw < 1 * DEG && near(l.y, 500, .5f), "without the mouse the view and the way stay as they are");
+            check(!t_gone, "and the camera does not leave its mode while W is down"), check(l.view < 1 * DEG && l.climb < 1 * DEG && l.yaw < 1 * DEG && near(l.y, 500, .5f), "without the mouse the view and the way stay as they are");
         }
         begin(true, 500), keys(1, 0), fly(1, r, 24), fly(.6f, r, 24, 60 * DEG), fly(1.5f, r, 24);
         const float c1 = climbs(), v1 = g_seen_pitch;
@@ -167,6 +170,10 @@ static void loops()
         const float c2 = climbs(), v2 = g_seen_pitch;
         fly(8, r, 24);
         check(c2 < -20 * DEG && c2 > -60 * DEG && near(climbs(), c2, 1 * DEG) && near(g_seen_pitch, v2, 1 * DEG), "down: the same");
+        begin(true, 1000), keys(1, 0, false, false, true), f(t_round, 0x14, 93.4f * DEG), fly(.1f, r, 60), f(t_round, 0x14, 111.5f * DEG);
+        const Loop h = fly(1, r, 60);
+        say("   1000 m, view 111.5, rest %d: climb %d/100, after 1 s %d m higher and %d m on\n", (int)(goblin_cam::g_rest / DEG), (int)(goblin_cam::g_said[1] * 100), (int)(h.y - 1000), (int)h.far);
+        check(near(goblin_cam::g_said[1], .36f, .02f) && h.y > 1015 && h.far > 50 && t_saw.fly > .9f, "the numbers of the run at 1000 m: the way we ask for is not cut there, \"fly\" is pressed");
         begin(true, 200), keys(1, 0), fly(1, r, 24);
         const Loop e = fly(6, r, 24, 90 * DEG);
         const float most = g_seen_pitch, up = climbs();
@@ -175,10 +182,10 @@ static void loops()
         const Loop d = fly(6, r, 24, -90 * DEG);
         say("down without end: %d, %d\n", (int)(g_seen_pitch / DEG), (int)(climbs() / DEG));
         check(most < 80 * DEG && g_seen_pitch > -80 * DEG && e.yaw < 2 * DEG && d.yaw < 2 * DEG, "never over the vertical, and he does not turn round there");
-        begin(true, 1100), keys(1, 0, false, false, true), fly(1, r, 60), fly(1, r, 60, 90 * DEG);
+        begin(true, 1000), keys(1, 0, false, false, true), fly(1, r, 60), fly(1, r, 60, 90 * DEG);
         const Loop t1 = fly(6, r, 60), t2 = fly(6, r, 60);
         say("   the top of the world, looking up, W and shift: %d cm, in the next 6 s %d m along it\n", (int)(t1.y * 100), (int)t2.far);
-        check(t1.y > 1170 && t1.y < 1183 && t2.y > 1170 && t2.y < 1183 && t2.far > 300, "he slides along under it");
+        check(t1.y > 1065 && t1.y < 1079 && t2.y > 1065 && t2.y < 1079 && t2.far > 300, "he slides along under it");
     }
     w(t_entity, 0x10) = 0, keys(0, 0), t_steer = true;
 }
@@ -198,8 +205,8 @@ static void numbers()
     check(way(V{0, 0, 1}, 0, Keys{-1, 0, 0, false}, &to) && near(to.z, -1, 1e-4f), "S: towards the camera");
     check(way(V{0, 0, 1}, 76 * DEG, Keys{1, 0, 0, false}, &to) && to.y > .98f && to.z > .1f, "the view at its upper end and W: up, but still ahead");
     check(way(V{0, 0, 1}, 0, Keys{1, 0, 1, false}, &to) && near(to.y / to.z, .7f, 1e-3f), "W and up: 35 degrees up");
-    const V free = below_top(V{0, .8f, .6f}, V{0, 0, 1}, 900), high = below_top(V{0, .8f, .6f}, V{0, 0, 1}, 1180), over = below_top(V{0, 1, 0}, V{0, 0, 1}, 1184);
-    check(free.y == .8f && high.y == 0 && near(high.z, 1, 1e-4f) && over.y < 0 && over.z > .9f, "under the top of the world: free far below it, along it at 1180 m, a little down above that");
+    const V free = below_top(V{0, .8f, .6f}, V{0, 0, 1}, 800), high = below_top(V{0, .8f, .6f}, V{0, 0, 1}, 1075), over = below_top(V{0, 1, 0}, V{0, 0, 1}, 1079);
+    check(free.y == .8f && high.y == 0 && near(high.z, 1, 1e-4f) && over.y < 0 && over.z > .9f, "under the top of the world: free far below it, along it at 1075 m, a little down above that");
     static const int RATE[] = {20, 30, 60, 144};
     float first = 0, back = 0, first_t = 0;
     for (int r : RATE)
@@ -249,14 +256,14 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     check(lx != 0 && ly != 0 && rx == 0 && ry == 0, "released: the mouse steers him, the camera gets nothing");
 
     static const mod::Module *const L[] = {&goblin_cam::MODULE};
-    static const uintptr_t STRANGE[] = {0x8AF41E, 0x8AF469, 0x8AF4C4, 0x8AF516, 0xA6DA48, 0x669E4F, 0x669247, 0x669234, 0x577245, 0x648A09};
+    static const uintptr_t STRANGE[] = {0x8AF41E, 0x8AF469, 0x8AF4C4, 0x8AF516, 0xA6DA48, 0x669E4F, 0x669247, 0x669234, 0x577245, 0x648A09, 0x66119D};
     for (uintptr_t a : STRANGE) *(uint8_t *)a ^= 1, mod::start(L, 1, true), check(!mod::g_n && !mod::g_patches, "a strange byte: off"), *(uint8_t *)a ^= 1;
     g_choice = g_menu = 0, mod::start(L, 1, true), check(!mod::g_n && !goblin_cam::works(), "goblin_camera=0 and no menu: off");
     g_menu = 1, mod::start(L, 1, true);
     check(mod::g_n == 1 && !mod::g_patches && !goblin_cam::now(), "goblin_camera=0: only the menu could switch it on, no byte is changed");
-    goblin_cam::set(true), mod::step(1 / 30.0f), check(mod::g_patches == 8 && goblin_cam::now(), "the menu: on in the next step");
+    goblin_cam::set(true), mod::step(1 / 30.0f), check(mod::g_patches == 9 && goblin_cam::now(), "the menu: on in the next step");
     goblin_cam::set(false), mod::step(1 / 30.0f), check(!mod::g_patches && g32(0xA6DA48) == was_step, "and off: all is put back"), mod::stop();
-    g_choice = 1, mod::start(L, 1, true), check(mod::g_n == 1 && mod::g_patches == 8, "goblin_camera=1: eight places");
+    g_choice = 1, mod::start(L, 1, true), check(mod::g_n == 1 && mod::g_patches == 9, "goblin_camera=1: nine places");
 
     // Spider-Man, and he before his first step: as released
     *(uint8_t *)0xDE5148 = 0, mod::step(1 / 30.0f), mouse(40, -20);
