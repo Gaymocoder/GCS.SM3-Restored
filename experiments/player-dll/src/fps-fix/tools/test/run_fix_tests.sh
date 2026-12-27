@@ -17,7 +17,7 @@ if [ "$2" = dll ]; then
     build dll_test; "$S/dll_test" "$DLL" && echo "ALL OK" || { echo "SOMETHING FAILED"; exit 1; }; exit 0
 fi
 if [ "$2" = logs ]; then
-    bash "$HERE/logs_test.sh" "$S/logs"; exit
+    r=0; bash "$HERE/logs_test.sh" "$S/logs" || r=$?; exit $r # 77: could not run
 fi
 if [ "$2" = diary ]; then
     build diary_test; "$S/diary_test" "$EXE" "$S/fix_world/" > "$S/said" && r=0 || r=1; cat "$S"/fix_world/{crash,sample}.log "$S/said"; [ $r = 0 ] && echo "ALL OK" || { echo "SOMETHING FAILED"; exit 1; }; exit 0
