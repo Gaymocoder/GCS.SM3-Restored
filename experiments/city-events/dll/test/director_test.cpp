@@ -104,7 +104,7 @@ static void every_evening_a_mission()
     h.do_mission(ORDER[40], 20), h.until(23.6), check(h.starts == 1, "and when he stays, it comes");
     Game k; give(k.slot[0], 43, 14), k.load(0);
     k.until(22), k.outside = false, k.until(1.5), check(!k.starts, "in the subway the whole time: not"), k.outside = true, k.until(3.1), check(!k.starts && k.me().missed == 1, "1:30 is too late; one missed");
-    k.until(22), k.event = true, k.until(0.5), check(!k.starts, "a street event: not"), k.event = false, k.run(5), check(!k.starts, "not in the first seconds after it"), k.run(6), check(k.starts == 1, "ten seconds of peace, 0:33: it starts"), check(k.start_hour > 0.5 && k.start_hour < 1, "before 1:00");
+    k.until(22), k.event = true, k.until(23.4), check(!k.starts, "a street event does not make it come early"), k.until(23.6), check(k.starts == 1 && k.event, "in the middle of a street event: it starts all the same"), k.run(150), check(k.starts == 1 && !k.stops, "and goes on while they fight");
 }
 static void broken_off()
 {

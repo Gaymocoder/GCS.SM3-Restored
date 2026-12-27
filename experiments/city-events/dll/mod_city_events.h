@@ -177,7 +177,7 @@ static void look(director::World &w)
     w.mission = director::a_mission(g_free, status, flags & 1, flags & 2, !queue || p(queue + 8));
     g_joined = status == 5 ? near_event(m, at) || g_joined : status >= 12 && status <= 15 && g_joined; // a street event is ours as soon as he comes near; 12..15: a window in the middle of it
     w.event = g_joined;
-    w.scene = scene_now();
+    w.scene = scene_now() || (status >= 12 && status <= 15); // 12..15: a window with a question, in a street event too
     if (--g_look < 0)
         g_out = outside(world), g_look = 7; // four times a second
     w.outside = g_out, w.dark = dark_now(w.hour);

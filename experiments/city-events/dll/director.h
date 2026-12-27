@@ -413,7 +413,6 @@ static Orders step(Director &d, const World &w, float dt, int days)
     const float aim = a.times ? FROM + (float)(lot(a.last, a.moons + 77) % 100) * 0.015f : AIM; // later ones: some time from 23:00 to 0:30
     uint32_t why = 0;
     why |= w.mission ? MISSION : 0;
-    why |= w.event ? EVENT : 0;
     why |= w.scene ? SCENE : 0;
     why |= w.outside ? 0 : INSIDE;
     d.calm = why ? 0 : d.calm + dt;
@@ -423,7 +422,7 @@ static Orders step(Director &d, const World &w, float dt, int days)
     why |= any ? (x >= FROM_ANY && x < TO_ANY ? 0 : HOUR) : (x >= aim && x < TO ? 0 : HOUR);
     why |= d.blocked ? TONIGHT_OVER : 0;
     why |= a.times ? (later ? 0 : NO_LOT) : (could ? 0 : STORY_LEFT);
-    d.why = why;
+    d.why = why | (w.event ? EVENT : 0); // a street event is only told, it does not hold it back: in the middle of a fight it is all the better
     if (!why)
         d.running = true, d.seen = d.hours = 0, d.why = RUNS, o.start = true, o.news = "it begins";
     return o;
