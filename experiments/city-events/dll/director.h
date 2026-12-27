@@ -33,7 +33,7 @@ static const float COUNTS = 30;                                  // seconds of i
 static const float LONG = 1.5f, LATEST = 11;                     // hours of the game that it lasts; 5:00, it is over then in any case
 static const uint32_t REST = 3 * 3600, ONE_IN = 3;               // later ones: seconds of play since the last one, and one new moon in so many
 static const uint8_t AFTER[] = {12, 36, 37, LAST_MISSION};       // STORY_KINGPIN_2, LOCATION_CONNORS_1, LOCATION_CONNORS_4, the finale: at the end of them it is night, or nearly, and he is under the sky
-static const float FAR = 1900;                                   // metres to the nearest icon that the finale needs: 63 seconds at 30 m/s, half a minute until it begins and half a minute of it
+static const float FAR_WAY = 1900;                               // metres to the nearest icon that the finale needs: 63 seconds at 30 m/s, half a minute until it begins and half a minute of it
 static const float ON_THE_WAY = 30;                              // seconds of peace after any mission of the story. Counted here, not by the clock of the game, which goes slower beside a street event
 static const float BACK = 20;                                    // seconds that it waits for the city and for the picture, when a way under the ground or the loading of a district has taken them
 static const float SOON = 2;                                    // seconds of peace before the clock is put
@@ -422,7 +422,7 @@ static Orders step(Director &d, const World &w, float dt, int days)
     {
         const uint32_t now = d.after;
         d.after = 0;
-        if (now & (LOADED | LOADED >> 1) || way_to_next(w) >= FAR) // too near: the next of them will do
+        if (now & (LOADED | LOADED >> 1) || way_to_next(w) >= FAR_WAY) // too near: the next of them will do
         {
             const float to = now & (LOADED - 1) ? AIM : FROM;
             a.won |= now, o.save = true;

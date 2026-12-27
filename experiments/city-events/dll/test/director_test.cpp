@@ -366,7 +366,7 @@ static void list_missions()
             Game g; done_before(g.slot[0], l.number, side); if (l.number == 12 && !side) g.slot[0].done[194 >> 3] &= (uint8_t)~(1 << (194 & 7)); // brock_beatdown is still to come, as it was for him
             g.load(0), g.me().kind = FROM_START, g.me().due = 26, g.near = false, g.d.after = 0, g.x = l.x, g.z = l.z, one(g, l.number);
             const float way = way_to_next(g.d.was); g.run(40);
-            const bool far = way >= FAR || l.number == LAST_MISSION;
+            const bool far = way >= FAR_WAY || l.number == LAST_MISSION;
             printf("after %s, the side ones %s: %.0f m to the next: %s\n", l.name, side ? "done" : "left out", way > 1e8f ? -1 : way, far ? "tonight" : "waits");
             check(g.nights == far && g.starts == far, "far: the night and it begins; near: neither"); if (l.way && !side) check(fabs(way - l.way) < 40 || l.number != 12, "the way as it was measured");
             if (far) check(fabs(g.start_hour - 23.5) < 0.3 && !g.stops, "about 23:30"), g.run(15), check(!g.me().times, "not seen for half a minute yet"), g.run(20), check(g.me().times == 1 && !g.me().won, "it counts");
