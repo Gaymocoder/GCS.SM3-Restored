@@ -2,7 +2,7 @@
 """Shared part of the builders: original pack -> listing -> edits (chuck.py) -> pack + amalga.toc, with the checks."""
 import difflib, hashlib, os, re, resource, shutil, struct, subprocess, sys
 sys.dont_write_bytecode = True
-HERE = os.path.dirname(os.path.abspath(__file__)); EXP = os.path.expanduser('~/.cache/claude-tools/sm3-exp'); ME = EXP + '/res/story-kingpin-rest'
+HERE = os.path.dirname(os.path.abspath(__file__)); EXP = os.path.expanduser('~/.cache/claude-tools/sm3-exp'); ME = os.environ.get('SM3_ME', EXP + '/res/story-kingpin-rest')
 SXASM = EXP + '/t1/tools/sxasm.py'; SET27 = EXP + '/all_v27'; CLEAN = EXP + '/res/t11-installer/clean_ru/packs'
 sys.path[:0] = [EXP + '/vm', os.path.expanduser('~/.cache/claude-tools/sm3-vm/level/tools')]
 import chuck, pack_dir, toc_patch                                          # noqa: E402

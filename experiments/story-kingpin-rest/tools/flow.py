@@ -182,7 +182,11 @@ class World:
 FAILS = []
 
 
+ONLY = [a[7:].split(',') for a in sys.argv if a.startswith('--only=')]      # --only=8,28,29: these findings
+
+
 def case(num, name, f):
+    if ONLY and num not in ONLY[0]: return
     try: bad = f()
     except (Hang, IndexError, AssertionError, AttributeError, TypeError, KeyError) as x:
         bad = '%s: %s' % (type(x).__name__, x)
@@ -442,4 +446,40 @@ def stuck():
     w = World('BROCK_BEATDOWN', '_brock_beatdown', {'puppet_goto_and_face_complex(entity,vector3d,vector3d,num,num,num,num,num)'}); w.D[436] = w.new('Eddie', (2198, 0.6, 697)); w.hero.pos = [2100.0, 0.6, 697.0]
     w.spawn('cz1_go(vector3d,num,num)', [2221.0, 0.6, 703.5, 1.8, 4.0]); w.play(over('cz1_go(vector3d,num,num)'), limit=60)
 case('8', 'Brock: Eddie is stuck behind something', stuck)
+PUNK, MASK = 'ch_apl_v1', 'ch_spiderpunk'
+
+
+def race():
+    """the race with a hero who takes no camera; what Eddie does is noted at every step"""
+    w = World('BROCK_BEATDOWN', '_brock_beatdown', {'puppet_goto_and_face_complex(entity,vector3d,vector3d,num,num,num,num,num)', 'puppet_play_anim(entity,str,num,num,num)', 'camera_disabled(num)'})
+    w.hero.pos = [2100.0, 0.6, 697.0]; w.idle = 0.0; w.act = 0.0; w.order = ''; w.stand = 0.0
+    cams = [(2189.3, 5.1, 702.9), (2175.6, 6.0, 690.0), (2179.6, 2.3, 677.5), (2161.5, 5.0, 691.1), (2221.3, 5.1, 705.8), (2183.3, 34.2, 679.0), (2250.1, 18.8, 699.3), (2119.2, 26.5, 691.0), (2171.7, 31.9, 701.2)]
+    for i, p in enumerate(cams): w.D[304 + 4 * i] = w.new('camera', p); w.D[340 + 4 * i] = w.new('trigger', p)
+    s0, n0 = w.script, w.native; goal = [None]; w.D[476] = 1.0; w.D[436] = w.new('ch_ebrun', (2198, 0.6, 697))
+    def script(f, a):
+        if f.startswith('puppet_goto'): goal[0] = a[1:4]; w.order = 'goto'
+        if f.startswith('puppet_play_anim'): goal[0] = None; w.order = a[1]
+        return s0(f, a)
+    def native(c, f, a):
+        if f in ('is_pack_pushed', 'is_pack_ready'): return [float(a[0].upper() in w.__dict__.get('up', set()))]
+        if f == 'create_entity' and a[0].endswith(PUNK) and 'CITY_PUNK_LIGHT' not in w.__dict__.get('up', set()): raise Hang(PUNK + ' is created before its pack is loaded')
+        return n0(c, f, a)
+    w.script, w.native = script, native
+    def each(w):
+        e, g = w.D[436], goal[0]
+        if g:
+            d = [y - x for x, y in zip(e.pos, g)]; n = sum(x * x for x in d) ** .5
+            if n > 1.0: e.pos = [x + y / n * min(n, 6.0 * DT) for x, y in zip(e.pos, d)]; w.stand = 0.0; return
+        w.stand += DT
+        if w.order == 'Look_Around' and w.stand < 2.6: w.act += DT; return
+        w.idle = max(w.idle, w.stand)
+    w.spawn('cz1_eddie()'); w.spawn('cz1_thugs()'); w.D[68] = 0.0; w.play(lambda w: w.t > 7, each); w.D[68] = 3.0; w.play(lambda w: w.t > 9, each); w.D[68] = 6.0; w.play(lambda w: w.t > 40, each); return w
+
+
+def masks():
+    n = [e.kind for e in race().ents if e.kind in (PUNK, MASK)]; return None if (n.count(MASK), n.count(PUNK)) == (1, 6) else '%d men in the mask of Spider-Man, %d street punks' % (n.count(MASK), n.count(PUNK))
+def busy():
+    w = race(); return None if w.idle < .6 and w.act > 5 else 'Eddie stands for %.1f s on end, %.1f s with something to do' % (w.idle, w.act)
+case('28', 'Brock: one false Spider-Man, the accomplice of the first scene', masks)
+case('29', 'Brock: Eddie never just stands on his way', busy)
 print('RESULT: ' + ('ALL OK' if not FAILS else '%d FAILED, findings %s' % (len(FAILS), ' '.join(sorted(set(FAILS), key=int))))); sys.exit(bool(FAILS))
