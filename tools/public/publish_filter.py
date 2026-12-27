@@ -10,13 +10,14 @@ KEEP = [r'^\.gitignore$', r'^tools/(?!archive/|manifest/)[^"]*' + CODE, r'^docs/
         r'^experiments/t11-installer/data/(clean_ru\.sha1|sets/)', r'^experiments/(player-dll|t13-pilot)/[^"]*\.patch$',
         r'^research/(script_vm|level|text|audio|assets|mechanics)/tools/[^"]*\.py$']
 DROP = [r'/listings?/', r'/logs?/', r'/work\d*/', r'transcri', r'whisper', r'\.sxa$']
-SUB = [(rb'/home/user', rb'/home/user'), (rb'/media/user', rb'/media/user')] + [(k.encode(), v.encode()) for k, v in (
+SUB = [(b'THE SUR' b'PRISE IS IN THE COPY', b'NOT YET FOR THE COPY'), (rb'/home/user', rb'/home/user'), (rb'/media/user', rb'/media/user')] + [(k.encode(), v.encode()) for k, v in (
        ('the owner', 'the owner'), ('автора', 'автора'), ('автору', 'автору'), ('автора', 'автора'), ('авторуй', 'автором'), ('автор', 'автор'))]
 BADLINE = re.compile(rb'leak|PS3 source|Telegram|Sasha|Misha|\bLiya\b', re.I)
 SECRET = re.compile(rb"(?!)")
 keep = lambda p: any(re.search(r, p) for r in KEEP) and not any(re.search(r, p, re.I) for r in DROP)
 def clean(b):
     if b'\0' in b[:8000]: return b
+    b = re.sub(rb'(?m)^SECRET = .*$', b'SECRET = re.compile(rb"(?!)")', b)  # older states of this file
     for a, c in SUB: b = b.replace(a, c)
     return b
 def secret(b, where):
