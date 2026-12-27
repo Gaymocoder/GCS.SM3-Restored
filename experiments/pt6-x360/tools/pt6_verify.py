@@ -56,7 +56,8 @@ while todo:
             todo += [k for k in funcs if k[0] == m.group(1) and k[1].split('(')[0] == k[0]]
 print('     call graph from the constructor and destructor: %d of %d functions' % (len(seen), len(funcs)))
 dead = [f for f in seen if f[1] in ('#b14c1587', 'adjust_hood_mission_csi()', 'update_csi()', 'dialog_box_3d_debug(str,str,num,num)')]
-ck(not dead, 'script: functions with zeroed variables (#b14c1587) and the rating code with the wrong native (update_csi) are not reachable %s' % dead)
+ck(not dead, 'script: functions with zeroed variables (#b14c1587) and the rating code (update_csi) are not reachable %s' % dead)
+upd = next(v for k, v in funcs.items() if k[1] == 'update_csi()'); ck(not any('set_save_tracking' in l for l in upd) and sum('tallystat::assign(num)' in l for l in upd) == 1, 'script: the rating code caps the counter with tallystat::assign(num)')
 ap = [re.sub(r'\s+', ' ', l).strip(' +') for l in funcs[(MIS, 'award_points(num)')]][-4:]
 ck(ap == ['PSH gv(3092, 0)', 'PSH sp(-8)', 'BSL tallystat::add(num)', 'RETS -8'], 'script: points go to the live counter gv(3092, 0)')
 ini = rd(C + 'sm3-exp/t3-mission/mega/INIT_SV.sxa').decode('latin-1')

@@ -111,7 +111,7 @@ edit(MIS, '#52b57b59', ['+BSL global::turn_off_mission_text()'], ['+BSL global::
 cut(MIS, 'award_points(num)', '+PSH_NUM 0.0', 'RETS -8', ['+PSH gv(3092, 0)', 'PSH sp(-8)', '+BSL tallystat::add(num)', 'RETS -8'])
 # 9. success: no second window (it showed neighbourhood statistics through natives and variables the PC build has not)
 cut(MIS, 'hood_mission_success()', '+BSL global::clear_3d_dialog_text()', '+BSL global::set_3d_dialog_title(num)', [])
-cut(MIS, 'hood_mission_success()', '+PSH gv(612, 0)', '@L028c:', [])
+cut(MIS, 'hood_mission_success()', '+PSH gv(612, 0)', '@L02b0:', [])      # the label moved by 0x24 when (0,798) became 4 -> 4 bytes in the shared table (24.12)
 
 # 11. cleanup runs twice (success, then the destructor): only on live entities
 new = []
