@@ -20,7 +20,7 @@ struct Game
     Save slot[3] = {}, now = {};
     int in = 0;
     double hour = 15, wall = 200000000. * 60, seen = 0, rate = 20; // wall: seconds
-    bool mission = false, event = false, scene = false, covered = false, far = false, outside = true, picture = true, passage = false, dark_sky = true, city = false, on = false;
+    bool mission = false, event = false, scene = false, covered = false, far = false, outside = true, picture = true, passage = false, closing = false, dark_sky = true, city = false, on = false;
     float shown = 0; int going = 0; float x = 0, z = 0; uint8_t near_of[BYTES] = {255}; float near_x = 0, near_z = 0; bool near = true; // near: he stands at the next icon, wherever that is
     int starts = 0, at_once = 0, stops = 0, stops_now = 0, clocks = 0, nights = 0, saves = 0; double put_from = -1; double start_hour = -1, start_played = -1; bool loud = false; const char *last = "";
     Game() { memset(&file, 0, sizeof(file)), begin(d); }
@@ -28,7 +28,7 @@ struct Game
     void step(double dt = 1. / 30)
     {
         World w = {};
-        w.city = city, w.mission = mission, w.event = event, w.idle = !mission && !event && !far && !passage, w.passage = passage, w.scene = scene, w.covered = covered, w.outside = outside, w.picture = picture, w.kept = disk, w.shown = picture ? shown : -1, w.hour = (float)hour, w.speed = 10;
+        w.city = city, w.mission = mission, w.event = event, w.idle = !mission && !event && !far && !passage, w.passage = passage, w.closing = closing, w.scene = scene, w.covered = covered, w.outside = outside, w.picture = picture, w.kept = disk, w.shown = picture ? shown : -1, w.hour = (float)hour, w.speed = 10;
         w.played = (uint32_t)now.played, w.slot = in, w.minute = (uint32_t)(wall / 60), w.dark = dark_sky && (hour >= 21 || hour < 3), memcpy(w.done, now.done, BYTES), w.x = x, w.z = z;
         if (near && differ(near_of, w.done, BYTES)) { memcpy(near_of, w.done, BYTES); for (const Icon &k : ICONS) { w.x = near_x = k.x, w.z = near_z = k.z; if (way_to_next(w) < 1) break; } }
         if (near) w.x = near_x, w.z = near_z;
@@ -456,6 +456,14 @@ static void passages()
     { Game g; give(g.slot[0], 43, 14), g.load(0), g.until(23.45), go(g, DOWN, true), g.run(60), check(!g.starts, "below at 23:30: not"), go(g, UP, true), check(!g.starts, "not on the first metre"), g.run(12), check(g.starts == 1, "ten seconds after he has come up"); }
     { Game g; night(g), g.event = true, g.run(2), g.event = false, go(g, DOWN, true), g.run(5), g.mission = true, g.step(), check(!g.d.running, "a real mission below the ground: that one ends it"); }
 }
+static void icon_with_a_loading() // the street is seen for a second and a half under the word of the loading (NIGHT2, 28.12.2026)
+{
+    const auto night = [](Game &g) { give(g.slot[0], 43, 14), g.load(0), g.until(23.53), g.run(10); };
+    { Game g; night(g), g.mission = g.closing = true; float least = 1; for (int i = 0; i < 45; ++i) g.step(), least = fminf(least, g.shown); check(least == 1 && !g.stops, "the mission has begun, the street is still seen: dark"), g.hour = 9, g.step(), check(g.shown == 1, "the mission turns the clock under it: still dark");
+      const float seen = g.d.seen; g.covered = true, g.step(), check(g.shown == 0 && g.stops_now == 1 && !g.d.running && !g.me().times && seen < 12, "it is black: the light is back at once, not seen long enough"); g.covered = g.closing = false, g.run(20), check(g.stops == 1 && g.d.blocked, "once"); }
+    { Game g; night(g), g.mission = g.closing = true, g.run(1.2), g.closing = false, g.step(), check(g.shown == 0 && g.stops_now == 1, "a short loading: at once when it opens"); }
+    { Game g; night(g), g.mission = true, g.step(), check(g.shown > 0.9f && !g.stops_now && g.stops == 1, "no loading: over ten seconds"); }
+}
 static void picture_away() // the loading of a district may take a part of the picture away for a while
 {
     const auto night = [](Game &g) { give(g.slot[0], 43, 14), g.load(0), g.until(23.53), g.run(10); };
@@ -482,7 +490,7 @@ int main(int n, char **v)
         }
         return 0;
     }
-    new_game(), old_saves(), every_evening_a_mission(), broken_off(), slots_and_copies(), no_file(), review(), moment_of_loading(), later_ones(), nonsense(), real_states(), busy_player(), list_missions(), nobody_left_out(), clock_put(), passages(), picture_away();
+    new_game(), old_saves(), every_evening_a_mission(), broken_off(), slots_and_copies(), no_file(), review(), moment_of_loading(), later_ones(), nonsense(), real_states(), busy_player(), list_missions(), nobody_left_out(), clock_put(), passages(), icon_with_a_loading(), picture_away();
     printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed != 0;
 }

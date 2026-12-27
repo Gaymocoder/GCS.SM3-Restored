@@ -53,7 +53,8 @@ struct World // what is seen in one step
     bool idle;                  // no mission and no street event in any state, not even far away
     bool passage;               // he goes down a manhole or comes up: a mission for the game, not for us
     float x, z;                 // where he is
-    bool covered;               // nothing of the city is to be seen: the screen has been black for a while, or a loading picture stands before it
+    bool covered;               // nothing of the city is to be seen: it has been closing for long enough
+    bool closing;               // the screen is becoming black or shows the word of the loading, the street is still seen under it
     bool outside, dark;         // under the sky; the sky is that of the night
     bool picture;               // the picture can be shown
     float shown;                // how much of it is there, 0..1
@@ -207,6 +208,7 @@ struct Director
     float x;             // hours since 18:00 at the last step, below 0 = not known
     bool running, blocked; // it runs; not again this night
     bool coming;         // it is over and the picture goes slowly
+    float closed;        // seconds that the screen has been closing for a mission
     float passing, lost; // seconds that are left of a passage; seconds without the picture while it runs
     float seen, hours;   // seconds he has seen of it, hours of the game since it began
     uint32_t after;      // Account::won, the bits that wait for the free city: missions that are done, a save that was loaded
@@ -296,7 +298,7 @@ static void leave(Director &d, Orders &o, bool at_once, const char *news)
     if (d.me >= 0 && !d.book.a[d.me].times && d.seen < COUNTS)
         d.book.a[d.me].evening = 1, o.save = true; // this one counts as missed
     d.running = false, d.blocked = true;
-    d.seen = d.hours = d.lost = d.passing = 0;
+    d.seen = d.hours = d.lost = d.passing = d.closed = 0;
 }
 static void touch(Director &d, const World &w)
 {
@@ -448,13 +450,16 @@ static Orders step(Director &d, const World &w, float dt, int days)
         d.why = RUNS;
         const bool counted = d.seen >= COUNTS;
         d.hours += jump > 0 ? jump : 0;
-        if (w.outside && !w.scene && !w.covered && !w.passage && w.shown >= 0.5f)
+        if (w.outside && !w.scene && !w.covered && !w.closing && !w.passage && w.shown >= 0.5f)
             d.seen += dt;
         if (!counted && d.seen >= COUNTS)
             ++a.times, a.last = w.played, a.missed = a.evening = 0, a.moons = a.won = 0, a.phase = 0, o.save = true, o.news = "it has happened";
         const bool full = d.seen >= COUNTS;
-        if (w.mission)
-            leave(d, o, w.covered, full ? "over: a mission begins" : "broken off by a mission, it comes again"); // without a loading screen it goes as it always does
+        d.closed = w.mission ? d.closed : 0;
+        if (w.mission && w.closing && !w.covered) // dark until nothing is seen any more
+            d.closed += dt;
+        else if (w.mission)
+            leave(d, o, w.covered || d.closed >= 1, full ? "over: a mission begins" : "broken off by a mission, it comes again"); // without a loading screen it goes as it always does
         else if (!w.picture && d.lost < BACK) // the loading of a district? Counted only where he would see it. A second: a part that is away for a few pictures needs no light in between
         {
             const float before = d.lost;
@@ -480,7 +485,7 @@ static Orders step(Director &d, const World &w, float dt, int days)
     const float aim = a.times ? FROM + (float)(lot(a.last, a.moons + 77) % 100) * 0.015f : AIM; // later ones: some time from 23:00 to 0:30
     uint32_t why = 0;
     why |= w.mission ? MISSION : 0;
-    why |= w.scene || w.covered || w.passage ? SCENE : 0;
+    why |= w.scene || w.covered || w.closing || w.passage ? SCENE : 0;
     why |= w.outside ? 0 : INSIDE;
     d.calm = why ? 0 : d.calm + dt;
     d.way = why || d.way <= 0 ? d.way : d.way - dt;

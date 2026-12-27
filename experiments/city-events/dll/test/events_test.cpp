@@ -79,8 +79,8 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     // under a black screen, and under a loading picture
     const uint32_t front = alloc(0x100), part = alloc(0x100), loading = alloc(0x20); w32(0xE8A9DC, front), w32(front, 0xA7CDF0), w32(front + 0x74, part), w32(part, 0xA766C8), w32(part + 0x9C, loading), w32(loading, 0xA7A414);
     *(uint8_t *)(uintptr_t)(black + 0x1E) = 1, seconds(1.4f), check(!city::g_seen.covered, "it is becoming black"), seconds(0.3f), check(city::g_seen.covered, "it is black"), *(uint8_t *)(uintptr_t)(black + 0x1E) = 0, seconds(0.1f), check(!city::g_seen.covered, "and no more");
-    w32(loading + 0x14, 1), seconds(0.1f), check(city::g_seen.covered, "a loading picture"), w32(loading + 0x14, 0), seconds(0.1f), check(!city::g_seen.covered, "it is gone");
-    city::g_d.coming = true, g_shown = 0.5f, seconds(0.1f), check(!g_asked[event_link::STOP_NOW], "still going"), w32(loading + 0x14, 1), seconds(0.1f), check(g_asked[event_link::STOP_NOW] == 1 && !city::g_d.coming, "loading: the rest at once"), w32(loading + 0x14, 0);
+    w32(loading + 0x14, 1), seconds(1.4f), check(city::g_seen.closing && !city::g_seen.covered, "the word of the loading: the street is still seen under it"), seconds(0.3f), check(city::g_seen.covered, "no more"), w32(loading + 0x14, 0), seconds(0.1f), check(!city::g_seen.covered && !city::g_seen.closing, "it is gone");
+    city::g_d.coming = true, g_shown = 0.5f, seconds(0.1f), check(!g_asked[event_link::STOP_NOW], "still going"), w32(loading + 0x14, 1), seconds(1.4f), check(!g_asked[event_link::STOP_NOW], "and going"), seconds(0.3f), check(g_asked[event_link::STOP_NOW] == 1 && !city::g_d.coming, "loading: the rest at once"), w32(loading + 0x14, 0);
     mod::stop(), mod::start(L, 1, true), seconds(3), a = &city::g_d.book.a[city::g_d.me], check(a->times == 1 && a->kind == director::FINISHED, "the next start of the game: read from the file");
     hour(23), seconds(60), check(!city::g_d.running && (why() & director::NO_LOT), "and not a second time");
     // a real file, of c16 (the layout of beta 2), if it is given: everything in it stays, and what the new rule keeps there is 0

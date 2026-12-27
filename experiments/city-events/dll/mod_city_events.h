@@ -89,7 +89,7 @@ static uint32_t (*g_minute)();   // of the computer's clock, events_disk.h
 static const char *g_sky = "";   // for the pilot
 static bool g_joined;            // he has been near the event that runs, until it is over
 static bool g_free;              // director::a_mission: what has run is no mission
-static int g_black;              // steps that the screen has been black
+static float g_black;              // seconds that the screen has been closing
 static int g_look;               // steps until the region is looked up again
 static bool g_out;
 static int g_moon_at = -1;
@@ -147,11 +147,12 @@ static bool scene_now()
     }
     return screen && b(screen + 0x1E); // black
 }
-static bool covered() // the game takes a second and a half to become black, and says so from the first moment on
+static bool covered(float dt, bool &closing) // the game takes a second and a half to become black, and says so from the first moment on; the word of the loading stands there from then on as well
 {
     const uint32_t screen = p(0xE8A9EC), front = p(0xE8A9DC), s = front && p(front) == 0xA7CDF0 ? p(front + 0x74) : 0, loading = s && p(s) == 0xA766C8 ? p(s + 0x9C) : 0;
-    g_black = !screen || !b(screen + 0x1E) ? 0 : g_black > 45 ? g_black : g_black + 1;
-    return g_black > 45 || (loading && p(loading) == 0xA7A414 && (p(loading + 0x14) & 1));
+    closing = (screen && b(screen + 0x1E)) || (loading && p(loading) == 0xA7A414 && (p(loading + 0x14) & 1));
+    g_black = closing ? g_black + dt : 0;
+    return g_black > 1.5f;
 }
 static bool outside(uint32_t world) // the subway and the sewers are rooms as well
 {
@@ -180,11 +181,11 @@ static bool dark_now(float hour)
         }
     return g_sky = "dark by the hour", true;
 }
-static void look(director::World &w)
+static void look(director::World &w, float dt)
 {
     memset(&w, 0, sizeof(w));
     w.hour = -1, w.played = ~0u, w.slot = -1, w.speed = 10; // the moon counts real play at the speed of the game, whatever day_speed says
-    w.covered = covered();
+    w.covered = covered(dt, w.closing);
     const uint32_t m = p(MANAGER), world = p(WORLD), hero = world ? p(world + 0x214) : 0, at = hero ? p(hero + 0x10) : 0;
     if (!m || !at || !mod::there(m + 0xD0, 0x190))
         return;
@@ -225,7 +226,7 @@ static void step(float dt)
     ++g_steps;
     const int before = g_d.me;
     const float x = g_d.x;
-    look(g_seen);
+    look(g_seen, dt);
     if (g_seen.city && !g_known)
         g_known = true, mod::say(load(g_d.book) ? "the accounts of the saves are read" : "no accounts yet");
     if (g_seen.city && !g_unwritten && g_written && g_written() < 0)
