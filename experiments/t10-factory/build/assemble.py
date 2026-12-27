@@ -86,17 +86,25 @@ def make_shots(name, order, tpls, motions, cam, cuts, origin, rename={}):
         P = [camera_part(*tpls[n], *cam, a, b, origin) if n == 'camera' else part(*tpls[n], rename.get(n, n), motions[n], a, b, origin) for n in order]; out.append(build(Scene(shot_name(name, i), P, (b-a)/FPS)))
     return out
 
-def new_cut(rec, name, shots, event, tracks=None, districts=None, entities={}, extra=()):
-    """CUT for the new scene from a release record with the same actors: names of the shots, sound on the first one"""
+def last_place(m, origin):
+    """(x, y, z, yaw) of an actor in the last frame of a Motion"""
+    f = qrot(m.q[-1, 0], np.array([0, 0, 1.])); return (*(m.p[-1, 0]+np.asarray(origin)), float(np.degrees(np.arctan2(f[0], f[2]))))
+
+def new_cut(rec, name, shots, event, tracks=None, districts=None, entities={}, extra=(), ends={}, after={}):
+    """CUT for the new scene from a release record with the same actors: names of the shots, sound on the first one.
+    The game puts an actor at the place of his slot when the scene ends (0x883E80), and the place in the record is of the release scene: ends {track: (x, y, z, yaw in degrees)}, the last frame of ours,
+    takes its place; an actor without an end loses it. after: the same, for a place that is wanted, also for a slot that had none"""
     import copy
     C = parse_cut(rec); s0 = C.shots[0]; C.shots = []
     for i, n in enumerate(shots): s = copy.deepcopy(s0); set_name(s, n); set_event(s, event if i == 0 else ''); C.shots.append(s)
     if districts is not None:                                                                     # regions the scene waits for
         for s in C.shots: keep = [i for i, x in enumerate(s.dist) if x[1] in districts]; s.dist, s.recs = [s.dist[i] for i in keep], [s.recs[i] for i in keep]
+    for s in C.slots:
+        k = s.name.lower(); p = after.get(k, ends.get(k) if s.has_place else None); s.raw[0x14+0x42] = p is not None; s.place = (*p[:3], 0, p[3], 0) if p is not None else (0,)*6
     if tracks: C.slots = [s for s in C.slots if s.name.lower() in tracks]                  # an actor of the release scene who is not in ours
     for s in C.slots:
         if s.name.lower() in entities: s.entity = entities[s.name.lower()]                  # type of the entity the game makes when nobody has the name of the slot
         if s.name.lower() in entities: s.variant = 0                                                # the body the template asks for by name may lie in a pack nobody loads: BR9_HEAVY1 was white
         if tracks and tracks[s.name.lower()] != s.name.lower(): set_slot(s, tracks[s.name.lower()].upper())
-    for n, e in extra: x = copy.deepcopy(C.slots[-1]); set_slot(x, n.upper()); x.entity = e; x.variant = 0; C.slots.append(x)      # things with a type of their own
+    for n, e in extra: x = copy.deepcopy(C.slots[-1]); set_slot(x, n.upper()); x.entity = e; x.variant = 0; x.raw[0x14+0x42] = 0; x.place = (0,)*6; C.slots.append(x)      # things with a type of their own
     return build_cut(C)
