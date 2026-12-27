@@ -14,7 +14,8 @@ def h(n):
     return '#%08x' % v
 
 
-for f in ('crew_spot(num)', 'crew_mark(num)', 'watch_hood()'): T = T.replace(h(f), f)
+OURS = ('crew_spot(num)', 'crew_mark(num)', 'watch_hood()', 'enemy_mark(entity)', 'enemy_unmark(entity)'); LIGHT = '#58eafa7e'          # LIGHT: the release lights a mark that is there
+for f in OURS: T = T.replace(h(f), f)
 obj = None; cur = None
 for l in T.split('\n'):
     if l.startswith('.object '): obj = l.split()[1]
@@ -25,8 +26,10 @@ for l in T.split('\n'):
         if x.startswith('@'): cur[1][x[:-1]] = len(cur[0])
         else: cur[0].append(tuple((x.split(None, 1) + [''])[:2]))
 RETURNS = {'is_blackscreen()': 1, 'hero()': 1, 'get_abs_position()': 3, 'get_z_facing()': 3, 'random(num)': 1, 'is_valid()': 1, 'distance3d(vector3d,vector3d)': 1, 'get_mission_key_position()': 3, 'operator_plus(vector3d)': 3, 'operator_minus(vector3d)': 3, 'x()': 1, 'y()': 1, 'z()': 1,
-           'get_flatbed()': 1, 'get_com_van()': 1, '#31bfd5af': 1, 'get_pedestrian(num,str)': 1, 'get_sparta_thug(num,str)': 1, 'spawn_it(entity,vector3d,vector3d,num)': 1, 'create_checkpoint(num,vector3d,num,vector3d)': 1, 'spawn_vehicle(entity,num,vector3d,vector3d)': 1}
-REAL = {(M, M + '(num)')} | {k for k in F if k[0] in ('goal_tracker', 'neighborhood')} | {(M, n) for n in ('crew_spot(num)', 'crew_mark(num)', 'watch_hood()')}
+           'get_flatbed()': 1, 'get_com_van()': 1, '#31bfd5af': 1, 'get_pedestrian(num,str)': 1, 'get_sparta_thug(num,str)': 1, 'spawn_it(entity,vector3d,vector3d,num)': 1, 'create_checkpoint(num,vector3d,num,vector3d)': 1, 'spawn_vehicle(entity,num,vector3d,vector3d)': 1,
+           'puppet_goto_complex(entity,vector3d,num,num,num,num,num)': 1}
+SECOND = ('eu_default_enemy_multi_goal', 'spawn_guy_check(num,vector3d)')
+REAL = {(M, M + '(num)')} | {k for k in F if k[0] in ('goal_tracker', 'neighborhood')} | {(M, n) for n in OURS} | {('entity_utility_main', LIGHT), SECOND}
 SIG = {0x810162ef: 1, 0x4e6e4067: 2}
 
 
@@ -37,7 +40,7 @@ class Ref:
 class World:
     def __init__(w, made=(1,) * 8, checkpoint=0):
         w.dark = None          # the dark screen of a start from the icon: only the script lifts it
-        w.made, w.t, w.over = made, 0.0, None; w.hero = [214.5, 1.0, -775.0]; w.heli = [201.9, 6.0, -848.84]; w.crew, w.marks, w.log, w.threads, w.hooks, w.stage2 = [], [], [], [], {}, 0
+        w.made, w.t, w.over = made, 0.0, None; w.hero = [214.5, 1.0, -775.0]; w.heli = [201.9, 6.0, -848.84]; w.of, w.lit, w.crew, w.log, w.threads, w.hooks, w.stage2 = {}, {}, [], [], [], {}, 0          # of: whose mark, one for an entity; lit: is it on the radar
         w.goal = {k: 0.0 for k in range(0, 52, 4)}; w.goal[0] = 1.0; w.gv = {'28, 0': float(checkpoint), '44, 0': 1.0}; w.boxes = [{4: [258.0, 2.6, -847.2], 16: [0, 0, 1.0], 28: 0.0} for _ in range(8)]
         w.g = {60: Ref(w.goal), 104: Ref({0: 'boxes'}), 116: Ref({}), 124: [], 128: 'cars', 132: 'truck', 136: 'van', 140: 'heli', 144: Ref({}), 148: Ref({}), 152: [], 156: [], 88: 'tm', 56: 0.0, 120: 'multi'}
     def call(w, f, a):
@@ -54,11 +57,18 @@ class World:
         if f == 'operator_plus(vector3d)': return [p + q for p, q in zip(a[:3], a[3:])]
         if f == 'get_sparta_thug(num,str)': return ['e%d' % len(w.g[152])]
         if f == 'spawn_it(entity,vector3d,vector3d,num)':
+            if not isinstance(a[0], Ref): return [0.0]
+            a[0].d[0] = a[1]
+            if a[1] not in w.g[152]: w.goal[20] += 1; return [a[1]]
             i = len(w.crew); ok = w.made[i]; w.crew.append((a[1], tuple(a[2:5]), a[8]))
             if ok: w.goal[20] += 1
             else: w.g[152][i] = None
             return [a[1]]
-        if f == '#58eafa7e': w.marks.append(a[0]); return []
+        if f == 'entity_has_entity_tracker(entity)': return [float(a[0] in w.of)]
+        if f == 'entity_get_entity_tracker(entity)': return [w.of.get(a[0])]
+        if f == 'create_entity_tracker(entity)': assert a[0] not in w.of, 'a second mark for %s' % a[0]; w.of[a[0]] = 't' + a[0]; w.lit['t' + a[0]] = 0.0; return ['t' + a[0]]
+        if f == 'set_mini_map_active(num)': w.lit[a[0]] = a[1]; return []
+        if f == 'get_thug_specific(str,num,num,num)': e = 'e%d' % (20 + len(w.last.d[56])); w.of[e] = 't' + e; w.lit['t' + e] = 0.0; return [e]          # one of the gangs: a mark of its own, dark from afar
         if f == 'spawn_us(num,num,vector3d,num)': w.stage2 += 1; w.goal[20] += 1; return []
         if f == 'hood_mission_success()': w.log.append('success')
         if f == 'hood_mission_failure()': w.log.append('failure')
@@ -95,17 +105,20 @@ class World:
             elif op in ('PSH', 'PSH.12') and a.startswith('popo'):
                 p = s.pop(); o = num(a)
                 if p == 'boxes': p = w.boxes[pre] if pre is not None else {0: 0.0, 4: 0.0, 8: [201.9, 1.0, -863.8], 20: [0.0] * 3}; pre = None; s.append(Ref(p)); continue           # the record of _L02
-                v = p.d.get(p.o + o, 0.0); s += v if op == 'PSH.12' else [v]
+                v = p.d.get(p.o + o, 0.0)
+                if pre is not None: v = v[pre]; pre = None
+                s += v if op == 'PSH.12' else [v]
             elif op == 'POP' and a.startswith('popo'): p = s.pop(); p.d[p.o + num(a)] = s.pop()
             elif op == 'PSH' and a.startswith('sdr'): load(w.g.get(num(a.split(', ')[1]), 0.0))
             elif op == 'POP' and a.startswith('sdr'): w.g[num(a.split(', ')[1])] = s.pop()
             elif op == 'PSH' and a.startswith('gv'): s.append(w.gv.get(a[3:-1], 0.0))
             elif op == 'POP' and a.startswith('gv'): w.gv[a[3:-1]] = s.pop()
+            elif op == 'PSH.12' and a.startswith('sp'): i = rel(a); s += s[i:i + 3]
             elif op == 'PSH' and a.startswith('sp'): i = rel(a); assert 0 <= i < len(s), (key, pc); s.append(s[i])
             elif op == 'POP' and a.startswith('sp'): i = rel(a); v = s.pop(); s[i] = v
             elif op == 'POP' and not a: s.pop()
             elif op == 'POP': s.pop()
-            elif op == 'PSH' and a.startswith('obj'): s.append('o%d' % len(w.g[156]))
+            elif op == 'PSH' and a.startswith('obj'): s.append(Ref({}))
             elif op == 'PSH' and a.startswith('psig'): s.append(int(a[5:-1], 16))
             elif op == 'PSH_IM': p = s[rel(a)]; assert isinstance(p, Ref), (key, pc, s); s.append(p.d.get(num(a.split(', ')[1]), 0.0))
             elif op == 'POP_IM': p = s[rel(a)]; p.d[num(a.split(', ')[1])] = s.pop()
@@ -116,7 +129,7 @@ class World:
             elif op in ('ADD', 'SUB', 'LT', 'GT', 'NE', 'EQ') and not a:
                 v = s.pop(); q = s.pop(); s.append(float({'ADD': lambda: q + v, 'SUB': lambda: q - v, 'LT': lambda: q < v, 'GT': lambda: q > v, 'NE': lambda: q != v, 'EQ': lambda: q == v}[op]()))
             elif op == 'NE': s.pop(); s[-1] = 1.0                        # the record is there
-            elif op == 'LE_L': s[-1] = float(s[rel(a)] < s[-1]) if key[1] == 'set_entities()' else 1 / 0
+            elif op == 'LE_L': s[-1] = float(s[rel(a)] < s[-1]) if key[1] == 'set_entities()' or key == SECOND else 1 / 0
             elif op in ('EQ_K', 'GT_K', 'LT_K'): s[-1] = float({'E': s[-1] == float(a), 'G': s[-1] > float(a), 'L': s[-1] < float(a)}[op[0]])
             elif op == 'EQ': s[-1] = float(s[-1] == float(a))
             elif op == 'LNT': s[-1] = float(not s[-1])
@@ -165,15 +178,21 @@ def play(first, second=1, leave=None, made=(1,) * 8, early=0, till=1500):
 
 
 w = play(8); say([c[1] for c in w.crew] == [tuple(p) for p in ct_hood.SPOTS] and [c[0] for c in w.crew] == ['e%d' % i for i in range(8)], 'eight enemies at eight different points: %s' % ' '.join('(%.1f %.1f)' % (c[1][0], c[1][2]) for c in w.crew))
-say(min(math.dist(a[1], b[1]) for i, a in enumerate(w.crew) for b in w.crew[:i]) > 1.7 and [c[2] for c in w.crew] == [b[28] for b in w.boxes], 'at least 1.8 m between them'); say(w.marks == ['o%d' % i for i in range(8)], 'a mark on the radar for each')
+say(min(math.dist(a[1], b[1]) for i, a in enumerate(w.crew) for b in w.crew[:i]) > 1.7 and [c[2] for c in w.crew] == [b[28] for b in w.boxes], 'at least 1.8 m between them'); say([w.lit.get(w.of.get('e%d' % i)) for i in range(8)] == [1.0] * 8, 'a mark on the radar for %d of 8' % sum(w.lit.values()))
 say(w.over == 1.0 and w.log == ['success'] and w.stage2 == 1, 'all beaten, then the last one: a win at %.0f s' % w.t)
 say(w.dark is not None and w.dark < 3, 'the dark screen of the start is lifted at %s s' % (w.dark and round(w.dark, 2)))
 w = play(8, early=3); say(w.over == 1.0, 'three beaten before the stage was announced: still a win at %.0f s' % w.t)
-w = play(6, made=(1, 1, 0, 1, 1, 0, 1, 1)); say(w.over == 1.0 and w.stage2 == 1 and w.t < 60 and len(w.marks) == 6, 'two could not be made: the stage waits for six, a win at %.0f s' % w.t)
+w = play(6, made=(1, 1, 0, 1, 1, 0, 1, 1)); say(w.over == 1.0 and w.stage2 == 1 and w.t < 60 and sum(w.lit.values()) == 6, 'two could not be made: the stage waits for six, a win at %.0f s' % w.t)
 w = play(0, made=(0,) * 8); say(w.over == 0.0 and w.log == ['failure'], 'none could be made: failed at %.0f s, does not count' % w.t)
 w = play(7); say(w.over == 1.0 and w.stage2 == 1, 'one is stuck: the stage ends by itself, a win at %.0f s' % w.t)
 w = play(8, 0); say(w.over == 1.0, 'the enemy of the second stage never comes: a win at %.0f s' % w.t)
 w = play(0); say(w.over == 0.0 and w.log == ['failure'], 'nobody is beaten: failed at %.0f s' % w.t)
 w = play(3, leave=30.0); say(w.over == 0.0 and w.t < 40 and w.log == ['failure'], 'the hero is gone: failed at %.0f s' % w.t)
+w = World(); w.last = Ref({56: [], 60: [], 64: 2.0, 68: 1.0, 72: 15.0}); w.g[68] = [0.0, 0.0, 1.0]; w.spawn(SECOND, [w.last, 1.0, 233.0, 1.01, -871.0]); w.go(5); e = w.last.d[56]
+say(len(e) == 1 and w.lit.get(w.of.get(e[0])) == 1.0, 'the one of the second stage, far from the hero: its own mark is %s' % ('lit' if w.lit[w.of[e[0]]] else 'dark'))
+way = lambda o, f, op, x: any(a == op and x in b for a, b in F[o, f][0]); END = 'ai_wait_go_away(entity)'
+say(way('entity_utility_main', END, 'BSR', OURS[4]) and way('eu_default_enemy', 'death_state(entity)', 'BTH', END) and way('eu_default_enemy', 'need_to_go_away(entity)', 'BSR', 'shut_me_down_and_go') and way('entity_utility_main', 'shut_me_down_and_go(entity)', 'BTH', END)
+    and way('entity_utility_main', 'distance_tracker_score(entity)', 'BTH', END), 'beaten, mission over, too far away: each way takes the mark away')
+say(all(way('eu_default_enemy', f, 'BSR', OURS[3]) for f in ('revival()', 'undeath_do_we_part()')), 'raised again: the mark comes back')
 w = World(checkpoint=1); w.spawn((M, M + '(num)'), [0.0]); w.go(20); say(w.dark is not None and w.dark < 3 and w.stage2 == 1, 'from the second checkpoint: lifted at %s s, the last enemy comes' % (w.dark and round(w.dark, 2)))
 print('RESULT: %s' % ('FAILED' if bad else 'ALL OK')); sys.exit(bool(bad))

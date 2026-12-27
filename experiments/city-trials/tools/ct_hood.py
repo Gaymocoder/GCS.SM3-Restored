@@ -45,13 +45,28 @@ def apply(t):
     # a start from the icon: the manager of missions darkens the screen and leaves it to the script to lift that; the release does it on the second checkpoint only (run 170 stood on the loading screen)
     s.put(main, '+PSH sdr(%s, 116)\n+BSR sfr(neighborhood, set_entities())' % M, '+WF\n+BSL global::is_blackscreen()\nBF @Lclear\n+PSH_NUM 0.5\n+BSL global::blackscreen_off(num)\n+PSH_NUM 0.5\n+BSL global::delay(num)\n@Lclear:', after=False)
     s.new('crew_spot(num)', ''.join('+PSH sp(-4)\nEQ_K %.1f\nBF @Ln%d\n+PSH_NL %s\nPOP.12 %s\n@Ln%d:\n' % (i, i, list(p), S(SPOT), i) for i, p in enumerate(SPOTS)) + 'RETS -4', 4)
-    # both lists grow (DPS), so the index goes in with PAE_L as in the release; PAE reads the words of the list itself (issue 22)
-    s.new('crew_mark(num)', '+PAE_L sp(-4)\nPSH sdr(%s, 152)\n+BSL entity::is_valid()\nBF @Lno\n+PAE_L sp(-4)\nPSH sdr(%s, 156)\n+BSR sfr(entity_utility_main, #58eafa7e)\n@Lno:\nRETS -4' % (M, M), 4)
+    # The mercenaries (CH_SPMERCLIGHT, CH_SPMERCHEAVY) are the only thugs whose own script makes no mark at all, near or far, and #58eafa7e of the release only lights one that is there.
+    # So the mission makes it, the way setup_poi of the other thugs does (icon 2, radar only); one that is there is lit, never made twice: the game keeps one for an entity and would lose the first (issue 22)
+    s.new('enemy_mark(entity)', '+PSH sp(-4)\n+BSL entity::is_valid()\nBF @Lno\n+PSH sp(-4)\n+BSL global::entity_has_entity_tracker(entity)\nLNT\nBF @Lhas\n+PSH sp(-4)\n+BSL global::create_entity_tracker(entity)\nPSH_NUM 2.0\n+BSL entity_tracker::set_poi_icon(num)\n'
+          '+PSH sp(-4)\n+BSL global::entity_get_entity_tracker(entity)\nPSH_NUM 0.0\n+BSL entity_tracker::set_poi_active(num)\n@Lhas:\n+PSH sp(-4)\n+BSL global::entity_get_entity_tracker(entity)\nPSH_NUM 1.0\n+BSL entity_tracker::set_mini_map_active(num)\n@Lno:\nRETS -4', 4)
+    s.new('enemy_unmark(entity)', '+PSH sp(-4)\n+BSL global::entity_has_entity_tracker(entity)\nBF @Lno\n+PSH sp(-4)\n+BSL global::entity_get_entity_tracker(entity)\n+BSL global::destroy_entity_tracker(entity_tracker)\n@Lno:\nRETS -4', 4)
+    # the list grows (DPS), so the index goes in with PAE_L as in the release; PAE reads the words of the list itself
+    s.new('crew_mark(num)', '+PAE_L sp(-4)\nPSH sdr(%s, 152)\n+BSR sfr(%s, enemy_mark(entity))\nRETS -4' % (M, M), 4)
     # once a second: the hero left -> failed; nobody beaten for a long time -> the stage is over if somebody was, else failed
     s.new('watch_hood()', '@Lnext:\n+PSH gv(44, 0)\nEQ_K 1.0\nBF @Lend\n+BSL global::hero()\nBSL entity::get_abs_position()\nPSH_NL %s\nBSL global::distance3d(vector3d,vector3d)\nGT_K %.1f\nBF @Lnear\n@Llost:\n+PSH_NUM 3.0\nPOP gv(44, 0)\n+BRA @Lend\n@Lnear:\n' % (MIDDLE, FAR)
           + '+PSH %s\nPSH popo(12)\nPSH %s\nNE\nBF @Lsame\n+PSH %s\nPSH popo(12)\nPOP %s\n' % (GOAL, S(LAST), GOAL, S(LAST)) + SET(S(WAIT), 0) + '@Lsame:\n+PSH %s\nPSH_NUM 1.0\nADD\nPOP %s\n+PSH %s\nGT_K %.1f\nBF @Lgo\n' % (S(WAIT), S(WAIT), S(WAIT), IDLE)
           + '+PSH %s\nPSH popo(12)\nGT_K 0.0\nBF @Llost\n+PSH %s\nPSH popo(40)\nPSH %s\nPOP popo(36)\n+PSH %s\nPSH popo(20)\nPSH %s\nPOP popo(16)\n' % ((GOAL,) * 5) + SET(S(WAIT), 0) + '@Lgo:\n+PSH_NUM 1.0\n+BSL global::delay(num)\n+BRA @Lnext\n@Lend:\nRET')
-    return s.t
+    t = s.t
+    def into(o, f, old, new):                   # code after the only place where the lines of old stand in a function of another object
+        nonlocal t
+        a = re.search(r'^\.object %s .*\n' % o, t, re.M).end(); a = re.compile(r'^\.func \S+ %s .*\n' % re.escape(f), re.M).search(t, a).end(); b = re.compile(r'^(\.func |\.object |; ----)', re.M).search(t, a).start()
+        x = t[a:b]; old = fmt(old); assert x.count(old) == 1, (o, f); t = t[:a] + x.replace(old, old + fmt(new)) + t[b:]
+    # the one of the second stage has a mark of its own, but it stays dark until the hero is within 40 m
+    into('eu_default_enemy_multi_goal', 'spawn_guy_check(num,vector3d)', '+BSR sfr(eu_default_enemy, spawn_it(entity,vector3d,vector3d,num))\nSPA -4', '+PSH sp(-24)\nPAE_L sp(-8)\nPSH popo(56)\n+BSR sfr(%s, enemy_mark(entity))' % M)
+    # beaten, mission over, too far away: all go through here, the body may lie there for long; whoever is raised again gets the mark back
+    into('entity_utility_main', 'ai_wait_go_away(entity)', '+PSH_NUM 1.0\nPOP_IM pair(-12, 24)', '+PSH sp(-4)\n+BSR sfr(%s, enemy_unmark(entity))' % M)
+    for f in ('revival()', 'undeath_do_we_part()'): into('eu_default_enemy', f, 'BTH sfr(entity_utility_main, distance_tracker_score(entity))\nPOP_IM pair(-8, 56)', '+PSH_IM pair(-4, 0)\n+BSR sfr(%s, enemy_mark(entity))' % M)
+    return t
 
 
 if __name__ == '__main__': open(sys.argv[2], 'w').write(apply(open(sys.argv[1]).read()))
