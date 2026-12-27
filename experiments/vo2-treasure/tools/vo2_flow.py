@@ -196,7 +196,7 @@ class World:
                 elif f == 'switch_set_enabled(num)': e.on = arg[1]
                 elif f == 'set_rel_position(vector3d)': e.pos = arg[1:4]
                 elif f == 'set_facing(vector3d,vector3d)': e.face = arg[1:7]
-                elif f == 'set_render_scale(vector3d)': e.scale = arg[1]
+                elif f == 'set_render_scale(vector3d)': e.scale = arg[2]        # y of the entity = the width of the page
                 elif f == 'delay(num)':
                     for _ in range(int(arg[0] * 10)): yield
                 elif f == 'wait_for_streamer_to_reach_equilibrium()':
@@ -233,10 +233,11 @@ def case(name, *checks):
 RID = lambda c: ((1351 if c % 10 == 0 else 1354), (1357 + 3 * (c // 10 - 1) + c % 10,))
 def left(w): return [n for n, v in (('black', w.black), ('trackers', any(q.valid for q in w.trk)), ('widgets', any(q.valid for q in w.wid)), ('things', any(q.valid for q in w.ents))) if v]
 def END(w, *tail): return [('log %s' % w.log[-6:], tuple(w.names()[-len(tail):]) == tail), ('over', w.over), ('left %s' % left(w), not left(w)), ('bad %s' % w.bad[:4], not w.bad), ('ends', sum(str(x).startswith('end') for x in w.names()) == 1)]
+def hang(p): n, u = p['face'], p['up']; return [float(x) + 0.0 for x in (*n, n[1] * u[2] - n[2] * u[1], n[2] * u[0] - n[0] * u[2], n[0] * u[1] - n[1] * u[0])]      # set_facing: the normal of the page, its right side
 def flyer(w): return [e for e in w.ents if e.valid and e.kind == 'itm_flyer_hint' and e.on]
 def take(w, k):
     n = len(w.names()); w.walk([PL[k]['flyer'][0], PL[k]['flyer'][1], PL[k]['flyer'][2] + 100]); w.walk(PL[k]['stand'] if k < 12 else PL[k]['flyer'], 1.2 if k < 12 else .3); f = flyer(w); ok = w.press() if k < 12 else True; w.go(4)
-    return ok and len(f) == 1 and [round(x, 3) for x in f[0].pos] == [round(x, 3) for x in PL[k]['flyer']] and f[0].face == [float(x) for x in PL[k]['up'] + PL[k]['face']]
+    return ok and len(f) == 1 and [round(x, 3) for x in f[0].pos] == [round(x, 3) for x in PL[k]['flyer']] and f[0].face == hang(PL[k])
 def to_giver(w): w.walk((-1002.0, 6.0, -345.0)); w.walk((GIVER[0] + 1.5, 6.0, GIVER[2] + 1.5), 12)
 
 if FAST:
@@ -254,7 +255,7 @@ else:
     w.press(); w.go(3); case('the clue in the museum works once', ('log', len(w.names()) == 1))
     for k in range(1, 13):
         ok = take(w, k); case('riddle %d: clue at %s' % (k, PL[k]['name']), ('flyer %s' % [(e.pos, e.face) for e in flyer(w)], ok), ('window %s' % w.names()[-4:], (RID(10 * k + 10) if k < 12 else (1351, (1393,))) in w.names()), ('bad %s' % w.bad[:4], not w.bad))
-        if 'support' in PL[k]: x = [e for e in w.ents if e.kind == 'itm_flyer_hint' and math.dist(e.pos, PL[k]['flyer']) < 1]; edge = [x[-1].pos[0] + q * .215 * x[-1].scale for q in (-1, 1)] if x else [0, 0]; case('  the page is not wider than the post it hangs on', ('page %s post %s' % (edge, PL[k]['support']), edge[0] >= PL[k]['support'][0] and edge[1] <= PL[k]['support'][1]))
+        if 'support' in PL[k]: x = [e for e in w.ents if e.kind == 'itm_flyer_hint' and math.dist(e.pos, PL[k]['flyer']) < 1]; edge = [x[-1].pos[0] + q * .3235 * x[-1].scale for q in (-1, 1)] if x else [0, 0]; case('  the page is not wider than the post it hangs on', ('page %s post %s' % (edge, PL[k]['support']), edge[0] >= PL[k]['support'][0] and edge[1] <= PL[k]['support'][1]))
     w.go(15); case('the hunt is won: +150, progress is empty again', *END(w, 'won', w.names()[-2], 'end 1'), ('points %s' % w.points, w.points == 150), ('slot', w.gv[SLOT] == 0), ('zone %s' % (w.zone,), w.zone[1] == 8.0), ('doors %s' % dict(w.unl), w.unl['MD1I01'] >= 1 and w.unl['MD1I02'] >= 1))
     # riddle 6, report of a player of beta 2: a save that waits here, pages in both rooms, the rooms locked again on the way (metro, another room: malor)
     for hint in (60, 62):
@@ -262,7 +263,7 @@ else:
             for room, q in (('lobby', PL[6]), ('courtroom', PL[6].get('second'))):
                 w = World(hint); w.go(8); w.walk((2290, 30, 640), 2); 
                 if relock: w.open.clear(); w.go(1)
-                w.walk(q['stand'], 1.5); f = [e for e in flyer(w) if math.dist(e.pos, q['flyer']) < .01 and e.face == [float(x) for x in q['up'] + q['face']]]; ok = w.press(); w.go(4)
+                w.walk(q['stand'], 1.5); f = [e for e in flyer(w) if math.dist(e.pos, q['flyer']) < .01 and e.face == hang(q)]; ok = w.press(); w.go(4)
                 case('riddle 6 from a save (%d), page in the %s%s' % (hint, room, name), ('page %d' % len(f), len(f) == 1), ('taken', ok), ('window %s' % w.names(), w.names() == [RID(70)]), ('slot %s' % w.gv[SLOT], w.gv[SLOT] == 70), ('both pages gone', not flyer(w)), ('bad %s' % w.bad[:3], not w.bad))
     w = World(60); w.go(8); w.walk(PL[6]['stand'], 2); n = len(flyer(w)); w.walk((0, 0, 0), 2); m = len(flyer(w)); w.walk(PL[6]['stand'], 2); case('  pages go with the distance and come back', ('%d %d %d' % (n, m, len(flyer(w))), (n, m, len(flyer(w))) == (1, 0, 1)), ('bad %s' % w.bad[:3], not w.bad))
     w = World(60); w.go(8); w.walk((2290, 30, 640), 2); a = w.unl['MD1I01']; w.go(30); a = w.unl['MD1I01'] - a; w.open.clear(); n = 0      # 0x7F9160 also resets the place of the streamer: seldom; locked again: soon

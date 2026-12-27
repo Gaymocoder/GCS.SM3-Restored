@@ -19,7 +19,7 @@ f = '#%08x' % sh('vo2_flyer(num,vector3d,vector3d,vector3d)'); pages = []
 for i, l in enumerate(L):
     if 'BSR' in l and f in l:
         v = [float(x) for q in L[i - 4:i] for x in re.findall(r'PSH_NL +\[(.*)\]', q) for x in x.split(',')][-9:]
-        if len(v) == 9 and 2255 < v[0] < 2365 and 675 < v[2] < 745: pages.append((np.array(v[:3]), np.array(v[6:])))
+        if len(v) == 9 and 2255 < v[0] < 2365 and 675 < v[2] < 745: pages.append((np.array(v[:3]), np.array(v[6:] if v[3:6] == [0, 1, 0] else v[3:6])))        # place, normal of the wall; the packs before 28.12 gave (up, normal)
 T, M, D = [], [], {}
 for c in ('MEGACITY_STRIP_MD1', 'MD1I02', 'G17'):
     A, _ = load(C + c + '.PCPACK'); D.update({r.hash: r.name for r in A.res if r.kind == 'MAT'})
@@ -40,7 +40,7 @@ def ray(p, d):
 bad = 0; print('%d drawn triangles, %d page(s) in the building' % (len(T), len(pages)))
 def check(ok, what): global bad; bad += not ok; print('%-4s %s' % ('ok' if ok else 'FAIL', what))
 for c, n in pages:
-    r = np.array([-n[2], 0, n[0]]); up = np.array([0, 1.0, 0]); room = 'courtroom' if c[1] > 12 else 'lobby'; b = [ray(c + n * .8 + r * u + up * v, -n) for v in np.linspace(-.32, .32, 5) for u in (-.21, 0, .21)]
+    r = np.array([-n[2], 0, n[0]]); up = np.array([0, 1.0, 0]); room = 'courtroom' if c[1] > 12 else 'lobby'; b = [ray(c + n * .8 + r * u + up * v, -n) for v in (-.21, 0, .21) for u in np.linspace(-.32, .32, 5)]
     check(all('glass' not in m and -.001 < d - .8 < .1 for d, m in b), '%s %s: behind the page %.3f ... %.3f m, %s' % (room, c.tolist(), min(d for d, m in b) - .8, max(d for d, m in b) - .8, sorted({m for d, m in b})))
     seen = []
     for e in (HALL if room == 'courtroom' else STREET): d = c + n * .05 - np.array(e); w = np.linalg.norm(d); t, m = ray(np.array(e), d / w); seen.append(t > w - .06 and -(d / w) @ n > .5)       # not edge-on: 60 degrees at most
