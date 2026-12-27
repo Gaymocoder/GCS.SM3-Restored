@@ -23,7 +23,7 @@ P
 ;;
 mark) o=""; while IFS=$'\t' read -r e k at to m rest; do [ "$(late 200)" ] && { echo "TIME at $e $k"; break; }
     if [ "$e" != "$o" ]; then r teleport $at > /dev/null; sleep 6; else step "$e to leg $k" - "$at" -900; fi; o=$e; sleep 2; snap m3_${e}_$k; echo "$e $k | hero $(hp) | target $to | $m m | rest $rest m"; done < $D/mark_legs.tsv
-  r teleport 1191.5 -279 -18 > /dev/null; sleep 6; snap m3_none; echo "lower tubes | hero $(hp) | no mark at all";;
+  r teleport 970 -281 -220 > /dev/null; sleep 6; snap m3_none; echo "lower tubes | hero $(hp) | no mark at all";;
 window) r teleport 1798.3 -248.7 -492.8 > /dev/null; sleep 6; step platform - "1826.5 -231.9 -492.8" -254; snap w3_1; step hall - "1857 -250.1 -483" -254; snap w3_2; cp $D/crawl_b11_window.txt "$G/crawl_b11_window.txt"; r crawl b11_window t=60 | head -1 | cut -c1-170; snap w3_3; rm -f "$G/crawl_b11_window.txt"
   step inside - "1857 -203.5 -444" -209; snap w3_4; step manhole - "1846 -206.5 -392" -211; snap w3_5;;
 esac
