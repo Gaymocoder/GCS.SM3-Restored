@@ -10,10 +10,14 @@ static void lamps_start()
     for (const lamps::Want &w : lamps::WANTS)
         if (!fr::there(w.va, w.n) || !fr::same(w.va, w.b, w.n))
             return (void)(g_lamps_why = w.what), logf("pilot: MISMATCH at 0x%X (%s): \"headlights\" is off", (unsigned)w.va, w.what);
+    bool more = true;
+    for (const lamps::Want &w : lamps::WANTS_EVENT)
+        if (!fr::there(w.va, w.n) || !fr::same(w.va, w.b, w.n))
+            more = false, logf("pilot: MISMATCH at 0x%X (%s): \"headlights\" works without the lamps of the event", (unsigned)w.va, w.what);
     const uint32_t ours = (uint32_t)(uintptr_t)&lamps::our_node, submit = (uint32_t)(uintptr_t)&lamps::our_submit, piece = (uint32_t)(uintptr_t)&lamps::our_draw;
-    uint8_t car[5], light[5];
-    fr::jump(car, 0xE8, lamps::CAR_AT, (uintptr_t)&lamps::our_car, 5), fr::jump(light, 0xE8, lamps::LIGHTS_AT, (uintptr_t)&lamps::our_lights, 5);
-    g_lamps_why = fr::poke(lamps::NODE_AT, (const uint8_t *)&ours, 4) && fr::poke(lamps::CAR_AT, car, 5) && fr::poke(lamps::SUBMIT_AT, (const uint8_t *)&submit, 4) && fr::poke(lamps::DRAW_AT, (const uint8_t *)&piece, 4) && fr::poke(lamps::LIGHTS_AT, light, 5) ? "" : "memory could not be written";
+    uint8_t car[5], light[5], moves[5];
+    fr::jump(car, 0xE8, lamps::CAR_AT, (uintptr_t)&lamps::our_car, 5), fr::jump(light, 0xE8, lamps::LIGHTS_AT, (uintptr_t)&lamps::our_lights, 5), fr::jump(moves, 0xE8, lamps::MOVES_AT, (uintptr_t)&lamps::our_moves, 5);
+    g_lamps_why = fr::poke(lamps::NODE_AT, (const uint8_t *)&ours, 4) && fr::poke(lamps::CAR_AT, car, 5) && fr::poke(lamps::SUBMIT_AT, (const uint8_t *)&submit, 4) && (!more || (fr::poke(lamps::DRAW_AT, (const uint8_t *)&piece, 4) && fr::poke(lamps::MOVES_AT, moves, 5) && fr::poke(lamps::LIGHTS_AT, light, 5))) ? "" : "memory could not be written";
     logf("pilot: headlights: %s", *g_lamps_why ? g_lamps_why : "ready");
 }
 static void lamps_lost() { lamps::lost(); } // before a Reset
@@ -22,20 +26,20 @@ static void lamps_command(const Args &a)
     const char *id = a.w[0], *w = a.pos_ >= 3 ? a.w[2] : "";
     if (*g_lamps_why)
         return result(id, "headlights", "error", g_lamps_why);
-    float n = (float)lamps::g_strength, through = lamps::g_through, far_ = lamps::g_long, road = lamps::g_on_road, things = lamps::g_on_things, walls = lamps::g_on_walls, air = lamps::g_in_air;
+    float n = (float)lamps::g_strength, through = lamps::g_through, far_ = lamps::g_long, road = lamps::g_on_road, things = lamps::g_on_things, walls = lamps::g_on_walls, air = lamps::g_in_air, low = lamps::g_low, grow = lamps::g_grow, board = lamps::g_board, probe = lamps::g_probe;
     if (ieq(w, "on") || ieq(w, "off"))
         n = ieq(w, "on") ? 100 : 0;
     else if (*w && (!parse_num(w, &n) || !(n >= 0 && n <= 200)))
         n = -1;
-    if (a.pos_ > 3 || !known_opts(a, "through far road things walls air") || !opt_num(a, "through", 0, 1, &through) || !opt_num(a, "far", 17, 80, &far_) || !opt_num(a, "road", 0, 2, &road) || !opt_num(a, "things", 0, 8, &things) || !opt_num(a, "walls", 0, 2, &walls) || !opt_num(a, "air", 0, 1, &air) || n < 0)
-        return result(id, "headlights", "refused", "headlights [on | off | 0..200] [through=0|1] [far= road= things= walls= air=]   percent: light of the cars on the road at night; through: not hidden by anything, to look for them; the rest: the light while the city is dark, metres (42) and strengths (0.23 0.9 0.3 0.06)");
+    if (a.pos_ > 3 || !known_opts(a, "through far road things walls air low grow board probe") || !opt_num(a, "through", 0, 1, &through) || !opt_num(a, "far", 17, 80, &far_) || !opt_num(a, "road", 0, 2, &road) || !opt_num(a, "things", 0, 8, &things) || !opt_num(a, "walls", 0, 2, &walls) || !opt_num(a, "air", 0, 1, &air) || !opt_num(a, "low", 0, 0.2f, &low) || !opt_num(a, "grow", 0, 3, &grow) || !opt_num(a, "board", -3, 1, &board) || !opt_num(a, "probe", 0, 1, &probe) || n < 0)
+        return result(id, "headlights", "refused", "headlights [on | off | 0..200] [through=0|1] [far= road= things= walls= air= low= grow= board= probe=0|1]   percent: light of the cars on the road at night; through: not hidden by anything, to look for them; the rest: the light while the city is dark, metres (42) and strengths (0.23 0.9 0.3 0.06)");
     if (!device_ours() && n > 0)
         return result(id, "headlights", "refused", "needs the background mode: nobody tells us about a Reset here");
     if (*w)
         lamps::g_clock.us = lamps::g_clock.n = 0;
-    lamps::g_strength = (int)n, lamps::g_through = through > 0.5f, lamps::g_long = far_, lamps::g_on_road = road, lamps::g_on_things = things, lamps::g_on_walls = walls, lamps::g_in_air = air;
+    lamps::g_strength = (int)n, lamps::g_through = through > 0.5f, lamps::g_long = far_, lamps::g_on_road = road, lamps::g_on_things = things, lamps::g_on_walls = walls, lamps::g_in_air = air, lamps::g_low = low, lamps::g_grow = grow, lamps::g_board = board, lamps::g_probe = probe > 0.5f;
     Str s;
-    s.i(lamps::g_strength).s(" cars=").u(lamps::g_cars).s(" nearest=").i((int)lamps::g_nearest).s(" ahead=").i((int)lamps::g_ahead).s(" drawn=").u(lamps::g_drawn).s(" glass=").u(lamps::g_lit).s(" full=").u(lamps::g_full).s(" beams=").i(lamps::g_n_beam).s(" rays=").i(lamps::g_n_ray).s(" walls=").u(lamps::g_walls).s(" lit_pieces=").u(lamps::g_pieces).s(" own_supply=").u(lamps::g_own_drawn).s(" gpu_us=").i(lamps::g_clock.mean());
+    s.i(lamps::g_strength).s(" cars=").u(lamps::g_cars).s(" nearest=").i((int)lamps::g_nearest).s(" ahead=").i((int)lamps::g_ahead).s(" drawn=").u(lamps::g_drawn).s(" glass=").u(lamps::g_lit).s(" full=").u(lamps::g_full).s(" beams=").i(lamps::g_n_beam).s(" rays=").i(lamps::g_n_ray).s(" boards=").u(lamps::g_boards_drawn).s(" walls=").u(lamps::g_walls).s(" lit_pieces=").u(lamps::g_pieces).s(" own_supply=").u(lamps::g_own_drawn).s(" gpu_us=").i(lamps::g_clock.mean());
     if (lamps::g_error)
         s.s(" ERROR ").s(lamps::g_error);
     result(id, "headlights", "done", s.b);

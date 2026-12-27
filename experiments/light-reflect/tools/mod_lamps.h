@@ -19,9 +19,15 @@ static bool init()
         if (!mod::proven(&p, 1))
             return false;
     }
+    bool more = city_event::g_wanted; // what only the event needs: if one of its places differs, the headlights stay as they are without it
+    for (uint32_t i = 0; i < sizeof(WANTS_EVENT) / sizeof(WANTS_EVENT[0]) && more; ++i)
+    {
+        const mod::Proof p = {WANTS_EVENT[i].va, WANTS_EVENT[i].b, WANTS_EVENT[i].n, WANTS_EVENT[i].what};
+        more = mod::proven(&p, 1);
+    }
     const uint32_t ours = (uint32_t)(uintptr_t)&our_node, submit = (uint32_t)(uintptr_t)&our_submit, piece = (uint32_t)(uintptr_t)&our_draw;
     return mod::patch(NODE_AT, &NODE_WAS, &ours, 4) && mod::call(CAR_AT, CAR_WAS, (const void *)&our_car) && mod::patch(SUBMIT_AT, &SUBMIT_WAS, &submit, 4) &&
-           (!city_event::g_wanted || (mod::patch(DRAW_AT, &DRAW_WAS, &piece, 4) && mod::call(LIGHTS_AT, LIGHTS_WAS, (const void *)&our_lights)));
+           (!more || (mod::patch(DRAW_AT, &DRAW_WAS, &piece, 4) && mod::call(MOVES_AT, MOVES_WAS, (const void *)&our_moves) && mod::call(LIGHTS_AT, LIGHTS_WAS, (const void *)&our_lights)));
 }
 static const mod::Module MODULE = {"lamps", false, &init, 0, 0, &lost, &lost};
 } // namespace lamps
