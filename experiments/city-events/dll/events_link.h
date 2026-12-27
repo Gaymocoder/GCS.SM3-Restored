@@ -8,6 +8,7 @@ static const float COMES_IN = 6, GOES_IN = 10; // seconds, how long it takes to 
 enum Ask { HOW_FAR, START, STOP, STOP_NOW }; // STOP: it goes as it should look. STOP_NOW: at once, a loading screen or a mission comes
 // Answer: how far it is, 0..1. Below 0: it cannot be shown (a part that it needs is off, a shader was refused). HOW_FAR is asked in every step
 static float (*g_picture)(Ask what);
+static void (*g_missing)(char *to); // when it cannot: what is there and what is not, a line for the log, less than 160 letters
 // Every second. phase: 0..1, 0 = new, 0.5 = full; for the next night, as g_shift. hold: every night a new moon. now: this night too, a save has just been loaded
 static void (*g_moon)(float phase, bool hold, bool now);
 static const int *g_days; // of the game in a circle of the moon, the key moon_days as the stars have read it

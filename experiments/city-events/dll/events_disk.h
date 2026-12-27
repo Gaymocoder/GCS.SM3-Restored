@@ -99,15 +99,6 @@ static uint32_t minute()
     GetSystemTimeAsFileTime(&t);
     return at = now, last = (uint32_t)(int32_t)(((double)t.dwHighDateTime * 4294967296.0 + (double)t.dwLowDateTime) / 600000000.0);
 }
-static bool light_on() // all the parts of the light that the picture needs
-{
-    static const char *const PARTS[] = {"light", "windows", "signs", "stars"};
-    int n = 0;
-    for (int i = 0; i < mod::g_n; ++i)
-        for (const char *const part : PARTS)
-            n += !lstrcmpA(mod::g_on[i]->name, part);
-    return n == 4;
-}
 static int written() { return (int)g_result; }
 static void disk() { g_read = &read_file, g_write = &write_file, g_written = &written, g_minute = &minute; } // before mod::start()
 

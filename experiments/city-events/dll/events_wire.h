@@ -5,6 +5,23 @@
 #include "events_link.h"
 #include "sm3cityevent.h"
 
+namespace city
+{
+static bool light_on() // all the parts of the light that the picture needs
+{
+    static const char *const PARTS[] = {"light", "windows", "signs", "stars"};
+    int n = 0;
+    for (int i = 0; i < mod::g_n; ++i)
+        for (const char *const part : PARTS)
+        {
+            const char *a = part, *b = mod::g_on[i]->name;
+            while (*a && *a == *b)
+                ++a, ++b;
+            n += *a == *b;
+        }
+    return n == 4;
+}
+} // namespace city
 namespace event_wire
 {
 static bool (*g_can)(); // are the parts of the light on? The players' DLL and the pilot know that in different ways
@@ -15,6 +32,11 @@ static float ask(event_link::Ask what)
     if (what != event_link::HOW_FAR)
         city_event::start(what == event_link::START, what == event_link::START ? event_link::COMES_IN : what == event_link::STOP ? event_link::GOES_IN : 0.f);
     return g_can() && city_event::ready() ? city_event::shown() : -1;
+}
+static void missing(char *to) // for the log. At work: light, windows, signs, stars, each says so in every picture. Made: bits 0..2 the houses, 3 and 4 the sky, 5 the last pass
+{
+    using namespace city_event;
+    wsprintfA(to, "wanted %d, parts on %d, at work %d%d%d%d, made %02X of 3F, signs %d of %d, sky %d", g_wanted, g_can(), g_part[0], g_part[1], g_part[2], g_part[3], g_have & 63, g_signs, CITY_SIGNS, !g_sky_failed);
 }
 static void moon(float phase, bool hold, bool now) // the stars count by themselves; the shift makes it come out as wanted, whatever the length of the circle and their own correction are
 {
@@ -27,7 +49,7 @@ static void moon(float phase, bool hold, bool now) // the stars count by themsel
 static void connect(bool (*can)())
 {
     g_can = can, event_link::g_days = &stars::g_moon_days;
-    event_link::g_picture = &ask, event_link::g_moon = &moon;
+    event_link::g_picture = &ask, event_link::g_missing = &missing, event_link::g_moon = &moon;
 }
 } // namespace event_wire
 #endif

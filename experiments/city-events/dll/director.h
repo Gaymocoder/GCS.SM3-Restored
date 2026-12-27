@@ -342,7 +342,7 @@ static Orders step(Director &d, const World &w, float dt, int days)
     // ---- can it be shown at all? A minute without, before the moon is let go; ten seconds with, before it is held again
     d.without = w.picture ? 0 : d.without + dt, d.with = w.picture ? d.with + dt : 0;
     if (d.idle ? d.with >= 10 : d.without >= 60)
-        d.idle = !d.idle, o.news = d.idle ? "the picture cannot be shown (a setting of the video, or a part of the light is off): it waits, the moon goes its own way" : "the picture can be shown again";
+        d.idle = !d.idle, o.news = d.idle ? "the picture cannot be shown (a setting of the video, or something that it needs): it waits, the moon goes its own way" : "the picture can be shown again";
     // ---- the clock of a finished save, once. The city puts it to 15:00 when it is loaded; when that comes after us, again
     if (a.clock && !w.mission && !w.event && !w.scene && w.picture && w.kept) // not for nothing, and not at every start when the file cannot be written
     {

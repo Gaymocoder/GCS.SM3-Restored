@@ -175,6 +175,7 @@ static void look(director::World &w)
     w.minute = g_minute ? g_minute() : 0;
 }
 
+static void missing(char *to) { event_link::g_missing ? event_link::g_missing(to) : (void)wsprintfA(to, "nobody shows it"); }
 static uint32_t g_steps; // how often the world has called us: 0 in a running city means that nobody does
 static void step(float dt)
 {
@@ -199,6 +200,8 @@ static void step(float dt)
         wsprintfA(t, "%s; %d:%02d, slot %d, %d min played, story %d of %d, possible from %d, evenings missed %d, happened %d", o.news, (int)(g_seen.hour < 0 ? 0 : g_seen.hour), (int)(g_seen.hour < 0 ? 0 : g_seen.hour * 60) % 60, g_seen.slot,
                   (int)(a.played / 60), (int)director::story_done(a.done), director::STORIES, (int)a.due, (int)a.missed, (int)a.times);
         mod::say(t);
+        if (g_seen.city && !g_seen.picture)
+            missing(t), mod::say(t);
     }
     if ((o.save || g_unsaved) && g_faked < 0)
         save(g_d.book);

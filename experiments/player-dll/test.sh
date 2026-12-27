@@ -15,6 +15,9 @@ addresses() { (ulimit -v 3000000; python3 "$HERE/check_addresses.py" "$O/logs/pa
 wallcam() { mkdir -p "$W/wc"; cc wallcam_test && "$W/wallcam_test" "$GAME_EXE" "$W/wc/"; }
 places() { cc places_test && "$W/places_test" "$GAME_EXE"; }
 goblin() { cc goblin_test && "$W/goblin_test" "$GAME_EXE"; }
+ready() { # as sm3fix.cpp starts the parts, with the real ini. The toy device and the names are those of the tests of the light
+  sed 's/void real_main(/void light_main(/' "$X/light-real/tools/test/light_test.cpp" > "$T/test/ready_light.cpp"; sed 's/void real_main(/void event_main(/; s/light_part.cpp/ready_light.cpp/' "$X/light-reflect/tools/test/cityevent_test.cpp" > "$T/test/ready_event.cpp"
+  cp "$X/city-events/dll/test/ready_test.cpp" "$T/test/"; cc ready_test && "$W/ready_test" "$GAME_EXE" "$T/sm3fix.ini"; }
 city_events() { cc events_test && "$W/events_test" "$GAME_EXE"; }
 goblin_cam() { cc goblin_cam_test && "$W/goblin_cam_test" "$GAME_EXE"; }
 day() { cc day_test && "$W/day_test" "$GAME_EXE"; }
@@ -31,7 +34,7 @@ wait
 else
 ( run dll bash "$F" $S/dll dll; run diary bash "$F" $S/diary diary; run wall_combat wall; run alttab bash "$F" $S/alttab mon alttab; run question bash "$F" $S/question mon question; run even bash "$F" $S/even even; run card bash "$F" $S/card card ) & # four at a time; addresses reads the log of parts, glass_and_windows the output of light
 ( run menu env BASE="$B" bash "$X/menu-smoke/tools/test/run_menu_test.sh" $S/menu "$T/sm3fix.ini"; run choice bash "$F" $S/choice choice; run interp bash "$P/test/run_interp_tests.sh" $S/interp; run interp_check env CHECK=1 bash "$P/test/run_interp_tests.sh" $S/interp_check ) &
-( run parts parts; run addresses addresses; run wall_camera wallcam; run reset_retry retry; run steady_houses steady; run map_places places; run goblin goblin; run city_events city_events; run histories bash "$X/city-events/dll/test/run_director_test.sh"; run goblin_camera goblin_cam; run day_speed day; run combo env BASE="$B" bash "$X/combat-extras/tools/test/run_combo_test.sh" $S/combo
+( run parts parts; run addresses addresses; run wall_camera wallcam; run reset_retry retry; run steady_houses steady; run map_places places; run goblin goblin; run city_events city_events; run ready ready; run histories bash "$X/city-events/dll/test/run_director_test.sh"; run goblin_camera goblin_cam; run day_speed day; run combo env BASE="$B" bash "$X/combat-extras/tools/test/run_combo_test.sh" $S/combo
   run shaders env LIGHT="$X/light-real" bash "$X/light-reflect/tools/test/run_shader_test.sh" "$B" $S/shaders
   run light_modules env LIGHT="$X/light-real" bash "$X/light-reflect/tools/test/run_module_test.sh" "$B" $S/light_modules ) &
 ( run light bash "$X/light-real/tools/test/run_light_tests.sh" "$B" $S/light
