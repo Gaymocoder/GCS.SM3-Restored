@@ -61,23 +61,30 @@ def dome(D,k,T,band=.6):
     n=D/np.linalg.norm(D,axis=-1,keepdims=True); low=np.clip(1-n[...,1:2],0,1); base=1-2**(-2*(.08*np.array([.045,.062,.110])+.24*np.array([.048,.064,.118])*low**2))
     c=[.9+(2.0-.9)*k,.09+(.004-.09)*k,1,0]; z=np.zeros(D.shape[:2]+(4,)); R=run(swapped(S.DEFS+'\n'+S.STAR,Q.DOME),D.shape[:2],{'v0':np.append(D,z[...,:1],2),'r1':z},{'c223':np.array(c),'c205':np.array([0,0,band*k,0])},{15:(T,False),14:(np.repeat(FINE[...,None]/255.,4,-1),True)})
     return np.clip(base+.92*np.clip(R['r1'][...,:3],0,1)**1.34,0,1)
-def eye(im,half,mix=1.,dazzle=0.,grain=.014,now=0,glow=None):
-    h,w=im.shape[:2]; tall=h/1080; most=.34; im=np.round(np.append(im,np.ones((h,w,1)),2)*255)/255; uv=np.zeros((h,w,4)); uv[...,0]=np.arange(w)/w; uv[...,1]=(np.arange(h)/h)[:,None]; v=np.zeros((h,w,4)); v[...,0]=np.arange(w); v[...,1]=np.arange(h)[:,None]
-    C={'c0':[.05,.53,.42,grain/most],'c1':[.72*most,.88*most,1.12*most,half],'c2':[mix,0,10 if glow is not None else 0,.5/tall],'c3':[.5/w,.5/h,0,0],'c4':[now*37%499,now*71%503,2.0,-.9],'c5':[1.2*tall/w,1.2*tall/h,.6*dazzle if glow is not None else 0,.3*dazzle]}
+def eye(im,half,mix=1.,dazzle=0.,grain=.014,now=0,glow=None,rest=.78,sky=False,blue=.35):
+    h,w=im.shape[:2]; tall=h/1080; most=.34; im=np.round(np.append(im,np.full((h,w,1),89/255. if sky else 1),2)*255)/255; uv=np.zeros((h,w,4)); uv[...,0]=np.arange(w)/w; uv[...,1]=(np.arange(h)/h)[:,None]; v=np.zeros((h,w,4)); v[...,0]=np.arange(w); v[...,1]=np.arange(h)[:,None]
+    C={'c0':[.05,.53,.42,grain/most],'c1':[(.858+(x-.858)*blue)*most for x in (.72,.88,1.12)]+[half],'c2':[mix,rest,10 if glow is not None else 0,.5/tall],'c3':[.5/w,.5/h,most,0],'c4':[now*37%499,now*71%503,1/.12,-.04/.12],'c5':[1.2*tall/w,1.2*tall/h,.6*dazzle if glow is not None else 0,.3*dazzle]}
     return np.clip(run(Q.EYE,(h,w),{'v0':uv,'vP0':v},{k:np.array(x,float) for k,x in C.items()},{0:(im,True),1:(glow if glow is not None else im,True)})['oC0'][...,:3],0,1)
 def save(a,n): Image.fromarray((np.clip(a,0,1)*255+.5).astype(np.uint8)).save(sys.argv[1]+'/'+n)
 half=lambda a:.055*2**((1-a)*3.15)
 if __name__=='__main__':
     T,n=faint(); print('faint stars in the picture: %d, real ones %d'%(n,len(SKY)))
     for name,yaw,pitch in (('north_west',215,38),('zenith',0,80),('south',10,35),('south_east',45,30)):
-        s=dome(screen(yaw,pitch,w=1280,h=720),1,T); save(s,'sky_%s_scene.png'%name); e=eye(s,half(1)); save(e,'sky_%s.png'%name); q=(s*255).reshape(-1,3).mean(1); print('%-11s scene: middle %.0f, 99%% %.0f; seen: 5%% %.0f, middle %.0f, 95%% %.0f, most %.0f'%(name,np.median(q),np.percentile(q,99),*np.percentile(e*255,(5,50,95,100))))
-    save(np.concatenate([np.concatenate([eye(dome(screen(215,38,w=640,h=360),a,T),half(a),now=int(a*9)) for a in r],1) for r in ((0,.3),(.6,1))]),'sky_adapts.png')
+        s=dome(screen(yaw,pitch,w=1280,h=720),1,T); save(s,'sky_%s_scene.png'%name); e=eye(s,half(1),sky=True); save(e,'sky_%s.png'%name); q=(s*255).reshape(-1,3).mean(1); print('%-11s scene: middle %.0f, 99%% %.0f; seen: 5%% %.0f, middle %.0f, 95%% %.0f, most %.0f'%(name,np.median(q),np.percentile(q,99),*np.percentile(e*255,(5,50,95,100))))
+    save(np.concatenate([np.concatenate([eye(dome(screen(215,38,w=640,h=360),a,T),half(a),now=int(a*9),sky=True) for a in r],1) for r in ((0,.3),(.6,1))]),'sky_adapts.png')
     for f in sys.argv[2:]: # a frame of the night with its lights is not the event: only the tones are to be judged
         im=Image.open(f).convert('RGB'); im.thumbnail((960,960)); im=np.asarray(im)/255.; g=np.asarray(Image.fromarray((np.clip((im-.55)*2.2,0,1)*255).astype(np.uint8)).resize((160,120)).resize((160,120)))/255.; g=np.append(g,np.ones(g.shape[:2]+(1,)),2)
         save(np.concatenate([np.concatenate([im,eye(im,.8)],1),np.concatenate([eye(im,half(.6),now=3,glow=g),eye(im,half(1),now=5,glow=g)],1)]),'eye_'+os.path.splitext(os.path.basename(f))[0]+'.png')
     r=np.random.default_rng(1).random((90,160,3)); r=np.round(r*255)/255; check(np.abs(eye(r,.09,0,0)-r).max()<.004,'EYE with nothing to do gives the picture back')
     g=eye(np.full((90,160,3),.045),.055); check(.07<g.mean()<.2 and g[...,1].std()<.02,'a wall of 11 of 255 is seen: %.0f, grain +-%.1f'%(g.mean()*255,g[...,1].std()*255)); check(eye(np.full((90,160,3),.05),.8).max()<.05,'right after the start it is not')
-    red,cyan=(eye(np.full((9,16,3),1.)*c,.055,grain=0).mean() for c in ([.07,0,0],[0,.045,.045])); check(cyan>2*red,'red is black, blue-green is light: %.0f, %.0f'%(red*255,cyan*255))
+    red,cyan=(eye(np.full((9,16,3),1.)*c,.055,grain=0,rest=0).mean() for c in ([.07,0,0],[0,.045,.045])); check(cyan>2*red,'red is black, blue-green is light: %.0f, %.0f'%(red*255,cyan*255))
+    # colours by the light of the place: what a headlight lights is plainly red and blue, what no light reaches keeps a rest of it, grey things and the sky are as they were
+    one=lambda c,**k: eye(np.full((9,16,3),1.)*c,.055,.9,grain=0,**k).mean((0,1)); much=lambda c:(c.max()-c.min())/c.max()
+    red,blue=one([.22,.035,.03]),one([.03,.05,.22]); check(red[0]>2*red[2] and blue[2]>1.9*blue[0],'in a beam the suit is red %s and blue %s'%(np.round(red*255),np.round(blue*255)))
+    d=np.array([.02,.008,.004]); a,b=one(d),one(d,rest=0); check(much(a)>.6*much(d) and much(b)<.25 and a.max()<.13,'the same red without a light: %s, all rods %s'%(np.round(a*255),np.round(b*255)))
+    g=one([.02]*3); check(1.1*g[0]<g[2]<1.3*g[0] and np.abs(g-one([.02]*3,rest=0)).max()<.006,'a grey wall without a light stays bluish: %s'%np.round(g*255)); k=[one([v]*3).mean() for v in np.linspace(0,1,60)]; check(np.diff(k).min()>-.004,'more light is never darker')
+    for v in (.02,.2,.4,.9):
+        t=np.array([v,v*.9,v*.8]); L=t@[.05,.53,.42]; w=np.clip(2*v-.9,0,1)**2; q=L/(L+.055)*np.array([.72,.88,1.12])*.34; q=q+w*(t-q); check(np.abs(eye(np.full((9,16,3),1.)*t,.055,1,grain=0,sky=True)-q).max()<.02,'the sky at %.2f is as before'%v)
     # quarters: the words of both shaders against the rule of the header, at places all over the city
     q=np.random.default_rng(2).uniform(-4200,4200,(40,50,2)); C=np.zeros((40,50,4)); C[...,0]=np.floor(q[...,0]*.4+.5); C[...,2]=np.floor(q[...,1]*.4+.5); C[...,1]=20; frac=lambda x:x-np.floor(x); sq=lambda v:np.floor(v/48+128.005); hx,hz=(np.floor(v*.4/48+128.005) for v in (657,75))
     a,b=sq(C[...,0]),sq(C[...,2]); rank=22/(25+(a-hx)**2+(b-hz)**2)+.12*frac(a*.618034+b*.414214)

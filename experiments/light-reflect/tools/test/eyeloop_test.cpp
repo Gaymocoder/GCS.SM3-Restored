@@ -168,6 +168,19 @@ extern "C" __attribute__((used)) void real_main(long *sp)
             say("  a car goes by, %s, %d thousandths: second sky %d -> %d %%, half %d -> %d..%d ten thousandths, at most %d thousandths a picture\n", high ? "roof" : "street", share, (int)(n * 100), (int)(n0 * 100), (int)(h * 10000), (int)(h0 * 10000), (int)(h1 * 10000), (int)(worst * 1000));
             check(worst < (share > 40 ? 0.1f : 0.03f), "no jump of the eye from one picture to the next"), check(share > 20 || n0 > 0.9f * n, "one car takes no star away");
         }
+    // standing beside a car: the picture is 5 to 10 times lighter for a while. The city stays, in its darkness and in how it is seen, and nothing goes fast
+    for (int p = 0; p < 2; ++p)
+    {
+        View v = STREET, car = v; car.lamps = p ? 0.10f : 0.05f, car.lamp = 0.45f / 1.8f, wfl(him + 0x114, 2), g_late = 2, begin(60, v, 24);
+        const float h = ev::g_half, m = ev::g_mix, y = ev::g_light; float least = 9, most = 0, fast = 0, last = m, dazzle = 0, back = 0;
+        for (int i = 0; i < 20 * 60; ++i)
+        {
+            picture(60, i < 10 * 60 ? car : v); const float now = ev::g_mix, d = now > last ? now - last : last - now;
+            fast = d > fast ? d : fast, last = now, least = now < least ? now : least, most = ev::g_half > most ? ev::g_half : most, dazzle = ev::g_dazzle > dazzle ? ev::g_dazzle : dazzle, back = i == 10 * 60 - 1 ? ev::g_light : back;
+        }
+        say("  beside a car: Y %d -> %d ten thousandths, eye %d -> %d %%, half %d -> %d, dazzle %d %%, at most %d thousandths a picture\n", (int)(y * 10000), (int)(back * 10000), (int)(m * 100), (int)(least * 100), (int)(h * 10000), (int)(most * 10000), (int)(dazzle * 100), (int)(fast * 1000));
+        check(least > 0.7f && most < 1.6f * h && dazzle < 0.1f && fast < 0.012f, "a lamp beside him does not take the city away");
+    }
     // for the eye of a man: how it goes on a roof, in the square and in a street, off and back; the light of a lit city with a sky over it
     const char *const NAME[3] = {"roof", "square", "street"}; const View PLACE[3] = {ROOF, {0.12f, 0, 0.063f, 0, 0}, STREET};
     for (int p = 0; p < 3; ++p)

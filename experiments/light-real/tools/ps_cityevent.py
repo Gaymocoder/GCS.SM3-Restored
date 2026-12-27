@@ -11,8 +11,9 @@ def look():
     t=Y.EYE.replace('def c10, 0, 0, 0, 0','def c10, 0, 0.25, 0.5, 0.0001'); a='dp3 r3.x, r2, c8\n'; k='cmp r3.x, r3.y, r3.x, c10.x\n'; b='mov oC0, r4.x'; assert t.count(a)==t.count(k)==8 and t.count(b)==1
     return t.replace(a,a+'mul r3.z, r3.x, r3.x\nmin r3.z, r3.z, c10.y\n').replace(k,k+'cmp r3.z, r3.y, r3.z, c1.x\nadd r4.y, r4.y, r3.z\n').replace(b,'mul r4.y, r4.y, c10.z\nmax r4.y, r4.y, c10.w\nrsq r4.y, r4.y\nrcp r4.y, r4.y\nmov r5, r4.x\nmov r5.x, r4.y\nmov oC0, r5')
 # The eye in the dark. c0 = what the rods see of red, green, blue (red is black, blue-green is light), grain; c1 = their colour times the most they can see; c1.w = the light seen half as bright as
-# that; c2 = how much of all this, -, how much a lamp nearby takes from the eye (s1 = the small picture of the glow), points of the screen for one of the grain; c4 = where the grain is now, brightness
-# from which on colours are seen: steepness, beginning. c5 = the taps of the softness; blinded: how much more of the glow around lamps, how much brighter they are themselves
+# that; c2 = how much of all this, how much of its own colour a place without light keeps, how much a lamp nearby takes from the eye (s1 = the small picture of the glow), points of the screen for one of the grain; c4 = where the grain is now, brightness
+# from which on colours are seen: steepness, beginning; c3.z = the most the cones can see. What stands in a light has its own colours, by the light of that place alone; what no light reaches is the picture of the
+# rods with most of its colour left (c2.y), a little bluer (c1). The sky (0.35 in the alpha) keeps what it had: white from 0.45 on, stars and band as the rods see them. c5 = the taps of the softness; blinded: how much more of the glow around lamps, how much brighter they are themselves
 EYE='''dcl_uv v0.xy
 dcl_pos vP0.xy
 dcl_2d s0
@@ -20,6 +21,9 @@ dcl_2d s1
 def c10, 0.2, 1, 0.5, 0.0001
 def c11, 0.1031, 33.33, 0.004, 0.35
 def c12, 1, -1, 3, 2
+def c13, 0.3, 0.59, 0.11, -0.35
+def c14, 2, -0.9, 0.00002, 0
+def c15, 0.2448, 0.2992, 0.3808, 0
 add r5.xy, v0, c3
 texld r0, r5, s0
 add r6.xy, r5, c5
@@ -40,7 +44,15 @@ mul r1.xyz, r1, c10.x
 max r1.xyz, r1, r0
 max r2.x, r0.x, r0.y
 max r2.x, r2.x, r0.z
+mad_sat r2.y, r2.x, c14.x, c14.y
 mad_sat r2.x, r2.x, c4.z, c4.w
+add r9.x, r0.w, c13.w
+mad r9.x, r9.x, -r9.x, c14.z
+cmp r2.x, r9.x, r2.y, r2.x
+mov r10.w, c2.y
+cmp r10.w, r9.x, c14.w, r10.w
+mov r11.xyz, c15
+cmp r11.xyz, r9.x, r11, c1
 mul r2.x, r2.x, r2.x
 texld r8, r5, s1
 max r4.x, r8.x, r8.y
@@ -52,6 +64,11 @@ dp3 r3.x, r1, c0
 add r3.y, r3.x, r4.x
 rcp r3.y, r3.y
 mul r3.x, r3.x, r3.y
+mov r5.z, r3.x
+dp3 r9.w, r1, c13
+add r9.w, r9.w, r4.x
+rcp r9.w, r9.w
+mul r9.xyz, r1, r9.w
 mul r6.xy, vP0, c2.w
 frc r7.xy, r6
 add r6.xy, r6, -r7
@@ -71,8 +88,13 @@ mul r7.x, r7.x, r7.y
 mul r7.x, r7.x, c0.w
 add r3.x, r3.x, r7.x
 add_sat r3.x, r3.x, c11.z
-mul r3.xyz, r3.x, c1
-add r2.yzw, r0.xxyz, -r3.xxyz
+add r10.xyz, r9, -r5.z
+mul r10.xyz, r10, r11
+mul r3.xyz, r3.x, r11
+mad r3.xyz, r10.w, r10, r3
+mul r9.xyz, r9, c3.z
+max r9.xyz, r9, r0
+add r2.yzw, r9.xxyz, -r3.xxyz
 mad r3.xyz, r2.x, r2.yzww, r3
 add r3.xyz, r3, -r0
 mad r0.xyz, r3, c2.x, r0

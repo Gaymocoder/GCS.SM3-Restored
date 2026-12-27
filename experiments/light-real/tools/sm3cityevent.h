@@ -29,6 +29,7 @@ static float g_few_light;               // brightness of the few windows of the 
 static float g_open_wide; // 0..1: how far the eye is opened further than that
 static float g_lamp_eye; // 0..1: lamps and the edge of the suit are drawn brighter for this eye. By the light of the city and not by g_mix: they are in the picture that is measured
 static bool g_eye_open;       // the two states of the eye have a value
+static float g_keep; // 0..1: how far g_calm is used. 0 in the first seconds and when the light comes back
 static float g_taken_over;    // 0..1: the eye is ours. Goes up at the start, and down only when all is lit again
 static float g_panes = 1;                // how much of the city the glass of the houses shows: hardly any while half of it is dark, or a dark window has the pink of a sign across the street
 static float g_mix, g_half = 0.055f, g_adapted, g_dazzle; // the eye: how much of the picture is that of the rods; see above; 0..1 how far it is used to it; blinded for a moment at the end
@@ -38,6 +39,8 @@ static float g_streets = 0.6f; // what is left of the light that lies in the str
 static float g_mirror = 0.07f; // what is left of the pictures that things and the water mirror: they show a lit city
 static float g_wide = 0.45f;   // in a street as dark as 0.001 the eye opens further: g_least times this. From 0.0022 on it is g_least
 static float g_glass = -0.15f; // the light of what shines by itself: below 0 a screen takes some of the light around it, and is dark glass and no white sheet
+static float g_rest = 0.78f, g_blue = 0.35f, g_tone_from = 0.04f, g_tone_full = 0.16f; // colour, by the light of a place alone: how much of it is left where no light falls, how blue it is there; from which brightness of the picture on it comes back, and is whole
+static float g_calm = 0.75f;   // once the city is dark a lamp in the picture moves the eye by this part less, and slowly: a view with a lamp and one without are one world
 static const float SIDE[8] = {1.f / 48, 128.005f, 0.618034f, 0.414214f, 25, 22, 0.12f, 0}; // the middle of a room is counted in steps of 2.5 m: 48 = 120 m; 128 keeps the numbers of the squares above 0
 
 // ---- shaders
@@ -191,7 +194,7 @@ static void start(bool on, float seconds) // on = false, seconds = 0: at once an
     float at[3] = {0, 0, 0};
     if (!on && seconds <= 0)
     {
-        g_phase = NONE, g_p = g_few_light = g_mix = g_adapted = g_taken_over = g_dazzle = g_open_wide = g_lamp_eye = 0, g_lights = g_panes = 1, g_eye_open = false;
+        g_phase = NONE, g_p = g_few_light = g_mix = g_adapted = g_taken_over = g_dazzle = g_open_wide = g_lamp_eye = g_keep = 0, g_lights = g_panes = 1, g_eye_open = false;
         return;
     }
     if (on == (g_phase == COMES || g_phase == FULL) || (!on && g_phase == NONE))
@@ -251,25 +254,38 @@ static float in_view(const float *at, float high) // when the card cannot measur
         }
     return sum / all;
 }
+static struct Calm { float x, fast, slow, lack, over; } g_c; // the same states for the colours, the darkness and the dazzle; those above are left for the stars
+static void calm(float dt, float x)
+{
+    static const float DARK = -7.5f; // above that the steps are made smaller
+    const float k = g_keep * g_calm, to = x > DARK ? DARK + (x - DARK) * (1 - k) : x;
+    g_c.x += (to - g_c.x) * near_by(dt, 0.12f + 1.2f * g_keep * g_calm);
+    g_c.fast += (g_c.x - g_c.fast) * near_by(dt, g_c.x > g_c.fast ? g_eye.fast_light : g_eye.fast_dark);
+    g_c.slow += (g_c.x - g_c.slow) * near_by(dt, g_c.x > g_c.slow ? g_eye.slow_light : g_eye.slow_dark);
+    g_c.lack = ((g_c.fast + g_c.slow) * 0.5f - g_c.x) * g_eye.deep - g_eye.enough, g_c.lack = g_c.lack > 0 ? g_c.lack : 0;
+    g_c.over = g_c.x > g_c.slow ? g_c.x - g_c.slow : 0;
+}
 static void eye(float dt, const float *at, float high)
 {
     if (!g_light_at || (int32_t)(GetTickCount() - g_light_at) > 1000)
         g_light = 0.003f + (0.15f - 0.1f * high) * in_view(at, high);
     const float x = log_2(g_light > DARKEST ? g_light : DARKEST);
     if (!g_eye_open)
-        g_fast = g_slow = g_x = x, g_eye_open = true;
+        g_fast = g_slow = g_x = g_c.x = g_c.fast = g_c.slow = x, g_eye_open = true;
+    g_keep += g_phase == FULL ? dt * 0.5f : -dt, g_keep = g_keep < 0 ? 0 : g_keep > 1 ? 1 : g_keep;
+    calm(dt, x);
     g_x += (x - g_x) * near_by(dt, 0.12f); // the card answers in every sixth picture or so: without this the picture goes down in steps when a car with its lamps on has gone by
     g_fast += (g_x - g_fast) * near_by(dt, g_x > g_fast ? g_eye.fast_light : g_eye.fast_dark);
     g_slow += (g_x - g_slow) * near_by(dt, g_x > g_slow ? g_eye.slow_light : g_eye.slow_dark);
     g_lack = ((g_fast + g_slow) * 0.5f - g_x) * g_eye.deep - g_eye.enough, g_lack = g_lack > 0 ? g_lack : 0;
     g_over = g_x > g_slow ? g_x - g_slow : 0;
     g_taken_over += g_phase == NONE ? -dt * 0.5f : dt, g_taken_over = g_taken_over < 0 ? 0 : g_taken_over > 1 ? 1 : g_taken_over;
-    g_mix = slope(g_fast, g_eye.colour_from, g_eye.colour_none) * g_taken_over;
+    g_mix = slope(g_c.fast, g_eye.colour_from, g_eye.colour_none) * g_taken_over;
     const float wide = g_light_at && g_phase != NONE ? (1 - high) * (1 - slope(log_2(g_light > 0.0001f ? g_light : 0.0001f), -9.97f, -8.83f)) : 0; // 0.001 and 0.0022. Not from high up: nothing else changes the sky there
-    g_open_wide += (wide - g_open_wide) * near_by(dt, wide > g_open_wide ? 2.f : 0.7f);
-    g_half = g_least * (1 + (g_wide - 1) * g_open_wide) * power2(g_lack < 8 ? g_lack : 8), g_half = g_half < g_most ? g_half : g_most;
-    g_adapted = g_mix * (1 - slope(g_lack, 0.2f, 2));
-    const float now = (g_over - 1) * (1.f / 3) * g_taken_over;
+    g_open_wide += (wide - g_open_wide) * near_by(dt, wide > g_open_wide ? 2.f : 0.7f + 14 * g_keep * g_calm); // a car goes by faster than that
+    g_half = g_least * (1 + (g_wide - 1) * g_open_wide) * power2(g_c.lack < 8 ? g_c.lack : 8), g_half = g_half < g_most ? g_half : g_most;
+    g_adapted = slope(g_fast, g_eye.colour_from, g_eye.colour_none) * g_taken_over * (1 - slope(g_lack, 0.2f, 2));
+    const float now = (g_c.over - 1) * (1.f / 3) * g_taken_over;
     g_dazzle -= g_dazzle * near_by(dt, g_eye.dazzle), g_dazzle = now > g_dazzle ? (now < 1 ? now : 1) : g_dazzle > 0.003f ? g_dazzle : 0;
 }
 static float grain() { return g_grain * (0.4f + 0.6f * (g_lack < 3 ? g_lack / 3 : 1)); }

@@ -383,8 +383,9 @@ static void eye_pass(void *dev, uint32_t scene, uint32_t full, uint32_t small, u
     const float px = *(volatile float *)0xE92B28, py = *(volatile float *)0xE92BA4, tall = 0.00092593f / py; // points for one of a screen of 1080
     const uint32_t n = now / 42; // the grain moves 24 times in a second
     const float most = 0.34f;
-    const float c[24] = {0.05f, 0.53f, 0.42f, city_event::grain() / most, 0.72f * most, 0.88f * most, 1.12f * most, city_event::g_half, city_event::g_mix * g_out, 0, small ? 10.f : 0.f, 0.5f / tall,
-        px * 0.5f, py * 0.5f, 0, 0, (float)(n * 37 % 499), (float)(n * 71 % 503), 2.0f, -0.9f, px * 1.2f * tall, py * 1.2f * tall, small ? 0.6f * city_event::g_dazzle * g_out : 0, 0.3f * city_event::g_dazzle * g_out};
+    const auto blue = [](float x) { return 0.858f + (x - 0.858f) * city_event::g_blue; }; // the same light, more or less of the colour of the rods
+    const float c[24] = {0.05f, 0.53f, 0.42f, city_event::grain() / most, blue(0.72f) * most, blue(0.88f) * most, blue(1.12f) * most, city_event::g_half, city_event::g_mix * g_out, city_event::g_rest, small ? 10.f : 0.f, 0.5f / tall,
+        px * 0.5f, py * 0.5f, most, 0, (float)(n * 37 % 499), (float)(n * 71 % 503), 1 / (city_event::g_tone_full - city_event::g_tone_from), -city_event::g_tone_from / (city_event::g_tone_full - city_event::g_tone_from), px * 1.2f * tall, py * 1.2f * tall, small ? 0.6f * city_event::g_dazzle * g_out : 0, 0.3f * city_event::g_dazzle * g_out};
     opaque();
     input(0, scene, false);
     constants(dev, 0, c, 6);
