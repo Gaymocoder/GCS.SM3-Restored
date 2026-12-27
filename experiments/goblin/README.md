@@ -29,7 +29,8 @@ A gamepad stick half way puts the release's control back until the mouse moves. 
 | Place | What |
 |---|---|
 | `0x8AF41E`, `0x8AF468`, `0x8AF4C6`, `0x8AF512` | "is he the goblin?" in the reading of mouse and sticks: asks our byte |
-| `0xA6DA48` | his step (`0x669230`) in the table of goblin_player_interface: runs with our stick and our "fly" button, both are given back |
+| `0xA6DA48` | his step (`0x669230`) in the table of goblin_player_interface: afterwards stick and button are given back, and the camera's next mode (`+0x270`) too while its mode (`+0x26C`) is "looks round" |
+| `0x669245` | in his step, the step of all heroes (`0x560170`), which reads the devices anew: our stick and our "fly" button go in behind it |
 | `0x669E4E` | the turn of his way (`0x577240`) towards the wanted one: gets our way |
 
 Input is read and he is moved in steps of the world, 30 a second at any frame rate, so a turn is the same with 30, 60 or 144 pictures: `dll/test/goblin_cam_test.cpp` runs the game's own reading of the mouse,
@@ -47,3 +48,5 @@ What the game leaves out by distance (`0x414770`, limit in `0xCF5044` by the qua
 ## The pilot
 `dll/connect_pilot.py TREE` puts the command `goblin` (`dll/pilot_goblin.h`) into a copy of the pilot: `goblin on|off`, `goblin camera 0|1`, `goblin mouse DX DY MS`, `goblin key w+shift MS`, `goblin still`, `goblin` (state).
 Its mouse and keys are written where the game has just read the real ones (`0x4114CA`), so all of the game's own way from there on is used.
+The background mode sets whatever `0x4118C0` returns to zero, so in the first run (27.12.2026) no key arrived and he only hovered; `connect_pilot.py` lets it through while a key of ours is down.
+The state shows the way of a key: `W=` the byte, `pad=` left trigger, right trigger, left stick x+ x- y+ y-, `stick=`, `fly,boost,up,down=` value/flags, `fuel=`, `speed=`, `rise=`.

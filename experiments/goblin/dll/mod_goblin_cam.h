@@ -6,8 +6,10 @@
 // boost, bombs, targets, LCtrl, landing, walls and ground.
 //
 // How. Four comparisons in the reading of the devices ask "goblin?" and send the mouse to the left stick: they ask a byte of ours instead. His step (0x669230, a method of
-// goblin_player_interface) runs with a stick, a "fly" button that we have worked out, and in it the one call that turns his way towards the wanted one (0x577240) gets our way.
-// The camera has a mode for "the player looks round" (0xA6C49C). His step puts it back to "behind him" each time; we undo that while the mouse has the camera.
+// goblin_player_interface) begins with the step of all heroes (0x560170), which reads his sticks and buttons anew: behind that call we put in a stick and a "fly" button that we have worked out.
+// Later in his step the one call that turns his way towards the wanted one (0x577240) gets our way.
+// The camera has a mode for "the player looks round" (0xA6C49C); +0x26C is the mode it is in, +0x270 the one it is asked for, taken and cleared by 0x640B10. His step asks for "behind him"
+// each time; we take that back while the mouse has the camera.
 // A gamepad: as soon as one of its sticks is half way, all of this is out until the mouse is moved. Out also where the game itself forbids flying ahead (0xE86808), and in scenes.
 // The bytes are changed when the choice is "modern" and put back when it is not, also in the middle of a game. README.md: addresses and what each was checked with.
 #ifndef __GCS_MOD_GOBLIN_CAM_H__
@@ -24,7 +26,7 @@ typedef void(__attribute__((thiscall)) *step_t)(uint32_t, float);
 typedef float *(__cdecl *steer_t)(float *out, const float *now, const float *to, float rate, float dt);
 typedef uint32_t(__attribute__((thiscall)) *ask_t)(uint32_t);
 
-static const uintptr_t STEP = 0x669230, STEP_AT = 0xA6DA48, STEER = 0x577240, STEER_AT = 0x669E4E;
+static const uintptr_t STEP = 0x669230, STEP_AT = 0xA6DA48, STEER = 0x577240, STEER_AT = 0x669E4E, BASE = 0x560170, BASE_AT = 0x669245;
 static const uintptr_t MOUSE_X = 0xDE30B8, MOUSE_Y = 0xDE30BC, GOBLIN = 0xDE5148, ONLY_STRAFE = 0xE86808, GAME = 0xDEAA1C, VPAD = 0x1154558;
 static const uint32_t VT_ROUND = 0xA6C49C;                                                            // the camera mode "the player looks round"
 static const uint32_t FLY = 3 * 0x4C, BOOST = 7 * 0x4C, KEY_UP = 0x15 * 0x4C, KEY_DOWN = 0x16 * 0x4C; // buttons: two of what he does (+0x41C), two of the pad (+0x418)
@@ -41,13 +43,16 @@ static V g_to;
 static uint32_t g_round;  // the camera mode whose limits are changed
 static float g_limits[2]; // and what they were
 static uint32_t g_flown;  // steps with the modern control, for the pilot
+static uint32_t g_cam, g_body; // for on_base: the camera and his flight in this step, 0: the control of the game
+static float g_was[4];         // his stick and "fly" as the devices gave them
 static float g_said[4];   // for the pilot: off, climb of the way, yaw of the camera, idle
 extern "C" { __attribute__((used)) volatile uint8_t gcs_goblin_mouse; } // "the mouse is his left stick"
 
 static volatile uint32_t &at(uint32_t a) { return *(volatile uint32_t *)(uintptr_t)a; }
 static volatile float &real(uint32_t a) { return *(volatile float *)(uintptr_t)a; }
 static volatile uint8_t &byte(uint32_t a) { return *(volatile uint8_t *)(uintptr_t)a; }
-static bool held(uint32_t button) { return !(*(volatile uint16_t *)(uintptr_t)(button + 0x4A) & 0x1810) && real(button + 0x18) > 0.1f; } // as 0x795550 asks: not switched off by a script
+// as 0x795550 asks: not switched off by a script. His own step takes 0x10 off "fly" and "boost" right behind the step of all heroes, so there it does not count
+static bool held(uint32_t button, uint32_t off = 0x1810) { return !(*(volatile uint16_t *)(uintptr_t)(button + 0x4A) & off) && real(button + 0x18) > 0.1f; }
 static bool active() { return g_in && g_keys && !byte(ONLY_STRAFE); }
 static void mouse_goes() { gcs_goblin_mouse = g_seen > 0 && active() ? 0 : byte(GOBLIN); }
 
@@ -96,19 +101,17 @@ static uint32_t physics(uint32_t hero) // his flight: +0x74 where he flies, +0x8
     const uint32_t p = at(at(list + 8) + 4 * ((uint32_t(__cdecl *)(uint32_t))0x412280)(bits & 0x1FFFFF));
     return mod::there(p, 0x1A8) ? p : 0;
 }
-static void __attribute__((fastcall)) on_step(uint32_t hero, int, float dt)
+static void __attribute__((fastcall)) on_base(uint32_t hero, int, float dt) // in his step: the step of all heroes, then ours
 {
-    mod::Here here(&MODULE);
-    g_seen = 2, g_have = false;
-    const uint32_t cam = active() ? camera() : 0, body = cam ? physics(hero) : 0;
-    const uint32_t stick = at(hero + 0x1FC), does = at(hero + 0x41C), pad = at(hero + 0x418);
-    if (!body || !mod::there(stick, 0x30) || !mod::there(does, 0x260) || !mod::there(pad, 0x6D4))
-        return limits(0), ((step_t)STEP)(hero, dt);
-    const uint32_t round = at(cam + 0x224), m = at(cam + 0x10);
-    limits(round);
-    const float was[3] = {real(stick + 0x28), real(stick + 0x2C), real(stick + 0x1C)}, fly = real(does + FLY + 0x18);
+    ((step_t)BASE)(hero, dt); // reads the devices: what was in his stick and buttons before is gone
+    const uint32_t cam = g_cam, body = g_body;
+    if (!cam)
+        return;
+    const uint32_t stick = at(hero + 0x1FC), does = at(hero + 0x41C), pad = at(hero + 0x418), m = at(cam + 0x10);
+    g_was[0] = real(stick + 0x28), g_was[1] = real(stick + 0x2C), g_was[2] = real(stick + 0x1C), g_was[3] = real(does + FLY + 0x18);
+    const float fly = g_was[3];
     const V side = {real(m), real(m + 4), real(m + 8)}, look = {real(m + 0x20), real(m + 0x24), real(m + 0x28)}, now = {real(body + 0x74), real(body + 0x78), real(body + 0x7C)};
-    goblin_math::Keys k = {-was[1], was[0], (held(pad + KEY_UP) ? 1.0f : 0) - (held(pad + KEY_DOWN) ? 1.0f : 0), held(does + FLY) || held(does + BOOST)};
+    goblin_math::Keys k = {-g_was[1], g_was[0], (held(pad + KEY_UP) ? 1.0f : 0) - (held(pad + KEY_DOWN) ? 1.0f : 0), held(does + FLY, 0x1800) || held(does + BOOST, 0x1800)};
     float x = 0, y = k.up * HOVER, off = 0;
     if (goblin_math::way(look, side, k, &g_to))
     {
@@ -126,29 +129,44 @@ static void __attribute__((fastcall)) on_step(uint32_t hero, int, float dt)
     if (mod::there(own, 0x60) && byte(own + 0x5E)) // "goblin: turned over": the game will turn it back
         y = -y;
     real(stick + 0x28) = x, real(stick + 0x2C) = y, real(stick + 0x1C) = goblin_math::limit(goblin_math::mag(x) + goblin_math::mag(y), 0, 1);
-    const uint32_t mode = at(cam + 0x270);
-    ((step_t)STEP)(hero, dt);
-    real(stick + 0x28) = was[0], real(stick + 0x2C) = was[1], real(stick + 0x1C) = was[2], real(does + FLY + 0x18) = fly;
-    g_have = false, ++g_flown;
-    if (mode == round && at(cam + 0x270) != round)
-        at(cam + 0x270) = round; // the player still looks round
-    if (mode == round)
+    g_said[0] = off, g_said[1] = g_have ? g_to.y : 0;
+}
+static void __attribute__((fastcall)) on_step(uint32_t hero, int, float dt)
+{
+    mod::Here here(&MODULE);
+    g_seen = 2, g_have = false, g_cam = 0;
+    const uint32_t cam = active() ? camera() : 0, body = cam ? physics(hero) : 0;
+    const uint32_t stick = at(hero + 0x1FC), does = at(hero + 0x41C), pad = at(hero + 0x418);
+    if (!body || !mod::there(stick, 0x30) || !mod::there(does, 0x260) || !mod::there(pad, 0x6D4))
+        return limits(0), ((step_t)STEP)(hero, dt);
+    const uint32_t round = at(cam + 0x224), asked = at(cam + 0x270);
+    const bool looks = at(cam + 0x26C) == round;
+    const V now = {real(body + 0x74), real(body + 0x78), real(body + 0x7C)};
+    limits(round);
+    g_cam = cam, g_body = body;
+    for (int i = 0; i < 4; ++i)
+        g_was[i] = real(i < 3 ? stick + (i == 0 ? 0x28 : i == 1 ? 0x2C : 0x1C) : does + FLY + 0x18);
+    ((step_t)STEP)(hero, dt); // with on_base and on_steer in it
+    real(stick + 0x28) = g_was[0], real(stick + 0x2C) = g_was[1], real(stick + 0x1C) = g_was[2], real(does + FLY + 0x18) = g_was[3];
+    g_have = false, g_cam = 0, ++g_flown;
+    if (looks)
     {
+        at(cam + 0x270) = asked; // the player still looks round
         const float top = ((float(__attribute__((thiscall)) *)(uint32_t))0x587C40)(body), speed = real(body + 0x80);
         const float yaw = goblin_math::recentre(real(round + 0x10), goblin_math::angle(-now.z, -now.x), g_idle, top > 1 ? speed / (top * 0.4f) : 0, dt);
         if (now.x * now.x + now.z * now.z > 0.1f) // not when he goes straight up
             real(round + 0x10) = real(round + 0x10) + yaw;
     }
-    g_said[0] = off, g_said[1] = g_to.y, g_said[2] = real(round + 0x10), g_said[3] = g_idle;
+    g_said[2] = real(round + 0x10), g_said[3] = g_idle;
 }
 
 // ---- comparison and patches
 static const uint8_t P_ASK[] = {0x80, 0x3D, 0x48, 0x51, 0xDE, 0x00, 0x00}; // cmp byte [0xDE5148],0
 static const uintptr_t ASKS[] = {0x8AF41C, 0x8AF466, 0x8AF4C4, 0x8AF510};  // left x, left y, right x, right y
-static const uint8_t P_STEP[] = {0x30, 0x92, 0x66, 0x00}, P_CALL[] = {0xE8, 0xED, 0xD3, 0xF0, 0xFF};
+static const uint8_t P_STEP[] = {0x30, 0x92, 0x66, 0x00}, P_CALL[] = {0xE8, 0xED, 0xD3, 0xF0, 0xFF}, P_BASE[] = {0xE8, 0x26, 0x6F, 0xEF, 0xFF};
 static const uint8_t P_BEGIN[] = {0x55, 0x8B, 0xEC, 0x83, 0xE4, 0xF0, 0x81, 0xEC, 0x14, 0x01, 0x00, 0x00}, P_STEER[] = {0x55, 0x8B, 0xEC, 0x83, 0xE4, 0xF0, 0x83, 0xEC, 0x68};
 static const mod::Proof PROOFS[] = {{0x8AF41C, P_ASK, 7, "mouse or stick, left x"}, {0x8AF466, P_ASK, 7, "mouse or stick, left y"}, {0x8AF4C4, P_ASK, 7, "mouse or stick, right x"},
-                                    {0x8AF510, P_ASK, 7, "mouse or stick, right y"}, {STEP_AT, P_STEP, 4, "the step of the goblin"}, {STEER_AT, P_CALL, 5, "the turn of his way"},
+                                    {0x8AF510, P_ASK, 7, "mouse or stick, right y"}, {STEP_AT, P_STEP, 4, "the step of the goblin"}, {STEER_AT, P_CALL, 5, "the turn of his way"}, {BASE_AT, P_BASE, 5, "the step of all heroes in it"},
                                     {STEP, P_BEGIN, sizeof(P_BEGIN), "the beginning of his step"}, {STEER, P_STEER, sizeof(P_STEER), "the turning"}};
 static bool put_in()
 {
@@ -157,7 +175,7 @@ static bool put_in()
     for (uintptr_t a : ASKS)
         if (!mod::patch(a + 2, P_ASK + 2, &flag, 4))
             return false;
-    return mod::patch(STEP_AT, P_STEP, &step, 4) && mod::call(STEER_AT, STEER, (const void *)&on_steer);
+    return mod::patch(STEP_AT, P_STEP, &step, 4) && mod::call(STEER_AT, STEER, (const void *)&on_steer) && mod::call(BASE_AT, BASE, (const void *)&on_base);
 }
 static void choose() // between two steps of the world, or before the first
 {
@@ -193,7 +211,7 @@ static void frame(void *, bool) // the menu stops the world and may ask for the 
 static void off() { limits(0), g_works = g_in = false; }
 static bool init()
 {
-    g_works = g_in = false, g_keys = true, g_seen = 0, g_idle = 0, g_have = false, g_round = 0, g_flown = 0;
+    g_works = g_in = false, g_keys = true, g_seen = 0, g_idle = 0, g_have = false, g_round = g_cam = 0, g_flown = 0;
     if (!mod::proven(PROOFS, sizeof(PROOFS) / sizeof(PROOFS[0])))
         return false;
     g_want = mod::number("goblin_camera", 1) == 1;

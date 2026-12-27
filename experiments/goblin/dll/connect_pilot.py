@@ -7,6 +7,8 @@ EDITS = {
                      ('namespace pilot\n{\n', 'namespace pilot\n{\nstatic void goblin_setup();\n'),
                      ('&blur::MODULE, &menu::MODULE};', '&blur::MODULE, &goblin::MODULE, &goblin_cam::MODULE, &menu::MODULE};'),
                      ('    mod::start(list, 4, true);\n', '    menu::goblin_line::g_works = &goblin_cam::works, menu::goblin_line::g_get = &goblin_cam::now, menu::goblin_line::g_set = &goblin_cam::set;\n    mod::start(list, 6, true);\n    goblin_setup();\n')],
+    '../../../t14-background/tools/make_bg.py': [('    if (bg::g_on && r == 0)\\n', '    if (bg::g_on && r == 0 && !g_goblin_keys)\\n'), # else the background mode makes every key zero behind 0x4118C0
+        (" 'pilot_game.inc': [\n", " 'pilot_game.inc': [\n  ('static int __cdecl hook_pad(int port, Pad *out)\\n', 'static bool g_goblin_keys; // pilot_goblin.h holds keys down: the devices count\\nstatic int __cdecl hook_pad(int port, Pad *out)\\n'),\n")],
     'pilot_rate.h': [('#include "pilot_menu.h" // the last: brings module.h\n', '#include "pilot_menu.h" // the last: brings module.h\n#include "pilot_goblin.h"\n'),
                      ('static void qte_step(float dt);\n', 'static void qte_step(float dt);\nstatic void goblin_step(float dt);\n'),
                      ('one step of the world begins\n{\n', 'one step of the world begins\n{\n    goblin_step(dt);\n'),

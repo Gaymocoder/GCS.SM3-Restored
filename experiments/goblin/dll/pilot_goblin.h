@@ -27,6 +27,12 @@ static bool goblin_until(uint32_t *end) // still down?
 static void __cdecl goblin_input()
 {
     ++g_gpolls;
+    g_goblin_keys = false;
+    for (uint32_t &e : g_gkey_end)
+        g_goblin_keys = goblin_until(&e) || g_goblin_keys;
+    if (g_goblin_keys) // the background mode lets the devices through while this is set (connect_pilot.py): then nothing from the desk may be in them
+        for (int i = 0; i < 256; ++i)
+            *(volatile uint8_t *)(uintptr_t)(0x1154440 + i) = 0;
     for (int i = 0; i < GOBLIN_N; ++i)
         if (goblin_until(&g_gkey_end[i]))
             *(volatile uint8_t *)(uintptr_t)(0x1154440 + GOBLIN_KEYS[i].dik) = 0x80;
@@ -61,9 +67,27 @@ static void goblin_state(Str &s)
     {
         const uint32_t e = menu_at(cam + 0x10);
         const float x = goblin_cam::real(e + 0x20), y = goblin_cam::real(e + 0x24), z = goblin_cam::real(e + 0x28);
-        s.s(" look_yaw=").f(goblin_math::angle(z, x) / goblin_math::DEG, 1).s(" look_up=").f(goblin_math::angle(y, goblin_math::root(x * x + z * z)) / goblin_math::DEG, 1).s(" round=").i(menu_at(cam + 0x270) == menu_at(cam + 0x224));
+        s.s(" look_yaw=").f(goblin_math::angle(z, x) / goblin_math::DEG, 1).s(" look_up=").f(goblin_math::angle(y, goblin_math::root(x * x + z * z)) / goblin_math::DEG, 1).s(" round=").i(menu_at(cam + 0x26C) == menu_at(cam + 0x224));
     }
     s.s(" off=").f(goblin_cam::g_said[0] / goblin_math::DEG, 1).s(" climb=").f(goblin_cam::g_said[1], 2).s(" idle=").f(goblin_cam::g_said[3], 1).s(" layout=").u(menu_at(0x11545BC)).s(" polls=").u(g_gpolls);
+    // the way of a key, from the front to the back: our byte for W, the pad that the game makes of it (left stick x+ x- y+ y-, "fly" 0x3F), his stick, his buttons, his flight
+    const uint32_t pad = menu_at(goblin_cam::VPAD), val = mod::there(pad, 0x40) ? menu_at(pad + 0x3C) : 0, parts = menu_at(hero + 0x1C);
+    const uint32_t me = mod::there(parts, 0x30) ? ((uint32_t(__attribute__((thiscall)) *)(uint32_t, uint32_t))0x413FE0)(parts, 0xB) : 0; // as 0x660AE3: his player_interface
+    const uint32_t stick = menu_at(me + 0x1FC), does = menu_at(me + 0x41C), dp = menu_at(me + 0x418);
+    s.s(" W=").x(*(volatile uint8_t *)(0x1154440 + 0x11)).s(" let=").i(g_goblin_keys);
+    if (mod::there(val, 0x60))
+        for (int i = 14; i < 20; ++i)
+            s.s(i == 14 ? " pad=" : ",").f(goblin_cam::real(val + 4 * i), 1);
+    if (mod::there(stick, 0x30))
+        s.s(" stick=").f(goblin_cam::real(stick + 0x28), 2).s(",").f(goblin_cam::real(stick + 0x2C), 2);
+    if (mod::there(does, 0x260) && mod::there(dp, 0x6D4))
+    {
+        const uint32_t b[] = {does + goblin_cam::FLY, does + goblin_cam::BOOST, dp + goblin_cam::KEY_UP, dp + goblin_cam::KEY_DOWN};
+        for (int i = 0; i < 4; ++i)
+            s.s(i ? "," : " fly,boost,up,down=").f(goblin_cam::real(b[i] + 0x18), 1).s("/").x(*(volatile uint16_t *)(uintptr_t)(b[i] + 0x4A));
+    }
+    if (const uint32_t body = mod::there(me, 0x438) && goblin_cam::byte(goblin_cam::GOBLIN) ? goblin_cam::physics(me) : 0)
+        s.s(" fuel=").f(goblin_cam::real(me + 0x420), 1).s(" speed=").f(goblin_cam::real(body + 0xDC), 1).s(" rise=").f(goblin_cam::real(body + 0xB8), 1).s(" only_hover=").i(goblin_cam::byte(goblin_cam::ONLY_STRAFE));
 }
 static void goblin_command(const Args &a)
 {

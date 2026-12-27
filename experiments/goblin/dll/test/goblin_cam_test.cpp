@@ -20,7 +20,8 @@ static bool near(float a, float b, float d) { return mag(a - b) <= d; }
 static int milli(float v) { return (int)(v * 1000); }
 
 // ---- the world of his step: the hero, his stick, buttons, flight, the camera and its two modes
-static uint32_t t_hero[0x120], t_hero_vt[0x100], t_stick[24], t_does[0x100], t_pad[0x200], t_entity[8], t_parts[0x40], t_table[4], t_list[2], t_body[0x80], t_cam[0x130], t_cam_vt[0x50], t_cam_e[0x20], t_round[12], t_chase[4],
+static uint32_t t_hero[0x120], t_hero_vt[0x100], t_stick[24], t_does[0x100], t_pad[0x200], t_dev[4], // t_dev: what the devices say, stick x, y, size and "fly"
+    t_entity[8], t_parts[0x40], t_table[4], t_list[2], t_body[0x80], t_cam[0x130], t_cam_vt[0x50], t_cam_e[0x20], t_round[12], t_chase[4],
     t_game[0x80], t_settings[4], t_vpad[0x20], t_value[0x20], t_pause[0x80];
 static uint8_t t_options[0x80], t_input[0x8900];
 static float f(const uint32_t *a, int o) { return *(const float *)((const char *)a + o); }
@@ -33,8 +34,19 @@ static uint32_t __cdecl toy_index(uint32_t) { return 0; }
 static float __attribute__((thiscall)) toy_top(void *) { return 60; }
 static struct { float x, y, m, fly; uint32_t mode; int n; } t_saw;
 static bool t_steer;
-static void __attribute__((thiscall)) toy_step(void *, float dt) // what the real one does as far as it matters: reads, turns, puts the camera behind him
+static void __attribute__((thiscall)) toy_base(void *, float) // the step of all heroes as far as it matters: the devices are read anew over whatever was in the stick and the button (the run of 27.12.2026)
 {
+    w(t_stick, 0x28) = t_dev[0], w(t_stick, 0x2C) = t_dev[1], w(t_stick, 0x1C) = t_dev[2], w(t_does, 3 * 0x4C + 0x18) = t_dev[3];
+}
+static void camera_step(bool turned) // 0x6609A0 (the mouse asks for "looks round"), then 0x640B10: the wish becomes the mode and is cleared
+{
+    if (turned) w(t_cam, 0x270) = p(t_round);
+    if (w(t_cam, 0x270)) w(t_cam, 0x26C) = w(t_cam, 0x270);
+    w(t_cam, 0x270) = 0;
+}
+static void __attribute__((thiscall)) toy_step(void *me, float dt) // what the real one does as far as it matters: the step of all heroes by its own call, reads, turns, asks for the camera behind him
+{
+    ((goblin_cam::step_t)(0x66924A + g32(0x669246)))(p(me), dt);
     t_saw = {f(t_stick, 0x28), f(t_stick, 0x2C), f(t_stick, 0x1C), f(t_does, 3 * 0x4C + 0x18), w(t_cam, 0x270), t_saw.n + 1};
     if (t_steer && t_saw.fly > 0)
     {
@@ -65,8 +77,8 @@ static void heading(float yaw, float pitch) { f(t_body, 0x74, cosine(yaw) * cosi
 static float yaw_now() { return angle(f(t_body, 0x7C), f(t_body, 0x74)); }
 static void keys(float forward, float right, bool up = false, bool down = false, bool fly = false)
 {
-    f(t_stick, 0x28, right), f(t_stick, 0x2C, -forward), f(t_stick, 0x1C, mag(forward) + mag(right) > 0 ? 1 : 0);
-    f(t_pad, 0x15 * 0x4C + 0x18, up), f(t_pad, 0x16 * 0x4C + 0x18, down), f(t_does, 3 * 0x4C + 0x18, fly);
+    f(t_dev, 0, right), f(t_dev, 4, -forward), f(t_dev, 8, mag(forward) + mag(right) > 0 ? 1 : 0), f(t_dev, 12, fly);
+    f(t_pad, 0x15 * 0x4C + 0x18, up), f(t_pad, 0x16 * 0x4C + 0x18, down);
 }
 static void one(float dt) { mod::step(dt), ((goblin_cam::step_t)(uintptr_t)g32(0xA6DA48))(p(t_hero), dt); }
 
@@ -121,7 +133,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     w32(0xDEAA1C, p(t_game)), w(t_game, 0x1D8) = p(t_settings), t_settings[1] = p(t_options), w32(0x1154558, p(t_vpad)), w(t_vpad, 0x3C) = p(t_value);
     w(t_hero, 0) = p(t_hero_vt), w(t_hero, 8) = p(t_entity), w(t_hero, 0x1FC) = p(t_stick), w(t_hero, 0x41C) = p(t_does), w(t_hero, 0x418) = p(t_pad);
     w(t_parts, 0xB4) = p(t_table), w(t_parts, 0xB8) = 0x200000, t_table[2] = p(t_list), t_list[0] = p(t_body);
-    w(t_cam, 0) = p(t_cam_vt), w(t_cam_vt, 0x120) = p((void *)&toy_kind), w(t_cam, 0x10) = p(t_cam_e), w(t_cam, 0x224) = p(t_round), w(t_cam, 0x260) = w(t_cam, 0x270) = p(t_chase), t_round[0] = 0xA6C49C;
+    w(t_cam, 0) = p(t_cam_vt), w(t_cam_vt, 0x120) = p((void *)&toy_kind), w(t_cam, 0x10) = p(t_cam_e), w(t_cam, 0x224) = p(t_round), w(t_cam, 0x260) = w(t_cam, 0x26C) = p(t_chase), t_round[0] = 0xA6C49C;
     f(t_round, 0x18, .19635f), f(t_round, 0x1C, PI - .19635f);
     instead(0x7E24F0, (const void *)&toy_camera), instead(0x725D90, (const void *)&toy_parts), instead(0x412280, (const void *)&toy_index), instead(0x587C40, (const void *)&toy_top);
 
@@ -134,14 +146,14 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     check(lx != 0 && ly != 0 && rx == 0 && ry == 0, "released: the mouse steers him, the camera gets nothing");
 
     static const mod::Module *const L[] = {&goblin_cam::MODULE};
-    static const uintptr_t STRANGE[] = {0x8AF41E, 0x8AF469, 0x8AF4C4, 0x8AF516, 0xA6DA48, 0x669E4F, 0x669234, 0x577245};
+    static const uintptr_t STRANGE[] = {0x8AF41E, 0x8AF469, 0x8AF4C4, 0x8AF516, 0xA6DA48, 0x669E4F, 0x669247, 0x669234, 0x577245};
     for (uintptr_t a : STRANGE) *(uint8_t *)a ^= 1, mod::start(L, 1, true), check(!mod::g_n && !mod::g_patches, "a strange byte: off"), *(uint8_t *)a ^= 1;
     g_choice = g_menu = 0, mod::start(L, 1, true), check(!mod::g_n && !goblin_cam::works(), "goblin_camera=0 and no menu: off");
     g_menu = 1, mod::start(L, 1, true);
     check(mod::g_n == 1 && !mod::g_patches && !goblin_cam::now(), "goblin_camera=0: only the menu could switch it on, no byte is changed");
-    goblin_cam::set(true), mod::step(1 / 30.0f), check(mod::g_patches == 6 && goblin_cam::now(), "the menu: on in the next step");
+    goblin_cam::set(true), mod::step(1 / 30.0f), check(mod::g_patches == 7 && goblin_cam::now(), "the menu: on in the next step");
     goblin_cam::set(false), mod::step(1 / 30.0f), check(!mod::g_patches && g32(0xA6DA48) == was_step, "and off: all is put back"), mod::stop();
-    g_choice = 1, mod::start(L, 1, true), check(mod::g_n == 1 && mod::g_patches == 6, "goblin_camera=1: six places");
+    g_choice = 1, mod::start(L, 1, true), check(mod::g_n == 1 && mod::g_patches == 7, "goblin_camera=1: seven places");
 
     // Spider-Man, and he before his first step: as released
     *(uint8_t *)0xDE5148 = 0, mod::step(1 / 30.0f), mouse(40, -20);
@@ -149,7 +161,8 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     check(decode(4) == lx && decode(7) == 0, "the byte of the game changes in a menu: ours follows");
 
     static uint8_t body[16];
-    memcpy(body, (void *)0x669230, 16), instead(0x669230, (const void *)&toy_step);
+    static uint8_t base[5];
+    memcpy(body, (void *)0x669230, 16), instead(0x669230, (const void *)&toy_step), memcpy(base, (void *)0x560170, 5), instead(0x560170, (const void *)&toy_base);
     look(0, 0), heading(0, 0), keys(0, 0), mouse(3, 0), one(1 / 30.0f), mouse(40, -20), mod::frame(0, true);
     check(decode(4) == 0 && decode(5) == 0, "modern, he flies: the mouse does not steer him"), mouse(40, -20);
     check(decode(7) == lx && decode(8) == ly, "it turns the camera, as strong as the stick was");
@@ -166,10 +179,12 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     check(near(f(t_round, 0x1C), PI - .19635f, 1e-6f) && near(f(t_round, 0x18), .19635f, 1e-6f), "without him the limits are the game's again");
 
     // what his step gets
-    w(t_cam, 0x270) = p(t_round), look(0, 0), heading(0, 0), keys(1, 0), one(1 / 30.0f);
+    camera_step(true), look(0, 0), heading(0, 0), keys(1, 0), one(1 / 30.0f);
     check(t_saw.x == 0 && t_saw.y == 0 && t_saw.fly == 1, "W: the button \"fly\", no stick") , check(f(t_stick, 0x2C) == -1 && f(t_does, 3 * 0x4C + 0x18) == 0, "and the stick and the button are given back");
-    check(w(t_cam, 0x270) == p(t_round), "the camera goes on looking round");
-    w(t_cam, 0x270) = p(t_chase), one(1 / 30.0f), check(w(t_cam, 0x270) == p(t_chase), "behind him, when the mouse has not turned it yet");
+    for (int i = 0; i < 30; ++i) camera_step(false), one(1 / 30.0f);
+    camera_step(false), check(w(t_cam, 0x26C) == p(t_round), "the camera goes on looking round, also when the mouse rests for a second");
+    one(1 / 30.0f), w(t_cam, 0x270) = 0x1234, one(1 / 30.0f), check(w(t_cam, 0x270) == 0x1234, "another camera that somebody has asked for stays asked for");
+    w(t_cam, 0x26C) = p(t_chase), one(1 / 30.0f), check(w(t_cam, 0x270) == p(t_chase), "behind him, when the mouse has not turned it yet"), camera_step(false);
     keys(0, 0, true), one(1 / 30.0f);
     const float up = t_saw.y;
     keys(0, 0, false, true), one(1 / 30.0f);
@@ -180,7 +195,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     *(uint8_t *)0xE86808 = 0, mouse(0, 0), t_value[17] = 0x3F000000, one(1 / 30.0f), one(1 / 30.0f);
     check(t_saw.x == .5f && goblin_cam::g_flown == seen, "a stick half way: a gamepad, its own control"), t_value[17] = 0x3F800000, one(1 / 30.0f), check(goblin_cam::g_flown == seen, "at the end of its way: still the gamepad");
     mouse(1, 0), one(1 / 30.0f), check(goblin_cam::g_flown == seen + 1, "the mouse moves: modern again"), t_value[17] = 0, mouse(0, 0);
-    ((uint16_t *)t_does)[(3 * 0x4C + 0x4A) / 2] = 0x10, keys(0, 0, false, false, true), one(1 / 30.0f), check(!goblin_cam::held(p(t_does) + 3 * 0x4C), "a button that a script has switched off is not held"), ((uint16_t *)t_does)[(3 * 0x4C + 0x4A) / 2] = 0;
+    ((uint16_t *)t_does)[(3 * 0x4C + 0x4A) / 2] = 0x10, keys(0, 0, false, false, true), look(0, 60 * DEG), one(1 / 30.0f), check(goblin_cam::g_said[1] > .5f, "0x10 on \"fly\": his step takes it off, so it counts as held"), ((uint16_t *)t_does)[(3 * 0x4C + 0x4A) / 2] = 0x800, one(1 / 30.0f), check(goblin_cam::g_said[1] == 0, "a button that a script has switched off is not held"), ((uint16_t *)t_does)[(3 * 0x4C + 0x4A) / 2] = 0;
 
     // he turns with the game's own 0x577240: the same way for any number of pictures between the steps, and nearly the same for steps of another length
     t_steer = true;
@@ -188,9 +203,10 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     float end[3][3];
     for (int k = 0; k < 3; ++k)
     {
-        look(0, 0), heading(120 * DEG, 0), keys(1, 0), w(t_cam, 0x270) = p(t_round), f(t_body, 0x80, 24), goblin_cam::g_idle = 0;
+        look(0, 0), heading(120 * DEG, 0), keys(1, 0), camera_step(true), f(t_body, 0x80, 24), goblin_cam::g_idle = 0;
         for (int i = 0; i < 90; ++i)
         {
+            camera_step(false);
             one(1 / 30.0f);
             for (int n = 0; n < SHOWN[k]; ++n) mod::frame(0, n > 0);
         }
@@ -215,7 +231,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     for (int i = 0; i < 90; ++i) one(1 / 30.0f);
     say("   the look 60 degrees up, W for 3 s: he climbs at %d degrees\n", (int)(angle(f(t_body, 0x78), f(t_body, 0x74)) / DEG + .5f));
     check(f(t_body, 0x78) > .85f, "looking up and W: he climbs");
-    look(0, 0), heading(0, 0), keys(1, 1), mouse(0, 0), f(t_body, 0x80, 24), w(t_cam, 0x270) = p(t_round), goblin_cam::g_idle = 0;
+    look(0, 0), heading(0, 0), keys(1, 1), mouse(0, 0), f(t_body, 0x80, 24), camera_step(true), goblin_cam::g_idle = 0;
     const float r0 = f(t_round, 0x10);
     for (int i = 0; i < 40; ++i) one(1 / 30.0f);
     const float r1 = f(t_round, 0x10);
@@ -230,7 +246,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     const float right = t_saw.x;
     keys(0, -1), one(1 / 30.0f), check(right > .9f && t_saw.x < -.9f, "D leans to the right (+), A to the left");
 
-    goblin_cam::MODULE.step(0), memcpy((void *)0x669230, body, 16), mod::stop();
+    goblin_cam::MODULE.step(0), memcpy((void *)0x669230, body, 5), memcpy((void *)0x560170, base, 5), mod::stop();
     static const uintptr_t TOYS[] = {0x7E24F0, 0x725D90, 0x412280, 0x587C40};
     for (uintptr_t a : TOYS) memcpy((void *)a, was + (a - 0x401000), 5);
     check(!mod::g_patches && same_bytes(was, (const void *)0x401000, sizeof(was)) && g32(0xA6DA48) == was_step, "off: the code of the game as it was, byte for byte");
