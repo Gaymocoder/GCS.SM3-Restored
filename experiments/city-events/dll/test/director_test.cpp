@@ -302,7 +302,11 @@ static void real_states()
     check(!is(2, false, true) && !is(3, false, true) && !is(5) && !is(12) && !is(13) && !is(5) && !is(8) && !is(9) && !is(1), "a street event that can be lost, with its window"), check(!is(2, false, true) && !is(5) && !is(12) && is(13, true), "in its window a mission begins");
     check(is(2) && is(3) && is(4) && is(12) && is(13) && is(14) && is(15) && is(8) && is(9) && !is(1), "a mission that is lost, until the city"), check(is(16) && is(17) && is(2, true) && is(4) && is(6) && !is(7) && !is(8) && !is(9) && !is(1), "one from an icon that is won: over at 7");
     for (uint32_t s = 16; s < 25; ++s) check(!is(5) && is(s), "a save is loaded, a new game");
-    check(!is(5) && is(10) && is(11) && !is(10, false, true) && !is(11, false, true), "he is put to another place: for an event only when it starts again"), check(!is(5) && is(2, true, true), "both flags: the mission wins, 0x5702C0 does so too");
+    bool gone = false; for (const uint32_t s : {5, 12, 13, 5, 8, 9, 1, 10, 11, 1}) gone = is(s) || gone;
+    check(!gone, "a street event with a window is lost and given up, he is put back: no mission"), check(is(4) && is(12) && is(13) && is(4) && is(8) && is(9) && !is(1) && !is(10) && !is(11), "a mission that is given up is over in the city"), check(!is(1) && is(10, true) && is(11, true), "he is put back to begin a mission again");
+    Game o; give(o.slot[0], 43, 14), o.load(0), o.until(23.6), o.run(20); bool way = false;
+    for (const int s : {2, 3, 5, 12, 13, 13, 13, 5, 8, 9, 1, 10, 11, 11, 1}) o.mission = a_mission(way, (uint32_t)s, false, s == 2 || s == 3, false), o.event = s == 5, o.step();
+    o.run(5), check(!o.stops && o.starts == 1 && o.d.running, "and that does not end what runs"), check(!is(5) && is(2, true, true), "both flags: the mission wins, 0x5702C0 does so too");
 }
 int main(int n, char **v)
 {

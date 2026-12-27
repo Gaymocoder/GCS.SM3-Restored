@@ -107,14 +107,14 @@ static bool within(const uint8_t *few, const uint8_t *many)
 }
 // Does the state of the game's mission manager belong to a mission? A street event goes through the same states. Its start and that of a mission are told apart by the flag that 0x5721B0 itself asks when it
 // makes 4 or 5 of a 3 (the name that the manager gives there may still be the one before). What comes after a 4 or a 5 belongs to what has run. A mission that is over (7) is the free city, its clearing away as well
-//  1 the city | 2, 3 starts | 4 a mission runs | 5 an event runs | 6 done | 7 waits until he has gone away | 8, 9 cleared away | 10, 11 he is put to another place | 12..15 a window asks, after a failure for one | above: a mission begins, a save is loaded
+//  1 the city | 2, 3 starts | 4 a mission runs | 5 an event runs | 6 done | 7 waits until he has gone away | 8, 9 cleared away | 10, 11 he is put to another place: only 1 leads there (0x572AA5), after a mission or an event that he has given up | 12..15 a window asks, after a failure for one | above: a mission begins, a save is loaded
 static bool a_mission(bool &free, uint32_t status, bool mission_starts, bool event_starts, bool in_line) // free: kept from step to step
 {
     if (status == 1 || status == 5 || status == 7)
         free = true;
-    else if (status == 2 || status == 3 || status == 10 || status == 11)
+    else if (status == 2 || status == 3)
         free = event_starts;
-    else if (!(status == 6 || status == 8 || status == 9 || (status >= 12 && status <= 15)))
+    else if (!(status == 6 || (status >= 8 && status <= 15)))
         free = false;
     return !free || mission_starts || in_line;
 }

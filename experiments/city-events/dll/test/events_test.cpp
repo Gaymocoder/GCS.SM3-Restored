@@ -70,7 +70,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     g_shown = -1, seconds(1), check(why() & director::NO_PICTURE, "the picture says that it cannot"), g_shown = 0;
     // it runs, and street events come and go: 2 and 3 have the flag 2, the others follow the 5
     hour(23.6f), seconds(12), check(city::g_d.running && g_asked[event_link::START] == 1, "it starts");
-    static const uint8_t WON[] = {2, 3, 5, 6, 7, 8, 9, 1, 2, 3, 5, 8, 9, 1, 2, 3, 5, 12, 13, 5, 8, 9, 1};
+    static const uint8_t WON[] = {2, 3, 5, 6, 7, 8, 9, 1, 2, 3, 5, 8, 9, 1, 2, 3, 5, 12, 13, 5, 8, 9, 1, 10, 11, 1};
     for (const uint8_t s : WON) w32(m + 0x150, s), w32(m + 0x1D4, s == 2 || s == 3 ? 2 : 0), mod::step(1.f / 30), check(city::g_d.running && !city::g_seen.mission, "a street event, won, over, lost: it goes on");
      seconds(100), check(!a->times, "112 s"), g_writes = 0, seconds(20), check(a->times == 1 && g_writes && !g_hold, "two minutes: it has happened, written, the moon goes on");
     w32(m + 0x1D4, 1), seconds(1), check(!city::g_d.running && g_asked[event_link::STOP] == 1 && !g_asked[event_link::STOP_NOW], "a mission begins: it goes slowly"), w32(m + 0x1D4, 0), w32(m + 0x150, 1);
