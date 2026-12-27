@@ -8,7 +8,9 @@
 static uint32_t g_wish = 1;
 static uint32_t ini(const char *k, uint32_t o) { return k[0] == 'c' ? g_wish : o; }
 static bool g_loud = true;
-static void line(const char *what, const char *t, uint32_t at) { if (g_loud) say("   LOG %s: %s (0x%X)\n", what, t, at); }
+static int g_told, g_words; // lines of ours in the log; those that say more than numbers and what every part says (on, off, switched off)
+static bool bare(const char *t) { for (; *t; ++t) if (!((*t >= '0' && *t <= '9') || (*t >= 'A' && *t <= 'F') || *t == ' ' || *t == ',' || *t == ';' || *t == ':')) return false; return true; }
+static void line(const char *what, const char *t, uint32_t at) { if (*t >= '0' && *t <= '9') ++g_told; if (!bare(t) && !(t[0] == 's' && t[1] == 'w') && !(t[0] == 'o' && (!t[2] || t[1] == 'f'))) ++g_words, say("   WORDS %s: %s\n", what, t); if (g_loud) say("   LOG %s: %s (0x%X)\n", what, t, at); }
 static uint8_t g_disk[2][sizeof(city::File) + 16];
 static int g_len[2], g_writes;
 static bool g_busy_disk;
@@ -127,5 +129,6 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     // nonsense in the game
     w32(m + 0xD0, 0x80000000), seconds(1), check(why() == director::NO_GAME, "nonsense for the seconds played: waits"), w32(m + 0xD0, 50000), w32(data, 7), seconds(1), check(why() == director::NO_GAME, "no slot: waits"), w32(data, 0);
     w32(m + 0x1E8, 0x7FFF0000), seconds(1), check(why() == director::NO_GAME, "the missions cannot be read: waits"), w32(m + 0x1E8, done), event_link::g_picture = 0, event_link::g_moon = 0, seconds(2), check(why() & director::NO_PICTURE, "nobody draws: waits");
+    check(g_told > 10 && !g_words, "the log has numbers only: nothing of it is told to a player");
     mod::stop(), say("%d checks, %d failed\n", g_checks, g_failed), sys(1, g_failed ? 1 : 0);
 }

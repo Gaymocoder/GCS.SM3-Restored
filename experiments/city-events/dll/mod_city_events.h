@@ -220,7 +220,7 @@ static void look(director::World &w, float dt)
     w.minute = g_minute ? g_minute() : 0;
 }
 
-static void missing(char *to) { event_link::g_missing ? event_link::g_missing(to) : (void)wsprintfA(to, "nobody shows it"); }
+static void missing(char *to) { event_link::g_missing ? event_link::g_missing(to) : (void)wsprintfA(to, "41"); }
 static uint32_t g_steps; // how often the world has called us: 0 in a running city means that nobody does
 static void step(float dt)
 {
@@ -229,9 +229,9 @@ static void step(float dt)
     const float x = g_d.x;
     look(g_seen, dt);
     if (g_seen.city && !g_known)
-        g_known = true, mod::say(load(g_d.book) ? "the accounts of the saves are read" : "no accounts yet");
+        g_known = true, mod::say(load(g_d.book) ? "1" : "2"); // numbers only, see director::News and NOTES.md
     if (g_seen.city && !g_unwritten && g_written && g_written() < 0)
-        g_unwritten = true, mod::say("the accounts cannot be written, they last until the game ends; the clock is left alone");
+        g_unwritten = true, mod::say("3");
     const director::Orders o = director::step(g_d, g_seen, dt, event_link::g_days ? *event_link::g_days : 4);
     if (o.start || o.stop)
         if (event_link::g_picture)
@@ -241,13 +241,13 @@ static void step(float dt)
         const int hour = (int)o.put_clock, minute = (int)((o.put_clock - (float)hour) * 60 + 0.5f);
         char t[64];
         ((void(__attribute__((thiscall)) *)(uint32_t, int, int))ADVANCE)(p(MANAGER), hour, minute);
-        wsprintfA(t, "the clock is put to %d:%02d", hour, minute), mod::say(t);
+        wsprintfA(t, "5; %d:%02d", hour, minute), mod::say(t);
     }
     if (o.news)
     {
         const director::Account none = {}, &a = g_d.me >= 0 ? g_d.book.a[g_d.me] : none;
         char t[240];
-        wsprintfA(t, "%s; %d:%02d, slot %d, %d min played, story %d of %d, possible from %d, evenings missed %d, happened %d", o.news, (int)(g_seen.hour < 0 ? 0 : g_seen.hour), (int)(g_seen.hour < 0 ? 0 : g_seen.hour * 60) % 60, g_seen.slot,
+        wsprintfA(t, "%u; %d:%02d, %d, %d, %d, %d, %d, %d, %d", o.news, (int)(g_seen.hour < 0 ? 0 : g_seen.hour), (int)(g_seen.hour < 0 ? 0 : g_seen.hour * 60) % 60, g_seen.slot,
                   (int)(a.played / 60), (int)director::story_done(a.done), director::STORIES, (int)a.due, (int)a.missed, (int)a.times);
         mod::say(t);
         if (g_seen.city && !g_seen.picture)
@@ -332,7 +332,7 @@ static bool init()
     director::begin(g_d), g_joined = g_free = false, g_black = 0, g_look = 0, g_out = false, g_moon_at = -1, g_faked = -1, g_unsaved = false;
     g_unwritten = false;
     if (!event_link::g_picture)
-        mod::say("nobody draws: nothing will ever come");
+        mod::say("4");
     g_known = false; // the file is read with the first city: init() runs in DllMain, where shell32 must not be loaded
     return true;
 }
@@ -343,7 +343,7 @@ static void off()
     g_d.running = false;
 }
 
-static const mod::Module MODULE = {"city event", false, &init, &step, 0, 0, &off};
+static const mod::Module MODULE = {"sky", false, &init, &step, 0, 0, &off};
 
 } // namespace city
 #endif

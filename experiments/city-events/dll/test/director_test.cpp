@@ -38,7 +38,7 @@ struct Game
         if (o.stop && o.at_once) shown = 0;
         if (o.put_clock > 0) (o.put_clock == FROM + 18 ? clocks : nights) += 1, put_from = hour, hour = o.put_clock;
         if (o.save && disk) file = d.book, ++saves;
-        if (o.news) { last = o.news; if (loud) printf("   %5.2f h played, %05.2f o'clock: %s\n", now.played / 3600, hour, o.news); }
+        if (o.news) { last = says(o.news); if (loud) printf("   %5.2f h played, %05.2f o'clock: %s\n", now.played / 3600, hour, last); }
         shown += going ? (float)dt / 6 : -(float)dt / 10, shown = shown < 0 ? 0 : shown > 1 ? 1 : shown;
         wall += dt;
         if (city) now.played += dt, hour = fmod(hour + dt * (mission || event ? 10 : rate) / 3600, 24);

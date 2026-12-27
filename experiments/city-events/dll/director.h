@@ -67,6 +67,48 @@ struct World // what is seen in one step
     uint8_t done[BYTES];        // a bit for each mission number that was ever done
     uint32_t minute;            // of the computer's clock, since 1601. 0 = not known
 };
+// What has happened, for the log. There it is a number and nothing else: a player must not read in it what is still to come. The words: SAYS, for the pilot and the tests, and NOTES.md. A number stays what it is for ever
+enum News : uint32_t
+{
+    BEGINS = 10, HAPPENED = 11, OVER = 12, OVER_UNSEEN = 13, OVER_MISSION = 14, BROKEN_MISSION = 15,
+    OVER_CITY = 16, BROKEN_CITY = 17, BROKEN_SAVE = 18, OVER_PICTURE = 19, BROKEN_PICTURE = 20, OVER_CLOCK = 21,
+    BROKEN_CLOCK = 22, FAR_ENOUGH = 23, EVENING_MISSED = 24, THIRD_MISSED = 25, CANNOT = 26, CAN_AGAIN = 27,
+    SAVE_NEW = 30, SAVE_HALFWAY = 31, SAVE_DONE = 32, SAVE_COPY = 33, SAVE_OLDER = 34, SAVE_KNOWN = 35,
+};
+struct Says { uint32_t news; const char *is; };
+[[maybe_unused]] static const Says SAYS[] = {
+    {BEGINS, "it begins"},
+    {HAPPENED, "it has happened"},
+    {OVER, "over"},
+    {OVER_UNSEEN, "over, but he was not there to see it, it comes again"},
+    {OVER_MISSION, "over: a mission begins"},
+    {BROKEN_MISSION, "broken off by a mission, it comes again"},
+    {OVER_CITY, "over: the city is gone"},
+    {BROKEN_CITY, "broken off: the city is gone"},
+    {BROKEN_SAVE, "broken off: another save"},
+    {OVER_PICTURE, "over: the picture is gone"},
+    {BROKEN_PICTURE, "broken off, the picture is gone, it comes again"},
+    {OVER_CLOCK, "over: the clock was turned"},
+    {BROKEN_CLOCK, "broken off, the clock was turned, it comes again"},
+    {FAR_ENOUGH, "the story is far enough"},
+    {EVENING_MISSED, "an evening without its moment"},
+    {THIRD_MISSED, "the third evening without its moment: any time from 21:00 to 3:00 now"},
+    {CANNOT, "the picture cannot be shown (a setting of the video, or something that it needs): it waits, the moon goes its own way"},
+    {CAN_AGAIN, "the picture can be shown again"},
+    {SAVE_NEW, "a new game"},
+    {SAVE_HALFWAY, "a save from before the mod: the middle of what is left"},
+    {SAVE_DONE, "a save with the story done: this evening"},
+    {SAVE_COPY, "a copy of a known save"},
+    {SAVE_OLDER, "an older state of a known save"},
+    {SAVE_KNOWN, "a known save"},
+};
+[[maybe_unused]] static const char *says(uint32_t news)
+{
+    for (const Says &s : SAYS)
+        if (s.news == news)
+            return s.is;
+    return "";
+}
 enum Kind { FROM_START, HALFWAY, FINISHED };
 struct Account // lies in the file as it is: whole words only
 {
@@ -94,7 +136,7 @@ struct Orders
     bool start, stop, at_once; // the picture: begin; end; either of them at once
     float put_clock;           // to this hour, 0 = leave it alone
     bool save;                 // the book has changed
-    const char *news;          // for the log
+    uint32_t news;             // for the log, see News. 0 = none
 };
 
 static bool bit(const uint8_t *b, int n) { return b[n >> 3] >> (n & 7) & 1; }
@@ -289,11 +331,11 @@ static void end_evening(Director &d, Orders &o)
     {
         a.evening = 0, o.save = true;
         if (!a.times)
-            ++a.missed, o.news = a.missed == MISSED ? "the third evening without its moment: any time from 21:00 to 3:00 now" : "an evening without its moment";
+            ++a.missed, o.news = a.missed == MISSED ? THIRD_MISSED : EVENING_MISSED;
     }
     d.out = 0, d.blocked = false;
 }
-static void leave(Director &d, Orders &o, bool at_once, const char *news)
+static void leave(Director &d, Orders &o, bool at_once, uint32_t news)
 {
     o.stop = true, o.at_once = at_once, o.news = news, d.coming = !at_once;
     if (d.me >= 0 && !d.book.a[d.me].times && d.seen < COUNTS)
@@ -313,8 +355,7 @@ static void recognize(Director &d, const World &w, Orders &o)
     if (i < 0)
     {
         i = oldest(d.book), open_account(d.book.a[i], w);
-        static const char *const NEWS[] = {"a new game", "a save from before the mod: the middle of what is left", "a save with the story done: this evening"};
-        o.news = NEWS[d.book.a[i].kind];
+        o.news = SAVE_NEW + d.book.a[i].kind;
     }
     else
     {
@@ -322,7 +363,7 @@ static void recognize(Director &d, const World &w, Orders &o)
         const int k = copy || back ? oldest(d.book) : i; // the one it comes from stays as it is: that save may be loaded again
         if (k != i)
             d.book.a[k] = d.book.a[i], i = k;
-        o.news = copy ? "a copy of a known save" : back ? "an older state of a known save" : "a known save";
+        o.news = copy ? SAVE_COPY : back ? SAVE_OLDER : SAVE_KNOWN;
     }
     const bool older = w.played + 5 < d.book.a[i].played;
     d.me = i, d.x = -1, d.out = d.calm = 0, d.blocked = false, d.way = 0, d.put = -1;
@@ -338,7 +379,7 @@ static void recognize(Director &d, const World &w, Orders &o)
     o.save = true;
     if (a.evening) // the game was left in the evening
     {
-        const char *const n = o.news;
+        const uint32_t n = o.news;
         end_evening(d, o), o.news = n;
     }
 }
@@ -355,7 +396,7 @@ static Orders step(Director &d, const World &w, float dt, int days)
     {
         d.passing = w.passage ? BACK : d.passing > dt ? d.passing - dt : 0; // the way under the ground has a loading of its own
         if (d.running && d.passing <= 0)
-            leave(d, o, true, d.seen >= COUNTS ? "over: the city is gone" : "broken off: the city is gone");
+            leave(d, o, true, d.seen >= COUNTS ? OVER_CITY : BROKEN_CITY);
         d.still = 0, d.calm = 0, d.why = NO_GAME;
         return o;
     }
@@ -366,7 +407,7 @@ static Orders step(Director &d, const World &w, float dt, int days)
     if (other)
     {
         if (d.running)
-            leave(d, o, true, "broken off: another save");
+            leave(d, o, true, BROKEN_SAVE);
         d.me = -1;
     }
     d.still = moved ? 0 : d.still + 1;
@@ -392,7 +433,7 @@ static Orders step(Director &d, const World &w, float dt, int days)
         touch(d, w), o.save = true;
         d.after |= !a.times && due(a) ? now & ~a.won : 0;
         if (!could && due(a) && !a.times)
-            o.news = "the story is far enough";
+            o.news = FAR_ENOUGH;
     }
     if (w.played != a.played)
     {
@@ -404,7 +445,7 @@ static Orders step(Director &d, const World &w, float dt, int days)
     // ---- can it be shown at all? A minute without, before the moon is let go; ten seconds with, before it is held again
     d.without = w.picture ? 0 : w.outside && !w.covered ? d.without + dt : d.without, d.with = w.picture ? d.with + dt : 0;
     if (d.idle ? d.with >= 10 : d.without >= 60)
-        d.idle = !d.idle, o.news = d.idle ? "the picture cannot be shown (a setting of the video, or something that it needs): it waits, the moon goes its own way" : "the picture can be shown again";
+        d.idle = !d.idle, o.news = d.idle ? CANNOT : CAN_AGAIN;
     // ---- the evening. Missed: he was outdoors in it, and it has gone by, or somebody has turned the clock over it
     const float x = since_six(w.hour), jump = d.x < 0 ? 0 : x - d.x;
     const bool night = x < TO_ANY;
@@ -455,13 +496,13 @@ static Orders step(Director &d, const World &w, float dt, int days)
         if (w.outside && !w.scene && !w.covered && !w.closing && !w.passage && w.shown >= 0.5f)
             d.seen += dt;
         if (!counted && d.seen >= COUNTS)
-            ++a.times, a.last = w.played, a.missed = a.evening = 0, a.moons = a.won = 0, a.phase = 0, o.save = true, o.news = "it has happened";
+            ++a.times, a.last = w.played, a.missed = a.evening = 0, a.moons = a.won = 0, a.phase = 0, o.save = true, o.news = HAPPENED;
         const bool full = d.seen >= COUNTS;
         d.closed = w.mission ? d.closed : 0;
         if (w.mission && w.closing && !w.covered && d.closed < CLOSING) // dark until nothing is seen any more, but not for ever
             d.closed += dt;
         else if (w.mission)
-            leave(d, o, w.covered, full ? "over: a mission begins" : "broken off by a mission, it comes again"); // at once only behind the black. Else slowly, also when a loading was shorter than the black takes, or the world stood still in it
+            leave(d, o, w.covered, full ? OVER_MISSION : BROKEN_MISSION); // at once only behind the black. Else slowly, also when a loading was shorter than the black takes, or the world stood still in it
         else if (!w.picture && d.lost < BACK) // the loading of a district? Counted only where he would see it. A second: a part that is away for a few pictures needs no light in between
         {
             const float before = d.lost;
@@ -471,13 +512,13 @@ static Orders step(Director &d, const World &w, float dt, int days)
         }
         else if (!w.picture)
         {
-            leave(d, o, true, full ? "over: the picture is gone" : "broken off, the picture is gone, it comes again");
+            leave(d, o, true, full ? OVER_PICTURE : BROKEN_PICTURE);
             a.evening = 0; // not his fault, not missed
         }
         else if (jump > 0.25f || jump < -0.1f)
-            leave(d, o, true, full ? "over: the clock was turned" : "broken off, the clock was turned, it comes again");
+            leave(d, o, true, full ? OVER_CLOCK : BROKEN_CLOCK);
         else if (d.hours >= LONG || x >= LATEST || d.ran >= MOST)
-            leave(d, o, false, full ? "over" : "over, but he was not there to see it, it comes again");
+            leave(d, o, false, full ? OVER : OVER_UNSEEN);
         else if (d.lost > 0) // there again, and at once: it was dark before
             d.lost = 0, o.start = o.at_once = true;
         return o;
@@ -499,7 +540,7 @@ static Orders step(Director &d, const World &w, float dt, int days)
     why |= a.times ? (later ? 0 : NO_LOT) : (could ? 0 : STORY_LEFT);
     d.why = why | (w.event ? EVENT : 0); // a street event is only told, it does not hold it back: in the middle of a fight it is all the better
     if (!why)
-        d.running = true, d.seen = d.hours = 0, d.why = RUNS, o.start = true, o.news = "it begins";
+        d.running = true, d.seen = d.hours = 0, d.why = RUNS, o.start = true, o.news = BEGINS;
     return o;
 }
 

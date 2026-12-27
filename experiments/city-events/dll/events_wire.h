@@ -37,7 +37,7 @@ static float ask(event_link::Ask what)
 static void missing(char *to) // for the log. At work: light, windows, signs, stars, each says so in every picture. Made: bits 0..2 the houses, 3 and 4 the sky, 5 the last pass
 {
     using namespace city_event;
-    wsprintfA(to, "wanted %d, parts on %d, at work %d%d%d%d, made %02X of 3F, signs %d of %d, sky %d", g_wanted, g_can(), g_part[0], g_part[1], g_part[2], g_part[3], g_have & 63, g_signs, CITY_SIGNS, !g_sky_failed);
+    wsprintfA(to, "40; %d, %d, %d%d%d%d, %02X, %d, %d, %d", g_wanted, g_can(), g_part[0], g_part[1], g_part[2], g_part[3], g_have & 63, g_signs, CITY_SIGNS, !g_sky_failed);
 }
 static void moon(float phase, bool hold, bool now) // the stars count by themselves; the shift makes it come out as wanted, whatever the length of the circle and their own correction are
 {
