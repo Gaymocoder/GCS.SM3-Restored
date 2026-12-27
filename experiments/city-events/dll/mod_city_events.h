@@ -89,7 +89,7 @@ static uint32_t (*g_minute)();   // of the computer's clock, events_disk.h
 static const char *g_sky = "";   // for the pilot
 static bool g_joined;            // he has been near the event that runs, until it is over
 static bool g_free;              // director::a_mission: what has run is no mission
-static float g_black;              // seconds that the screen has been closing
+static float g_black;              // seconds that the screen has been becoming black, or is
 static int g_look;               // steps until the region is looked up again
 static bool g_out;
 static int g_moon_at = -1;
@@ -150,8 +150,9 @@ static bool scene_now()
 static bool covered(float dt, bool &closing) // the game takes a second and a half to become black, and says so from the first moment on; the word of the loading stands there from then on as well
 {
     const uint32_t screen = p(0xE8A9EC), front = p(0xE8A9DC), s = front && p(front) == 0xA7CDF0 ? p(front + 0x74) : 0, loading = s && p(s) == 0xA766C8 ? p(s + 0x9C) : 0;
-    closing = (screen && b(screen + 0x1E)) || (loading && p(loading) == 0xA7A414 && (p(loading + 0x14) & 1));
-    g_black = closing ? g_black + dt : 0;
+    const bool black = screen && b(screen + 0x1E);
+    closing = black || (loading && p(loading) == 0xA7A414 && (p(loading + 0x14) & 1));
+    g_black = black ? g_black + dt : 0; // the word alone hides nothing
     return g_black > 1.5f;
 }
 static bool outside(uint32_t world) // the subway and the sewers are rooms as well
