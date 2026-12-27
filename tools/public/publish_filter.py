@@ -6,7 +6,7 @@ import re, sys, os
 I, O = sys.stdin.buffer, sys.stdout.buffer
 CODE = r'\.(py|sh|h|cpp|c|inc|ini|bat|S|nsi)$'
 KEEP = [r'^\.gitignore$', r'^tools/(?!archive/|manifest/)[^"]*' + CODE, r'^docs/MODELS\.md$', r'^docs/models/',
-        r'^experiments/(?!claude)[^"]*' + CODE, r'^experiments/[^"]*README(\.\w+)?\.md$', r'^experiments/t11-installer/data/(parts|recipe_\d+|release_\d+)\.json$',
+        r'^experiments/(?!claude)[^"]*' + CODE, r'^experiments/[^"]*README(\.\w+)?\.md$', r'^experiments/t11-installer/data/(parts|recipe_\d+|release_[\w.-]+)\.json$',
         r'^experiments/t11-installer/data/(clean_ru\.sha1|sets/)', r'^experiments/(player-dll|t13-pilot)/[^"]*\.patch$',
         r'^research/(script_vm|level|text|audio|assets|mechanics)/tools/[^"]*\.py$']
 DROP = [r'/listings?/', r'/logs?/', r'/work\d*/', r'transcri', r'whisper', r'\.sxa$']
