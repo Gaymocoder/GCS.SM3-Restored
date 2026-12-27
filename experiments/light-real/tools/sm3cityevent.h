@@ -27,6 +27,7 @@ static float g_p, g_middle[2];          // the share of the quarters that are da
 static float g_lights = 1;              // street light and signs, 0..1
 static float g_few_light;               // brightness of the few windows of the event, 0 = there are none yet
 static float g_open_wide; // 0..1: how far the eye is opened further than that
+static float g_lamp_eye; // 0..1: lamps and the edge of the suit are drawn brighter for this eye. By the light of the city and not by g_mix: they are in the picture that is measured
 static bool g_eye_open;       // the two states of the eye have a value
 static float g_taken_over;    // 0..1: the eye is ours. Goes up at the start, and down only when all is lit again
 static float g_panes = 1;                // how much of the city the glass of the houses shows: hardly any while half of it is dark, or a dark window has the pink of a sign across the street
@@ -35,7 +36,7 @@ static float g_mix, g_half = 0.055f, g_adapted, g_dazzle; // the eye: how much o
 static float g_moon = 0.18f, g_fill = 0.18f, g_sky = 0.08f, g_least = 0.055f, g_most = 0.8f, g_grain = 0.024f, g_band = 0.6f, g_clouds = 0, g_few = 0.0033f;
 static float g_streets = 0.6f; // what is left of the light that lies in the streets up to 75 m (two tables of 8 heights, the lower and the upper side of things), then without a colour
 static float g_mirror = 0.07f; // what is left of the pictures that things and the water mirror: they show a lit city
-static float g_wide = 0.6f;    // in a street as dark as 0.001 the eye opens further: g_least times this. From 0.0022 on it is g_least
+static float g_wide = 0.45f;   // in a street as dark as 0.001 the eye opens further: g_least times this. From 0.0022 on it is g_least
 static float g_glass = -0.15f; // the light of what shines by itself: below 0 a screen takes some of the light around it, and is dark glass and no white sheet
 static const float SIDE[8] = {1.f / 48, 128.005f, 0.618034f, 0.414214f, 25, 22, 0.12f, 0}; // the middle of a room is counted in steps of 2.5 m: 48 = 120 m; 128 keeps the numbers of the squares above 0
 
@@ -190,7 +191,7 @@ static void start(bool on, float seconds) // on = false, seconds = 0: at once an
     float at[3] = {0, 0, 0};
     if (!on && seconds <= 0)
     {
-        g_phase = NONE, g_p = g_few_light = g_mix = g_adapted = g_taken_over = g_dazzle = g_open_wide = 0, g_lights = g_panes = 1, g_eye_open = false;
+        g_phase = NONE, g_p = g_few_light = g_mix = g_adapted = g_taken_over = g_dazzle = g_open_wide = g_lamp_eye = 0, g_lights = g_panes = 1, g_eye_open = false;
         return;
     }
     if (on == (g_phase == COMES || g_phase == FULL) || (!on && g_phase == NONE))
@@ -228,6 +229,9 @@ static float log_2(float x)
     v.u = (v.u & 0x7FFFFF) | 0x3F800000;
     return e + (-1.7417939f + (2.8212026f + (-1.4699568f + (0.4471775f - 0.0565707f * v.f) * v.f) * v.f) * v.f);
 }
+// What the eye does must not come back to it through the picture. Drawn before the picture is measured are only the second sky, which does not count there, and lamps, which follow g_lamp_eye. g_half, g_mix,
+// g_dazzle and the grain are used after that. sky_light() is what every point of the sky counts instead: the square of its light, the town lit and dark, from pictures of 1:00
+static float sky_light() { return 0.027f + (0.0044f - 0.027f) * (1 - g_lights); }
 static float near_by(float dt, float seconds) { return 1 - power2(-1.4427f * dt / seconds); } // the part of a way done in dt, the same at any frame rate
 static float in_view(const float *at, float high) // when the card cannot measure: the share of the light that burns before the camera, by the quarters. In a street the near ones count, from a roof the far ones too
 {
@@ -298,6 +302,8 @@ static void step(uint32_t ms) // every picture
         if (g_p <= 0)
             g_phase = NONE, g_p = 0, g_lights = 1;
     }
+    const float gone = 1 - g_lights;
+    g_lamp_eye = gone > g_lamp_eye ? (g_lamp_eye + dt * 0.6f < gone ? g_lamp_eye + dt * 0.6f : gone) : (g_lamp_eye - dt * 4 > gone ? g_lamp_eye - dt * 4 : gone);
     eye(dt, at, high);
 }
 

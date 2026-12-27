@@ -183,7 +183,12 @@ static void eye_look(void *dev) // from signs::our_before: the world is drawn, t
     g_eye_at = now;
     if (*(volatile uint16_t *)(uintptr_t)(flags + 0x8840)) // spider sense has another picture: the last answer stays
         return;
-    const float c[12] = {1.f / EYE_W, 1.f / EYE_H, 0, 0, 0, 0, 0, 0, 0.5f / EYE_W, 0.5f / EYE_H, 0, 0};
+#ifdef CITY_LOOK_SKY
+    const float sky = city_event::sky_light();
+#else
+    const float sky = 0;
+#endif
+    const float c[12] = {1.f / EYE_W, 1.f / EYE_H, 0, 0, sky, 0, 0, 0, 0.5f / EYE_W, 0.5f / EYE_H, 0, 0};
     ((void(__cdecl *)())0x471070)(); // no blending
     signs::pass(dev, scene, (uint32_t)(uintptr_t)&g_eye_rec, g_eye_ps, c, 1);
     ((void(__cdecl *)(uint32_t))0x797E30)(scene);
