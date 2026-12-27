@@ -334,7 +334,8 @@ def part_fps(a, clean, want):
     check('fps-off: the mod stays, the ini and the log are gone', rc == 0 and tree(g) == want, out + str(differ(tree(g), want)))
     front(a.dist, 'fps-on', g)
     put(ini, mine)
-    for x in ('sm3fix.log', 'sm3fix_previous.log', 'sm3fix_trace.csv'):
+    os.mkdir(os.path.join(g, 'sm3fix_logs'))
+    for x in ('sm3fix.log', 'sm3fix_previous.log', 'sm3fix_trace.csv', 'sm3fix_logs/2026-12-27_21-15-03.log', 'sm3fix_logs/2026-12-27_21-15-03_2.csv'):
         put(x, b'log')
     rc, out = front(a.dist, 'remove', g)
     check('remove takes out both: the clean game', rc == 0 and tree(g, state=True) == clean, out + str(differ(tree(g, state=True), clean)))

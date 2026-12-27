@@ -613,10 +613,15 @@ class Tests:
             his(500, os.path.join(v[1], ini), fps=b'20')                 # an older one of another person
             his(5, os.path.join(v[0], ini), fps=b'30', light_black=b'55')
             put(os.path.join(v[0], names[1]), b'log')
+            kept = [os.path.join(x, 'sm3fix_logs', '2026-12-27_21-15-03.log') for x in (v[0], real)]
+            other = os.path.join(v[0], 'sm3fix_logs', 'mine.log')
+            for p in kept + [other]:
+                os.makedirs(os.path.dirname(p), exist_ok=True)
+                put(p, b'log')
             rc, out = g.run(cmd, path=real, how=how)
             check('VirtualStore, an update by %s: the values the game went by are in the real ini, the copies are gone' % cmd,
                   rc == 0 and have(os.path.join(real, ini)) == edited(text, fps=b'30', light_black=b'55') and b'steady_exact=1' in text and not any(os.path.exists(os.path.join(x, ini)) for x in v), out)
-            check('... %d files of other folders and programs as they were, the log too' % len(foreign), whole(foreign) and os.path.exists(os.path.join(v[0], names[1])))
+            check('... %d files of other folders and programs as they were, the logs too' % len(foreign), whole(foreign) and all(map(os.path.exists, kept + [other])) and os.path.exists(os.path.join(v[0], names[1])))
             mine = edited(text, fps=b'20', steady_exact=b'0', reset_retry=b'0')
             put(os.path.join(v[0], ini), mine)
             rc, out = g.run(cmd, path=real, how=how)
@@ -626,6 +631,7 @@ class Tests:
             put(os.path.join(v[0], ini), mine)
             rc, out = g.run('fps-off' if cmd == 'fps-on' else 'remove', path=real, how=how)
             check('... taken out: our copies and logs are gone, the rest is not touched', rc == 0 and not any(os.path.exists(os.path.join(x, n)) for x in v for n in names) and whole(foreign), out)
+            check('... the old logs too, with their folder; a file of somebody else in it stays', not os.path.exists(os.path.dirname(kept[1])) and os.listdir(os.path.dirname(other)) == ['mine.log'])
 
         v, how, foreign = fresh()
         g.run('fps-on', dist=old, path=real)
@@ -685,8 +691,10 @@ class Tests:
         for case in ('busy', 'dll'):
             g = Game(self, self.basedir)
             s('install', g.dir, 'fps')
-            with open(g.path('sm3fix.log'), 'w') as f:
-                f.write('log')
+            os.mkdir(g.path('sm3fix_logs'))
+            for n in ('sm3fix.log', 'sm3fix_logs/2026-12-27_21-15-03.log'):
+                with open(g.path(n), 'w') as f:
+                    f.write('log')
             for rel in self.base:
                 g.drop(rel)
             if case == 'dll':

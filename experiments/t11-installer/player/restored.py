@@ -24,6 +24,8 @@ FPS = os.path.join(HERE, 'fps')
 MODS = (MOD, FPS)
 FPS_INI = 'sm3fix.ini'
 FPS_LOGS = ('sm3fix.log', 'sm3fix_previous.log', 'sm3fix_trace.csv')      # written by the DLL itself while the game runs
+FPS_LOG_DIR = 'sm3fix_logs'                      # there it puts them at the next start, under names like this and no others:
+FPS_OLD_LOG = re.compile(r'[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}(_[2-9])?\.(log|csv)')
 MINE = 'sm3fix.mine'                             # beside the originals during an update: what the player had set
 HALF = 3                                         # besides 0 and 1: the mod is in, but the graphics that were there could not be renewed
 FORCE_HINT = re.compile(r'--force|"?rollback|--profile|--enable')
@@ -285,6 +287,12 @@ def virtual_files(game, names):
     return [p for v in virtual_folders(game) for p in (os.path.join(v, n) for n in names) if os.path.isfile(p)]
 
 
+def old_logs(game):
+    """The logs of earlier sessions, of this game folder and of its copies in VirtualStore, and the folders they lie in. Whatever else is there is not ours."""
+    folders = [d for d in (os.path.join(x, FPS_LOG_DIR) for x in [game] + virtual_folders(game)) if os.path.isdir(d) and not os.path.islink(d)]
+    return [p for d in folders for n in sorted(os.listdir(d)) if FPS_OLD_LOG.fullmatch(n) for p in [os.path.join(d, n)] if os.path.isfile(p)], folders
+
+
 def main():
     argv = sys.argv[1:]
     flags = {x for x in argv if x.startswith('-')}
@@ -375,6 +383,14 @@ def main():
     def drop_log():
         for p in [os.path.join(game, n) for n in FPS_LOGS] + virtual_files(game, (FPS_INI,) + FPS_LOGS):
             drop(p)
+        files, folders = old_logs(game)
+        for p in files:
+            drop(p)
+        for d in folders:
+            try:
+                os.rmdir(d)                              # only when it is empty
+            except OSError:
+                pass
 
     def drop_virtual_ini(taken):
         """As long as a copy is there, the game reads the copy. The one whose values are in the file of the game folder now goes, any other is renamed."""

@@ -78,7 +78,7 @@ automatic exposure. The main keys in `sm3fix.ini`:
 It also repairs two things: the space bar that started the scene with the Goblin no longer counts as a wrong button, and the slam after the web is not cut off. And it brings back the camera on
 the wall: on a wall, in photo mode, press the left stick (Enter). Each can be turned off in `sm3fix.ini`; an update keeps your settings. The file also has two cut abilities that are off at first: blows while on a wall (`wall_combat`) and a special move for a combo (`combo_special`).
 
-**Where the log is.** The file `sm3fix.log` in the game folder, with `sm3fix_previous.log`, the start before, beside it. If you see something broken, press F8: it leaves a mark in the log. Then send both files and tell us what you did. If the game is in `Program Files` and the log is missing there or old: press Win+R, paste `%LOCALAPPDATA%\VirtualStore`,
+**Where the log is.** The file `sm3fix.log` in the game folder, the earlier sessions are in the `sm3fix_logs` folder beside it, named by the time each began (the last 50; `log_keep` in `sm3fix.ini`). If you see something broken, press F8: it leaves a mark in the log. Then send that log and tell us what you did. If the game is in `Program Files` and the log is missing there or old: press Win+R, paste `%LOCALAPPDATA%\VirtualStore`,
 Enter, then `Program Files (x86)` and the game folder. There may be a `sm3fix.ini` too: then the game reads that one and not the one beside `game.exe`. An update takes your settings from it and deletes that copy.
 
 If there is a `d3d9.dll` in the game folder already (ReShade, DXVK), this part does not go in and touches nothing.
