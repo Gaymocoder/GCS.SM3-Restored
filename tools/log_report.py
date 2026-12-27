@@ -3,6 +3,7 @@
 """One page of diagnosis from the players' files: sm3fix.log (beta 1 and later) and, when it is there, sm3fix_trace.csv.
 
     python3 log_report.py sm3fix.log [sm3fix_trace.csv]      without the second name a trace beside the log is taken by itself
+    python3 log_report.py FOLDER                             the game folder or sm3fix_logs in it: a line for every session, the newest first
 
 The lines and the thresholds are those of docs/PLAYER_LOG.md. What the files do not say is listed as not known, never guessed.
 Both files come from strangers: they are only read as text, control characters are dropped, no name from them is opened.
@@ -291,14 +292,38 @@ def rooms(tr, bad):
         if len(best) >= need:
             bad.append((8, text % (len(best), best[0].get("region", "?")) + ", с " + clock(best[0]["t_ms"])))
 
+def beside(path):
+    """The trace of a log: sm3fix_trace.csv of sm3fix.log, the same name with .csv in sm3fix_logs."""
+    p = os.path.join(os.path.dirname(path), os.path.basename(path).replace("sm3fix", "sm3fix_trace").replace(".log", ".csv"))
+    return p if p != path and os.path.exists(p) else None
+
+def sessions(folder):
+    old = os.path.join(folder, "sm3fix_logs")
+    old = old if os.path.isdir(old) else folder
+    names = [os.path.join(old, n) for n in sorted(os.listdir(old), reverse=True) if re.fullmatch(r"[0-9]{4}(-[0-9]{2}){2}_[0-9]{2}(-[0-9]{2}){2}(_[2-9])?\.log", n)]
+    names = [p for p in (os.path.join(folder, "sm3fix.log"), os.path.join(folder, "sm3fix_previous.log")) if os.path.isfile(p)] + names
+    worst = 0
+    for p in names:
+        log = Log(p)
+        if not log.rows:
+            print("%-24s  не журнал" % os.path.basename(p)); continue
+        bad = report(log, trace(beside(p)) if beside(p) else [])[2]
+        end = "вылет" if log.find(r"=== CRASH") else "вышел" if log.find(r"^end: the game is closed") else "оборван"
+        print("%-24s  начало %-19s  %6s  %-7s  %s" % (os.path.basename(p), log.first(r"^session: began ([-\d]+ [\d:]+)", "?"), clock(log.rows[-1][0]), end, bad[0][1][:110] if bad else "чисто"))
+        worst = max(worst, bool(bad))
+    if not names:
+        print("журналов в папке нет"); return 2
+    return worst
+
 def main(a):
     if not 1 <= len(a) <= 2:
         print(__doc__); return 2
+    if os.path.isdir(a[0]) and len(a) == 1:
+        return sessions(a[0])
     log = Log(a[0])
     if not log.rows:
         print("это не sm3fix.log: нет ни одной строки вида «[ 123] ...»"); return 2
-    beside = os.path.join(os.path.dirname(a[0]), os.path.basename(a[0]).replace("sm3fix", "sm3fix_trace").replace(".log", ".csv"))
-    path = a[1] if len(a) > 1 else beside if beside != a[0] and os.path.exists(beside) else None
+    path = a[1] if len(a) > 1 else beside(a[0])
     head, line, bad, unknown = report(log, trace(path) if path else [])
     print("\n".join(head))
     print("\nНАЙДЕНО" if bad else "\nНИЧЕГО ПЛОХОГО НЕ НАЙДЕНО")
