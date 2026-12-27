@@ -113,7 +113,7 @@ static int32_t make(void *dev, const uint32_t *code, void **out, int method_at, 
                     const int32_t took = own(dev, ours, out);
                     if (took >= 0 && *out)
                         return city_event::g_have |= 1u << k, ++g_taken, 0;
-                    refused::note("city event, houses", HOUSES[i].code, took), *out = 0;
+                    refused::note("houses with windows, second", HOUSES[i].code, took), *out = 0;
                 }
             const int32_t r = built ? own(dev, g_code[i], out) : 0;
             if (built && r >= 0 && *out)

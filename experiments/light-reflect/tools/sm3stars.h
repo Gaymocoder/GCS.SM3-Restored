@@ -129,7 +129,7 @@ static int32_t __attribute__((stdcall)) make_dome(void *dev, const uint32_t *cod
                     city_event::g_have |= 8u << i;
                     break;
                 }
-                refused::note("city event, sky", DOMES[i].code, took), ours = 0;
+                refused::note("sky with stars, second", DOMES[i].code, took), ours = 0;
             }
             if (!put)
                 wrong(i, n, g_not);

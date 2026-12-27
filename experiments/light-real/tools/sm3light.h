@@ -374,7 +374,7 @@ static void eye_make(void *dev)
         return;
     const int32_t r = method<int32_t(__attribute__((stdcall)) *)(void *, const uint32_t *, void **)>(dev, 0x1A8)(dev, city_event::PS_EYE, &g_eye_ps);
     if (r < 0 || !g_eye_ps)
-        refused::note("city event, the eye", 0, r), g_eye_ps = 0, g_no_eye = true, city_event::g_have &= ~32u;
+        refused::note("glow, second", 0, r), g_eye_ps = 0, g_no_eye = true, city_event::g_have &= ~32u;
     else
         city_event::g_have |= 32;
 }

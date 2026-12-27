@@ -56,7 +56,7 @@ static int32_t __attribute__((stdcall)) make_sign(void *dev, const uint32_t *cod
                 const int32_t took = make(dev, ours, out);
                 if (took >= 0 && *out)
                     return ++city_event::g_signs, ++g_taken, 0;
-                refused::note("city event, sign", SIGNS[i].code, took), *out = 0;
+                refused::note("sign, second", SIGNS[i].code, took), *out = 0;
             }
             const int32_t r = make(dev, room, out);
             if (r >= 0 && *out)

@@ -49,7 +49,7 @@ static bool init()
     }
     if (city_event::g_wanted)
     {
-        city_event::g_refused = [](uint32_t code, int32_t answer) { refused::note("city event, thing", code, answer); };
+        city_event::g_refused = [](uint32_t code, int32_t answer) { refused::note("thing, second", code, answer); };
         mod::say("calls for shaders of things", (uint32_t)city_event::things(true, &fr::poke));
     }
     return true;
