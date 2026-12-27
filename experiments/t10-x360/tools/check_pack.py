@@ -15,7 +15,11 @@ def need(ok, msg):
 
 
 def engine_view(path):
-    d = open(path, 'rb').read(); u = lambda o: struct.unpack_from('<I', d, o)[0]
+    with open(path, 'rb') as f: return view(f.read())
+
+
+def view(d):
+    u = lambda o: struct.unpack_from('<I', d, o)[0]
     need(d[0x30:0x34] == b'hsam', 'no hsam block'); e = 0x30 + u(0x38); word, n = u(e), u(e + 4); base = 0x368 + 4 * word
     need(word == u(0x44), 'word behind the directory is %d, header +0x44 is %d: crash 0x9CDF2E' % (word, u(0x44)))
     need(n == u(0x54), 'record count %d / %d' % (n, u(0x54))); need(base + 16 * n <= e <= base + 16 * n + 15, 'directory end %x, block end %x' % (base + 16 * n, e))

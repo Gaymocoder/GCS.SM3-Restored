@@ -6,8 +6,7 @@ DPS, DPO, DSZ say that a variable is a list.  Followed: variables of an object (
 import os, re, sys
 sys.dont_write_bytecode = True; sys.path[:0] = [os.path.join(os.path.dirname(os.path.abspath(__file__)), p) for p in ('../experiments/t1/tools', '../research/script_vm/tools')]
 import sxasm
-PLAIN, LIST = ('PAE', 'MOD_A1_4', 'MOD_A1_12'), ('DPA', 'PAE_L', 'MOD_A4_4', 'MOD_A4_12'); names, slf = sxasm.load_names(), sxasm.Slf(); found = scripts = uses = 0
-
+PLAIN, LIST = ('PAE', 'MOD_A1_4', 'MOD_A1_12'), ('DPA', 'PAE_L', 'MOD_A4_4', 'MOD_A4_12'); 
 
 def key(op, a, obj):
     if not op.startswith(('PSH', 'POP')): return
@@ -15,20 +14,30 @@ def key(op, a, obj):
     m = re.match(r'pair\(-?\d+, (\d+)\)', a); return m and 'this of %s, %s' % (obj, m[1])
 
 
-for path in sys.argv[1:]:
-    d = open(path, 'rb').read()
-    for _, _, at, size in sxasm.pack_scripts(d):
-        scripts += 1; obj = fn = None; prev = first = ('', ''); seen = {}
-        for l in sxasm.disassemble(d[at:at + size], names, slf, False).split('\n'):
-            if l.startswith('.object'): obj = l.split()[1]; continue
-            if l.startswith('.func'): fn = l.split()[2]; prev = first = ('', ''); continue
-            if not l.startswith(' '): prev = ('', ''); continue
-            x = re.sub(r'\s+;.*', '', l).strip(); start = x.startswith('+'); op, a = (x.lstrip('+').split(None, 1) + [''])[:2]; k = key(op, a, obj)
-            if start: first = (op, a)
-            if k and prev[0] in PLAIN + LIST: seen.setdefault(k, {}).setdefault(prev[0] in LIST, []).append((obj, fn, prev[0])); uses += 1
-            q = key(*first, obj) if op == 'DPS' else key(*prev, obj) if op in ('DSZ', 'DPO') else None
-            if q and (op == 'DPS' or prev[0] == 'PSH' or prev[0] == 'PSH_IM'): seen.setdefault(q, {}).setdefault(True, []).append((obj, fn, op))
-            prev = (op, a)
-        for k, v in seen.items():
-            if len(v) == 2: found += 1; print('MIXED %s: %s\n      as a plain array: %s\n      as a list: %s' % (os.path.basename(path), k, sorted(set(v[False])), sorted(set(v[True]))[:6]))
-print('%d scripts, %d reads and writes by an index, %d variables used both ways' % (scripts, uses, found)); sys.exit(bool(found))
+def mixed(listing):
+    """-> ([(variable, places that read it as a plain array, places that read it as a list)], reads and writes by an index)"""
+    obj = fn = None; prev = first = ('', ''); seen = {}; uses = 0
+    for l in listing.split('\n'):
+        if l.startswith('.object'): obj = l.split()[1]; continue
+        if l.startswith('.func'): fn = l.split()[2]; prev = first = ('', ''); continue
+        if not l.startswith(' '): prev = ('', ''); continue
+        x = re.sub(r'\s+;.*', '', l).strip(); start = x.startswith('+'); op, a = (x.lstrip('+').split(None, 1) + [''])[:2]; k = key(op, a, obj)
+        if start: first = (op, a)
+        if k and prev[0] in PLAIN + LIST: seen.setdefault(k, {}).setdefault(prev[0] in LIST, []).append((obj, fn, prev[0])); uses += 1
+        q = key(*first, obj) if op == 'DPS' else key(*prev, obj) if op in ('DSZ', 'DPO') else None
+        if q and (op == 'DPS' or prev[0] == 'PSH' or prev[0] == 'PSH_IM'): seen.setdefault(q, {}).setdefault(True, []).append((obj, fn, op))
+        prev = (op, a)
+    return [(k, sorted(set(v[False])), sorted(set(v[True]))) for k, v in seen.items() if len(v) == 2], uses
+
+
+def main():
+    names, slf = sxasm.load_names(), sxasm.Slf(); found = scripts = uses = 0
+    for path in sys.argv[1:]:
+        d = open(path, 'rb').read()
+        for _, _, at, size in sxasm.pack_scripts(d):
+            bad, n = mixed(sxasm.disassemble(d[at:at + size], names, slf, False)); scripts += 1; uses += n; found += len(bad)
+            for k, plain, lists in bad: print('MIXED %s: %s\n      as a plain array: %s\n      as a list: %s' % (os.path.basename(path), k, plain, lists[:6]))
+    print('%d scripts, %d reads and writes by an index, %d variables used both ways' % (scripts, uses, found)); return bool(found)
+
+
+if __name__ == '__main__': sys.exit(main())

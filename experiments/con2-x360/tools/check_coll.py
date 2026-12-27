@@ -3,25 +3,31 @@
 """Does every entity (type 4) of a pack find its collision record?  The entity holds [class, ?, ?, 0x12, hash, type]: class BBFD7176 (cg_mesh) goes with a record of type 19, C83999B0 (convex)
 with type 20; 6013 bodies of the release, no exception.  A cg_mesh without its record crashes at 0x78777C as soon as the entity moves.  Entities of the release may lean on another pack, so
 a missing record is looked for in the packs given with -l.      usage: slot.sh python3 -I check_coll.py PACK ... [-l LOADED_PACK ...]      exit code 1 when a body has no record"""
-import os, struct, sys; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from mh2lib import packx
+import os, struct, sys
 CLS = {0xBBFD7176: 19, 0xC83999B0: 20}
 
 
+def bodies(d, rr, have):
+    """every body of the entities -> [(entity, its class, type of the record, hash of the record, is it in `have`)]"""
+    out = []
+    for h, t, o, s in rr:
+        if t != 4: continue
+        w = struct.unpack_from('<%dI' % (s // 4), d, o)
+        for k in range(4, len(w) - 1):
+            if w[k - 1] == 0x12 and w[k - 4] in CLS and w[k] > 0xFFFF: c = CLS[w[k - 4]]; out.append((h, w[k - 4], w[k + 1], w[k], w[k + 1] == c and (c, w[k]) in have))
+    return out
+
+
 def rows(p):
+    from mh2lib import packx
     d = open(p, 'rb').read(); return d, packx._m.read_dir(d)[2]
 
 
 if __name__ == '__main__':
-    a = sys.argv[1:]; i = a.index('-l') if '-l' in a else len(a); near = {(t, h) for p in a[i + 1:] for h, t, o, s in rows(p)[1]}; bad = 0
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); a = sys.argv[1:]; i = a.index('-l') if '-l' in a else len(a); near = {(t, h) for p in a[i + 1:] for h, t, o, s in rows(p)[1]}; bad = 0
     for p in a[:i]:
-        d, rr = rows(p); have = near | {(t, h) for h, t, o, s in rr}; n = 0
-        for h, t, o, s in rr:
-            if t != 4: continue
-            w = struct.unpack_from('<%dI' % (s // 4), d, o)
-            for k in range(4, len(w) - 1):
-                if w[k - 1] == 0x12 and w[k - 4] in CLS and w[k] > 0xFFFF:
-                    n += 1; c = CLS[w[k - 4]]
-                    if w[k + 1] != c or (c, w[k]) not in have: bad += 1; print('BAD entity %08x: class %08x, record (%d, %08x) missing' % (h, w[k - 4], w[k + 1], w[k]))
+        d, rr = rows(p); B = bodies(d, rr, near | {(t, h) for h, t, o, s in rr}); n = len(B)
+        for h, c, t, r, ok in B:
+            if not ok: bad += 1; print('BAD entity %08x: class %08x, record (%d, %08x) missing' % (h, c, t, r))
         print('%s: %d bodies' % (p[-60:], n))
     print('RESULT: %d bad' % bad); sys.exit(bool(bad))
