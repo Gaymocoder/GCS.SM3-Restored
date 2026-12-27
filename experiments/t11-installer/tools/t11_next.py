@@ -13,7 +13,9 @@ Nothing is published.
 --set-version 29 --packs DIR ...: finished packs built over the set of the base (all_v28). They become the set all_v29: data/recipe_29.json is written, t11_make_set.py
 builds it, data/sets/all_v29.sha1 pins it. An amalga.toc in DIR may differ from that of the base in sizes only, they are set anew. The same pack in two folders, with
 different bytes, stops the build: one of them would lose its edit. The packs of one DIR are those that lie in it, not in its subfolders.
---set DIR: a finished set all_vNN with its SHA1SUMS.txt, made in another way."""
+--set DIR: a finished set all_vNN with its SHA1SUMS.txt, made in another way.
+--base release_beta2: any later release can be the base, its record is found by its release.txt.
+1.0.0-beta3-test1: a build for a trial before the release. The texts for players in the repo still speak of the last release, the names in the copies are set here."""
 import argparse
 import glob
 import json
@@ -95,20 +97,30 @@ def main():
     ap.add_argument('--out')
     ap.add_argument('--test', action='store_true')
     a = ap.parse_args()
-    need(re.fullmatch(r'\d+\.\d+\.\d+(-beta\d*)?', a.release), 'the release is called like 1.0.0-beta2')
+    need(re.fullmatch(r'\d+\.\d+\.\d+(-beta\d*)?(-test\d+)?', a.release), 'the release is called like 1.0.0-beta2 or 1.0.0-beta3-test1')
     need(bool(a.packs) == bool(a.set_version) and not (a.packs and a.set), '--packs goes with --set-version, --set goes alone')
     base = os.path.join(a.base, 'SM3-Restored')
     out = os.path.abspath(a.out or os.path.join(R.WORK, 'release_' + a.release.split('-')[-1]))
     need(out != os.path.abspath(a.base), 'the published release is not overwritten')
     zp, exe = os.path.join(out, 'SM3-Restored-%s.zip' % a.release), os.path.join(out, 'SM3-Resurrection-%s.exe' % a.release)
+    texts = {}                                       # only for a trial: what a player reads, under the name of the trial
     for n in ('README.ru.md', 'README.en.md'):
-        with open(os.path.join(R.TOPIC, 'player', n), encoding='utf-8') as f:
+        with open(os.path.join(R.TOPIC, 'player', n), encoding='utf-8', newline='') as f:
             text = f.read()
+        if '-test' in a.release:
+            m = re.search(r'(?m)^# SM3-Restored, (\S+)', text)
+            need(m, 'player/%s does not say in its title of which release it is' % n)
+            text = texts[n] = text.replace(m.group(1), a.release)
         need(not (a.packs or a.set) or not re.search('Миссии и город прежние|Missions and city are the same', text), 'player/%s says that the missions did not change, and the packs are new' % n)
         need(os.path.basename(zp) in text and os.path.basename(exe) in text, 'player/%s names other files than this release has' % n)
 
-    with open(os.path.join(R.DATA, 'release_%s.json' % os.path.basename(os.path.abspath(a.base))), encoding='utf-8') as f:
+    record = os.path.join(R.DATA, 'release_%s.json' % os.path.basename(os.path.abspath(a.base)))
+    if not os.path.exists(record):
+        with open(os.path.join(base, 'release.txt'), encoding='utf-8') as f:
+            record = os.path.join(R.DATA, 'release_%s.json' % f.read().strip())
+    with open(record, encoding='utf-8') as f:
         published = json.load(f)
+    base_set = published.get('version') or (published['set'] or published['base']).replace('all_v', '')      # the number of its packs
     for rel, sha in published['files'].items():
         need(not rel.startswith('mod/') or file_sum(os.path.join(base, rel)) == sha, 'the base is not the published release: %s' % rel)
     with open(os.path.join(R.DATA, 'parts.json'), encoding='utf-8') as f:
@@ -122,7 +134,7 @@ def main():
     print('keys of sm3fix.ini against the base: new %s, gone %s, another default %s' % (
         sorted(set(ini1) - set(ini0)), sorted(set(ini0) - set(ini1)), sorted('%s %s -> %s' % (k, ini0[k], ini1[k]) for k in ini0 if k in ini1 and ini0[k] != ini1[k])))
 
-    setdir = set_of_packs(a.set_version, a.packs, published['version']) if a.packs else a.set and os.path.abspath(a.set)
+    setdir = set_of_packs(a.set_version, a.packs, base_set) if a.packs else a.set and os.path.abspath(a.set)
     if setdir:
         m = re.search(r'all_v(\w+)$', setdir)
         need(m, 'the set is a folder all_vNN')
@@ -139,7 +151,7 @@ def main():
     else:
         shutil.copytree(os.path.join(base, 'mod'), os.path.join(dist, 'mod'))
     R.fps_module(parts['fps'], os.path.join(dist, 'fps'))
-    R.finish(dist, zp, parts, a.release)
+    R.finish(dist, zp, parts, a.release, texts)
     R.setup(dist, a.release, exe)
     sums = {os.path.basename(p): {'size': os.path.getsize(p), 'sha1': file_sum(p), 'sha256': file_sum(p, 'sha256')} for p in (zp, exe)}
     with open(os.path.join(out, 'SUMS.txt'), 'w') as f:
@@ -150,13 +162,13 @@ def main():
         with open(record, encoding='utf-8') as f:
             old = json.load(f)['files']
         print('changed since the last build of this release: %s' % (', '.join(sorted(k for k in set(old) | set(files) if old.get(k) != files.get(k))) or 'nothing'))
-    R.dump(record, {'generated': 'Generated by Claude (Opus 5.6), t11_next.py', 'release': a.release, 'base': published['version'], 'set': setdir and os.path.basename(setdir), 'dll': parts['fps'],
+    R.dump(record, {'generated': 'Generated by Claude (Opus 5.6), t11_next.py', 'release': a.release, 'base': published.get('version') or published['release'], 'set': setdir and os.path.basename(setdir), 'dll': parts['fps'],
                     'artifacts': sums, 'files': files})
     for n, x in sums.items():
         print('%s  %d bytes  sha1 %s  sha256 %s' % (os.path.join(out, n), x['size'], x['sha1'], x['sha256']))
     print('changed against the base: %s' % ', '.join(sorted(k for k in set(published['files']) | set(files) if published['files'].get(k) != files.get(k))))
     if a.test:
-        need(subprocess.run([sys.executable, '-B', '-I', os.path.join(R.HERE, 't11_update_acceptance.py'), '--old', a.base, '--new', out, *(('--set2', setdir) if setdir else ())]).returncode == 0, 'the tests failed')
+        need(subprocess.run([sys.executable, '-B', '-I', os.path.join(R.HERE, 't11_update_acceptance.py'), '--old', a.base, '--new', out, '--set', os.path.join(R.EXP, 'all_v' + base_set), *(('--set2', setdir) if setdir else ())]).returncode == 0, 'the tests failed')
     return 0
 
 

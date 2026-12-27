@@ -125,8 +125,8 @@ def inventory(version, setdir, clean, zp, parts):
         csv.writer(f, lineterminator=eol).writerows(rows)
 
 
-def finish(dist, zp, parts, release):
-    """Everything beside mod/ and fps/, the sums and the archive. release: the name a player sees."""
+def finish(dist, zp, parts, release, texts=None):
+    """Everything beside mod/ and fps/, the sums and the archive. release: the name a player sees. texts: {file: text} instead of those in player/."""
     own_python(parts['python'], os.path.join(dist, 'python'))
     for n in sorted(os.listdir(os.path.join(TOPIC, 'player'))):
         shutil.copyfile(os.path.join(TOPIC, 'player', n), os.path.join(dist, n))
@@ -135,6 +135,9 @@ def finish(dist, zp, parts, release):
                 b = f.read()
             need(b.count(b'\n') == b.count(b'\r\n') and b.split(b'\r\n:packed\r\n')[0].isascii(),
                  '%s: cmd.exe needs CRLF, and Russian text only in the messages at the end' % n)
+    for n, text in (texts or {}).items():
+        with open(os.path.join(dist, n), 'w', encoding='utf-8', newline='') as f:
+            f.write(text)
     for n in ('sm3_t11.py', 't11_formats.py'):
         shutil.copyfile(os.path.join(HERE, n), os.path.join(dist, n))
     stray = [p for p in files_of(dist) if p.lower().endswith(PROGRAMS) and not p.startswith(('fps/files/', 'python/'))]

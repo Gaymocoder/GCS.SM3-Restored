@@ -12,6 +12,7 @@ RECIPE.json (data/recipe_NN.json; ~ and {repo} {set} {orig} {out} are filled in;
 "pack" lays a finished pack over the set. "toc" is only for a pack amalga.toc does not name yet. "run" is for the files several people edit
 (MEGACITY, GLOBALTEXT_*, amalga.toc): the script puts its own edit over whatever is there and must leave exactly the files of "gives" in {out}.
 The sizes in amalga.toc are set here, after every step. OUT_DIR is linked to the base (cp -al), a changed file gets its own copy.
+"drop": ["d3d9.dll"] beside "steps": files of the base that the new set does not have (the DLL of the pilot).
 At the end: every pack reads, amalga.toc is sorted, its sizes are right, the base is as it was; then SHA1SUMS.txt is written."""
 import argparse
 import json
@@ -48,7 +49,8 @@ def main():
     tmp = out + '.part'
     shutil.rmtree(tmp, ignore_errors=True)
     shutil.copytree(base, tmp, copy_function=os.link)
-    os.remove(os.path.join(tmp, 'SHA1SUMS.txt'))
+    for n in ['SHA1SUMS.txt'] + r.get('drop', []):
+        os.remove(os.path.join(tmp, n))
     with open(os.path.join(tmp, 'amalga.toc'), 'rb') as f:
         toc = F.TOC(f.read())
     stage = tmp + '.step'
