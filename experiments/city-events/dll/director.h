@@ -36,6 +36,7 @@ static const uint8_t AFTER[] = {12, 36, 37, LAST_MISSION};       // STORY_KINGPI
 static const float FAR_WAY = 1900;                               // metres to the nearest icon that the finale needs: 63 seconds at 30 m/s, half a minute until it begins and half a minute of it
 static const float ON_THE_WAY = 30;                              // seconds of peace after any mission of the story. Counted here, not by the clock of the game, which goes slower beside a street event
 static const float BACK = 20;                                    // seconds that it waits for the city and for the picture, when a way under the ground or the loading of a district has taken them
+static const float CLOSING = 15, MOST = 1800;                    // seconds that a mission may be about to hide the street; seconds of it in any case, with a clock that stands as well
 static const float SOON = 2;                                    // seconds of peace before the clock is put
 static const uint32_t LOADED = 1 << sizeof(AFTER);               // Account::won before the first time: bit i = the clock was put after AFTER[i], this one = when a save was loaded
 
@@ -208,7 +209,7 @@ struct Director
     float x;             // hours since 18:00 at the last step, below 0 = not known
     bool running, blocked; // it runs; not again this night
     bool coming;         // it is over and the picture goes slowly
-    float closed;        // seconds that the screen has been closing for a mission
+    float closed, ran;   // seconds that the screen has been closing for a mission; seconds since it began
     float passing, lost; // seconds that are left of a passage; seconds without the picture while it runs
     float seen, hours;   // seconds he has seen of it, hours of the game since it began
     uint32_t after;      // Account::won, the bits that wait for the free city: missions that are done, a save that was loaded
@@ -298,7 +299,7 @@ static void leave(Director &d, Orders &o, bool at_once, const char *news)
     if (d.me >= 0 && !d.book.a[d.me].times && d.seen < COUNTS)
         d.book.a[d.me].evening = 1, o.save = true; // this one counts as missed
     d.running = false, d.blocked = true;
-    d.seen = d.hours = d.lost = d.passing = d.closed = 0;
+    d.seen = d.hours = d.lost = d.passing = d.closed = d.ran = 0;
 }
 static void touch(Director &d, const World &w)
 {
@@ -450,17 +451,17 @@ static Orders step(Director &d, const World &w, float dt, int days)
     {
         d.why = RUNS;
         const bool counted = d.seen >= COUNTS;
-        d.hours += jump > 0 ? jump : 0;
+        d.hours += jump > 0 ? jump : 0, d.ran += dt;
         if (w.outside && !w.scene && !w.covered && !w.closing && !w.passage && w.shown >= 0.5f)
             d.seen += dt;
         if (!counted && d.seen >= COUNTS)
             ++a.times, a.last = w.played, a.missed = a.evening = 0, a.moons = a.won = 0, a.phase = 0, o.save = true, o.news = "it has happened";
         const bool full = d.seen >= COUNTS;
         d.closed = w.mission ? d.closed : 0;
-        if (w.mission && w.closing && !w.covered) // dark until nothing is seen any more
+        if (w.mission && w.closing && !w.covered && d.closed < CLOSING) // dark until nothing is seen any more, but not for ever
             d.closed += dt;
         else if (w.mission)
-            leave(d, o, w.covered || d.closed >= 1, full ? "over: a mission begins" : "broken off by a mission, it comes again"); // without a loading screen it goes as it always does
+            leave(d, o, w.covered, full ? "over: a mission begins" : "broken off by a mission, it comes again"); // at once only behind the black. Else slowly, also when a loading was shorter than the black takes, or the world stood still in it
         else if (!w.picture && d.lost < BACK) // the loading of a district? Counted only where he would see it. A second: a part that is away for a few pictures needs no light in between
         {
             const float before = d.lost;
@@ -475,7 +476,7 @@ static Orders step(Director &d, const World &w, float dt, int days)
         }
         else if (jump > 0.25f || jump < -0.1f)
             leave(d, o, true, full ? "over: the clock was turned" : "broken off, the clock was turned, it comes again");
-        else if (d.hours >= LONG || x >= LATEST)
+        else if (d.hours >= LONG || x >= LATEST || d.ran >= MOST)
             leave(d, o, false, full ? "over" : "over, but he was not there to see it, it comes again");
         else if (d.lost > 0) // there again, and at once: it was dark before
             d.lost = 0, o.start = o.at_once = true;

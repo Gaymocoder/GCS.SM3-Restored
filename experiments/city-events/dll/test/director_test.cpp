@@ -262,7 +262,7 @@ static void play(Game &g, const std::vector<State> &all, double from, double to,
     {
         if (i < all.size() && all[i].at <= t) { s = all[i++]; while (i < all.size() && all[i].at < from) s = all[i++]; }
         g.mission = rule(free, (uint32_t)s.is, s.mission, s.event, false), g.event = s.is == 5, g.step();
-        if (stand) g.hour = hour;
+        if (stand) g.hour = hour, g.d.ran = 0;
     }
 }
 static void real_states()
@@ -463,7 +463,11 @@ static void icon_with_a_loading() // the street is seen for a second and a half 
     const auto night = [](Game &g) { give(g.slot[0], 43, 14), g.load(0), g.until(23.53), g.run(10); };
     { Game g; night(g), g.mission = g.closing = true; float least = 1; for (int i = 0; i < 45; ++i) g.step(), least = fminf(least, g.shown); check(least == 1 && !g.stops, "the mission has begun, the street is still seen: dark"), g.hour = 9, g.step(), check(g.shown == 1, "the mission turns the clock under it: still dark");
       const float seen = g.d.seen; g.covered = true, g.step(), check(g.shown == 0 && g.stops_now == 1 && !g.d.running && !g.me().times && seen < 12, "it is black: the light is back at once, not seen long enough"); g.covered = g.closing = false, g.run(20), check(g.stops == 1 && g.d.blocked, "once"); }
-    { Game g; night(g), g.mission = g.closing = true, g.run(1.2), g.closing = false, g.step(), check(g.shown == 0 && g.stops_now == 1, "a short loading: at once when it opens"); }
+    { Game g; night(g), g.mission = g.closing = true, g.run(1.2), g.closing = false; float most = 0, before = g.shown; for (int i = 0; i < 330; ++i) g.step(), most = fmaxf(most, before - g.shown), before = g.shown; check(most < 0.01f && g.shown == 0 && !g.stops_now && g.stops == 1, "a short loading that was never black: slowly when it opens"); }
+    { Game g; night(g), g.mission = g.closing = true, g.run(0.1), g.wall += 9, g.run(1.3), g.closing = false; float most = 0, before = g.shown; for (int i = 0; i < 330; ++i) g.step(), most = fmaxf(most, before - g.shown), before = g.shown; check(most < 0.01f && g.shown == 0 && !g.stops_now, "the world stood still in the black: no jump on the open street"); }
+    { Game g; night(g), g.mission = g.closing = true, g.run(14), check(g.shown == 1 && !g.stops, "a long word: still dark"), g.run(2), check(!g.d.running && g.stops == 1 && !g.stops_now && g.shown > 0.5f, "for ever: it ends by itself, slowly"), g.run(12), check(g.shown == 0 && g.stops == 1, "light"); }
+    { Game g; night(g), g.mission = g.closing = true, g.run(17), g.covered = true, g.step(), check(g.shown == 0 && g.stops_now == 1, "black while it goes: at once"); }
+    { Game g; night(g), g.rate = 0, g.run(1750), check(g.d.running, "the clock of the game stands: half an hour"), g.run(100), check(!g.d.running && g.shown == 0, "then it is over all the same"); }
     { Game g; night(g), g.mission = true, g.step(), check(g.shown > 0.9f && !g.stops_now && g.stops == 1, "no loading: over ten seconds"); }
 }
 static void picture_away() // the loading of a district may take a part of the picture away for a while
