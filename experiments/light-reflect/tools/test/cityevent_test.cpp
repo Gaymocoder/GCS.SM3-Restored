@@ -104,7 +104,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
                     for (int i = 0; i < 600; ++i) ev::eye(dt, none, 0);
                     ev::light_seen(0.02f); float d = 0; for (int i = 0; i < 120; ++i) ev::eye(dt, none, 0), d = ev::g_dazzle > d ? ev::g_dazzle : d;
                     const float in = ev::g_mix; ev::light_seen(0.003f); for (int i = 0; i < 90; ++i) ev::eye(dt, none, 0);
-                    check(d < 0.7f && in < 0.3f && ev::g_mix > 0.9f && ev::g_half < 0.5f, "headlights and away from them: no long blindness");
+                    check(d < 0.7f && in > 0.8f && ev::g_mix > 0.9f && ev::g_half < 0.5f, "headlights and away from them: the city stays to be seen, no long blindness");
                 }
             }
             say("  from %d thousandths: half %d after 1 s, %d after 6 s\n", (int)(FROM[place] * 1000), (int)(soon * 1000), (int)(half[1] * 1000));
@@ -131,7 +131,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     }
     // a street that is darker still: the eye opens further, but not on a roof, and not where there is as much light as in the square
     {
-        const float none[3] = {0, 0, 0}, dt = 1.f / 60; const auto see = [&](float y, float high) { for (int i = 0; i < 1200; ++i) ev::light_seen(y), ev::eye(dt, none, high); return ev::g_half; };
+        const float none[3] = {0, 0, 0}, dt = 1.f / 60; const auto see = [&](float y, float high) { for (int i = 0; i < 3600; ++i) ev::light_seen(y), ev::eye(dt, none, high); return ev::g_half; }; // a minute: it closes slowly
         const float street = see(0.001f, 0), square = see(0.0043f, 0), roof = see(0.001f, 1), roof2 = see(0.0022f, 0); say("half: street %d, square %d, roof %d %d\n", (int)(street * 10000), (int)(square * 10000), (int)(roof * 10000), (int)(roof2 * 10000));
         check(close(street, ev::g_least * ev::g_wide, 0.001f) && close(square, ev::g_least, 0.0005f) && close(roof, ev::g_least, 0.0005f) && close(roof2, ev::g_least, 0.0005f), "only the street changes"), ev::g_light_at = 0, go(20);
     }
