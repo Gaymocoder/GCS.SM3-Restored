@@ -14,6 +14,8 @@ It needs the **Russian** PC version of 2007; if the files of the game are not th
 How to install, remove and what is inside: [Russian](experiments/t11-installer/player/README.ru.md),
 [English](experiments/t11-installer/player/README.en.md).
 
+News about the mod: the Telegram channel [@gcsspeaker](https://t.me/gcsspeaker) (in Russian).
+
 ## What is in this repository
 
 Code only: no game files, no builds. It is not a one-command build, the scripts expect the game and its unpacked data next to them.
