@@ -13,7 +13,7 @@ The parts do not depend on each other, each needs a WORK of its own:
   patched    fixes put over the old release by hand (player/known_files.json): the update and the removal take them for ours, anything else is refused        (small game, light)
   patched_kill, patched_setup  the same killed on the way; through the setup and its uninstaller        (small game, light)
   room       the update with every amount of free space: it goes through, or it is refused before the first write        (small game, light)
-  patched_all  the fixes over the old release on the whole game: check, the update, remove        (about 10 GB)
+  patched_all1, 2, 3  the fixes over the old release on the whole game: check, then the update, then remove; one after another with the same --state
   kill_all   the update of everything killed at 12 steps, then install again        (long: about 2 GB written for a step; --shard K/N takes every Nth of them)
   prep, cut, again    kill_all in small pieces for a slow or a busy disk (t11_slow.py), STATE keeps the game between them: --part prep, then for every step
              --part cut --at STEP and --part again --at STEP
@@ -430,24 +430,36 @@ class Update:
         rc, why, out = s1('remove', g, '--gone', '--closed')
         check('... the game removed before the mod: the fixes go too', rc == 0 and not any(os.path.exists(os.path.join(g, n)) for n in (DLL, pack, INI)), '%s %s' % (why, out))
 
-    def part_patched_all(self):
-        g = self.g
-        self.before(edited(self.ini0), 'fast')
-        for n, p in FIXES.items():
-            L.replace_text(os.path.join(g, n), L.rd(EXP, p))
-        now = os.path.join(self.a.work, 'engine')            # the release NEW with the engine of this repository
+    def by_repo(self):
+        """The release NEW with the engine of this repository."""
+        now = os.path.join(self.a.work, 'engine')
         shutil.copytree(self.new, now, copy_function=os.link)
         for d, f in (('player', 'restored.py'), ('player', 'known_files.json'), ('tools', 'sm3_t11.py')):
             if os.path.exists(os.path.join(now, f)):
                 os.remove(os.path.join(now, f))
             shutil.copyfile(os.path.join(TOPIC, d, f), os.path.join(now, f))
+        self.g = os.path.join(self.a.state, 'g')
+        return now, self.g
+
+    def part_patched_all1(self):
+        now, g = self.by_repo()
+        self.beta = os.path.join(self.a.state, 'beta')
+        self.before(edited(self.ini0), 'fast')
+        for n, p in FIXES.items():
+            L.replace_text(os.path.join(g, n), L.rd(EXP, p))
         rc, out = self.front(now, 'check', g, 'fast')
         check('the whole game, both fixes by hand: check says it is whole and names them', rc == 0 and all(n in out for n in FIXES), out)
+
+    def part_patched_all2(self):
+        now, g = self.by_repo()
         rc, out = self.front(now, 'install', g, 'fast')
-        check('... the update: the new set, the new DLL, his values, nothing asked or kept aside', rc == 0 and tree(g) == self.whole(self.kept) and 'изменил' not in out
+        check('the whole game, the update: the new set, the new DLL, his values, nothing asked or kept aside', rc == 0 and tree(g) == self.whole(self.kept) and 'изменил' not in out
               and not os.path.exists(os.path.join(g, '.sm3mod', 'forced')), out)
+
+    def part_patched_all3(self):
+        now, g = self.by_repo()
         rc, out = self.front(now, 'remove', g, 'fast')
-        check('... remove: the clean game, no state folder', rc == 0 and tree(g, state=True) == self.clean, out)
+        check('the whole game, remove: the clean game, no state folder', rc == 0 and tree(g, state=True) == self.clean, out)
 
     def part_room(self):
         g, a = self.g, self.a
@@ -533,7 +545,7 @@ def main():
     ap.add_argument('--set2')
     ap.add_argument('--work', default=os.path.join(WORK, 'test_update'))
     ap.add_argument('--key', action='append', default=[])
-    ap.add_argument('--part', action='append', choices=PARTS + ('patched_all', 'prep', 'cut', 'again'))
+    ap.add_argument('--part', action='append', choices=PARTS + ('patched_all1', 'patched_all2', 'patched_all3', 'prep', 'cut', 'again'))
     ap.add_argument('--state')
     ap.add_argument('--at', type=int)
     ap.add_argument('--shard', default='1/1')
