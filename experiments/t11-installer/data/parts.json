@@ -3,14 +3,14 @@
  "fps": {
   "id": "sm3-fps60",
   "name": "frame rate, new light, button tests with a keyboard, web slam, camera on the wall",
-  "version": "c14",
-  "dir": "~/.cache/claude-tools/sm3-exp/res/beta2_main/c14",
+  "version": "c16",
+  "dir": "~/.cache/claude-tools/sm3-exp/res/wave1/c16",
   "files": {
    "d3d9.dll": {
-    "sha1": "f5e9ea26ddcedf729c4ef04463a4278f5e344dfa"
+    "sha1": "9849524919608fe57c0a288d94458b6b55df2970"
    },
    "sm3fix.ini": {
-    "sha1": "edcc4b8d86d30b1daae335348cfc0bc3471187e4",
+    "sha1": "690f2ba92215df9e1c4ee174fd4c4397a1aeb58d",
     "settings": true
    }
   }
