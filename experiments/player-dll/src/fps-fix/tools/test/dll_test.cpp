@@ -32,7 +32,11 @@ static bool starts(const WCHAR *s, const char *tail) // FOLDER + tail?
 static void *W f_CreateFileW(const WCHAR *n, uint32_t, uint32_t, void *, uint32_t, uint32_t, void *) { return starts(n, "sm3fix.log") ? ++g_opened, (void *)5 : (void *)-1; }
 static int g_moved;
 static int W f_GetFileAttributesExW(const WCHAR *n, int, uint32_t *d) { return d[7] = 0, d[8] = 5000, starts(n, "sm3fix.log"); }
-static int W f_MoveFileExW(const WCHAR *a, const WCHAR *b, uint32_t how) { return g_moved += starts(a, "sm3fix.log") && starts(b, "sm3fix_previous.log") && how == 1 && !g_opened, 1; }
+static int W f_MoveFileExW(const WCHAR *a, const WCHAR *b, uint32_t how) { return g_moved += starts(a, "sm3fix.log") && starts(b, "sm3fix_logs\\2026-12-27_21-15-03.log") && how == 0, 1; }
+static int W f_CreateDirectoryW(const WCHAR *n, void *) { return starts(n, "sm3fix_logs"); }
+static int W f_FileTime(const uint32_t *, uint32_t *o) { return o[0] = o[1] = 0, 1; }
+static void W f_GetLocalTime(uint16_t *t) { static const uint16_t T[8] = {2026, 12, 0, 27, 21, 15, 3, 0}; for (int i = 0; i < 8; ++i) t[i] = T[i]; }
+static int W f_FileTimeToSystemTime(const uint32_t *, uint16_t *t) { return f_GetLocalTime(t), 1; }
 static void *W f_CreateFileA(const char *, uint32_t, uint32_t, void *, uint32_t, uint32_t, void *) { return (void *)-1; } // the name has question marks in it
 static uint32_t W f_GetModuleFileNameW(void *, WCHAR *o, uint32_t) { int n = 0; for (; FOLDER[n]; ++n) o[n] = FOLDER[n]; for (const char *t = "d3d9.dll"; *t;) o[n++] = (WCHAR)*t++; return o[n] = 0, (uint32_t)n; }
 static uint32_t W f_GetModuleFileNameA(void *, char *o, uint32_t) { cstrcpy(o, 30, "C:\\???\\d3d9.dll"); return 15; }
@@ -81,7 +85,7 @@ static void *W f_CreateThread(void *, uint32_t, void *f, void *, uint32_t, uint3
 static int W f_SetThreadPriority(void *, int) { return 1; }
 static void W f_GetSystemInfo(uint32_t *s) { for (int i = 0; i < 9; ++i) s[i] = 0; s[5] = 12; }
 static int W f_GlobalMemoryStatusEx(uint32_t *m) { return m[2] = 0, m[3] = 4, m[4] = 0, m[5] = 1, m[10] = 0x80000000u, m[11] = 0, 1; } // 16 GB, 4 free, 2 for the game
-static uint32_t W f_SetFilePointer(void *, long o, long *, uint32_t) { return (uint32_t)o; }
+static uint32_t W f_SetFilePointer(void *, long o, long *, uint32_t how) { return how == 2 ? (uint32_t)cstrlen(g_log_text) : (uint32_t)o; }
 static int W f_ReadFile(void *, void *, uint32_t, uint32_t *n, void *) { return *n = 0, 1; }
 static long W t_ident(void *, uint32_t, uint32_t, char *o) // the folder of the driver must not get into the log
 {
@@ -91,7 +95,7 @@ static long W t_ident(void *, uint32_t, uint32_t, char *o) // the folder of the 
 }
 static void *find(const char *n)
 {
-    static const struct { const char *n; void *f; } F[] = {{"CreateFileW", (void *)&f_CreateFileW}, {"GetFileAttributesExW", (void *)&f_GetFileAttributesExW}, {"MoveFileExW", (void *)&f_MoveFileExW}, {"CreateFileA", (void *)&f_CreateFileA}, {"GetModuleFileNameW", (void *)&f_GetModuleFileNameW}, {"GetModuleFileNameA", (void *)&f_GetModuleFileNameA},
+    static const struct { const char *n; void *f; } F[] = {{"CreateFileW", (void *)&f_CreateFileW}, {"GetFileAttributesExW", (void *)&f_GetFileAttributesExW}, {"MoveFileExW", (void *)&f_MoveFileExW}, {"CreateFileA", (void *)&f_CreateFileA}, {"CreateDirectoryW", (void *)&f_CreateDirectoryW}, {"FileTimeToLocalFileTime", (void *)&f_FileTime}, {"FileTimeToSystemTime", (void *)&f_FileTimeToSystemTime}, {"GetLocalTime", (void *)&f_GetLocalTime}, {"GetModuleFileNameW", (void *)&f_GetModuleFileNameW}, {"GetModuleFileNameA", (void *)&f_GetModuleFileNameA},
         {"GetPrivateProfileStringW", (void *)&f_GetPrivateProfileStringW}, {"GetPrivateProfileIntW", (void *)&f_GetPrivateProfileIntW}, {"GetPrivateProfileIntA", (void *)&f_GetPrivateProfileIntA}, {"WriteFile", (void *)&f_WriteFile}, {"GetSystemDirectoryW", (void *)&f_GetSystemDirectoryW},
         {"GetSystemDirectoryA", (void *)&f_GetSystemDirectoryA}, {"LoadLibraryW", (void *)&f_LoadLibraryW}, {"GetFileAttributesW", (void *)&f_GetFileAttributesW}, {"LoadLibraryA", (void *)&f_LoadLibraryA}, {"GetProcAddress", (void *)&f_GetProcAddress}, {"GetModuleHandleA", (void *)&f_GetModuleHandle},
         {"DisableThreadLibraryCalls", (void *)&f_one}, {"GetTickCount", (void *)&f_zero}, {"GetCurrentThreadId", (void *)&f_zero}, {"GetLastError", (void *)&f_zero}, {"GetCurrentProcess", (void *)&f_zero}, {"QueryPerformanceCounter", (void *)&f_counter},
@@ -205,7 +209,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     g_tdev_vt[8] = g_td3d_vt[8] = (void *)&t_mode, g_tdev_vt[16] = (void *)&t_reset, g_td3d_vt[16] = (void *)&t_create, g_td3d_vt[5] = (void *)&t_ident;
     g_teb[1] = (uint32_t)(uintptr_t)sp; // fs:4 = the end of the stack
     load(av[1]);
-    check(g_moved == 1, "the log of the game before is kept"), check(g_opened == 1 && has(g_log_text, "sm3fix 1.0.0-beta2 loaded"), "the log is written in a folder with foreign letters");
+    check(g_moved == 1, "the log of the game before goes into the folder"), check(g_opened == 2 && has(g_log_text, "sm3fix 1.0.0-beta2 loaded") && has(g_log_text, "session: began 2026-12-27 21:15:03"), "the log is written in a folder with foreign letters");
     if (!exported("Direct3DCreate9Ex") || !exported("Direct3DCreate9"))
         say("no exports\n"), sys(1, 1);
     int32_t off = 1;

@@ -29,6 +29,7 @@ extern "C" void *memcpy(void *d, const void *s, size_t n)
 #include "modules.h"
 #include "events_disk.h"
 #include "diary_win.h"
+#include "log_files.h"
 #include "stall_watch.h"
 
 static size_t cstrlen(const char *s)
@@ -45,7 +46,7 @@ static void copy(WCHAR *d, size_t cap, const WCHAR *s)
         d[i] = s[i];
     d[i] = 0;
 }
-static WCHAR g_logpath[MAX_PATH + 16], g_inipath[MAX_PATH + 16]; // wide: the folder may have letters that the code page of the system has not
+static WCHAR g_inipath[MAX_PATH + 16]; // wide: the folder may have letters that the code page of the system has not
 static void logf(const char *fmt, ...)
 {
     char msg[1100]; // wvsprintfA gives up to 1024
@@ -53,8 +54,9 @@ static void logf(const char *fmt, ...)
     __builtin_va_start(ap, fmt);
     wvsprintfA(msg, fmt, ap);
     __builtin_va_end(ap);
+    logs::own();
     diary::write(diary::T().s(msg), diary::g_module != NULL); // an event once the start is over
-    if (!diary::g_level) // else a thread of its own writes: the disk may take a frame
+    if (!diary::g_level && diary::g_file != INVALID_HANDLE_VALUE) // else a thread of its own writes: the disk may take a frame
         diary::flush(0);
 }
 
@@ -136,6 +138,7 @@ static void start()
     fix::g_each = &device::check;
     device::g_card = [](void *d3d, UINT ad) { diary::card(d3d, ad, g_real_d3d9); };
     const uint32_t level = number("log", 1), mark = number("log_mark", 8);
+    logs::tidy_later((int)number("log_keep", 50));
     diary::begin(known, level > 2 ? 1 : (int)level, (int)mark);
     if (known && level && number("stalls", 0))
     {
@@ -303,7 +306,7 @@ SM3_STUB(Direct3D9EnableMaximizedWindowedModeShim, 16, 4, 0)
 
 extern "C" BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID)
 {
-    if (reason == DLL_PROCESS_DETACH)
+    if (reason == DLL_PROCESS_DETACH && diary::g_file != INVALID_HANDLE_VALUE) // a program that has not begun to draw has no log to end
         diary::g_lock = diary::g_busy = 0, fix::meter_line(), stall::end(), diary::end(); // the last part of a minute. The other threads are dead, whatever they held
     if (reason != DLL_PROCESS_ATTACH)
         return TRUE;
@@ -315,16 +318,7 @@ extern "C" BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID)
     while (n && dir[n - 1] != L'\\' && dir[n - 1] != L'/')
         --n;
     dir[n] = 0;
-    copy(g_logpath, MAX_PATH, dir), copy(g_logpath + n, 16, L"sm3fix.log");
     copy(g_inipath, MAX_PATH, dir), copy(g_inipath + n, 16, L"sm3fix.ini");
-    WIN32_FILE_ATTRIBUTE_DATA was; // the log of the game before is kept: players start the game again and only then look for it. A few lines are the starter's, not the game's
-    if (GetFileAttributesExW(g_logpath, GetFileExInfoStandard, &was) && was.nFileSizeLow > 300)
-    {
-        WCHAR before[MAX_PATH];
-        copy(before, MAX_PATH, dir), copy(before + n, 24, L"sm3fix_previous.log");
-        MoveFileExW(g_logpath, before, MOVEFILE_REPLACE_EXISTING);
-    }
-    diary::g_file = CreateFileW(g_logpath, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-    logf("sm3fix 1.0.0-beta2 loaded");
+    logs::open(dir, "1.0.0-beta2");
     return TRUE;
 }
