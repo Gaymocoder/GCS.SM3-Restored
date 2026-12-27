@@ -73,11 +73,12 @@ class World:
                     except StopIteration: w.threads.remove(th)
             step and step(w); w.t += 1 / 30
     def run(w, key, args):
-        I, L, n = F[key]; assert len(args) == n, (key, args); s = list(args); pc = 0; pre = None; num = lambda a: int(re.search(r'-?\d+', a).group())
+        I, L, n = F[key]; assert len(args) == n, (key, args); s = list(args); pc = 0; pre = None; raw = False; num = lambda a: int(re.search(r'-?\d+', a).group())
         rel = lambda a: len(s) + num(a) // 4
         def load(v, k=1):
-            nonlocal pre
-            if pre is not None: v = v[pre] if pre < len(v) else None; pre = None
+            nonlocal pre, raw
+            if pre is not None: v = v[pre] if pre < len(v) and not (raw and isinstance(v, list)) else None; pre = None          # PAE on a list that grows: a word of its header, never an entity
+            raw = False
             s.append(v)
         while True:
             op, a = I[pc]; pc += 1
@@ -87,7 +88,7 @@ class World:
             elif op == 'SPA0': s += [0.0] * (int(a) // 4)
             elif op == 'SPA': assert len(s) + int(a) // 4 >= n, (key, pc); del s[int(a) // 4:]
             elif op in ('PAE_L', 'PARE_L'): pre = int(s[rel(a)])
-            elif op == 'PAE': pre = int(s.pop())
+            elif op == 'PAE': pre = int(s.pop()); raw = True
             elif op == 'MOD_A1_4': pre = int(float(a)) if s and s[-1] == 'boxes' else None
             elif op == 'PSH.12' and a.startswith('sdr'): s += w.g[num(a.split(', ')[1])]
             elif op == 'POP.12' and a.startswith('sdr'): w.g[num(a.split(', ')[1])] = s[-3:]; del s[-3:]
