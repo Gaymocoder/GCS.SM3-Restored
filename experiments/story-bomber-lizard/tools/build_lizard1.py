@@ -34,6 +34,9 @@ wait = lambda sec: '    PSH_NUM %s\n    call delay(num)\n' % float(sec)
 near = lambda p, r: '    PSH_NL %s\n    PSH_NUM %s\n    BSR F(res_near(vector3d,num))\n' % (p, float(r))
 poi = lambda p: '    PSH_NL %s\n    BSR F(res_poi_on(vector3d))\n' % p
 area = lambda p: '    PSH_NL %s\n    BST F(#dcf10dfa)\n    POP D(1588)\n' % p       # the release: a warning 450 m away, failure 500 m away
+# a search cannot be failed by its distance (issue 1): farther than r from the place the hero is told to look on this side of the park, and the marker stands there
+lost = lambda p, r: '    PSH_NL %s\n    PSH_NUM %s\n    BST F(res_lost(vector3d,num))\n    SPA -4\n' % (p, float(r))
+found = '    KIL F(res_lost(vector3d,num))\n    KIL F(res_say(num,num))\n    BSR F(turn_off_3d_mission_text())\n    BSR F(res_poi_off())\n'
 free = '    PSH D(1588)\n    KIL uint(0x0)\n    BSR F(turn_off_3d_mission_text())\n'
 k = [0]
 def lab(): k[0] += 1; return '@r%d' % k[0]
@@ -176,6 +179,32 @@ s.add('res_say(num,num)', 8, X('''    PSH sp(-8)
     call delay(num)
     BSR F(turn_off_3d_mission_text())
     RETS -8'''))
+s.add('res_lost(vector3d,num)', 16, X('''@in:
+    PSH_NUM 1.0
+    call delay(num)
+    call hero()
+    BSL entity::get_abs_position()
+    PSH.12 sp(-28)
+    call distance3d(vector3d,vector3d)
+    PSH sp(-8)
+    GT
+    BF @in
+    PSH.12 sp(-16)
+    BSR F(res_poi_on(vector3d))
+''' + say(KEEP, 6) + '''@out:
+    PSH_NUM 1.0
+    call delay(num)
+    call hero()
+    BSL entity::get_abs_position()
+    PSH.12 sp(-28)
+    call distance3d(vector3d,vector3d)
+    PSH_NUM 50.0
+    ADD
+    PSH sp(-8)
+    GT
+    BF @in
+    BRA @out
+    RETS -16'''))
 s.add('res_vo(entity,num)', 8, X('''    PSH D(120)
     PSH sp(-12)
     PSH sp(-12)
@@ -206,7 +235,7 @@ cops = ''.join('    PSH_STR "%s"\n    PSH_NL %s\n    PSH_NL %s\n    BSR F(res_ma
 guard = lambda on: ''.join(E1(n) + '    PSH_NUM %d.0\n    BSL entity::set_invulnerable(num)\n' % on for n in range(3))     # our choice: the police must not win before the hero is there
 PARK_PACKS = ['story_lizard_1_pack4', 'story_lizard_1_pack3', 'city_lolita_light'] + [x[0] for x in VEH]      # the garbage and the scene (pack4) lie under the rest because they are needed longest
 s.add('res_police_fight()', 0, X(pop('story_lizard_1_pack2') + ''.join(map(push, PARK_PACKS)) + ''.join(map(ready, PARK_PACKS)) + goal(13, 241) + zero + cars + cops
-      + ''.join(fighter(n, LOL, a, f, 0, GIRLS_AT, 15) for n, (a, f) in enumerate(GIRLS)) + guard(1) + music('MB1_Punk_1_Loop') + near(FIGHT, 60) + guard(0) + near(FIGHT, 30) + free + say(TOLD, 4) + won(3, GIRLS_AT) + done(13) + wait(4)
+      + ''.join(fighter(n, LOL, a, f, 0, GIRLS_AT, 15) for n, (a, f) in enumerate(GIRLS)) + guard(1) + music('MB1_Punk_1_Loop') + near(FIGHT, 60) + guard(0) + near(FIGHT, 30) + free + say(TOLD, 4) + won(3, GIRLS_AT) + done(13) + poi(v(TRAIL[0])) + wait(4)
       + E1(12) + '    PSH_NUM 27.0\n    BSR F(res_vo(entity,num))\n' + wait(2.5) + '    call hero()\n    PSH_NUM 28.0\n    BSR F(res_vo(entity,num))\n' + wait(2.5) + '    MOD_A1_4 5.0\n    PSH D(76)\n    BSR F(trigger_checkpoint(entity))\n    RET'))
 s.swap('run_checkpoint5()', 'BSR sfr(%s, #56bdd028)' % O, X('    BSR F(res_central_park())'))
 s.swap('init_mission_stuff()', 'SCO lsig_sfr(%s, run_checkpoint5())\nSPA -4' % O, X('''    SCO F(run_checkpoint5())
@@ -219,14 +248,13 @@ s.swap('init_mission_stuff()', 'SCO lsig_sfr(%s, run_checkpoint5())\nSPA -4' % O
 
 # ---- the search, the trail of garbage, the castle
 s.add('res_run_checkpoint6()', 0, X('    BSR F(res_poi_off())\n    BSR F(#da25a620)\n    BSR F(#16b0b410)\n    KIL F(turn_fog_on_off())\n    BSR F(turn_fog_on_off())\n' + music('MB1_Daily_Loop') + push('story_lizard_1_pack4') + ready('story_lizard_1_pack4')
-      + ('    PSH_NL [-804.7, 1.5, -15.0]\n    PSH_NUM 0.0\n    call malor(vector3d,num)\n    call wait_for_streamer_to_reach_equilibrium()\n' + goal(15, 243) + area(CASTLE) + '    BSR F(res_leave_police())\n' if QUICK else '    BSR F(res_search())\n') + '    BSR F(res_castle())\n    RET'))
+      + ('    PSH_NL [-804.7, 1.5, -15.0]\n    PSH_NUM 0.0\n    call malor(vector3d,num)\n    call wait_for_streamer_to_reach_equilibrium()\n' + goal(15, 243) + lost(CASTLE, 400) + '    BSR F(res_leave_police())\n' if QUICK else '    BSR F(res_search())\n') + '    BSR F(res_castle())\n    RET'))
 bag = lambda n: E1(n, BAGS) + '    PSH_NUM 1.0\n    BSL entity::set_detectable(num)\n'
 bags = ''.join('    PSH_STR "megacity\\\\shared\\\\entities\\\\s_garbg_res_bags"\n    call create_entity(str)\n    MOD_A1_4 %d.0\n    POP D(%d)\n' % (n, BAGS) + E1(n, BAGS) + '    PSH_NL %s\n    BSL entity::set_rel_position(vector3d)\n' % v(p) + E1(n, BAGS) + '    PSH_NUM 100000.0\n    BSL entity::set_distance_clip(num)\n' + E1(n, BAGS) + '    PSH.12 gv(1580, 0)\n    BSL entity::set_spidey_sense_glow_color(vector3d)\n' for n, p in enumerate(TRAIL))
-s.add('res_keep_looking()', 0, X(wait(45) + say(KEEP, 5) + poi(v(TRAIL[0])) + '    RET'))
-s.add('res_search()', 0, X(goal(14, 242) + bags + bag(0) + bag(1) + bag(2) + say(255, 9) + area(v(TRAIL[0])) + '    BST F(res_keep_looking())\n    SPA -4\n' + near(v(TRAIL[0]), 10)
-      + '    KIL F(res_keep_looking())\n    BSR F(res_poi_off())\n' + free + done(14) + goal(15, 243) + say(TRASH, 5) + ''.join(bag(n) for n in range(3, 12)) + area(CASTLE) + '    BSR F(res_leave_police())\n    RET'))
+s.add('res_search()', 0, X(goal(14, 242) + poi(v(TRAIL[0])) + bags + bag(0) + bag(1) + bag(2) + say(255, 9) + lost(v(TRAIL[0]), 350) + near(v(TRAIL[0]), 10)
+      + found + done(14) + goal(15, 243) + say(TRASH, 5) + ''.join(bag(n) for n in range(3, 12)) + lost(CASTLE, 400) + '    BSR F(res_leave_police())\n    RET'))
 s.add('res_leave_police()', 0, X(''.join(drop(n, 124) for n in (0, 1, 2, 12, 13)) + drop(0, CARS) + drop(1, CARS) + wait(1) + ''.join(pop(p) for p in PARK_PACKS[:0:-1]) + '    RET'))
-s.add('res_castle()', 0, X(near(CASTLE, 20) + free + say(SENSE, 4) + wait(3) + '    PSH_STR "mb1_lizardoutbreak"\n    call create_cut_scene(str)\n    KIL F(res_say(num,num))\n    BSR F(turn_off_3d_mission_text())\n    BSR F(#819c05d4)\n    PSH sp(-4)\n    call wait_play(cut_scene)\n    SPA -8\n    WF\n    PSH_NUM 1.0\n    call spiderman_camera_autocorrect(num)\n    PSH_NUM 1.0\n    call set_allow_photo_mode(num)\n'
+s.add('res_castle()', 0, X(near(CASTLE, 20) + found + say(SENSE, 4) + wait(3) + '    PSH_STR "mb1_lizardoutbreak"\n    call create_cut_scene(str)\n    KIL F(res_say(num,num))\n    BSR F(turn_off_3d_mission_text())\n    BSR F(#819c05d4)\n    PSH sp(-4)\n    call wait_play(cut_scene)\n    SPA -8\n    WF\n    PSH_NUM 1.0\n    call spiderman_camera_autocorrect(num)\n    PSH_NUM 1.0\n    call set_allow_photo_mode(num)\n'
       + poi(SPOT) + area(SPOT) + near(SPOT, 10) + free + '    BSR F(res_poi_off())\n    BSR F(res_rumble())\n    RET'))
 
 # ---- two gangs behind the castle, then the release goes on
@@ -258,4 +286,6 @@ s.L[a + at + 1:a + at + 1] = (new + '\n@far:').split('\n');
 loop = L[at].rstrip(':'); a, e = s.func('#dcf10dfa')
 for i in range(a, e):
     if re.match(r'\s*\+?BRA +%s$' % loop, s.L[i]): s.L[i] = s.L[i].replace(loop, '@far')
+# a mission broken off in a scene gives the camera back (beta 2; until then a separate edit of the built pack)
+s.set_body('#1e79abe4', '   +PSH_NUM 1.0\n   +BSL global::disable_marky_cam(num)\n' + s.body('#1e79abe4'))
 open(out, 'w').write(s.text())
