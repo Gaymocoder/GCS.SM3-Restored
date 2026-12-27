@@ -6,14 +6,15 @@
 
 1. Every mesh with temp_placeholder5x5 or s_placeholder gets the finished textures that strip D already has (t12-cells/tools/strip_build.py: SKIN, dress()), at the same scale.
 2. The grey tubes are round, the finished ones nearly square, and where one follows the other the sky was seen past the edge.  Every tube gets at its ends a collar: a wall from its own outline
-   outwards and a short sleeve round the joint.  Both lie outside the tube, so nothing new stands in the way through; collision is in other records and other packs and stays as it is."""
+   outwards and a short sleeve round the joint.  Both lie outside the tube, so nothing new stands in the way through; its collision is made by seam_coll.py."""
 import os, struct, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import seam_ends as E                                         # noqa: E402
 import strip_build as SB, numpy as np, packx                  # noqa: E402
 from seam_ends import kit, room_geom                          # noqa: E402
 W, L = SB.W, SB.L
-WIDE, SLEEVE, PAST, INTO, TILE = 17.0, 5.0, .02, .04, 0.10      # metres: width of the wall, length of the sleeve, how far behind the end it stands, how far it goes under the edge; repeats of the texture per metre
+WIDE, SLEEVE, PAST, INTO, TILE = 17.0, 12.0, .02, .04, 0.10      # metres: width of the wall, length of the sleeve, how far past the end it stands, how far it goes under the edge; repeats of the texture per metre
+STEP = 1.69                                                   # the floor of the grey tubes is so much lower than that of the finished ones, less a finger
 SLOT = 0xF80000                                               # the memory place of a strip (t11-installer/tools/sm3_t11.py)
 SKIN = dict(SB.SKIN)                                          # as in strip D, but the rust of the kit itself: a second texture of strip F would not fit
 
@@ -33,12 +34,28 @@ def thin(p, tol):
     m = len(p) // 2; return p[[0] + go(0, m) + [m] + go(m, len(p))]
 
 
-def collar(mid, n, r, u, T, h):
+def lines(T, h, deep, tol=.1):
+    """the collar in the plane of the mouth, (right, up) in metres: inner and outer line of the wall, near and far line of the sleeve, all closed; nothing goes lower than the floor of the tube.
+    deep: the grey tubes, whose floor is 1.7 m lower than that of the finished ones; the sleeve of a finished tube goes down to that floor as a ramp, and its wall too, so that nobody gets under the floor from the end of a ramp"""
+    e = np.stack([np.cos(T), np.sin(T)], 1); q = thin(e * (h - INTO)[:, None], tol); q = np.vstack([q, q[:1]]); a = np.linalg.norm(q, axis=1)[:, None]; low = (e[:, 1] * h).min(); cut = lambda p, y: np.stack([p[:, 0], np.maximum(p[:, 1], y)], 1)
+    z = np.radians(np.arange(0, 361, 15.)); c = np.stack([np.cos(z), np.sin(z)], 1); S = c * (np.interp(z, T, h, period=2 * np.pi)[:, None] + WIDE - 1)      # 24 sides, a little inside the edge of the wall
+    return q, cut(q / a * (a + WIDE), low - (.5 if deep else STEP + .1)), cut(S, low - .04), cut(S, low - (.05 if deep else STEP)), c
+
+
+def collar(deep, mid, n, r, u, T, h):
     """[(first line, second line, normals, repeats of the texture along the lines, the same across)]: the wall, seen from the next tube, and the sleeve, seen from inside; the lines are closed"""
-    e = np.stack([np.cos(T), np.sin(T)], 1); q = thin(e * (h - INTO)[:, None], .1); q = np.vstack([q, q[:1]]); a = np.linalg.norm(q, axis=1)[:, None]; X = np.stack([r, u]); I, O = mid + n * PAST + q @ X, mid + n * PAST + (q / a * (a + WIDE)) @ X
-    along = np.r_[0, np.cumsum(np.linalg.norm(np.diff(I, axis=0), axis=1))] * TILE; along *= round(along[-1]) / along[-1]
-    z = np.radians(np.arange(0, 361, 15.)); c = np.stack([np.cos(z), np.sin(z)], 1); f = np.interp(z, T, h, period=2 * np.pi)[:, None] + WIDE - 1; S = mid + n * PAST + (c * f) @ X      # 24 sides, a little inside the edge of the wall
-    return [(I, O, np.tile(n, (len(q), 1)), along, WIDE * TILE), (S, S + n * SLEEVE, -c @ X, np.linspace(0, along[-1], len(z)), SLEEVE * TILE)]
+    q, o, s, f, c = lines(T, h, deep); X = np.stack([r, u]); at = lambda p, d=0.: mid + n * (PAST + d) + p @ X
+    along = np.r_[0, np.cumsum(np.linalg.norm(np.diff(q, axis=0), axis=1))] * TILE; along *= round(along[-1]) / along[-1]
+    return [(at(q), at(o), np.tile(n, (len(q), 1)), along, WIDE * TILE), (at(s), at(f, SLEEVE), -c @ X, np.linspace(0, along[-1], len(c)), SLEEVE * TILE)]
+
+
+def is_deep(name): return '_tun_' in name
+
+
+def widen(img, at, p):
+    """the sphere and the box of culling at `at` (middle, radius, half sizes): the middle stays, the sizes grow to hold the points p.  Returns the old and the new radius"""
+    c = np.frombuffer(img, '<f4', 3, at).astype(float); r, *half = (float(x) for x in (*np.frombuffer(img, '<f4', 1, at + 12), *np.frombuffer(img, '<f4', 3, at + 16))); d = abs(p - c)
+    new = max(r, float(np.linalg.norm(p - c, axis=1).max()) + .01); struct.pack_into('<4f', img, at + 12, new, *np.maximum(half, d.max(0) + .01)); return r, new
 
 
 def ends(name, P, fin):
@@ -68,6 +85,7 @@ def add(R, k, bands):
                 else: struct.pack_into('<8f', v, 0, *p, *N[i], *w)
                 V.append(bytes(v))
         c = [first + (j ^ 1 if swap else j) for j in range(2 * m)]; I += [last, c[0]] + ([c[0]] if (ni + len(I)) % 2 else []) + c; last = c[-1]; tris += 2 * m - 2
+    new = np.concatenate([x for a, b, *_ in bands for x in (a, b)]); widen(img, rec, new); was, now = widen(img, 0x20, new); assert not fin or was == now, 'the radius in the header gives the scale of whole numbers'
     I += [last] * (len(I) % 2); assert nv + len(V) < 65536; vb, ib = b''.join(V), struct.pack('<%dH' % len(I), *I); at, bt = vs + 36 * nv, ix + 2 * ni; assert at <= ix
     for x in R.relocs:                                         # only pointers to the vertices and the numbers point into the second part
         if x.kind == 'self' and x.off in {rel[0x50 + 8 * i + 4].toff + o for i in range(struct.unpack_from('<I', img, 0xC)[0]) for o in (0x2C, 0x3C)} and x.toff > vs: x.toff += (len(vb) if x.toff >= at else 0) + (len(ib) if x.toff >= bt else 0)
@@ -82,7 +100,7 @@ def build(src, kit_, log=print):
         if not e: log('  %s: no end with a whole outline' % R.name); continue
         k = 0 if not f else next((i for i, s in enumerate(S) if any(x.kind == 'res' and x.rkind == 'TEX' and L.nm(x.rhash).lower() == low + 'conca_dif' for x in mats[s['mat']].relocs)), None)
         if k is None: log('  %s: no concrete on it' % R.name); continue
-        todo.append((R, k, [q for x in e for q in collar(*x)], len(e)))
+        todo.append((R, k, [q for x in e for q in collar(not f and is_deep(R.name), *x)], len(e)))
     red = 0; ph = L.sh('temp_placeholder5x5')
     for R in mats.values():                                    # the Russian strips hold the developer's texture themselves, dress() looks for the reference by name
         for x in [x for x in R.relocs if x.kind == 'res' and (x.rkind, x.rhash) == ('TEX', ph)]: R.relocs.remove(x); R.refs.append(W.Ref(x.comp, x.off, 'TEX', 'temp_placeholder5x5', ph))
