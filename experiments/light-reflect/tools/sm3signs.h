@@ -92,6 +92,7 @@ static void amounts(float h, float out, float *c, float *halo) // light of the s
     *halo = (float)g_halo * 0.01f * out * (0.7f * t.dusk + 0.8f * t.night);
 }
 static float g_halo_now, g_window_now;
+static float g_lit[4]; // g_now without the event of the city, for what has a light of its own (sm3lamps.h)
 static void (*g_each)(void *dev, float hour); // more work for every picture: the stars
 static void (*g_look)(void *dev);             // the same when the world is drawn, before any glow: how much light is in the picture
 static void (*g_look_lost)();                 // its things go before a Reset with ours
@@ -116,6 +117,7 @@ static void __cdecl our_world() // instead of the call of 0x8CD420 at 0x80BD26, 
     g_why = city ? "" : world ? "room" : "no city yet";
     amounts(h < 0 ? 12 : h, g_out, g_now, &g_halo_now);
     city_event::g_part[2] = g_taken > 0 && g_bright > 0;
+    memcpy(g_lit, g_now, 16);
     if (const float left = city_event::g_lights; left < 0.999f)
         g_now[0] = left > 0.0001f ? left : 0.0001f, g_now[1] *= city_event::to(city_event::g_glass), g_now[3] *= left, g_halo_now *= left;
     const Hours t = hours(h < 0 ? 12 : h);

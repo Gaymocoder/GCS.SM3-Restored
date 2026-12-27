@@ -19,8 +19,9 @@ static bool init()
         if (!mod::proven(&p, 1))
             return false;
     }
-    const uint32_t ours = (uint32_t)(uintptr_t)&our_node, submit = (uint32_t)(uintptr_t)&our_submit;
-    return mod::patch(NODE_AT, &NODE_WAS, &ours, 4) && mod::call(CAR_AT, CAR_WAS, (const void *)&our_car) && mod::patch(SUBMIT_AT, &SUBMIT_WAS, &submit, 4);
+    const uint32_t ours = (uint32_t)(uintptr_t)&our_node, submit = (uint32_t)(uintptr_t)&our_submit, piece = (uint32_t)(uintptr_t)&our_draw;
+    return mod::patch(NODE_AT, &NODE_WAS, &ours, 4) && mod::call(CAR_AT, CAR_WAS, (const void *)&our_car) && mod::patch(SUBMIT_AT, &SUBMIT_WAS, &submit, 4) &&
+           (!city_event::g_wanted || (mod::patch(DRAW_AT, &DRAW_WAS, &piece, 4) && mod::call(LIGHTS_AT, LIGHTS_WAS, (const void *)&our_lights)));
 }
 static const mod::Module MODULE = {"lamps", false, &init, 0, 0, &lost, &lost};
 } // namespace lamps
