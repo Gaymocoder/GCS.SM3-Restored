@@ -417,10 +417,11 @@ static Orders step(Director &d, const World &w, float dt, int days)
         if (d.out >= EVENING && could && w.picture && !a.evening && !d.running && !d.blocked)
             a.evening = 1, o.save = true;
     }
-    // ---- the night is brought to him: once for each bit. Not for nothing, and not at every start when the file cannot be written
+    // ---- the night is brought to him: once for each bit. Not for nothing: a night that is over already is waited out. Not at every start when the file cannot be written
     if (w.mission)
         d.put = -1;
-    if (d.after && could && w.idle && !w.scene && w.picture && !d.idle && w.kept && d.calm >= SOON && !d.running && !d.coming)
+    const bool there = x >= (d.after & (LOADED - 1) ? AIM : FROM) && x < TO - 0.5f; // the hour is right already
+    if (d.after && could && !(there && d.blocked) && w.idle && !w.scene && w.picture && !d.idle && w.kept && d.calm >= SOON && !d.running && !d.coming)
     {
         const uint32_t now = d.after;
         d.after = 0;
@@ -428,7 +429,7 @@ static Orders step(Director &d, const World &w, float dt, int days)
         {
             const float to = now & (LOADED - 1) ? AIM : FROM;
             a.won |= now, o.save = true;
-            if (x < to || x >= TO - 0.5f) // else it is there already
+            if (!there)
                 d.put = to, d.put_steps = d.put_tries = 0;
         }
     }

@@ -425,6 +425,8 @@ static void clock_put()
     { Game g; done_before(g.slot[0], 36, true), g.load(0), g.d.after = 0, g.me().due = 26, g.near = false, g.x = 30000, one(g, 36, 23.8), g.run(3), check(!g.nights && g.hour < 24, "it is 23:48 already: left alone"), g.run(30), check(g.starts == 1, "and it comes"); }
     { Game g; done_before(g.slot[0], 36, true), g.load(0), g.d.after = 0, g.me().due = 26, g.near = false, g.x = 30000, one(g, 36, 0.9), g.run(3), check(g.nights == 1 && g.hour >= 23.5, "0:54, too late for half a minute on the way: the next night"); }
     { Game g; done_before(g.slot[0], 36, true), g.load(0), g.d.after = 0, g.me().due = 26, g.me().missed = 3, g.until(21.05), check(g.starts == 1, "after three missed evenings from 21:00"), g.run(3), g.near = false, g.x = 30000, one(g, 36, 22), g.run(35), check(g.nights == 1 && g.starts == 2, "broken off by a mission of the list: it comes again the same evening"); }
+    { Game g; done_before(g.slot[0], 36, true), g.load(0), g.d.after = 0, g.me().due = 26, g.near = false, g.x = g.z = 30000, g.until(23.53), g.run(5), check(g.starts == 1 && g.d.running, "it runs"), one(g, 36, 23.7), check(g.d.blocked && !g.me().times, "broken off by a mission of the list that leaves him at 23:42");
+      g.run(20), check(!g.nights && !(g.me().won & 2) && g.d.after, "nothing can come of this night: the mission is not used up"), g.run(190), check(g.nights == 1 && g.starts == 2, "later it brings its night, and it comes"), g.run(60), check(g.me().times == 1, "seen"); }
 }
 // ---- our ways under the ground: a mission for the game (SEWER_MANHOLE), not for the event
 struct Way { double at; int is; bool flag, screen, in; };
