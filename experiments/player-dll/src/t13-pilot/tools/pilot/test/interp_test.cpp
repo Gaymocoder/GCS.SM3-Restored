@@ -24,6 +24,10 @@ static uintptr_t g_ctx, g_cam, g_cam_m, g_bones, g_shadow_mem;
 static float g_true[T_COUNT][16], g_true_bones[4][16], g_true_cam[16], g_old[T_COUNT][16], g_old_bones[4][16], g_old_cam[16];
 static bool g_new[T_COUNT]; // may not be drawn in between after this step
 static bool g_cut, g_flip; // g_flip: a bone has turned by 149 degrees in this step
+static uintptr_t g_arrow_mem; // the mouse arrow: the step of the city map asks for it, the flip draws it and takes the wish off
+static bool g_map_open;
+static uint32_t g_steps_arrow;
+static int g_bad_arrow, g_arrows;
 static int g_bad_jobs2; // drawn while one of the two other jobs of the step may still run
 static int g_n, g_job, g_dev_state, g_bad_place, g_bad_true, g_bad_shadow, g_bad_job, g_draws, g_flips;
 static float g_last_x, g_gap_lo, g_gap_hi, g_mean;
@@ -56,6 +60,9 @@ static bool all_true()
 }
 static void move_world()
 {
+    g_map_open = g_steps_arrow++ / 30 & 1;
+    if (g_arrow_mem)
+        *(uint8_t *)g_arrow_mem = g_map_open;
     if (!g_world_moves)
         return;
     memcpy(g_old, g_true, sizeof(g_old)), memcpy(g_old_bones, g_true_bones, sizeof(g_old_bones)), memcpy(g_old_cam, g_true_cam, 64);
@@ -164,7 +171,13 @@ static void __attribute__((thiscall)) toy_render(void *ctx)
     g_us += g_cost_draw;
 }
 static void (*g_on_flip)(); // the screen of fix_test.cpp
-static void __cdecl toy_flip() { if (g_on_flip) g_on_flip(); ++g_flips, g_bad_true += g_mode && g_n > 3 && g_t_seen > 0.02f && g_t_seen < 0.98f && all_true() && interp::g.have == 2; } // ours are still in while it is sent
+static void toy_arrow()
+{
+    volatile uint8_t *a = (uint8_t *)g_arrow_mem;
+    g_bad_arrow += (*a != 0) != g_map_open, g_arrows += *a != 0;
+    *a = 0;
+}
+static void __cdecl toy_flip() { if (g_on_flip) g_on_flip(); toy_arrow(); ++g_flips, g_bad_true += g_mode && g_n > 3 && g_t_seen > 0.02f && g_t_seen < 0.98f && all_true() && interp::g.have == 2; } // ours are still in while it is sent
 static long __stdcall toy_level(void *) { return g_dev_state; }
 static void __attribute__((fastcall)) interp_body(void *, int, float mean) // for 0x8083F0: gets the mean of the real 0x809AB0
 {
@@ -209,10 +222,12 @@ static void __attribute__((thiscall)) interp_update(void *app)
     }
     g_t = g_us / 1000, g_now = (DWORD)g_t;
 }
-static void zero() { g_bad_place = g_bad_true = g_bad_shadow = g_bad_job = g_bad_jobs2 = g_draws = g_flips = 0, g_gap_lo = 1e9f, g_gap_hi = -1e9f; }
+static void zero() { g_bad_arrow = g_arrows = 0, g_bad_place = g_bad_true = g_bad_shadow = g_bad_job = g_bad_jobs2 = g_draws = g_flips = 0, g_gap_lo = 1e9f, g_gap_hi = -1e9f; }
 static void clean(const char *what)
 {
-    check(!g_bad_place, what), check(!g_bad_true, what), check(!g_bad_shadow, what), check(!g_bad_job, what), check(!g_bad_jobs2, "the other jobs are over before the drawing"), check(g_draws == g_flips, what);
+    check(!g_bad_place, what), check(!g_bad_true, what), check(!g_bad_shadow, what), check(!g_bad_arrow, "the mouse arrow is in every picture while the map is open, and in none when it is not"), check(!g_bad_job, what), check(!g_bad_jobs2, "the other jobs are over before the drawing"), check(g_draws == g_flips, what);
+    if (g_bad_arrow)
+        say("   %s: the arrow is wrong in %d pictures of %d, seen in %d\n", what, g_bad_arrow, g_draws, g_arrows);
     if (g_bad_place || g_bad_true || g_bad_shadow || g_bad_job || g_draws != g_flips)
         say("   %s: place %d true %d shadow %d job %d draws %d flips %d\n", what, g_bad_place, g_bad_true, g_bad_shadow, g_bad_job, g_draws, g_flips);
 }
@@ -247,7 +262,7 @@ static void rates(const char *cmd, int mode, double hz_lo, double hz_hi, const c
 static void interp_world()
 {
     // our part of the world
-    g_ctx = g32(g_app + 0xC), g_cam = alloc(0x200), g_cam_m = alloc(0x40), g_bones = alloc(0x100), g_shadow_mem = alloc(FAR_N * 0x60);
+    g_ctx = g32(g_app + 0xC), g_cam = alloc(0x200), g_cam_m = alloc(0x40), g_bones = alloc(0x100), g_shadow_mem = alloc(FAR_N * 0x60), g_arrow_mem = alloc(0x40), w32(0xDE514C, (uint32_t)g_arrow_mem);
     w32(g_cam, 0xA6C654), w32(g_cam + 4, 0x4000 | 0x3100), w32(g_tbl + 0x3100 * 8, (uint32_t)g_cam), w32(g_tbl + 0x3100 * 8 + 4, 0x4000 | 0x3100); // spiderman_camera
     w32(g_ctx + 0x5C, g_cam), w32(g_cam + 0x10, (uint32_t)g_cam_m), w32(g_ctx + 0x47, 0), *(uint8_t *)(g_ctx + 0x47) = 1;
     w32(g_hero.p + 0x118, 4), w32(g_hero.p + 0x11C, (uint32_t)g_bones);

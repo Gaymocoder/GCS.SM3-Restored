@@ -38,6 +38,7 @@ namespace interp
 static const uintptr_t VA_RENDER_CALL = 0x546216, VA_RENDER = 0x80B6A0, VA_FLIP_CALL = 0x5462E2, VA_FLIP = 0x8D03C0, VA_SET_CAMERA = 0x8A53D0;
 static const uintptr_t VA_JOB_WAIT = 0x901D40, VA_JOB = 0xD759AC, VA_DEVICE = 0x10FFA24, VA_ENTITIES = 0xE8CB08, VA_INPUT = 0x10E7200;
 static const uintptr_t VA_FAR_LIST = 0xE92D10, VA_FAR_N = 0xE92D0C, VT_CONGLOMERATE = 0xA86AEC;
+static const uintptr_t VA_ARROW = 0xDE514C; // [it]: the mouse arrow of the game, byte +0: to be drawn
 static const uintptr_t VA_YES = 0x62B740, VT_FROM = 0xA43000, VT_TO = 0xCEE000 - 0x2C; // method +0x28, "are you an entity": mov al, 1; ret. Where the tables of methods are
 static const uintptr_t VA_PRESENT_CALL = 0x8C4B67, VA_PRESENT = 0x8C9980, VA_INTERVAL = 0x10FF8EC, VA_LIST_BASE = 0x11098BC, VA_LIST_SIZE = 0x11098C0, VA_LIST_CUR = 0x11098C4; // memory for drawing commands
 static const uint32_t SLOTS = 0x3400, BONES = 16384, BONES_ONE = 512, STEP_US = 33333;
@@ -127,6 +128,7 @@ struct State
     uint32_t cam_saved;
     int far_people;
     uint32_t far_list;
+    uint32_t arrow;      // the mouse arrow that this step has asked for, 0 = none
     uint32_t pool_n[2];
     // counters since "tick"
     uint32_t steps, drawn, extra, snaps, flips, cuts, late, native, pool_full, moved_max, bones_max, t0;
@@ -535,6 +537,16 @@ static void far_people(bool first)
         for (int i = 0; i < g.far_people; ++i)
             memcpy((void *)(uintptr_t)(list + (uint32_t)i * 0x60 + 0x54), g_far[i], 4);
 }
+// The mouse arrow. The step of a menu and of the city map (0x7105E4) asks for it, the flip draws it over the finished picture and takes the wish off (0x4181E8, 0x415D1C):
+// the other pictures of the step went out without it, and it flickered on the map, which goes on while the world makes its steps
+static void arrow(bool first)
+{
+    const uint32_t a = r(VA_ARROW);
+    if (first)
+        g.arrow = a && fr::there(a, 0x40) && *(volatile uint8_t *)(uintptr_t)a ? a : 0;
+    else if (a && a == g.arrow)
+        *(volatile uint8_t *)(uintptr_t)a = 1;
+}
 static uint32_t mean(uint32_t old, uint32_t now);
 static void picture(uintptr_t ctx, float t, bool first)
 {
@@ -543,6 +555,7 @@ static void picture(uintptr_t ctx, float t, bool first)
     ((jobs_t)VA_JOBS_A)(0);
     ((jobs_t)VA_JOBS_B)(0);
     far_people(first);
+    arrow(first);
     put_in(cam, t < 0 ? 0 : t > 1 ? 1 : t);
     if (g_host.drawn)
         g_host.drawn(cam, t);
