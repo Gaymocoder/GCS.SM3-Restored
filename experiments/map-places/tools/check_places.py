@@ -126,7 +126,7 @@ def main():
     for l in L:
         if l.startswith('.func '): f = l.split()[2]
         q = re.search(r'\b\w+(\.\d+)? +sdr\(_megacity, (\d+)\)', l)
-        if q: a = int(q[2]); e = a + int((q[1] or '.4')[1:]); top = max(top, e); clash += [(f, a)] if f not in mine and e > min(V.values()) else []
+        if q: a = int(q[2]); e = a + int((q[1] or '.4')[1:]); top = max(top, e); clash += [(f, a)] if f not in mine and e > min(V.values()) and a < J['end'] else []
     data = int(next(l for l in L if l.startswith('.object _megacity ')).split('data=')[1].split()[0]); print('variables: ours %d..%d, code reaches %d, object %d bytes' % (min(V.values()), J['end'], top, data)); clash and bad.append('variables shared: %s' % clash[:5]); top <= data or bad.append('code writes behind the object: %d > %d' % (top, data))
     # missions
     ours = [k for k in H if re.match(r'CRIME_SPREE|VOLUNTARY|PRETTY_THEFT|BANK_ROBBERY|K18_|MECH_|SEWER_|GANG_ATOMIC_PUNK_02|LOCATION_BLACK|LOCATION_CONNORS|POLE|l02_|GANG_INSTANCE_(PAN_ASIAN_07A|GOTHIC_LOLITA_03)', k)]; names = {}
