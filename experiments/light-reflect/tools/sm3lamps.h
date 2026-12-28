@@ -934,7 +934,7 @@ static void draw(void *dev, uint32_t list)
     }
     if (road > 0 && n)
     {
-        const float px = 1 / (float)g_before_is[0], py = 1 / (float)g_before_is[1], c[24] = {TINT[0] * k * road, TINT[1] * k * road, TINT[2] * k * road, 0, 0, 0, 0, 0, 0, 0, 0, 0, px, py, px * 0.5f, py * 0.5f, g_paint, 0.045f, g_plain, 25, px * 0.75f, py * 0.75f, px * 0.75f, py * -0.75f};
+        const float px = 1 / (float)g_before_is[0], py = 1 / (float)g_before_is[1], c[24] = {TINT[0] * k * road, TINT[1] * k * road, TINT[2] * k * road, 0, 0, 0, 0, 0, 0, 0, 0, 0, px, py, px * 0.5f, py * 0.5f, g_paint, 0.045f, g_plain, 0, px * 0.75f, py * 0.75f, px * 0.75f, py * -0.75f};
         static const uint32_t LOOK[][2] = {{1, 3}, {2, 3}, {5, 2}, {6, 2}, {7, 0}, {11, 0}}; // the edge once more, smooth, one level, as the numbers are
         for (const auto &s : LOOK)
             reflect::method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, uint32_t, uint32_t)>(dev, 0x114)(dev, 0, s[0], s[1]);
