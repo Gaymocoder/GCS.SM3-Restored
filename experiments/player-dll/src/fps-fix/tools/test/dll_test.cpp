@@ -209,7 +209,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     g_tdev_vt[8] = g_td3d_vt[8] = (void *)&t_mode, g_tdev_vt[16] = (void *)&t_reset, g_td3d_vt[16] = (void *)&t_create, g_td3d_vt[5] = (void *)&t_ident;
     g_teb[1] = (uint32_t)(uintptr_t)sp; // fs:4 = the end of the stack
     load(av[1]);
-    check(g_moved == 1, "the log of the game before goes into the folder"), check(g_opened == 2 && has(g_log_text, "sm3fix 1.0.0-beta2 loaded") && has(g_log_text, "session: began 2026-12-27 21:15:03"), "the log is written in a folder with foreign letters");
+    check(g_moved == 1, "the log of the game before goes into the folder"), check(g_opened == 2 && has(g_log_text, "sm3fix 1.0.0-beta3 loaded") && has(g_log_text, "session: began 2026-12-27 21:15:03"), "the log is written in a folder with foreign letters");
     if (!exported("Direct3DCreate9Ex") || !exported("Direct3DCreate9"))
         say("no exports\n"), sys(1, 1);
     int32_t off = 1;

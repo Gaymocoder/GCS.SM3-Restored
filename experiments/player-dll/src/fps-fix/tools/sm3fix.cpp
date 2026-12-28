@@ -319,6 +319,6 @@ extern "C" BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID)
         --n;
     dir[n] = 0;
     copy(g_inipath, MAX_PATH, dir), copy(g_inipath + n, 16, L"sm3fix.ini");
-    logs::open(dir, "1.0.0-beta2");
+    logs::open(dir, "1.0.0-beta3");
     return TRUE;
 }
