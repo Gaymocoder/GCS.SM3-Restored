@@ -7,7 +7,7 @@ namespace lamps
 {
 static bool init()
 {
-    g_whose = mod::g_now;
+    g_whose = mod::g_now, g_event = false, city_event::g_picture = 0;
     const int32_t v = (int32_t)mod::number("headlights", 100);
     g_strength = v < 0 ? 0 : v > 200 ? 200 : v;
     g_clock.none = true; // only the pilot reads it
@@ -25,10 +25,12 @@ static bool init()
         const mod::Proof p = {WANTS_EVENT[i].va, WANTS_EVENT[i].b, WANTS_EVENT[i].n, WANTS_EVENT[i].what};
         more = mod::proven(&p, 1);
     }
+    g_event = more, city_event::g_picture = more ? &his_picture : 0;
     const uint32_t ours = (uint32_t)(uintptr_t)&our_node, submit = (uint32_t)(uintptr_t)&our_submit, piece = (uint32_t)(uintptr_t)&our_draw;
     return mod::patch(NODE_AT, &NODE_WAS, &ours, 4) && mod::call(CAR_AT, CAR_WAS, (const void *)&our_car) && mod::patch(SUBMIT_AT, &SUBMIT_WAS, &submit, 4) &&
            (!more || (mod::patch(DRAW_AT, &DRAW_WAS, &piece, 4) && mod::call(MOVES_AT, MOVES_WAS, (const void *)&our_moves) && mod::call(LIGHTS_AT, LIGHTS_WAS, (const void *)&our_lights)));
 }
-static const mod::Module MODULE = {"lamps", false, &init, 0, 0, &lost, &lost};
+static void off() { city_event::g_picture = 0, g_event = false, lost(); }
+static const mod::Module MODULE = {"lamps", false, &init, 0, 0, &lost, &off};
 } // namespace lamps
 #endif

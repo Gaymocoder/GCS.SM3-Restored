@@ -14,6 +14,7 @@ static void lamps_start()
     for (const lamps::Want &w : lamps::WANTS_EVENT)
         if (!fr::there(w.va, w.n) || !fr::same(w.va, w.b, w.n))
             more = false, logf("pilot: MISMATCH at 0x%X (%s): \"headlights\" works without the lamps of the event", (unsigned)w.va, w.what);
+    lamps::g_event = more, city_event::g_picture = more ? &lamps::his_picture : 0;
     const uint32_t ours = (uint32_t)(uintptr_t)&lamps::our_node, submit = (uint32_t)(uintptr_t)&lamps::our_submit, piece = (uint32_t)(uintptr_t)&lamps::our_draw;
     uint8_t car[5], light[5], moves[5];
     fr::jump(car, 0xE8, lamps::CAR_AT, (uintptr_t)&lamps::our_car, 5), fr::jump(light, 0xE8, lamps::LIGHTS_AT, (uintptr_t)&lamps::our_lights, 5), fr::jump(moves, 0xE8, lamps::MOVES_AT, (uintptr_t)&lamps::our_moves, 5);

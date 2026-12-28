@@ -464,28 +464,32 @@ static void add_lights(uint32_t *l, uint32_t obj, const float *centre, const flo
 // may be lit at a time. And hardly any light of the dark sky comes to people: without a lamp he was a flat black shape. He gets a faint light from behind the camera, from above, as much as the walls around him have
 struct His { Beam b; float w; bool on; };
 static His g_his[3];
+static bool g_event; // all the places for the event are as we know them; without it nothing of it is called
 static float g_him[3], g_night = 0.07f, g_on_black = 0.55f; // the last: how much of the lamps the black suit gets, it was a grey haze in the beam
 static uint32_t g_him_at;
 static void where_he_is()
 {
     const uint32_t world = rd(0x10D2F20), hero = world ? rd(world + 0x214) : 0, m = hero && fr::there(hero + 0x10, 4) ? rd(hero + 0x10) : 0;
     if (m && fr::there(m + 0x30, 12))
-        memcpy(g_him, (const void *)(uintptr_t)(m + 0x30), 12), g_him[1] += 1, g_him_at = GetTickCount() | 1; // the matrix stands at his feet
+        memcpy(g_him, (const void *)(uintptr_t)(m + 0x30), 12), g_him_at = GetTickCount() | 1; // the matrix stands in his pelvis
 }
-static bool his(uint32_t obj, const float *centre) // a piece of him, or what is right beside him
+static bool his(uint32_t obj, const float *centre) // a piece of him, or what is right beside him. The pieces of the near models have their middle within 0.85 m of the pelvis; those of the far ones 1.1 to 2 m from their own origin, wherever that stands
 {
-    float q = 0;
+    float q = 0, own = 0;
     for (int i = 0; i < 3; ++i)
     {
-        const float d = centre[0] * rf(obj + 4 * i) + centre[1] * rf(obj + 0x10 + 4 * i) + centre[2] * rf(obj + 0x20 + 4 * i) + rf(obj + 0x30 + 4 * i) - g_him[i];
-        q += d * d;
+        const float d = centre[0] * rf(obj + 4 * i) + centre[1] * rf(obj + 0x10 + 4 * i) + centre[2] * rf(obj + 0x20 + 4 * i) + rf(obj + 0x30 + 4 * i) - g_him[i], o = rf(obj + 0x30 + 4 * i) - g_him[i];
+        q += d * d, own += o * o;
     }
-    return q < 1.5f * 1.5f;
+    return q < 1 || own < 0.2f * 0.2f;
 }
-static void his_lamps() // once a picture, after the beams
+static void his_lamps() // once a picture, with the beams of the one before
 {
     static uint32_t before;
     const uint32_t now = GetTickCount();
+    if (now - before > 1000) // the event was away
+        for (His &h : g_his)
+            h.w = 0;
     const float step = (now - before < 100 ? (float)(now - before) : 100.f) / 500;
     before = now;
     int best[2] = {-1, -1};
@@ -516,12 +520,20 @@ static void his_lamps() // once a picture, after the beams
         {
             His *to = nullptr;
             for (His &h : g_his)
-                if (!h.on && (!to || h.w < to->w))
+                if (!h.on && !(h.w > 0))
                     to = &h;
-            to->b = g_beam[best[j]], to->w = 0, to->on = true;
+            if (to) // else it waits till one has gone out
+                to->b = g_beam[best[j]], to->on = true;
         }
     for (His &h : g_his)
         h.w += h.on ? step : -step, h.w = h.w < 0 ? 0 : h.w > 1 ? 1 : h.w;
+}
+static void his_picture() // from city_event::own_light: the node of the headlights is not asked when there is no car
+{
+    where_he_is();
+    if (GetTickCount() - g_beam_at >= 300)
+        g_n_beam = 0;
+    his_lamps();
 }
 static void add_his(uint32_t *l, uint32_t obj, const float *to_piece)
 {
@@ -856,7 +868,7 @@ static void draw(void *dev, uint32_t list)
     if (!cars || !ready(dev))
         return (void)(g_n_known = g_n_seen = g_n_beam = 0);
     look(list, cars);
-    const float dark = city_event::g_lamp_eye;
+    const float dark = g_event ? city_event::g_lamp_eye : 0;
     beams(cars, k > 1 ? 1 : k, dark);
     typedef int32_t(__attribute__((stdcall)) * One)(void *);
     g_clock.begin(dev);
@@ -899,15 +911,8 @@ static void __cdecl our_node(uint32_t list)
 {
     LAMPS_HERE;
     void *dev = (void *)(uintptr_t)rd(0x10FFA24);
-    if (city_event::g_told || city_event::g_lamp_eye > 0)
-        where_he_is();
     if (dev && list && g_strength > 0)
         draw(dev, list);
-    if (city_event::g_told)
-        GetTickCount() - g_beam_at < 300 ? (void)0 : (void)(g_n_beam = 0), his_lamps();
-    else
-        for (His &h : g_his)
-            h.w = 0;
 }
 static void lost()
 {

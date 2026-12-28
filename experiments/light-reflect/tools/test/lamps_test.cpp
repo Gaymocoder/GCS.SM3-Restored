@@ -76,10 +76,11 @@ static float ramp1(float x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
 static void dark_city(uintptr_t world, uintptr_t clock, uintptr_t list, uintptr_t at)
 {
     namespace ev = city_event;
+    check(ev::g_picture == &lamps::his_picture && lamps::g_event, "asked once a picture by the light"); // DARK
     uint8_t was[3][5]; memcpy(was[0], (void *)0x4F9510, 5), memcpy(was[1], (void *)0x827F20, 5), memcpy(was[2], (void *)0x7FA430, 5);
     put_jump(0x4F9510, (const void *)&fake_draw), put_jump(0x827F20, (const void *)&fake_lights), put_jump(0x7FA430, (const void *)&fake_ray);
     check(g32(lamps::DRAW_AT) == (uint32_t)&lamps::our_draw && 0x82825D + g32(0x828259) == (uint32_t)&lamps::our_lights, "both functions are ours");
-    const auto turn = [&](float h, uint32_t cars) { g_passes = 0, w32(list, cars), w32(clock + 0xDC, (uint32_t)(h * 3600)); ((void(__cdecl *)(uint32_t))g32(lamps::NODE_AT))(list); };
+    const auto turn = [&](float h, uint32_t cars) { g_passes = 0, w32(list, cars), w32(clock + 0xDC, (uint32_t)(h * 3600)); if (ev::g_told && ev::g_picture) ev::g_picture(); if (cars) ((void(__cdecl *)(uint32_t))g32(lamps::NODE_AT))(list); }; // as the game: 0x8BF158
     // pieces: a lamp of a car of ours, the plate of a taxi, the rack of the police; a sign, a street lamp, the turn signal of a parked car
     const uintptr_t node = alloc(0x20), mat = alloc(160);
     w32(node + 0x14, mat);
@@ -175,17 +176,30 @@ static void dark_city(uintptr_t world, uintptr_t clock, uintptr_t list, uintptr_
     g_now += 400, check(!place(0, 15, 0, 1), "the cars were not looked for in the last 0.3 s (a room): none"), turn(23, 1), check(place(0, 15, 0, 1) == 1, "and again");
     ev::g_told = false, check(!place(0, 15, 0, 1), "without the event no thing has a lamp of ours"), ev::g_told = true;
     { // the hero without a lamp on him: a faint light from the side of the camera, on him only
-        const uintptr_t hero_ = alloc(0x40), hm = alloc(0x40); w32(world + 0x214, hero_), w32(hero_ + 0x10, hm), wfl(hm + 0x30, 5), wfl(hm + 0x34, -0.5f), wfl(hm + 0x38, -30); wfl(world + 0x118, -36); turn(23, 1);
+        const uintptr_t hero_ = alloc(0x40), hm = alloc(0x40); w32(world + 0x214, hero_), w32(hero_ + 0x10, hm), wfl(hm + 0x30, 5), wfl(hm + 0x34, 0.5f), wfl(hm + 0x38, -30); wfl(world + 0x118, -36); turn(23, 1);
         const int on_him = place(5, -30, 0.4f, 1); const float front = shade(0, 0, 0, 0), up_ = rfl(L + 0x74), to_ = rfl(L + 0x78); check(on_him == 1 && front > 0.05f && front < 0.08f && up_ > 10 && to_ < -5, "the hero is never a flat black shape in the dark"), check(!place(8, -30, 0, 1), "nobody else gets that light");
         // a car comes and is gone: soft, both ways, and never to black
         wfl(hm + 0x30, 0), wfl(hm + 0x38, 15), wfl(world + 0x118, 9);
         const auto sum = [&] { const int n = place(0, 15, 0, 1); float all = 0; for (int i = 0; i < n; ++i) all += shade(i, 0, 0, 0); return all; };
-        turn(23, 0), g_now += 400, turn(23, 0); float last = sum(), most = 0, least = 9, top = 0; const float bare = last;
-        for (int f = 0; f < 120; ++f) { g_now += 16, turn(23, f < 60 ? 1 : 0); const float x = sum(), jump = x > last ? x - last : last - x; most = jump > most ? jump : most, least = x < least ? x : least, top = x > top ? x : top, last = x; }
+        turn(23, 0), g_now += 1100, turn(23, 0); float last = sum(), most = 0, least = 9, top = 0; const float bare = last;
+        for (int f = 0; f < 180; ++f) { g_now += 16, turn(23, f < 60 ? 1 : 0); const float x = sum(), jump = x > last ? x - last : last - x; most = jump > most ? jump : most, least = x < least ? x : least, top = x > top ? x : top, last = x; }
         say("  the hero, a car comes and goes: %d", (int)(bare * 1000)), say(" .. %d thousandths", (int)(top * 1000)), say(", at most %d a picture\n", (int)(most * 1000));
         check(bare > 0.05f && least >= bare * 0.99f && close_(last, bare) && top > 0.4f && most < 0.05f, "a car behind the camera lights the hero softly and leaves him softly");
         for (int f = 0; f < 60; ++f) g_now += 16, turn(23, 1); const float red = sum(); ev::g_black_suit = true; const float black = sum(); ev::g_black_suit = false; check(black < 0.75f * red && black > 0.2f, "the black suit gets less of a beam");
         wfl(hm + 0x30, 5), wfl(hm + 0x38, -30), wfl(world + 0x118, -36);
+        // the pieces of both suits by their middles, near and far, on his feet, on a ceiling and on a wall. The far model stands in the pelvis or at the feet
+        { bool all = true; const float C[][3] = {{0, -0.12f, 0.08f}, {0, 0.38f, -0.08f}, {0, 0.63f, 0.1f}, {0, 0.83f, 0.1f}, {0, 0.79f, 0.13f}, {0.1f, 2.02f, 0}, {0.07f, 1.08f, 0}, {0, 1.71f, 0}, {0.11f, 1.81f, 0}}; const uintptr_t o = alloc(0x100);
+          for (int w = 0; w < 3; ++w) for (const auto &c : C) { for (int i = 0; i < 16; ++i) wfl(o + 4 * i, i % 5 ? 0.f : 1.f); if (w == 1) wfl(o, -1), wfl(o + 0x14, -1); if (w == 2) wfl(o, 0), wfl(o + 4, 1), wfl(o + 0x10, -1), wfl(o + 0x14, 0); for (int i = 0; i < 3; ++i) wfl(o + 0x30 + 4 * i, lamps::g_him[i]); all = all && lamps::his((uint32_t)o, c); }
+          for (int i = 0; i < 16; ++i) wfl(o + 4 * i, i % 5 ? 0.f : 1.f); wfl(o + 0x30, lamps::g_him[0]), wfl(o + 0x34, lamps::g_him[1] - 1), wfl(o + 0x38, lamps::g_him[2]); all = all && lamps::his((uint32_t)o, C[6]);
+          check(all, "every piece of him, whichever way he hangs"); wfl(o + 0x30, lamps::g_him[0] + 1.1f), wfl(o + 0x34, lamps::g_him[1]); check(!lamps::his((uint32_t)o, C[0]), "not a man 1.1 m beside him"); }
+        { // no car for a long time: the node is not asked
+          for (int f = 0; f < 60; ++f) g_now += 16, turn(23, 0); check(place(5, -30, 0, 1) == 1 && shade(0, 0, 0, 0) > 0.05f, "an empty street: the faint light stays"); }
+        { // both best lamps change in one picture: nothing that burns goes out at once
+          using namespace lamps; float jump = 0; g_him[0] = g_him[1] = g_him[2] = 0; for (His &h : g_his) h.w = 0;
+          const auto beam = [](int i, float x, float z) { Beam &b = g_beam[i]; memset(&b, 0, sizeof(b)); b.at[0] = x, b.at[2] = -z, b.ahead[2] = 1, b.k = 0.9f, b.far_ = b.end = g_long, b.block = 1e9f, b.r = g_long * (1 + TAN_OUT * TAN_OUT) * 0.5f, b.x = x, b.y = 0, b.z = b.r - z; };
+          const auto frames = [&](int n) { for (int i = 0; i < n; ++i) { float w0[3], x0[3]; for (int j = 0; j < 3; ++j) w0[j] = g_his[j].w, x0[j] = g_his[j].b.at[0]; g_now += 16, his_lamps(); for (int j = 0; j < 3; ++j) { const float d = x0[j] == g_his[j].b.at[0] ? w0[j] - g_his[j].w : w0[j]; jump = d > jump ? d : jump; } } };
+          beam(0, -3.5f, 12), beam(1, 3.5f, 13), g_n_beam = 2, frames(60); beam(2, -0.5f, 9), beam(3, 4, 8), g_n_beam = 4, frames(80); int lit = 0; for (const His &h : g_his) lit += h.w == 1;
+          say("  both lamps change at once: a weight falls by %d thousandths a picture\n", (int)(jump * 1000)); check(jump < 0.04f && lit == 2, "both lamps change at once: softly, and both new ones burn in the end"); }
         ev::g_told = false; check(!place(5, -30, 0, 1), "nor he without the event"), ev::g_told = true, w32(world + 0x214, 0), lamps::g_him_at = 0, wfl(world + 0x118, 15), turn(23, 1); }
     { float most = 0; for (uint32_t i = 0; i < g_verts[0]; ++i) most = lamps::g_v[i].y > most ? lamps::g_v[i].y : most; check(lamps::g_v[1].y < 0.045f && most < 0.08f, "the light lies as low as can be near the camera"); }
     // and the shader for it: 0x4E5340 of the game makes the table
@@ -337,6 +351,16 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     mod::lost(), mod::lost();
     check(alive - g_alive == 5 && !g_twice, "lost: all is given back once, and no question to the card was made");
     tag(0, 1), wfl(world + 0x118, 17), turn(23, 1), check(g_passes == 4, "and made again");
+#ifndef OLD_LAMPS
+    mod::stop();
+    { // the check of a line is another function in this exe: not called, though the event itself runs (it is a part of the light, not of the headlights)
+        const uint8_t was = *(uint8_t *)0x7FA435, other = (uint8_t)~was; fr::poke(0x7FA435, &other, 1), mod::start(L, 1, true); uint8_t code[5]; memcpy(code, (void *)0x7FA430, 5), put_jump(0x7FA430, (const void *)&fake_ray);
+        w32(0xF28A58, 0xF289F8), w32(0xF289F8, 0xA939FC), w32(0xF28A4C, 0xF28A50), w32(0xF28A50, 0xA93A8C), w32(0xEEA704, 1), w32(0xEEA708, 1);
+        city_event::g_lights = 0, city_event::g_told = true, city_event::g_lamp_eye = 1, g_asked = 0, tag(0, 1), wfl(world + 0x118, 17), turn(23, 1);
+        check(mod::g_n == 1 && g_passes == 4 && g_verts[0] == 36 && !g_asked && !lamps::g_n_beam && !lamps::g_event && !city_event::g_picture, "another check of a line: never called, the road as on any night");
+        city_event::g_lights = 1, city_event::g_told = false, city_event::g_lamp_eye = 0, mod::stop(), fr::poke(0x7FA430, code, 5), fr::poke(0x7FA435, &was, 1), mod::start(L, 1, true);
+    }
+#endif
     mod::stop();
     check(g32(lamps::NODE_AT) == 0x7873D0 && g32(0xA5283C) == 0x4E74C0 && 0x613881 + g32(0x61387D) == 0x8BF120 && g32(0xA534C8) == 0x4F9510 && 0x82825D + g32(0x828259) == 0x827F20 && 0x4EA6F5 + g32(0x4EA6F1) == 0x81DA00, "off: the bytes of the game are back");
     say("%d checks, %d failed\n", g_checks, g_failed);

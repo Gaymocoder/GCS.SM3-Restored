@@ -371,6 +371,7 @@ static bool g_zero; // the device has been told that it is 0, once; a Reset forg
 static bool g_told; // OWN_AT of the pixel shaders is not 0
 static void constant(void *dev, uint32_t at, const float *c) { ((int32_t(__attribute__((stdcall)) *)(void *, uint32_t, const float *, uint32_t))(*(void ***)dev)[0x1B4 / 4])(dev, at, c, 1); }
 static void own_constant(float *c) { const float gone = shown(); c[0] = (g_glass - 1) * gone, c[1] = -gone, c[2] = gone, c[3] = (g_mirror - 1) * gone; }
+static void (*g_picture)(); // more to do once a picture while the world is dark: the lamps on the hero
 static void own_light(void *dev) // the world begins
 {
     const float gone = shown();
@@ -378,6 +379,8 @@ static void own_light(void *dev) // the world begins
     own_constant(c);
     if (g_wanted && (gone > 0 || g_told || !g_zero))
         constant(dev, OWN_AT, c), g_told = gone > 0, g_zero = true;
+    if (g_told && g_picture)
+        g_picture();
 }
 static void world_done(void *dev) // the interface has things of the same kinds, they keep their light
 {
