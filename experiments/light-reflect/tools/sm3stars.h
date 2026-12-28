@@ -171,8 +171,8 @@ static void bind(void *dev)
     typedef int32_t(__attribute__((stdcall)) * State)(void *, uint32_t, uint32_t, uint32_t);
     const State state = reflect::method<State>(dev, 0x114);
     state(dev, STAGE, 5, 1), state(dev, STAGE, 6, 1), state(dev, STAGE, 7, 0), state(dev, STAGE, 11, 0); // the nearest point, no smaller sizes, no gamma
-    const bool second = g_sky2 && g_band && city_event::active();
-    reflect::method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, void *)>(dev, 0x104)(dev, STAGE, second && city_event::night_sky() > 0 ? g_sky2 : g_sky);
+    const bool second = g_sky2 && g_band && city_event::active(); // its faint stars are odd in alpha, the shader shows them as far as g_sky_in says: nothing is seen of the change from one to the other
+    reflect::method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, void *)>(dev, 0x104)(dev, STAGE, second ? g_sky2 : g_sky);
     if (!second)
         return;
     state(dev, STAGE - 1, 5, 2), state(dev, STAGE - 1, 6, 2), state(dev, STAGE - 1, 7, 0), state(dev, STAGE - 1, 11, 0), state(dev, STAGE - 1, 1, 3), state(dev, STAGE - 1, 2, 3); // smooth, not repeated
@@ -365,11 +365,11 @@ static void *second_sky(void *dev, bool band)
             uint32_t *const to = (uint32_t *)(r.to + y * r.pitch) + x;
             seed = seed * 1664525 + 1013904223;
             const uint32_t b = seed >> 8 & 0xFFFF, u = b & 255, v = b >> 8;
-            *to = a < 10000 + 90 * m ? (60 + a % 80) << 24 | (40 + u * 175 / 255) << 16 | (40 + v * 175 / 255) << 8 | (48 + (u * v * v >> 16) * 130 / 256) : 0;
+            *to = a < 10000 + 90 * m ? ((60 + a % 80) | 1) << 24 | (40 + u * 175 / 255) << 16 | (40 + v * 175 / 255) << 8 | (48 + (u * v * v >> 16) * 130 / 256) : 0;
         }
     for (const auto &s : SKY)
         if (!band)
-            ((uint32_t *)(r.to + s[1] * r.pitch))[s[0]] = (uint32_t)s[5] << 24 | (uint32_t)s[2] << 16 | (uint32_t)s[3] << 8 | s[4];
+            ((uint32_t *)(r.to + s[1] * r.pitch))[s[0]] = (uint32_t)(s[5] & 254) << 24 | (uint32_t)s[2] << 16 | (uint32_t)s[3] << 8 | s[4];
     reflect::method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t)>(t, 0x50)(t, 0);
     return t;
 }
@@ -378,26 +378,30 @@ static void every_frame(void *dev, float h) // from signs::our_world
     static bool event;
     if (city_event::active() || event)
         g_city_light = (event = city_event::active()) ? city_event::g_lights : 1;
-    look_up(h);
+    const uint32_t ms = look_up(h);
+    if (h < 0 || (!city_event::active() && g_eye.now.second > 0)) // no clock, or the event was taken away at once: a load
+        g_eye.open = false;
     // the sky itself decides, not the clock: none while it is orange or bright blue, first the few bright ones, all when nothing of the day is left
-    const float dark = h < 0 ? 0 : light::sky_dark(h), seen = dark * 5 < 1 ? dark * 5 : 1, limit = g_limit - 4 * (1 - dark) * (1 - dark);
+    const float dark = h < 0 ? 0 : light::sky_dark(h), seen = dark * 5 < 1 ? dark * 5 : 1, here = g_terms.zenith, limit = here - 4 * (1 - dark) * (1 - dark);
     // a star as bright as the faintest is not there, one two magnitudes brighter has 3/4 of its light, four brighter all; at the horizon three magnitudes less are seen
-    const float bright = (TOP - limit) / SPAN > 0.02f ? (TOP - limit) / SPAN : 0.02f;
-    float gx = g_eye.gx / SPAN, gz = g_eye.gz / SPAN;
-    const float slope = root(gx * gx + gz * gz), most = bright - 0.02f; // on the dark side the empty cells must stay empty
+    // where few are seen those few are dim as well: 0.4 in a street, whole from a limit of 3 on, a quarter more where the sky is as dark as it gets over a city
+    const float open = here > 0 ? (here < 3 ? 0.4f + 0.2f * here : here < 5 ? 1 + 0.125f * (here - 3) : 1.25f) : 0.4f, full = (float)g_strength * 0.01f * seen;
+    const float k = city_event::active() ? city_event::night_sky() : 0; // everywhere as on a mountain, and no side is lighter
+    Show want = {open * full, (TOP - limit) / SPAN > 0.02f ? (TOP - limit) / SPAN : 0.02f, g_terms.gx / SPAN * (1 - k), g_terms.gz / SPAN * (1 - k), k};
+    want.strength += (2 * full - want.strength) * k, want.bright += (0.004f - want.bright) * k;
+    adapt(g_eye, want, ms);
+    const Show &now = g_eye.now;
+    g_limit = TOP - SPAN * now.bright;
+    float gx = now.gx, gz = now.gz;
+    const float slope = root(gx * gx + gz * gz), most = now.bright > 0.02f ? now.bright - 0.02f : 0; // on the dark side the empty cells must stay empty
     if (slope > most)
         gx *= most / slope, gz *= most / slope;
-    // where few are seen those few are dim as well: 0.4 in a street, whole from a limit of 3 on, a quarter more where the sky is as dark as it gets over a city
-    const float open = g_limit > 0 ? (g_limit < 3 ? 0.4f + 0.2f * g_limit : g_limit < 5 ? 1 + 0.125f * (g_limit - 3) : 1.25f) : 0.4f;
-    // 1 + gx: the far houses may take -c223.z for the share of the city that is dark, so it is never below 0 but in an event, and there the dome takes no slope
-    float c[4] = {open * (float)g_strength * 0.01f * seen, bright, 1 + gx, gz};
+    // 1 + gx: the far houses may take -c223.z for the share of the city that is dark, so it is never below 0 but in an event, and there the dome has the slope from g_sky_side
+    float c[4] = {now.strength, now.bright, 1 + gx, gz};
     city_event::g_part[3] = g_taken == N_DOMES && g_strength > 0;
+    city_event::g_sky_in = now.second, city_event::g_sky_side = city_event::both(gx, gz);
     if (city_event::active())
-    {
-        const float k = city_event::night_sky(); // everywhere as on a mountain
-        c[0] += ((float)g_strength * 0.02f * seen - c[0]) * k, c[1] += (0.004f - c[1]) * k;
         city_event::far_houses(c + 2, c + 3); // for the far houses; the sky has its own numbers now
-    }
     if (c[0] > 0 && !picture(dev))
         c[0] = 0;
     g_shown = c[0] > 0;

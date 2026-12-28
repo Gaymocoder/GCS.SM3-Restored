@@ -203,13 +203,16 @@ static bool place(float *at) // the camera, he is a few metres before it
         at[i] = *(volatile float *)(uintptr_t)(world + 0x110 + 4 * i);
     return world != 0;
 }
-static bool active() { return g_phase != NONE || g_mix > 0 || g_dazzle > 0 || g_taken_over > 0 || g_panes < 1; }
+static float g_sky_in;   // 0..1: how much of the second sky is there, from sm3stars.h: slowly after night_sky(), and longer than all the rest
+static float g_sky_side; // where the sky is lighter, two numbers in one for c205.w: the dome cannot have them in c223 while the far houses need that
+static float both(float x, float z) { return (float)(int)((x + 0.5f) * 2048 + 0.5f) + z + 0.5f; } // each within 0.4 of 0
+static bool active() { return g_sky_in > 0 || g_phase != NONE || g_mix > 0 || g_dazzle > 0 || g_taken_over > 0 || g_panes < 1; }
 static void start(bool on, float seconds) // on = false, seconds = 0: at once and in any phase
 {
     float at[3] = {0, 0, 0};
     if (!on && seconds <= 0)
     {
-        g_phase = NONE, g_p = g_glare = g_glare_in = g_glared = g_shut_in = g_shut = g_tired = g_mix = g_adapted = g_taken_over = g_dazzle = g_darker = g_open_wide = g_lamp_eye = g_keep = 0, g_lights = g_panes = g_first = 1, g_eye_open = false;
+        g_phase = NONE, g_sky_in = g_p = g_glare = g_glare_in = g_glared = g_shut_in = g_shut = g_tired = g_mix = g_adapted = g_taken_over = g_dazzle = g_darker = g_open_wide = g_lamp_eye = g_keep = 0, g_lights = g_panes = g_first = 1, g_eye_open = false;
         return;
     }
     if (on == (g_phase == COMES || g_phase == FULL) || (!on && g_phase == NONE))
@@ -376,7 +379,7 @@ static void step(uint32_t ms) // every picture
 // ---- what the others ask
 static float shown() { return 1 - g_lights; } // how far it is there, 0..1
 static float to(float k) { return 1 + (k - 1) * shown(); } // a factor: 1 without it
-static float night_sky() { return g_adapted * shown(); }   // how much of the second sky is seen
+static float night_sky() { return g_adapted * shown(); }   // how much of the second sky he would see; the stars follow it slowly, g_sky_in
 static void three(float *c, float k) { c[0] *= k, c[1] *= k, c[2] *= k; }
 static void lights(float *o) // what 0x824620 has made and light_tune.h has changed
 {

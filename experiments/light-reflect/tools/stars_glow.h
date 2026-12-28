@@ -6,7 +6,8 @@
 //   side     where that light lies: more of B towards it, less away from it, and quickly so: low over the roofs one looks through the lit air of that side only. The shader takes the slope from c223.z, c223.w
 //   screen   bright light in the picture now, measured by the card on 64 x 36 points, the sky left out; read back some pictures later without waiting
 //   moon     g_moon_lit
-// The eye: towards light within half a second, back in 3 to 4 seconds; at once after a cut or a jump. No CRT, no memory of its own.
+// The eye: slowly, both ways, and no star ever changes by more than FASTEST of its full light in a tenth of a second: not when he turns to a wall of light, not at the beginning of a night without lamps.
+// At once only when he is put somewhere else, the city is loaded or the clock is turned. No CRT, no memory of its own.
 #ifndef __STARS_GLOW_H__
 #define __STARS_GLOW_H__
 static float g_city_light = 1;                                // for an event of the city: how much of its light burns, 0..1
@@ -93,13 +94,31 @@ static Terms terms(const Light &c, float y, float screen, float moon)
 static float faintest(float x, float y, float z) { return terms(city_light(x, z, 1), y, 0, 0).zenith; } // overhead at 23:00, no moon, nothing bright in the picture
 
 // ---- the eye
-struct Eye { float limit, gx, gz, screen; bool open; }; // open: false = nothing seen yet, the next look is taken as it is
-static void adapt(Eye &e, const Terms &t, uint32_t ms) // the same way at any frame rate
+struct Show { float strength, bright, gx, gz, second; }; // what the shader gets: c223, and how much of the second sky of an event is there
+struct Eye { Show mid, now; float screen; bool open; };  // open: false = nothing seen yet, the next look is taken as it is
+static const float FASTEST = 0.04f;                      // of the light of a star, in 0.1 s
+static const float RISE = 3.91f;                         // of the curve in the shader, x (2 - x) with x = c215.z (1.955) * (the star - the faintest): how fast it is at most
+static float size(float x) { return x < 0 ? -x : x; }
+static void adapt(Eye &e, const Show &want, uint32_t ms) // the same way at any frame rate; two filters one behind the other, so it neither starts nor stops with a jerk
 {
     if (!e.open)
-        return void(e = {t.zenith, t.gx, t.gz, e.screen, true});
-    const float s = (float)(ms > 1000 ? 1000 : ms) * 0.001f, k = 1 - fall(s / (t.zenith < e.limit ? 0.16f : 1.2f)), side = 1 - fall(s / 0.8f);
-    e.limit += (t.zenith - e.limit) * k, e.gx += (t.gx - e.gx) * side, e.gz += (t.gz - e.gz) * side;
+        return void((e.mid = e.now = want, e.open = true));
+    const float s = (float)(ms > 100 ? 100 : ms) * 0.001f; // a picture that took longer is no reason for a jump
+    const float dark = 1 - fall(s / 2.5f), light = 1 - fall(s / 2), side = 1 - fall(s / 2);
+    const auto part = [&](float d, bool more) { return d * (more ? dark : light); };
+    Show &m = e.mid, &n = e.now;
+    m.strength += part(want.strength - m.strength, want.strength > m.strength), m.bright += part(want.bright - m.bright, want.bright < m.bright);
+    m.gx += (want.gx - m.gx) * side, m.gz += (want.gz - m.gz) * side, m.second += part(want.second - m.second, want.second > m.second);
+    float a = part(m.strength - n.strength, m.strength > n.strength), b = part(m.bright - n.bright, m.bright < n.bright), x = (m.gx - n.gx) * side, z = (m.gz - n.gz) * side, k = part(m.second - n.second, m.second > n.second);
+    const float full = 1.25f + 0.75f * (n.second > 0 ? n.second : 0), whole = size(a) / full + size(k), some = RISE * (size(b) + size(x) + size(z));
+    const float change = 1.25f * (whole > some ? whole : some), most = FASTEST * 10 * s, c = change > most ? most / change : 1; // 1.25: both at once, the worst star of all
+    n.strength += a * c, n.bright += b * c, n.gx += x * c, n.gz += z * c, n.second += k * c;
+    if (want.strength <= 0 && n.strength < 0.003f)
+        n.strength = m.strength = 0;
+    if (want.second <= 0 && n.second < 0.003f)
+        n.second = m.second = 0;
+    if (n.strength <= 0 && want.strength <= 0)
+        m = n = want; // none is there: nobody sees the rest go on
 }
 
 // ---- the light in the picture
@@ -110,7 +129,7 @@ static bool g_eye_none;    // the card gives no such things: the light in the pi
 static int g_eye_asked;    // pictures since the copy was ordered, 0 = none is on its way
 static uint32_t g_eye_at;  // when the last one was ordered
 static float g_seen_light; // the last answer, 0..1
-static int g_eye_answers, g_eye_late, g_eye_fresh; // for the pilot; fresh: answers still to be waited for after a cut, before the eye believes what it is told
+static int g_eye_answers, g_eye_late; // for the pilot
 static bool g_eye_both; // the red of our points is all the light there is, for the event of the city; the blue the bright light
 static void eye_lost()
 {
@@ -171,15 +190,13 @@ static void eye_answer() // never waits: not there yet = next picture. The first
     if (g_eye_both)
         city_event::light_seen(0.25f * (float)all / (65025.f * (float)parts), (float)lit / (1020.f * (float)parts));
     g_seen_light = (float)sum / (255.f * EYE_W * EYE_H), g_eye_asked = 0, ++g_eye_answers;
-    if (g_eye_fresh > 0)
-        --g_eye_fresh;
 }
 static void eye_look(void *dev) // from signs::our_before: the world is drawn, the alpha is still the distance (the dome leaves 0.35 there), no glow and no HUD yet
 {
     const uint32_t s = rd(0x11098AC), scene = s ? rd(s + 0x2FC) : 0, opt = rd(0xE8A9DC), flags = opt ? rd(opt + 0x60) : 0, now = GetTickCount();
     if (g_eye_dev == dev && !g_eye_none)
         eye_answer();
-    if (!g_shown || g_eye_asked || !scene || !flags || (!g_eye_fresh && now - g_eye_at < 100 && !city_event::active()) || !eye_ready(dev))
+    if (!g_shown || g_eye_asked || !scene || !flags || (now - g_eye_at < 100 && !city_event::active()) || !eye_ready(dev))
         return;
     g_eye_at = now;
     if (*(volatile uint16_t *)(uintptr_t)(flags + 0x8840)) // spider sense has another picture: the last answer stays
@@ -201,35 +218,31 @@ static void eye_look(void *dev) // from signs::our_before: the world is drawn, t
 static Eye g_eye;
 static Terms g_terms;
 static Light g_city;
-static void look_up(float h)
+static uint32_t look_up(float h) // g_terms: what he would see here if he had been used to it for long. Milliseconds since the last picture
 {
-    static float at[3], way[3];
+    static float at[3], hour = -1;
     static uint32_t summed;
     static float summed_x = 1e9f, summed_z, summed_h;
     const uint32_t world = rd(0x10D2F20), now = GetTickCount(), ms = now - g_last;
     g_last = now;
     if (!world)
-        return void((g_limit = -9, g_eye.open = false, g_seen_light = 0, g_eye.gx = g_eye.gz = 0));
+        return g_eye.open = false, g_terms.zenith = -9, g_terms.gx = g_terms.gz = 0, ms;
     const float x = reflect::rf(world + 0x110), y = reflect::rf(world + 0x114), z = reflect::rf(world + 0x118), dx = x - at[0], dy = y - at[1], dz = z - at[2];
-    const float fx = reflect::rf(world + 0x100), fy = reflect::rf(world + 0x104), fz = reflect::rf(world + 0x108); // where the camera looks
-    // put somewhere else, or another camera: more than 60 m, or more than 60 degrees from one picture to the next. What the card is still measuring is the old picture
-    if (!(dx * dx + dy * dy + dz * dz < 60 * 60) || fx * way[0] + fy * way[1] + fz * way[2] < 0.5f * (fx * fx + fy * fy + fz * fz))
-        g_eye.open = false, g_eye_fresh = g_eye_asked ? 2 : 1, summed_x = 1e9f;
-    at[0] = x, at[1] = y, at[2] = z, way[0] = fx, way[1] = fy, way[2] = fz;
+    // put somewhere else: further than anybody flies in the time of this picture. Turning round is not that, nor is a picture that took a second. The clock turned: another sky
+    const float most = 60 + 0.15f * (float)(ms > 2000 ? 2000 : ms), turned = size(h - hour);
+    if (!(dx * dx + dy * dy + dz * dz < most * most) || (turned > 0.5f && turned < 23.5f))
+        g_eye.open = false, summed_x = 1e9f;
+    at[0] = x, at[1] = y, at[2] = z, hour = h;
     const float mx = x - summed_x, mz = z - summed_z, mh = h - summed_h;
     if (!(mx * mx + mz * mz < 4 * 4) || mh > 0.02f || mh < -0.02f)
         if (now - summed >= 150 || !g_eye.open)
             g_city = city_light(x, z, windows_at(h)), summed = now, summed_x = x, summed_z = z, summed_h = h;
-    const float s = (float)(ms > 1000 ? 1000 : ms) * 0.001f;
-    if (now - g_eye_at > 2000) // nobody measures: the full screen effects are switched off, or the card cannot
-        g_seen_light = 0;
-    g_eye.screen = g_eye.open ? g_eye.screen + (g_seen_light - g_eye.screen) * (1 - fall(s / 0.1f)) : g_seen_light;
+    // 2 s without a measure: the full screen effects are switched off, or the card cannot. After a cut the light of the picture before stands in for the new one until that is measured
+    const float s = (float)(ms > 100 ? 100 : ms) * 0.001f, seen = now - g_eye_at > 2000 ? 0 : g_seen_light;
+    g_eye.screen += (seen - g_eye.screen) * (1 - fall(s / 0.3f));
     g_terms = terms(g_city, y, g_eye.screen, g_moon_lit);
     if (g_fixed > -9 || !g_real)
         g_terms.zenith = g_fixed > -9 ? g_fixed : 4.3f, g_terms.gx = g_terms.gz = 0;
-    adapt(g_eye, g_terms, ms);
-    if (g_eye_fresh && g_shown && !g_eye_none && now - g_eye_at < 1000) // the eye opens for good with the first measure of the new picture
-        g_eye.open = false;
-    g_limit = g_eye.limit;
+    return ms;
 }
 #endif

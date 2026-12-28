@@ -6,7 +6,7 @@ static uint32_t ini8(const char *k, uint32_t o) { return same_text(k, "light") ?
 static uint32_t g_cells;
 static uint32_t W toy_cell(const float *, uint32_t) { return g_cells; }
 static void __cdecl toy_none() {}
-static uint32_t g_t_vt[24], g_s_vt[20], g_px[65536], g_bright, g_wait, g_locks, g_copies, g_open, g_no_copy, g_last_target; // g_bright: what each point of the measure says, 0..255
+static uint32_t g_t_vt[24], g_s_vt[20], g_px[262144], g_bright, g_wait, g_locks, g_copies, g_open, g_no_copy, g_last_target; // g_bright: what each point of the measure says, 0..255
 static int32_t W o_lock_sky(void *, uint32_t, uint32_t *r, void *, uint32_t) { r[0] = 1024, r[1] = (uint32_t)g_px; return 0; }
 static int32_t W o_unlock_sky(void *, uint32_t) { return 0; }
 static uint32_t surface() { const uint32_t o = thing(2); memcpy(g_s_vt, g_obj_vt, sizeof(g_obj_vt)); ((Obj *)o)->vt = g_s_vt; return o; }
@@ -36,20 +36,21 @@ static void picture(uint32_t ms) // one picture of the game: the world begins, t
     g_now += ms, w32(g_clock + 0xDC, (uint32_t)(g_hour * 3600)), g_rn = 0;
     ((void(__cdecl *)())target_of(0x80BD26))(), ((void(__cdecl *)())target_of(0x798585))();
 }
-static void rest() { for (int i = 0; i < 600; ++i) picture(16); }
+static void rest() { for (int i = 0; i < 1900; ++i) picture(16); }
 static bool near(float a, float b, float d) { return a - b < d && b - a < d; }
 static int c100(float x) { return (int)(x * 100 + (x < 0 ? -0.5f : 0.5f)); }
 static int c10000(float x) { return (int)(x * 10000 + (x < 0 ? -0.5f : 0.5f)); }
 static float seconds_until(int rate, bool up, float part) // of the way from where the eye is to where it will be
 {
     const float from = stars::g_limit; float to = 0, t = 0;
-    for (int i = 1; i < rate * 12; ++i)
+    for (int i = 1; i < rate * 28; ++i)
     {
         picture((uint32_t)(i * 1000 / rate - (i - 1) * 1000 / rate)), t += 1.f / (float)rate, to = stars::g_terms.zenith;
         if (stars::g_eye_answers && (up ? to > from + 0.3f && stars::g_limit >= from + part * (to - from) : to < from - 0.3f && stars::g_limit <= from + part * (to - from))) return t;
     }
     return 99;
 }
+#include "stars_flight.h"
 extern "C" __attribute__((used)) void real_main(long *sp)
 {
     g_exe = ((char **)(sp + 1))[1];
@@ -102,11 +103,14 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     wfl(0xE92B28, 1 / 1280.f), wfl(0xE92BA4, 1 / 720.f), w32(0x10FEF58, 0x51), *(uint8_t *)0xDE30E8 = 1;
     const uintptr_t vb = alloc(16), vbo = alloc(16);
     w32(0xE92BA0, vb), w32(vb, vbo), w32(vbo, 0x99);
+#ifdef STARS_BEFORE
+    flight(60, true), flight(20, false), flight(30, false), flight(144, false), sys(1, 0);
+#endif
     stand(657, 370, 75), g_hour = 12, picture(16), picture(16), check(!g_copies && g_rn == 0 && !stars::g_shown, "by day nothing is measured");
     g_hour = 3.5f, rest();
-    check(near(stars::g_limit, v[9], 0.03f) && g_copies > 60 && g_copies < 110 && stars::g_eye_answers + 1 >= (int)g_copies && !stars::g_error, "ten measures a second, all answered");
+    check(near(stars::g_limit, v[9], 0.03f) && g_copies > 200 && g_copies < 340 && stars::g_eye_answers + 1 >= (int)g_copies && !stars::g_error, "ten measures a second, all answered");
     say("Empire State Building at 3:30: %d; copies %d, looks %d\n", c100(stars::g_limit), g_copies, g_locks);
-    check(near(g_c[223][1], (6.2f - stars::g_limit) / 7.66f, 0.001f) && near(g_c[223][2], 1 + stars::g_eye.gx / 7.66f, 0.001f) && g_c[223][0] > 1.2f, "the shader is told");
+    check(near(g_c[223][1], (6.2f - stars::g_limit) / 7.66f, 0.001f) && near(g_c[223][2], 1 + stars::g_eye.now.gx, 0.001f) && g_c[223][0] > 1.2f, "the shader is told");
     do picture(16); while (!g_rn);
     check(g_rn == 1 && g_r[0].tex0 == 0x100 && g_r[0].mag0 == 1 && !g_r[0].blend && g_r[0].target != 0x1100 && g_tgt == 0x1100, "one rectangle, the points as they are, and the game has its target back");
     // the same eye at any rate
@@ -115,9 +119,9 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     {
         rest(), g_bright = 40, down[i] = seconds_until(RATE[i], false, 0.9f); rest(); g_bright = 0, up[i] = seconds_until(RATE[i], true, 0.95f);
         say("%d pictures a second: to the light in %d ms (nine tenths), to the dark in %d ms\n", RATE[i], (int)(down[i] * 1000), (int)(up[i] * 1000));
-        check(down[i] > 0.25f && down[i] < 0.85f && up[i] > 3 && up[i] < 4.3f, "about half a second and 3 to 4 seconds");
+        check(down[i] > 6 && down[i] < 11 && up[i] > 9 && up[i] < 14, "both ways slowly, to the dark the longer way");
     }
-    check(near(down[0], down[2], 0.12f) && near(up[0], up[2], 0.15f) && near(up[1], up[2], 0.1f), "the same at 30, 60 and 144");
+    check(near(down[0], down[2], 0.15f) && near(up[0], up[2], 0.15f) && near(up[1], up[2], 0.15f), "the same at 30, 60 and 144");
     rest();
     // turning over a bright wall and back: down once, then slowly up, no flicker
     int turns = 0; float last = stars::g_limit; bool rising = false;
@@ -128,7 +132,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
         const float d = stars::g_limit - last; last = stars::g_limit;
         if (d > 0.0005f && !rising) rising = true, ++turns;
         if (d < -0.0005f && rising) rising = false, ++turns;
-        if (!near(d, 0, 0.45f)) check(false, "no jump while the camera turns");
+        if (!near(d, 0, 0.02f)) check(false, "no jump while the camera turns");
     }
     check(turns <= 2, "the camera turns over a wall of light: down and up again, no flicker"), stand(657, 370, 75), rest();
     // cuts
@@ -136,10 +140,13 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     for (int i = 0; i < 12; ++i) picture(16);
     stand(657, 370, 75); for (int i = 0; i < 12; ++i) picture(16);
     check(near(stars::g_limit, v[9], 0.05f), "and back in the dark: at once");
-    g_bright = 60, stand(657, 370, 75, 0, -1, 0); int took = 0; const float before = stars::g_limit; while (took < 60 && stars::g_limit > before - 2) picture(16), ++took;
-    say("a cut to a bright picture: %d pictures\n", took), check(took <= 10, "another camera: with the first measure of it");
-    g_bright = 0, stand(657, 370, 75, 0, 1, 0); for (took = 0; took < 60 && stars::g_limit < before - 0.1f; ++took) picture(16);
-    say("a cut to the dark: %d pictures\n", took), check(took <= 10, "and the other way");
+    { // turned round to a bright picture: not at once
+        g_bright = 60, stand(657, 370, 75, 0, -1, 0); const float before = stars::g_limit; for (int i = 0; i < 6; ++i) picture(16);
+        check(near(stars::g_limit, before, 0.05f), "another way to look is no other place"); for (int i = 0; i < 400; ++i) picture(16);
+        check(stars::g_limit < before - 1.5f, "it comes all the same"), g_bright = 0, stand(657, 370, 75), rest();
+        picture(1500), check(near(stars::g_limit, before, 0.05f), "a picture that takes a second and a half"), stand(657, 370, 255), picture(1500), check(stars::g_eye.open && near(stars::g_limit, before, 0.1f), "and he flew on in it");
+        stand(657, 370, 75), rest();
+    }
     // the hour
     rest(); const float late = stars::g_limit; g_hour = 23, rest(); check(stars::g_limit < late - 0.1f, "more windows, fewer stars"), g_hour = 3.5f, rest();
     // the moon
@@ -150,10 +157,13 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     check(g_locks > 80 && near(stars::g_limit, late, 0.03f), "no answer yet: asked again in the next picture, nothing moves"), g_wait = 0, g_bright = 60, rest(), check(stars::g_limit < late - 2, "then it goes on");
     *(uint8_t *)0xDE30E8 = 0, rest(), check(near(stars::g_limit, late, 0.03f), "without the full screen effects the picture does not count"), *(uint8_t *)0xDE30E8 = 1, rest(), check(stars::g_limit < late - 2, "with them it does");
     *(uint16_t *)(flags + 0x8840) = 1; const int copies = (int)g_copies; for (int i = 0; i < 200; ++i) picture(16); check((int)g_copies <= copies + 1 && stars::g_limit < late - 2, "spider sense: the last answer stays"), *(uint16_t *)(flags + 0x8840) = 0;
+    // no star ever jumps
+    { g_bright = 0; const int RATES[4] = {20, 30, 60, 144}; for (const int rate : RATES) check(flight(rate, rate == 60) < 0.041f, "a flight and two events: no star changes by more than 4 percent of its full light in a tenth of a second"); stand(657, 370, 75), g_hour = 3.5f, g_bright = 60, rest(); }
     // the device
     rest(); const int alive = g_alive; const float limit = stars::g_limit;
     mod::lost(), check(!g_twice && !stars::g_eye_tex && !stars::g_eye_top && !stars::g_eye_copy && !stars::g_eye_ps && !stars::g_sky && alive - g_alive >= 4 && !g_topmost_refs, "lost: everything is given back once"), mod::lost(), check(!g_twice, "and not twice");
-    picture(16), picture(16), check(stars::g_eye_tex && stars::g_eye_copy && near(stars::g_limit, limit, 0.1f), "made again, and the eye stays as it was"), rest(), check(near(stars::g_limit, limit, 0.03f), "and goes on");
+    for (int i = 0; i < 8; ++i) picture(16);
+    check(stars::g_eye_tex && stars::g_eye_copy && near(stars::g_limit, limit, 0.1f), "made again, and the eye stays as it was"), rest(), check(near(stars::g_limit, limit, 0.03f), "and goes on");
     mod::lost(), g_no_copy = 1, stars::g_error = 0, rest(), check(stars::g_error && near(stars::g_limit, late, 0.03f) && stars::g_shown, "no copy in memory: the picture does not count, the stars stay");
     const int objects = g_objs; rest(), check(g_objs == objects, "and it is not asked for again in every picture"), mod::lost(), g_no_copy = 0;
     mod::stop(), check(!signs::g_look && !signs::g_each && !g_twice && *(uint8_t *)stars::site(0) == 0xFF, "off: nothing of it is left");

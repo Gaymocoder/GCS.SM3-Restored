@@ -196,7 +196,9 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     ev::start(false, 0), ev::start(true, 6), go(20), stars::every_frame(g_devo, 23);
     // back
     ev::start(false, 10), go(0.5f), check(ev::shown() == 1, "it does not come back at once"), go(10), check(ev::g_phase == ev::NONE && ev::shown() == 0, "after 10 s all is back");
-    go(6), check(!ev::active() && ev::to(0.3f) == 1, "and the eye with it"), stars::every_frame(g_devo, 23);
+    go(6), check(ev::active() && ev::shown() == 0 && stars::g_sky2 && ev::g_sky_in > 0.9f, "the second sky stays a little longer than the dark");
+    for (int i = 0; i < 300; ++i) { const float was = ev::g_sky_in; g_now += 100, ev::step(100), stars::every_frame(g_devo, 23); if (ev::g_sky_in > was || ev::g_sky_in < was - 0.04f) check(false, "it goes evenly"); }
+    check(!ev::active() && ev::to(0.3f) == 1, "then it is gone, and the eye with it");
     check(!stars::g_sky2 && !stars::g_band && !g_txs[14] && g_txs[15] == (uint32_t)stars::g_sky, "the two pictures are given back");
     g_owns = 0, ev::own_light(g_devo), ev::world_done(g_devo), check(!g_owns, "no constant for lamps any more");
     ev::g_zero = false, g_own[0] = 1, ev::own_light(g_devo), ev::own_light(g_devo), check(g_owns == 1 && !g_own[0] && !g_own[1] && !g_own[2] && !g_own[3], "a new device is told 0, once"), light::lost(), check(!ev::g_zero, "and again after a Reset"), ev::own_light(g_devo);

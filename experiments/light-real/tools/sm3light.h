@@ -218,7 +218,7 @@ static void suit_constants(void *dev) // registers the game does not know. It is
     s.mix *= k;
     if (const float dark = city_event::shown(); dark > 0 && s.mix > 0) // no cloud before the second sky, not even the last three of 100
         s.tint[3] += ((city_event::g_clouds - 1) / s.mix - s.tint[3]) * dark;
-    s.spare[0] = k * city_event::g_band * city_event::night_sky();
+    s.spare[0] = city_event::g_band * city_event::g_sky_in, s.spare[1] = city_event::g_sky_side; // in every picture: the first one of an event reads what the one before has sent
     constants(dev, 205, &s.mix, 5);
     constants(dev, 218, s.sun, 2); // SHARED.md: 210..217 belong to light-reflect
 }
