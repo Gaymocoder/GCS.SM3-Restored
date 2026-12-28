@@ -62,9 +62,9 @@ def dome(D,k,T,band=.6):
     n=D/np.linalg.norm(D,axis=-1,keepdims=True); low=np.clip(1-n[...,1:2],0,1); base=1-2**(-2*(.08*np.array([.045,.062,.110])+.24*np.array([.048,.064,.118])*low**2))
     c=[.9+(2.0-.9)*k,.09+(.004-.09)*k,1,0]; z=np.zeros(D.shape[:2]+(4,)); R=run(swapped(S.DEFS+'\n'+S.STAR,Q.DOME),D.shape[:2],{'v0':np.append(D,z[...,:1],2),'r1':z},{'c223':np.array(c),'c205':np.array([0,0,band*k,0])},{15:(T,False),14:(np.repeat(FINE[...,None]/255.,4,-1),True)})
     return np.clip(base+.92*np.clip(R['r1'][...,:3],0,1)**1.34,0,1)
-def eye(im,half,mix=1.,dazzle=0.,grain=.014,now=0,glow=None,rest=.78,sky=False,blue=.35):
+def eye(im,half,mix=1.,dazzle=0.,grain=.014,now=0,glow=None,rest=.78,sky=False,blue=.35,clear=None):
     h,w=im.shape[:2]; tall=h/1080; most=.34; im=np.round(np.append(im,np.full((h,w,1),89/255. if sky else 1),2)*255)/255; uv=np.zeros((h,w,4)); uv[...,0]=np.arange(w)/w; uv[...,1]=(np.arange(h)/h)[:,None]; v=np.zeros((h,w,4)); v[...,0]=np.arange(w); v[...,1]=np.arange(h)[:,None]
-    C={'c0':[.05,.53,.42,grain/most],'c1':[(.858+(x-.858)*blue)*most for x in (.72,.88,1.12)]+[half],'c2':[mix,rest,10 if glow is not None else 0,.5/tall],'c3':[.5/w,.5/h,most,0],'c4':[now*37%499,now*71%503,1/.12,-.04/.12],'c5':[1.2*tall/w,1.2*tall/h,.6*dazzle if glow is not None else 0,.3*dazzle]}
+    C={'c0':[.05,.53,.42,grain/most],'c1':[(.858+(x-.858)*blue)*most for x in (.72,.88,1.12)]+[half],'c2':[mix,rest,10 if glow is not None else 0,.5/tall],'c3':[.5/w,.5/h,most,clear or half],'c6':[clear or half,0,0,0],'c4':[now*37%499,now*71%503,1/.12,-.04/.12],'c5':[1.2*tall/w,1.2*tall/h,.6*dazzle if glow is not None else 0,.3*dazzle]}
     return np.clip(run(Q.EYE,(h,w),{'v0':uv,'vP0':v},{k:np.array(x,float) for k,x in C.items()},{0:(im,True),1:(glow if glow is not None else im,True)})['oC0'][...,:3],0,1)
 def save(a,n): Image.fromarray((np.clip(a,0,1)*255+.5).astype(np.uint8)).save(sys.argv[1]+'/'+n)
 half=lambda a:.055*2**((1-a)*3.15)
@@ -87,6 +87,10 @@ if __name__=='__main__':
     g=one([.02]*3); check(1.1*g[0]<g[2]<1.3*g[0] and np.abs(g-one([.02]*3,rest=0)).max()<.006,'a grey wall without a light stays bluish: %s'%np.round(g*255)); k=[one([v]*3).mean() for v in np.linspace(0,1,60)]; check(np.diff(k).min()>-.004,'more light is never darker')
     for v in (.02,.2,.4,.9):
         t=np.array([v,v*.9,v*.8]); L=t@[.05,.53,.42]; w=np.clip(2*v-.9,0,1)**2; q=L/(L+.055)*np.array([.72,.88,1.12])*.34; q=q+w*(t-q); check(np.abs(eye(np.full((9,16,3),1.)*t,.055,1,grain=0,sky=True)-q).max()<.02,'the sky at %.2f is as before'%v)
+    # a lamp in view and the dark after it (half = 0.28): what is lit and the sky keep their light, what lies in the dark goes
+    for v,what in ((.02,'dark'),(.05,'dark'),(.3,'lit'),(.02,'sky')):
+        a,b=(eye(np.full((9,16,3),v),x,1,grain=0,sky=what=='sky',clear=.055).mean() for x in (.055,.28)); check(b<.5*a if what=='dark' else abs(a-b)<.004,'%.2f %s: %.0f -> %.0f'%(v,what,a*255,b*255))
+    a,b=(eye(np.full((9,16,3),v),.08,1,grain=0,clear=.055).mean()/eye(np.full((9,16,3),v),.055,1,grain=0).mean() for v in (.0086,.03)); check(.66<a<.76 and .7<b<.8,'the dark is deeper by a quarter to a third: asphalt %.2f, wall %.2f'%(a,b))
     # quarters: the words of both shaders against the rule of the header, at places all over the city
     q=np.random.default_rng(2).uniform(-4200,4200,(40,50,2)); C=np.zeros((40,50,4)); C[...,0]=np.floor(q[...,0]*.4+.5); C[...,2]=np.floor(q[...,1]*.4+.5); C[...,1]=20; frac=lambda x:x-np.floor(x); sq=lambda v:np.floor(v/48+128.005); hx,hz=(np.floor(v*.4/48+128.005) for v in (657,75))
     a,b=sq(C[...,0]),sq(C[...,2]); rank=22/(25+(a-hx)**2+(b-hz)**2)+.12*frac(a*.618034+b*.414214)

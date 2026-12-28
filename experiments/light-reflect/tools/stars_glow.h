@@ -159,16 +159,17 @@ static void eye_answer() // never waits: not there yet = next picture. The first
             g_eye_asked = 0;
         return;
     }
-    uint32_t sum = 0, all = 0, parts = 0;
+    uint32_t sum = 0, all = 0, parts = 0, lit = 0;
     for (int y = 0; y < EYE_H; ++y)
         for (int x = 0; x < EYE_W; ++x)
         {
             const uint32_t v = r.from[y * r.pitch + 4 * x + 2], twice = 1 + (x >= EYE_W / 4 && x < EYE_W * 3 / 4 && y >= EYE_H / 4 && y < EYE_H * 3 / 4); // the middle of the picture counts twice
             sum += r.from[y * r.pitch + 4 * x], all += v * v * twice, parts += twice;
+            lit += g_eye_both ? city_event::lit_of(v, r.from[y * r.pitch + 4 * x]) * twice : 0;
         }
     reflect::method<int32_t(__attribute__((stdcall)) *)(void *)>(g_eye_copy, 0x38)(g_eye_copy);
     if (g_eye_both)
-        city_event::light_seen(0.25f * (float)all / (65025.f * (float)parts));
+        city_event::light_seen(0.25f * (float)all / (65025.f * (float)parts), (float)lit / (1020.f * (float)parts));
     g_seen_light = (float)sum / (255.f * EYE_W * EYE_H), g_eye_asked = 0, ++g_eye_answers;
     if (g_eye_fresh > 0)
         --g_eye_fresh;

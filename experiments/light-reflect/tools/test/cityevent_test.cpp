@@ -82,7 +82,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     ev::start(true, 6); float last = 0; bool back = false; int steps = 0;
     for (int i = 0; i < 70; ++i) { go(0.1f); back = back || ev::g_p < last - 0.2f; steps += ev::g_p != last; last = ev::g_p; if (i == 30) check(ev::shown() < 0.5f && ev::g_mix < 0.5f, "after 3 s it is still light where he stands"); }
     say("street: %d changes of the share in 7 s, his own quarter %d\n", steps, (int)(ev::shown() * 100)); check(!back && steps >= 8 && ev::shown() == 1, "quarter by quarter, his own among the last");
-    for (int i = 0; i < 12; ++i) { say("  +%d s: mix %d, half %d thousandths, adapted %d, few %d\n", i, (int)(ev::g_mix * 100), (int)(ev::g_half * 1000), (int)(ev::g_adapted * 100), (int)(ev::g_few_light * 100)); go(1); }
+    for (int i = 0; i < 12; ++i) { say("  +%d s: mix %d, half %d thousandths, adapted %d\n", i, (int)(ev::g_mix * 100), (int)(ev::g_half * 1000), (int)(ev::g_adapted * 100)); go(1); }
     check(ev::g_phase == ev::FULL && ev::g_adapted > 0.9f && ev::g_half < 0.15f && ev::g_mix == 1 && ev::shown() == 1, "used to the dark within 12 s");
     // the eye alone, on light that is measured: the same at 30, 60 and 144 pictures in a second; from the dark into headlights and back
     {
@@ -112,8 +112,9 @@ extern "C" __attribute__((used)) void real_main(long *sp)
         }
         ev::start(false, 0), ev::g_light_at = 0, ev::start(true, 6), go(20);
     }
-    go(600), check(ev::g_phase == ev::FULL && close(ev::g_half, ev::g_least) && ev::shown() == 1, "ten minutes later the same");
-    ev::lights(o), check(o[0x10] < 0.5f && o[0x2C] == 0, "the light of the streets is gone"), ev::fog(e), check(close(e[0], 0.7f * ev::g_streets) && close(e[0x3E], e[0]) && e[3] == 0.7f, "the light that lies in the streets is weaker"), ev::quarters(g_devo), check(g_sent == 1 && g_quarter[0] == 0, "the houses are asked for the few windows");
+    go(600), check(ev::g_phase == ev::FULL && close(ev::g_half, ev::g_least * ev::g_dim) && close(ev::g_clear, ev::g_least) && close(ev::g_half_sky, ev::g_least) && ev::shown() == 1, "ten minutes later the same");
+    ev::lights(o), check(o[0x10] < 0.5f && o[0x2C] == 0, "the light of the streets is gone"), ev::fog(e), check(close(e[0], 0.7f * ev::g_streets) && close(e[0x3E], e[0]) && e[3] == 0.7f, "the light that lies in the streets is weaker"), ev::quarters(g_devo), check(g_sent == 1 && g_quarter[0] == 0, "no quarter is asked for");
+    { float when[4] = {0.5f, 0.4f, 7, 1}; ev::windows(when), check(when[0] == -1 && when[2] == 7, "no window is lit"); }
     ev::own_light(g_devo), ev::world_done(g_devo), g_owns = 0; // the first 0 to a new device
     // what shines by itself: one constant while the world is drawn, 0 before the interface; nothing is sent without the event
     ev::own_light(g_devo), check(close(g_own[0], ev::g_glass - 1) && g_own[1] == -1 && g_own[2] == 1, "lamps, screens and clouds are told"), ev::world_done(g_devo), check(!g_own[0] && !g_own[1] && !g_own[2] && g_owns == 2, "and the interface keeps its light");
@@ -133,7 +134,24 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     {
         const float none[3] = {0, 0, 0}, dt = 1.f / 60; const auto see = [&](float y, float high) { for (int i = 0; i < 3600; ++i) ev::light_seen(y), ev::eye(dt, none, high); return ev::g_half; }; // a minute: it closes slowly
         const float street = see(0.001f, 0), square = see(0.0043f, 0), roof = see(0.001f, 1), roof2 = see(0.0022f, 0); say("half: street %d, square %d, roof %d %d\n", (int)(street * 10000), (int)(square * 10000), (int)(roof * 10000), (int)(roof2 * 10000));
-        check(close(street, ev::g_least * ev::g_wide, 0.001f) && close(square, ev::g_least, 0.0005f) && close(roof, ev::g_least, 0.0005f) && close(roof2, ev::g_least, 0.0005f), "only the street changes"), ev::g_light_at = 0, go(20);
+        check(close(street, ev::g_dim * ev::g_least * ev::g_wide, 0.001f) && close(square, ev::g_dim * ev::g_least, 0.0005f) && close(roof, ev::g_dim * ev::g_least, 0.0005f) && close(roof2, ev::g_dim * ev::g_least, 0.0005f), "only the street changes"), ev::g_light_at = 0, go(20);
+    }
+    // a lit place in the picture: it goes dark around it, darker still when he looks away, and all is back in 1.5 s. The same at any frame rate
+    {
+        static const float RATE[3] = {30, 60, 144}, none[3] = {0, 0, 0}; float in[3], out[3], half_[3], end[3], colour = 1, clear = 0;
+        for (int k = 0; k < 3; ++k)
+        {
+            const float dt = 1 / RATE[k]; const auto go_ = [&](float y, float lit, float s, float *top) { for (int i = 0; i < (int)(s * RATE[k] + 0.5f); ++i) { ev::light_seen(y, lit), ev::eye(dt, none, 0); if (top && ev::g_half > *top) *top = ev::g_half; colour = ev::g_mix < colour ? ev::g_mix : colour, clear = ev::g_clear > clear ? ev::g_clear : clear; } };
+            go_(0.004f, 0, 30, 0); const float still = ev::g_half; colour = 1, clear = 0;
+            float d = 0; for (int i = 0; i < (int)(0.3f * RATE[k] + 0.5f); ++i) { go_(0.03f, 0.35f, dt, 0); d = ev::g_dazzle > d ? ev::g_dazzle : d; }
+            in[k] = ev::g_half / still; check(d > 0.08f && d < 0.35f, "a weak dazzle"); go_(0.03f, 0.35f, 3, 0); const float steady = ev::g_half / still;
+            out[k] = 0, go_(0.004f, 0, 0.4f, &out[k]), out[k] /= still, go_(0.004f, 0, 0.35f, 0), half_[k] = ev::g_half / still, go_(0.004f, 0, 0.75f, 0), end[k] = ev::g_half / still;
+            say("  a lit place, %d FPS: after 0.3 s %d %%, 3 s %d; away from it at most %d, after 0.75 s %d, after 1.5 s %d; dazzle %d\n", (int)RATE[k], (int)(in[k] * 100), (int)(steady * 100), (int)(out[k] * 100), (int)(half_[k] * 100), (int)(end[k] * 100), (int)(d * 100));
+            check(in[k] > 1.7f && steady > 2 && steady < 2.3f && out[k] > 1.15f * steady && half_[k] > 1.1f && end[k] < 1.12f, "darker, darker still, and back in 1.5 s");
+        }
+        check(in[0] < 1.1f * in[2] && in[2] < 1.1f * in[0] && out[0] < 1.1f * out[2] && out[2] < 1.1f * out[0], "at any frame rate");
+        check(colour > 0.8f && clear < 1.05f * ev::g_least, "what a lamp lights and the colours keep what they had"), ev::g_light_at = 0, go(20);
+        check(ev::lit_of(34, 0) == 0 && ev::lit_of(51, 0) == 0 && ev::lit_of(140, 0) == 1020 && ev::lit_of(255, 255) > 6000, "the sky and pale walls are not lit, a road in a beam is, a lamp counts for more");
     }
     // light that comes from afar or from nearby
     ev::start(false, 10); float m = 0, z = 0; for (int i = 0; i < 100; ++i) { go(0.1f); m = ev::g_dazzle > m ? ev::g_dazzle : m; if (i % 10 == 9) say("  back +%d s: light %d thousandths, mix %d, adapted %d, dazzle %d\n", i / 10 + 1, (int)(ev::g_light * 1000), (int)(ev::g_mix * 100), (int)(ev::g_adapted * 100), (int)(ev::g_dazzle * 100)); }

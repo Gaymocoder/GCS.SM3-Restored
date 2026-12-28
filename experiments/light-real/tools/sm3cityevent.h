@@ -25,7 +25,6 @@ static Phase g_phase = NONE;
 static float g_t, g_long = 6, g_since;  // seconds in the phase; how long the quarters take; seconds since the last quarter has changed, below 0 = not yet
 static float g_p, g_middle[2];          // the share of the quarters that are dark; the one he was in when it began to change, all are ranked by the way from it
 static float g_lights = 1;              // street light and signs, 0..1
-static float g_few_light;               // brightness of the few windows of the event, 0 = there are none yet
 static float g_open_wide; // 0..1: how far the eye is opened further than that
 static float g_lamp_eye; // 0..1: lamps and the edge of the suit are drawn brighter for this eye. By the light of the city and not by g_mix: they are in the picture that is measured
 static bool g_eye_open;       // the two states of the eye have a value
@@ -33,15 +32,22 @@ static bool g_black_suit; // on the hero; sm3light.h says it, the lamps ask
 static float g_keep; // 0..1: how far g_calm is used. 0 in the first seconds and when the light comes back
 static float g_taken_over;    // 0..1: the eye is ours. Goes up at the start, and down only when all is lit again
 static float g_panes = 1;                // how much of the city the glass of the houses shows: hardly any while half of it is dark, or a dark window has the pink of a sign across the street
+static float g_first = 1;   // 1: the first time in the dark, it takes its seconds. Later 0: then he is used to it, and what lamps do to him is the glare() alone
+static float g_shut_in, g_shut, g_tired; // 0..1: how far the eye is shut by the light in view; how much of it is left in the eye
 static float g_mix, g_half = 0.055f, g_adapted, g_dazzle; // the eye: how much of the picture is that of the rods; see above; 0..1 how far it is used to it; blinded for a moment at the end
 // numbers to be tried out by the pilot
-static float g_moon = 0.18f, g_fill = 0.18f, g_sky = 0.08f, g_least = 0.055f, g_most = 0.8f, g_grain = 0.024f, g_band = 0.6f, g_clouds = 0, g_few = 0; // g_few: windows with a light of their own, none: the owner wants the houses dark
+static float g_moon = 0.18f, g_fill = 0.18f, g_sky = 0.08f, g_least = 0.055f, g_most = 0.8f, g_grain = 0.024f, g_band = 0.6f, g_clouds = 0;
 static float g_streets = 0.6f; // what is left of the light that lies in the streets up to 75 m (two tables of 8 heights, the lower and the upper side of things), then without a colour
 static float g_mirror = 0.07f; // what is left of the pictures that things and the water mirror: they show a lit city
 static float g_wide = 0.45f;   // in a street as dark as 0.001 the eye opens further: g_least times this. From 0.0022 on it is g_least
 static float g_glass = -0.15f; // the light of what shines by itself: below 0 a screen takes some of the light around it, and is dark glass and no white sheet
 static float g_rest = 0.78f, g_blue = 0.35f, g_tone_from = 0.04f, g_tone_full = 0.16f; // colour, by the light of a place alone: how much of it is left where no light falls, how blue it is there; from which brightness of the picture on it comes back, and is whole
 static float g_calm = 0.75f;   // once the city is dark a lamp in the picture moves the eye by this part less, and slowly: a view with a lamp and one without are one world
+static float g_dim = 1.45f;     // the light seen half as bright as can be, for what is built and lies in the dark: g_least times this. Not for the sky and not for what a lamp lights
+static float g_shuts = 1.1f, g_after = 2.4f, g_recover = 0.5f; // light in view: the dark around it is seen by so many steps (halves) less; just after it, by so many; seconds until 1/e of that is left
+static float g_blinds = 0.35f;  // and how much of a dazzle it is at first
+static float g_lit_from = 0.015f, g_lit_full = 0.215f; // share of the picture that is lit (light_seen()) from which on it counts, and at which it counts wholly
+static float g_pane = 0.6f;     // the dark sky in the glass of the houses, a factor
 static const float SIDE[8] = {1.f / 48, 128.005f, 0.618034f, 0.414214f, 25, 22, 0.12f, 0}; // the middle of a room is counted in steps of 2.5 m: 48 = 120 m; 128 keeps the numbers of the squares above 0
 
 // ---- shaders
@@ -195,7 +201,7 @@ static void start(bool on, float seconds) // on = false, seconds = 0: at once an
     float at[3] = {0, 0, 0};
     if (!on && seconds <= 0)
     {
-        g_phase = NONE, g_p = g_few_light = g_mix = g_adapted = g_taken_over = g_dazzle = g_open_wide = g_lamp_eye = g_keep = 0, g_lights = g_panes = 1, g_eye_open = false;
+        g_phase = NONE, g_p = g_shut_in = g_shut = g_tired = g_mix = g_adapted = g_taken_over = g_dazzle = g_open_wide = g_lamp_eye = g_keep = 0, g_lights = g_panes = g_first = 1, g_eye_open = false;
         return;
     }
     if (on == (g_phase == COMES || g_phase == FULL) || (!on && g_phase == NONE))
@@ -203,7 +209,7 @@ static void start(bool on, float seconds) // on = false, seconds = 0: at once an
     place(at);
     g_middle[0] = square(at[0]), g_middle[1] = square(at[2]);
     g_t = on ? 0 : (1 - (g_phase == COMES ? g_p : 1)) * seconds;
-    g_long = seconds, g_since = -1, g_few_light = 0;
+    g_long = seconds, g_since = -1;
     g_phase = on ? COMES : GOES;
     g_eye_open = g_eye_open && g_taken_over > 0; // a new one begins with the eye as it is now
 }
@@ -225,7 +231,10 @@ static struct Eye
 static float g_light = 0.05f, g_x, g_fast, g_slow, g_lack, g_over; // light in the picture, linear, 0..0.25; its logarithm; the states; steps of light missing, steps too many
 static const float DARKEST = 0.0048f; // the city without light, seen from a roof. The sky alone is darker still, but whoever is used to such a city loses no star by looking up
 static uint32_t g_light_at;   // when the card has said so last, 0 = never
-static void light_seen(float y) { g_light = y, g_light_at = GetTickCount() | 1; } // from sm3stars.h: the mean of the picture before glow and eye, no point more than 0.25, the middle counts twice
+static float g_lit; // share of the picture that a lamp lights, 0..1 and more: by the area, a lamp itself counts six times its own
+static uint32_t lit_of(uint32_t light, uint32_t lamp) { return (light <= 60 ? 0 : light >= 120 ? 60 : light - 60) * 17 + lamp * 24; } // one point of the 64 x 36, red and blue of PS_LOOK; 1020 = lit. 60 = a light of 0.12, no wall has that without a lamp
+static float g_clear = 0.055f, g_half_sky = 0.055f; // g_half for what a lamp lights, and for the sky
+static void light_seen(float y, float lit = 0) { g_light = y, g_lit = lit, g_light_at = GetTickCount() | 1; } // from sm3stars.h: the mean of the picture before glow and eye, no point more than 0.25, the middle counts twice
 static float log_2(float x)
 {
     union { float f; uint32_t u; } v = {x};
@@ -266,10 +275,17 @@ static void calm(float dt, float x)
     g_c.lack = ((g_c.fast + g_c.slow) * 0.5f - g_c.x) * g_eye.deep - g_eye.enough, g_c.lack = g_c.lack > 0 ? g_c.lack : 0;
     g_c.over = g_c.x > g_c.slow ? g_c.x - g_c.slow : 0;
 }
+static float glare(float dt) // steps of darkness. Light in the picture shuts the eye at once, and while he looks at it he tires: looks he away, it is darker still and comes back in 1.5 s. Two filters: the card answers in steps
+{
+    const float to = slope(g_lit, g_lit_from, g_lit_full) * g_keep;
+    g_shut_in += (to - g_shut_in) * near_by(dt, 0.07f), g_shut += (g_shut_in - g_shut) * near_by(dt, 0.07f);
+    g_tired += (g_shut - g_tired) * near_by(dt, g_shut > g_tired ? 0.7f : g_recover);
+    return g_shuts * g_shut + (g_tired > g_shut ? g_after * (g_tired - g_shut) : 0);
+}
 static void eye(float dt, const float *at, float high)
 {
     if (!g_light_at || (int32_t)(GetTickCount() - g_light_at) > 1000)
-        g_light = 0.003f + (0.15f - 0.1f * high) * in_view(at, high);
+        g_lit = 0, g_light = 0.003f + (0.15f - 0.1f * high) * in_view(at, high);
     const float x = log_2(g_light > DARKEST ? g_light : DARKEST);
     if (!g_eye_open)
         g_fast = g_slow = g_x = g_c.x = g_c.fast = g_c.slow = x, g_eye_open = true;
@@ -277,16 +293,19 @@ static void eye(float dt, const float *at, float high)
     calm(dt, x);
     g_x += (x - g_x) * near_by(dt, 0.12f); // the card answers in every sixth picture or so: without this the picture goes down in steps when a car with its lamps on has gone by
     g_fast += (g_x - g_fast) * near_by(dt, g_x > g_fast ? g_eye.fast_light : g_eye.fast_dark);
-    g_slow += (g_x - g_slow) * near_by(dt, g_x > g_slow ? g_eye.slow_light : g_eye.slow_dark);
+    g_slow += (g_x - g_slow) * near_by(dt, g_x > g_slow ? g_eye.slow_light : g_recover + (g_eye.slow_dark - g_recover) * g_first);
     g_lack = ((g_fast + g_slow) * 0.5f - g_x) * g_eye.deep - g_eye.enough, g_lack = g_lack > 0 ? g_lack : 0;
     g_over = g_x > g_slow ? g_x - g_slow : 0;
     g_taken_over += g_phase == NONE ? -dt * 0.5f : dt, g_taken_over = g_taken_over < 0 ? 0 : g_taken_over > 1 ? 1 : g_taken_over;
     g_mix = slope(g_c.fast, g_eye.colour_from, g_eye.colour_none) * g_taken_over;
     const float wide = g_light_at && g_phase != NONE ? (1 - high) * (1 - slope(log_2(g_light > 0.0001f ? g_light : 0.0001f), -9.97f, -8.83f)) : 0; // 0.001 and 0.0022. Not from high up: nothing else changes the sky there
-    g_open_wide += (wide - g_open_wide) * near_by(dt, wide > g_open_wide ? 2.f : 0.7f + 14 * g_keep * g_calm); // a car goes by faster than that
-    g_half = g_least * (1 + (g_wide - 1) * g_open_wide) * power2(g_c.lack < 8 ? g_c.lack : 8), g_half = g_half < g_most ? g_half : g_most;
+    g_open_wide += (wide - g_open_wide) * near_by(dt, wide > g_open_wide ? g_recover + (2 - g_recover) * g_first : 0.7f + 14 * g_keep * g_calm); // a car goes by faster than that
+    g_first += g_phase == FULL && g_keep >= 1 && g_c.lack <= 0 ? -dt : g_phase != FULL ? dt : 0, g_first = g_first < 0 ? 0 : g_first > 1 ? 1 : g_first;
+    const float lack = (g_c.lack < 8 ? g_c.lack : 8) * g_first, dark = glare(dt), wide_ = g_least * (1 + (g_wide - 1) * g_open_wide) * power2(lack), most = g_most;
+    const auto upto = [most](float v) { return v < most ? v : most; };
+    g_clear = upto(wide_), g_half_sky = upto(wide_ * power2(0.6f * dark)), g_half = upto(wide_ * g_dim * power2(dark));
     g_adapted = slope(g_fast, g_eye.colour_from, g_eye.colour_none) * g_taken_over * (1 - slope(g_lack, 0.2f, 2));
-    const float now = (g_c.over - 1) * (1.f / 3) * g_taken_over;
+    const float start_ = (g_c.over - 1) * (1.f / 3), lamps_ = (g_shut - g_tired) * g_blinds, now = (start_ > lamps_ ? start_ : lamps_) * g_taken_over;
     g_dazzle -= g_dazzle * near_by(dt, g_eye.dazzle), g_dazzle = now > g_dazzle ? (now < 1 ? now : 1) : g_dazzle > 0.003f ? g_dazzle : 0;
 }
 static float grain() { return g_grain * (0.4f + 0.6f * (g_lack < 3 ? g_lack / 3 : 1)); }
@@ -312,7 +331,7 @@ static void step(uint32_t ms) // every picture
             g_phase = FULL;
     }
     if (g_phase == FULL)
-        g_since += dt, g_p = 0, g_lights = 0, g_few_light = slope(g_since, 3, 9); // the houses are asked for the few windows only
+        g_since += dt, g_p = 0, g_lights = 0; // no quarter is asked for any more: no window is lit (windows())
     else if (g_phase == GOES)
     {
         g_p = 1 - steps(g_t, g_long, 14);
@@ -348,10 +367,16 @@ static void fog(float *e) // what 0x82E4C0 has made: the light of the streets by
         three(e + 0x98, to(0.15f)), three(e + 0x9C, to(0.15f)), e[0x9F] *= to(0.55f);
     }
 }
-static void windows(float *when, float *c) // c250 and c220 of sm3windows.h
+static void windows(float *when) // c250 of sm3windows.h: the share of lit rooms
 {
     if (g_phase == FULL)
-        when[0] = g_few > 0 ? g_few : -1, c[0] *= 0.28f * g_few_light, c[1] *= 0.28f * g_few_light;
+        when[0] = -1;
+}
+static void glass(float *side, float *top) // what the glass of the houses has for a sky, at the horizon and above: the pale one of a lit city, as made, stood in every dark pane
+{
+    static const float SIDE_[3] = {0.015f, 0.020f, 0.037f}, TOP_[3] = {0.004f, 0.005f, 0.009f}; // the light of the dome in the event
+    for (int i = 0; i < 3; ++i)
+        side[i] += (SIDE_[i] * g_pane - side[i]) * shown(), top[i] += (TOP_[i] * g_pane - top[i]) * shown();
 }
 static void far_houses(float *z, float *w) { *z = -g_p - 0.001f, *w = (g_middle[1] + g_middle[0] / 256) * (g_phase == GOES ? -1.f : 1.f); } // c223.zw of their pixel shader
 static void quarters(void *dev) // c251 to c253 of the vertex shaders of the houses. 0, as the device has them at first, means nothing has changed

@@ -123,7 +123,7 @@ static void __attribute__((fastcall)) our_outdoors(uint32_t rec, int, float *o)
     outdoors(o, g_p, h, greyed(), glass, g_suit);
     if (ours)
         for (int i = 0; i < 3; ++i)
-            sky[i] = glass[i] * city_event::to(0.35f), horizon[i] = glass[4 + i] * city_event::to(0.35f);
+            sky[i] = glass[i] * city_event::to(0.12f), horizon[i] = glass[4 + i] * city_event::to(0.12f);
     city_event::lights(o);
     ++g_lit;
 }
@@ -384,15 +384,15 @@ static void eye_pass(void *dev, uint32_t scene, uint32_t full, uint32_t small, u
     const uint32_t n = now / 42; // the grain moves 24 times in a second
     const float most = 0.34f;
     const auto blue = [](float x) { return 0.858f + (x - 0.858f) * city_event::g_blue; }; // the same light, more or less of the colour of the rods
-    const float c[24] = {0.05f, 0.53f, 0.42f, city_event::grain() / most, blue(0.72f) * most, blue(0.88f) * most, blue(1.12f) * most, city_event::g_half, city_event::g_mix * g_out, city_event::g_rest, small ? 10.f : 0.f, 0.5f / tall,
-        px * 0.5f, py * 0.5f, most, 0, (float)(n * 37 % 499), (float)(n * 71 % 503), 1 / (city_event::g_tone_full - city_event::g_tone_from), -city_event::g_tone_from / (city_event::g_tone_full - city_event::g_tone_from), px * 1.2f * tall, py * 1.2f * tall, small ? 0.6f * city_event::g_dazzle * g_out : 0, 0.3f * city_event::g_dazzle * g_out};
+    const float c[28] = {0.05f, 0.53f, 0.42f, city_event::grain() / most, blue(0.72f) * most, blue(0.88f) * most, blue(1.12f) * most, city_event::g_half, city_event::g_mix * g_out, city_event::g_rest, small ? 10.f : 0.f, 0.5f / tall,
+        px * 0.5f, py * 0.5f, most, city_event::g_clear, (float)(n * 37 % 499), (float)(n * 71 % 503), 1 / (city_event::g_tone_full - city_event::g_tone_from), -city_event::g_tone_from / (city_event::g_tone_full - city_event::g_tone_from), px * 1.2f * tall, py * 1.2f * tall, small ? 0.6f * city_event::g_dazzle * g_out : 0, 0.3f * city_event::g_dazzle * g_out, city_event::g_half_sky, 0, 0, 0};
     opaque();
     input(0, scene, false);
-    constants(dev, 0, c, 6);
+    constants(dev, 0, c, 7);
     draw(dev, full, (uint32_t)(uintptr_t)g_ps[COPY]);
     input(0, full, true);
     input(1, small ? small : full, true);
-    constants(dev, 0, c, 6);
+    constants(dev, 0, c, 7);
     draw(dev, scene, (uint32_t)(uintptr_t)g_eye_ps);
 }
 static void glow_pass(void *dev, uint32_t scene, uint32_t quarter, uint32_t quarter2, uint32_t small)

@@ -212,7 +212,7 @@ static void step() // every step or picture: a Reset forgets the numbers
     share(h, when + 1, &asleep);
     when[0] = when[1] > 0 ? when[1] * (1 - asleep) : -1;
     if (when[1] > 0)
-        city_event::windows(when, g_c);
+        city_event::windows(when);
     city_event::quarters(dev);
     ((int32_t(__attribute__((stdcall)) *)(void *, uint32_t, const float *, uint32_t))(*(void ***)dev)[0x1B4 / 4])(dev, 220, g_c, 2);
     ((int32_t(__attribute__((stdcall)) *)(void *, uint32_t, const float *, uint32_t))(*(void ***)dev)[0x178 / 4])(dev, 250, when, 1);

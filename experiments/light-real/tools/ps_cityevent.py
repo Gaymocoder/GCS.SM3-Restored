@@ -13,7 +13,7 @@ def look():
 # The eye in the dark. c0 = what the rods see of red, green, blue (red is black, blue-green is light), grain; c1 = their colour times the most they can see; c1.w = the light seen half as bright as
 # that; c2 = how much of all this, how much of its own colour a place without light keeps, how much a lamp nearby takes from the eye (s1 = the small picture of the glow), points of the screen for one of the grain; c4 = where the grain is now, brightness
 # from which on colours are seen: steepness, beginning; c3.z = the most the cones can see. What stands in a light has its own colours, by the light of that place alone; what no light reaches is the picture of the
-# rods with most of its colour left (c2.y), a little bluer (c1). A red board has little light by 0.3, 0.59, 0.11 and came out as if it burnt: at least 0.6 (c15.w) of the strongest colour counts. The sky (0.35 in the alpha) keeps what it had: white from 0.45 on, stars and band as the rods see them. c5 = the taps of the softness; blinded: how much more of the glow around lamps, how much brighter they are themselves
+# rods with most of its colour left (c2.y), a little bluer (c1). A red board has little light by 0.3, 0.59, 0.11 and came out as if it burnt: at least 0.6 (c15.w) of the strongest colour counts. The sky (0.35 in the alpha) keeps what it had: white from 0.45 on, stars and band as the rods see them. c1.w is for what lies in the dark, c3.w the same for what stands in a light, c6.x for the sky: a lamp in view and the dark after it take nothing from the last two's colours. c5 = the taps of the softness; blinded: how much more of the glow around lamps, how much brighter they are themselves
 EYE='''dcl_uv v0.xy
 dcl_pos vP0.xy
 dcl_2d s0
@@ -62,7 +62,10 @@ max r4.x, r8.x, r8.y
 max r4.x, r4.x, r8.z
 mul r4.x, r4.x, c2.z
 add r4.x, r4.x, c10.y
-mul r4.x, r4.x, c1.w
+mul r4.y, r4.x, c3.w
+mov r4.z, c1.w
+cmp r4.z, r9.x, c6.x, r4.z
+mul r4.x, r4.x, r4.z
 dp3 r3.x, r1, c0
 add r3.y, r3.x, r4.x
 rcp r3.y, r3.y
@@ -73,6 +76,8 @@ max r9.z, r1.x, r1.y
 max r9.z, r9.z, r1.z
 mul r9.z, r9.z, c15.w
 max r9.w, r9.w, r9.z
+add r11.w, r9.w, r4.y
+rcp r11.w, r11.w
 add r9.w, r9.w, r4.x
 rcp r9.w, r9.w
 mul r9.xyz, r1, r9.w
@@ -99,6 +104,7 @@ add r10.xyz, r9, -r5.z
 mul r10.xyz, r10, r11
 mul r3.xyz, r3.x, r11
 mad r3.xyz, r10.w, r10, r3
+mul r9.xyz, r1, r11.w
 mul r9.xyz, r9, c3.z
 max r9.xyz, r9, r0
 add r2.yzw, r9.xxyz, -r3.xxyz

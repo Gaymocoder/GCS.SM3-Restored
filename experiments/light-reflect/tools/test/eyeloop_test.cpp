@@ -11,6 +11,7 @@ static float arg_(uint32_t t, int i, int kind_regs)
     (void)kind_regs;
     return m == 1 ? -v : v;
 }
+static float g_look_lit, g_lit_way;
 static float look(const float *rgba, const float *c) // PS_LOOK on a picture of one colour: what the eye gets of it, 0..0.25
 {
     memset(g_r32, 0, sizeof(g_r32)), memcpy(g_k, c, 48), memcpy(g_pix, rgba, 16);
@@ -46,6 +47,7 @@ static float look(const float *rgba, const float *c) // PS_LOOK on a picture of 
             if (a[0] >> (16 + i) & 1) to[i] = a[0] >> 20 & 1 ? (y[i] < 0 ? 0 : y[i] > 1 ? 1 : y[i]) : y[i];
     }
     const float red = (float)(int)(255 * (out[0] < 1 ? out[0] : 1) + 0.5f) / 255; // 8 bits, as the target has
+    g_look_lit = (float)ev::lit_of((uint32_t)(red * 255 + 0.5f), (uint32_t)(255 * (out[2] < 1 ? out[2] : 1) + 0.5f)) / 1020;
     return 0.25f * red * red;
 }
 struct View { float sky, band, ground, lamps, lamp; }; // shares of the picture that are sky and band (the rest is what is built), light of that, share and light of lamps
@@ -66,8 +68,8 @@ static float measured(const View &v)
     const float c[12] = {1.f / 64, 1.f / 36, 0, 0, mean, 0, 0, 0, 0.5f / 64, 0.5f / 36, 0, 0};
     const float P[4][4] = {{wide, wide, wide, 89 / 255.f}, {faint, faint, faint, 89 / 255.f}, {v.ground, v.ground, v.ground, 150 / 255.f}, {lit < 1 ? lit : 1, lit < 1 ? lit : 1, lit < 1 ? lit : 1, 40 / 255.f}};
     const float band = v.sky * v.band, S[4] = {band, v.sky - band, 1 - v.sky - v.lamps, v.lamps};
-    float y = 0;
-    for (int i = 0; i < 4; ++i) if (S[i] > 0) y += S[i] * look(P[i], c);
+    float y = 0; g_lit_way = 0;
+    for (int i = 0; i < 4; ++i) if (S[i] > 0) y += S[i] * look(P[i], c), g_lit_way += S[i] * g_look_lit;
     return y;
 }
 struct Went { float n0, n1, m0, m1, back; }; // least and most of the second sky and of the grey when it should be still; the longest way it went against its direction
@@ -75,13 +77,13 @@ static View mix(const View &a, const View &b, float k) { View r; for (int i = 0;
 static float g_height;
 static uint32_t g_clock_rest;
 static int g_order, g_late;
-static float g_on_way;
+static float g_on_way, g_lit_on_way;
 static void picture(int fps, const View &v)
 {
     g_clock_rest += 1000; const uint32_t ms = g_clock_rest / (uint32_t)fps; g_clock_rest -= ms * (uint32_t)fps; g_now += ms;
     ev::step(ms);
-    if (g_order && ++g_order >= 4 + g_late) ev::light_seen(g_on_way), g_order = 0;
-    if (!g_order) g_on_way = measured(v), g_order = 1;
+    if (g_order && ++g_order >= 4 + g_late) ev::light_seen(g_on_way, g_lit_on_way), g_order = 0;
+    if (!g_order) g_on_way = measured(v), g_lit_on_way = g_lit_way, g_order = 1;
 }
 // a second-long rise from a to b takes "rise" seconds; then still for "still" seconds, of which the first "settle" are not looked at for the range
 static Went watch(int fps, const View &a, const View &b, float rise, float still, float settle, bool print)
@@ -172,14 +174,14 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     for (int p = 0; p < 2; ++p)
     {
         View v = STREET, car = v; car.lamps = p ? 0.10f : 0.05f, car.lamp = 0.45f / 1.8f, wfl(him + 0x114, 2), g_late = 2, begin(60, v, 24);
-        const float h = ev::g_half, m = ev::g_mix, y = ev::g_light; float least = 9, most = 0, fast = 0, last = m, dazzle = 0, back = 0;
+        const float h = ev::g_half, m = ev::g_mix, y = ev::g_light; float least = 9, most = 0, fast = 0, last = m, dazzle = 0, back = 0, after = 0, jump = 0, was = h;
         for (int i = 0; i < 20 * 60; ++i)
         {
             picture(60, i < 10 * 60 ? car : v); const float now = ev::g_mix, d = now > last ? now - last : last - now;
-            fast = d > fast ? d : fast, last = now, least = now < least ? now : least, most = ev::g_half > most ? ev::g_half : most, dazzle = ev::g_dazzle > dazzle ? ev::g_dazzle : dazzle, back = i == 10 * 60 - 1 ? ev::g_light : back;
+            fast = d > fast ? d : fast, last = now, least = now < least ? now : least, most = ev::g_half > most ? ev::g_half : most, dazzle = ev::g_dazzle > dazzle ? ev::g_dazzle : dazzle, back = i == 10 * 60 - 1 ? ev::g_light : back, after = i == 10 * 60 + 105 ? ev::g_half : after; const float up = ev::g_half > was ? ev::g_half / was - 1 : 0; jump = up > jump ? up : jump, was = ev::g_half;
         }
-        say("  beside a car: Y %d -> %d ten thousandths, eye %d -> %d %%, half %d -> %d, dazzle %d %%, at most %d thousandths a picture\n", (int)(y * 10000), (int)(back * 10000), (int)(m * 100), (int)(least * 100), (int)(h * 10000), (int)(most * 10000), (int)(dazzle * 100), (int)(fast * 1000));
-        check(least > 0.7f && most < 1.6f * h && dazzle < 0.1f && fast < 0.012f, "a lamp beside him does not take the city away");
+        say("  beside a car: Y %d -> %d ten thousandths, eye %d -> %d %%, half %d -> %d, dazzle %d %%, 1.75 s later %d, at most %d thousandths a picture, darker by %d\n", (int)(y * 10000), (int)(back * 10000), (int)(m * 100), (int)(least * 100), (int)(h * 10000), (int)(most * 10000), (int)(dazzle * 100), (int)(after * 10000), (int)(fast * 1000), (int)(jump * 1000));
+        check(least > 0.7f && most < 4 * h && dazzle < 0.3f && fast < 0.012f && jump < 0.13f, "a lamp beside him: the city goes dark, its colours stay, no jump"), check(after < 1.35f * h, "and is back soon after");
     }
     // for the eye of a man: how it goes on a roof, in the square and in a street, off and back; the light of a lit city with a sky over it
     const char *const NAME[3] = {"roof", "square", "street"}; const View PLACE[3] = {ROOF, {0.12f, 0, 0.063f, 0, 0}, STREET};

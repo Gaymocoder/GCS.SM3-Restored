@@ -552,6 +552,8 @@ static bool picture() // true: with a side
     if (h < 0)
         g_now[24] = g_now[26] = 0;
     g_now[1] *= city_event::g_panes;
+    if (city_event::shown() > 0)
+        city_event::glass(g_now + 4, g_now + 16);
     pictures(g_out > 0);
     constants(dev, 210, g_now, 7);
     if (face < 0)
