@@ -114,6 +114,15 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     }
     go(600), check(ev::g_phase == ev::FULL && close(ev::g_half, ev::g_least * ev::g_dim) && close(ev::g_clear, ev::g_least) && close(ev::g_half_sky, ev::g_least) && ev::shown() == 1, "ten minutes later the same");
     ev::lights(o), check(o[0x10] < 0.5f && o[0x2C] == 0, "the light of the streets is gone"), ev::fog(e), check(close(e[0], 0.7f * ev::g_streets) && close(e[0x3E], e[0]) && e[3] == 0.7f, "the light that lies in the streets is weaker"), ev::quarters(g_devo), check(g_sent == 1 && g_quarter[0] == 0, "no quarter is asked for");
+    { // from a roof all heights are alike, and none is lighter than the weakest light of a street; in between no step
+        float f[0xA4]; bool even = true; float last = 0.7f * ev::g_streets; const float up = ev::g_up;
+        for (int k = 0; k <= 20; ++k)
+        {
+            for (float &v : f) v = 0; for (int i = 0; i < 0x40; ++i) f[i] = i / 4 % 8 < 4 ? 0.7f : 0;
+            ev::g_up = 0.05f * (float)k, ev::fog(f), even &= last - f[0] > -0.00001f && last - f[0] < 0.03f, last = f[0];
+        }
+        check(even && close(f[0], ev::g_low, 0.00001f) && close(f[0x1C], ev::g_low, 0.00001f) && close(f[0x3C], ev::g_low, 0.00001f) && close(f[0x20], 2.5f * ev::g_low, 0.00001f), "from above no light stands in the streets"), ev::g_up = up;
+    }
     { float when[4] = {0.5f, 0.4f, 7, 1}; ev::windows(when), check(when[0] == -1 && when[2] == 7, "no window is lit"); }
     ev::own_light(g_devo), ev::world_done(g_devo), g_owns = 0; // the first 0 to a new device
     // what shines by itself: one constant while the world is drawn, 0 before the interface; nothing is sent without the event

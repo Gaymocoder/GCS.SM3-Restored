@@ -38,6 +38,8 @@ static float g_mix, g_half = 0.055f, g_adapted, g_dazzle; // the eye: how much o
 // numbers to be tried out by the pilot
 static float g_moon = 0.18f, g_fill = 0.18f, g_sky = 0.08f, g_least = 0.055f, g_most = 0.8f, g_grain = 0.024f, g_band = 0.6f, g_clouds = 0;
 static float g_streets = 0.6f; // what is left of the light that lies in the streets up to 75 m (two tables of 8 heights, the lower and the upper side of things), then without a colour
+static float g_low = 0.006f; // from above that light, strongest between 10 and 40 m, stood at the foot of every house as if the lamps burnt. There all heights get this instead: houses, bridges and the ground of the other shore alike
+static float g_up;           // 0..1: how far he is above the streets, 15 to 60 m
 static float g_mirror = 0; // what is left of the pictures that things and the water mirror: they show a lit city
 static float g_wide = 0.45f;   // in a street as dark as 0.001 the eye opens further: g_least times this. From 0.0022 on it is g_least
 static float g_glass = -0.15f; // the light of what shines by itself: below 0 a screen takes some of the light around it, and is dark glass and no white sheet
@@ -298,7 +300,7 @@ static void eye(float dt, const float *at, float high)
     g_over = g_x > g_slow ? g_x - g_slow : 0;
     g_taken_over += g_phase == NONE ? -dt * 0.5f : dt, g_taken_over = g_taken_over < 0 ? 0 : g_taken_over > 1 ? 1 : g_taken_over;
     g_mix = slope(g_c.fast, g_eye.colour_from, g_eye.colour_none) * g_taken_over;
-    const float wide = g_light_at && g_phase != NONE ? (1 - high) * (1 - slope(log_2(g_light > 0.0001f ? g_light : 0.0001f), -9.97f, -8.83f)) : 0; // 0.001 and 0.0022. Not from high up: nothing else changes the sky there
+    const float wide = g_light_at && g_phase != NONE ? (1 - high) * (1 - g_up) * (1 - slope(log_2(g_light > 0.0001f ? g_light : 0.0001f), -9.97f, -8.83f)) : 0; // 0.001 and 0.0022. Not from high up: nothing else changes the sky there
     g_open_wide += (wide - g_open_wide) * near_by(dt, wide > g_open_wide ? g_recover + (2 - g_recover) * g_first : 0.7f + 14 * g_keep * g_calm); // a car goes by faster than that
     g_first += g_phase == FULL && g_keep >= 1 && g_c.lack <= 0 ? -dt : g_phase != FULL ? dt : 0, g_first = g_first < 0 ? 0 : g_first > 1 ? 1 : g_first;
     const float lack = (g_c.lack < 8 ? g_c.lack : 8) * g_first, dark = glare(dt), wide_ = g_least * (1 + (g_wide - 1) * g_open_wide) * power2(lack), most = g_most;
@@ -317,6 +319,7 @@ static void step(uint32_t ms) // every picture
     float at[3] = {0, 0, 0};
     place(at);
     const float high = slope(at[1], 40, 120);
+    g_up = slope(at[1], 15, 60);
     g_t += dt;
     g_panes += g_phase != NONE ? -dt * 2 : dt * 0.4f, g_panes = g_panes < 0.06f ? 0.06f : g_panes > 1 ? 1 : g_panes;
     if (g_phase == COMES)
@@ -360,7 +363,7 @@ static void fog(float *e) // what 0x82E4C0 has made: the light of the streets by
     {
         for (int i = 0; i < 0x40; i += 4)
         {
-            const float grey = (0.30f * e[i] + 0.59f * e[i + 1] + 0.11f * e[i + 2]) * g_streets;
+            const float grey = (0.30f * e[i] + 0.59f * e[i + 1] + 0.11f * e[i + 2]) * g_streets * (1 - g_up) + g_low * (i == 0x20 ? 2.5f : 1) * g_up; // 0x20: what lies flat on the ground, streets and the other shore; it is darker than any wall
             for (int k = 0; k < 3; ++k)
                 e[i + k] += (grey - e[i + k]) * shown();
         }
