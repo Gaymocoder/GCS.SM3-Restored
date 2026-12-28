@@ -132,11 +132,14 @@ static void dark_city(uintptr_t world, uintptr_t clock, uintptr_t list, uintptr_
         w32(strip, 0xA8C590), wfl(strip + 4, 0.1f), wfl(strip + 8, 1);
         bool shines = true;
         const auto show = [&](uintptr_t program, float t) { for (int i = 0; i < 16; ++i) wfl(ctx + 0xC0 + 4 * i, i % 5 ? 0.f : 1.f); w32(ctx + 0x184, 7), wfl(ctx + 0x170, t), g_n_sent = 0, lamps::g_board_now = shines; for (int i = 0; i < 16; ++i) wfl(ctx + 0x80 + 4 * i, i % 5 ? 0.f : 1.f); const uintptr_t holder = who + 0x40; w32(holder, program), lamps::our_moves(holder, who, ctx); };
-        const auto kinds = [&] { uint32_t first = 0; bool still = true, sheet = true; float at0 = -9; for (int i = 0; i < 30; ++i) { show(row, 100 + 0.13f * (float)i); const uint32_t now = g32(ctx + 0x184); first = i ? first : now, still = still && now == first && now >= 0x1000; sheet = sheet && !g_n_sent && close_(rfl(ctx + 0x80), lamps::g_board) && close_(rfl(ctx + 0xA8), lamps::g_board) && rfl(ctx + 0xBC) == 1; sheet = sheet && rfl(ctx + 0x170) == 100 + 0.13f * (float)i; }
+        const auto kinds = [&] { uint32_t first = 0; bool still = true, sheet = true; float at0 = -9; for (int i = 0; i < 30; ++i) { show(row, 100 + 0.13f * (float)i); const uint32_t now = g32(ctx + 0x184); first = i ? first : now, still = still && now == first && now >= 0x1000; sheet = sheet && !g_n_sent && close_(rfl(ctx + 0x80), lamps::g_board * 0.545f) && close_(rfl(ctx + 0xA8), lamps::g_board * 0.4215f) && rfl(ctx + 0xBC) == 1; sheet = sheet && rfl(ctx + 0x170) == 100 + 0.13f * (float)i; }
             for (int i = 0; i < 30; ++i) { show(strip, 100 + 0.13f * (float)i); float s = 0; for (int j = 0; j < 16; ++j) s += rfl(ctx + 0xC0 + 4 * j) * (float)(j + 1); at0 = i ? at0 : s, still = still && s == at0; } return (still ? 1 : 0) | (sheet ? 2 : 0); };
         check(kinds() == 3, "a board without light shows one picture and is dark, the time of the game is put back");
         shines = false, show(row, 100.f), check(rfl(ctx + 0x80) == 1, "a thing that never shone keeps its colours"), shines = true;
-        show(0, 100.f), check(close_(rfl(ctx + 0x80), lamps::g_board), "a board without moving pictures is dark too");
+        show(0, 100.f), check(close_(rfl(ctx + 0x80), lamps::g_board * 0.545f), "a board without moving pictures is dark too");
+        { // white through it stays as light as before, a full colour comes out nearly grey
+            float w[3] = {}, g[3]; for (int j = 0; j < 3; ++j) { for (int r = 0; r < 3; ++r) w[j] += rfl(ctx + 0x80 + 16 * r + 4 * j); g[j] = rfl(ctx + 0x90 + 4 * j); }
+            check(close_(w[0], lamps::g_board) && close_(w[1], lamps::g_board) && close_(w[2], lamps::g_board) && g[1] < 2.3f * g[0] && close_(0.30f * g[0] + 0.59f * g[1] + 0.11f * g[2], lamps::g_board * 0.59f), "a dark board keeps its light and a third of its colour"); }
         ev::g_lights = 1, ev::g_told = false; const int lit_ = kinds(); check(!lit_ && !g_n_sent, "with light it goes on, and nothing is sent"); ev::g_lights = 0, ev::g_told = true;
         lamps::g_own_now = true, show(row, 100.f); const uint32_t a_ = g32(ctx + 0x184); show(row, 100.9f); check(a_ != g32(ctx + 0x184) && !g_n_sent, "what has a light of its own goes on too"), lamps::g_own_now = false, lamps::g_board_now = false, g_n_sent = 0;
     }

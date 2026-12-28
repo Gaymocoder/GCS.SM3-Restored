@@ -374,6 +374,7 @@ typedef void(__attribute__((thiscall)) * Draw)(uint32_t);
 // shift of a strip to the matrix at +0xC0, the colours of the piece to the one at +0x80. Without light the time stands still for them; hands of a clock stop where they were
 static const uint32_t MOVES_AT = 0x4EA6F0, MOVES_WAS = 0x81DA00;
 static float g_board = 0.3f; // what a dark board gives back of the light that falls on it: the colours of all of them are full, and beside a wall they looked as if they burnt
+static const float BOARD_KEEPS = 0.35f; // of its colour: a sheet of pure light stood still as a green or a red field, and in that dark nothing has such a colour
 static float g_still_at; // the time of the game when the light went
 static bool g_still, g_own_now, g_board_now; // the last: what is drawn has light of its own in the lit city
 static void __cdecl our_moves(uint32_t program, uint32_t obj, uint32_t what)
@@ -391,10 +392,14 @@ static void __cdecl our_moves(uint32_t program, uint32_t obj, uint32_t what)
     *time = now;
     if (!g_board_now)
         return;
-    const float k = 1 + (g_board - 1) * city_event::shown();
-    float *const colour = (float *)(uintptr_t)(what + 0x80); // of the picture: rows for red, green, blue, and what is added
-    for (int i = 0; i < 15; ++i)
-        colour[i] *= (i & 3) == 3 ? 1 : k;
+    const float k = 1 + (g_board - 1) * city_event::shown(), keeps = 1 + (BOARD_KEEPS - 1) * city_event::shown();
+    float *const colour = (float *)(uintptr_t)(what + 0x80); // what the red, the green and the blue of the picture give to red, green and blue, a row each, and what is added
+    for (float *c = colour; c < colour + 16; c += 4)
+    {
+        const float grey = 0.30f * c[0] + 0.59f * c[1] + 0.11f * c[2];
+        for (int j = 0; j < 3; ++j)
+            c[j] = k * (grey + (c[j] - grey) * keeps);
+    }
     ++g_boards_drawn;
 }
 static void __attribute__((thiscall)) our_draw(uint32_t node) // a piece of the class sm_phat; +0x14 its material
