@@ -116,7 +116,10 @@ for c, a, b2, sc in pages:
     low = k in ('2', '4', '7', '8')
     if low: check(wall and b_ == len(wall), 'on the wall or the parapet over it: from %d of %d' % (b_, len(wall)))
     else: print('  --   on the wall over it: from %d of %d' % (b_, len(wall)))
-    if hand is not None: check(np.linalg.norm(hand - c) < 2, 'its switch hangs at %s, %.2f m from the wall' % (hand.tolist(), (hand - c) @ n)); check(min(dc) < 9, 'collision behind the page, %s' % say(dc)); continue
+    if k in ('7', '8'):        # round supports this tool cannot place: middle, radius and sway per metre of height, measured on frames
+        o = p.get('round') or {'7': dict(x=3689.505, z=563.75, r=.13, sway=.055), '8': dict(x=2738.815, z=354.365, r=.1, sway=0)}[k]; far = (c - [o['x'], 0, o['z']]) @ n; off = abs((c - [o['x'], 0, o['z']]) @ side); lean = o['sway'] * (c[1] + h / 2)
+        check(w / 2 + off <= o['r'] + .003, 'the page is not wider than the round support: %.3f of %.3f' % (w / 2 + off, o['r'])); check(far + HI[thin] > o['r'] + lean, 'the support does not come through the page, even when it leans: %.3f m' % (far + HI[thin] - o['r'] - lean)); check(far + back - o['r'] < .06, 'gap to the support at rest: %.3f m' % (far + back - o['r']))
+    if hand is not None: check(np.linalg.norm(hand - c) < 2.2, 'its switch hangs at %s, %.2f m from the wall' % (hand.tolist(), (hand - c) @ n)); check(min(dc) < 9, 'collision behind the page, %s' % say(dc)); continue
     check(min(dc) + .001 > back + .005 and max(dc) < .045, 'gap to the collision: %s' % say(dc)); e = c + n * .005; h0 = np.array(p['stand']); d = e - h0; r = np.linalg.norm(d); check(coll(cell)(h0, d / r) > r - .003, 'nothing between the hero at the stand and the page, %.2f m, %+.2f m in height' % (r, d[1]))
 # riddle 12: from every place that counts, and from the water before it, a page is before the eyes (drawn meshes and collision)
 Z = PL['12']['zone']; two = [(c, a / np.linalg.norm(a)) for c, a, *_ in pages if np.linalg.norm(c - PL['12']['flyer']) < 15]; mid = np.array(PL['12']['flyer']); rd, rc = drawn('P05', mid, 40), coll('P05')

@@ -56,13 +56,14 @@ put(5, 'empire state', 'entity cell K05, terrace under the mast', dict(wall(657.
 # Both places below are measured on the drawn meshes too (vo2_courthouse.py): stone and wood, not glass.  The collision stands 4.5 cm out of the stone and 5 cm out of the desk, the pages are 1 cm before it: behind it X does not reach them (0x5990c0 shoots a ray from the hero to the page).  The page in the courtroom is where the riddle and hint 1374 send the player
 put(6, 'courthouse', 'courthouse in G17, lobby MD1I01, stone of the west wall, no wall between it and the four street doors', dict(flyer=[2264.685, 4.401, 708.2], up=[0.0, 1.0, 0.0], face=[1.0, 0.0, 0.0], stand=[2266.03, 4.301, 708.2],
     second=dict(source='courtroom, MD1I02: front of the desk of the judge, opposite the door', cell='MD1I02', flyer=[2333.5, 14.671, 733.265], up=[0.0, 1.0, 0.0], face=[0.0, 0.0, -1.0], stand=[2333.5, 14.571, 731.924])))
-# the collision of the tree is a box 0.5 m wide (front z = 563.50), the drawn trunk is round, 0.25 m thick, its middle at (3689.533; 563.77): measured on two frames of the run SHEETS2 (036, 038).
-# The page touches the trunk, that is 0.1 m inside the box, where the ray of 0x5990c0 does not come: it is taken by its "hand"
-w7 = wall(3692, 0, 561, 40, wide=.12); w7['flyer'] = [3689.533, w7['flyer'][1], 563.605]; w7['stand'][0] = 3689.533
-put(7, 'battery park', 'cell E06, park at the water, trunk of a tree', dict(w7, scale=[1.0, .45, 1.0], hand=[3689.533, 2.45, 563.0]))
-# the post is 0.30 m wide (x 2738.68 ... 2738.98), the page 0.65: the page is centred on it and made narrower, 0.29 wide, 0.43 high; no wider support within 25 m
-w8 = wall(2739.4, 0, 356.5, 9, wide=.05); w8['flyer'][0] = w8['stand'][0] = 2738.83
-put(8, 'basketball', 'courts behind g05_cityhall', dict(w8, scale=[1.0, .45, 1.0], support=[2738.68, 2738.98], hand=[2738.83, 2.4, 355.04]))
+# the collision of the tree is a box 0.5 m wide (front z = 563.50), the trunk is a SpeedTree, not a mesh of the packs: round, 0.26 m thick over the roots, foot at (3689.505; 563.75), and it sways in the wind: in the frames
+# of two runs (SHEETS2 036-038, SHEETS6 016-018) its middle at y 1.2 is 0.09 m apart, the foot stands still.  A page at y 1.18 is swallowed or hangs in the air.  So it hangs low, at y 0.5, where the sway is 3 cm, before the farthest lean.
+# That is inside the box, where the ray of 0x5990c0 does not come: it is taken by its "hand"
+w7 = wall(3692, 0, 561, 40, wide=.12); w7['flyer'] = [3689.505, .5, 563.565]; w7['stand'][0] = 3689.533
+put(7, 'battery park', 'cell E06, park at the water, trunk of a tree', dict(w7, scale=[.85, .38, 1.0], hand=[3689.533, 2.45, 563.0], round=dict(x=3689.505, z=563.75, r=.13, sway=.055)))
+# the collision of the post is 0.30 m wide (x 2738.68 ... 2738.98), the drawn post is round, 0.20 m (frame 021 of SHEETS6): the page is 0.19 wide, 0.30 high and touches it; no wider support within 25 m
+w8 = wall(2739.4, 0, 356.5, 9, wide=.05); w8['stand'][0] = 2738.83; w8['flyer'] = [2738.82, w8['flyer'][1], 354.492]
+put(8, 'basketball', 'courts behind g05_cityhall', dict(w8, scale=[.7, .3, 1.0], round=dict(x=2738.815, z=354.365, r=.1, sway=0.0), support=[2738.68, 2738.98], hand=[2738.83, 2.4, 355.04]))
 put(9, 'power station', 'cell K02, office', wall(750, 0, -844, 10))
 put(10, 'smokestacks', 'twin stacks 139 m in Q20', wall(-2602, 30, -100, 12))
 put(11, 'containers', 'containers on the pier in L14', wall(-171, 0, -980, 8))
