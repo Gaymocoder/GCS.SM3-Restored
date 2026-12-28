@@ -3,7 +3,9 @@
 """t11_slow.py MB CMD...: run CMD and hold what it and its children read from and write to the disk under MB megabytes a second on average.
 
 The command is not changed: its whole tree is stopped (SIGSTOP) while it is ahead of the limit and goes on after that. Counted are read_bytes and write_bytes of
-/proc/PID/io, so what comes from the memory costs nothing; a child that ended is in the numbers of its parent. The last line says how much it was. Linux only."""
+/proc/PID/io, so what comes from the memory costs nothing; a child that ended is in the numbers of its parent. The last line says how much it was. Linux only.
+Processes that leave their parent, as those of Wine do, become children of this one and stay under the limit."""
+import ctypes
 import os
 import signal
 import subprocess
@@ -46,23 +48,48 @@ def send(pids, sig):
 
 
 limit = float(sys.argv[1]) * 1e6
+if ctypes.CDLL(None).prctl(36, 1, 0, 0, 0):      # PR_SET_CHILD_SUBREAPER
+    sys.exit('t11_slow: prctl failed')
+ME = os.getpid()
 run = subprocess.Popen(sys.argv[2:])
-signal.signal(signal.SIGTERM, lambda *_: (send(tree(run.pid), signal.SIGKILL), sys.exit(143)))
+code = None
+
+
+def ours():
+    return tree(ME)[1:]
+
+
+def reap():
+    """The exit code of CMD as soon as it ends. Others that ended here are waited for, so that what they read and wrote is added to the numbers of this process."""
+    global code
+    while True:
+        try:
+            pid, st = os.waitpid(-1, os.WNOHANG)
+        except ChildProcessError:
+            return
+        if not pid:
+            return
+        if pid == run.pid:
+            code = os.waitstatus_to_exitcode(st)
+
+
+signal.signal(signal.SIGTERM, lambda *_: (send(ours(), signal.SIGKILL), sys.exit(143)))
 start = last = time.time()
 total = 0
 allowed = 0.0                                    # grows with the time, but a quiet minute is not saved up for a burst
-while run.poll() is None:
-    pids = tree(run.pid)
+while True:
+    reap()
+    if code is not None:
+        break
     now = time.time()
     allowed, last = min(allowed + (now - last) * limit, total + limit), now
-    total = max(total, used(pids))
+    total = max(total, used([ME] + ours()))
     if total > allowed:
-        send(pids, signal.SIGSTOP)
-        pids = tree(run.pid)                     # a child born in between
-        send(pids, signal.SIGSTOP)
+        send(ours(), signal.SIGSTOP)
+        send(ours(), signal.SIGSTOP)             # a child born in between
         time.sleep((total - allowed) / limit)
-        send(tree(run.pid), signal.SIGCONT)
+        send(ours(), signal.SIGCONT)
     time.sleep(STEP)
 spent = time.time() - start
 print('disk: %.1f GB in %d s, %.1f MB/s' % (total / 1e9, spent, total / 1e6 / max(spent, 1)), flush=True)
-sys.exit(run.returncode if run.returncode >= 0 else 128 - run.returncode)
+sys.exit(code if code >= 0 else 128 - code)

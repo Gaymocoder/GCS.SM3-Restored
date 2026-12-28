@@ -80,6 +80,15 @@ ok "silent: the answer is no, code 6, nothing written" "$(ins "$E2") $(sums clea
 fi; if run 11; then echo "== 11 the new setup on a clean game"; aim
 ok "the new setup" "$(ins "$E2")" 0; ok "packs, DLL, the ini as it is in the release" "$(sums new) $(f1 "$T/d3d9.dll") $(f1 "$T/sm3fix.ini")" "$both $D2 $(f1 "$NEW/SM3-Restored/fps/files/sm3fix.ini")"
 ok "version" "$(val "$UN" DisplayVersion)" "$REL"; gone "uninstall"
+fi; if run 12; then echo "== 12 the fixes given out as files, put in by hand over the old release"; aim; X=$C/sm3-exp/res/wave2; both12="['d3d9.dll', 'packs/story_scorpion_3.pcpack', 'sm3fix.ini']"
+fixes() { cp --remove-destination "$X/patch/d3d9.dll" "$T/d3d9.dll"; cp --remove-destination "$X/scorpion2/packs/STORY_SCORPION_3.PCPACK" "$T/packs/STORY_SCORPION_3.PCPACK"; }
+ok "the old setup" "$(ins "$E1")" 0; edit "$T/sm3fix.ini"; cp "$NEW/SM3-Restored/fps/files/sm3fix.ini" want.ini; edit want.ini; fixes
+ok "they are in" "$(sums mod) $(f1 "$T/d3d9.dll")" "$both12 $(f1 "$X/patch/d3d9.dll")"
+ok "the new setup, silent: not refused" "$(ins "$E2")" 0; ok "packs, the new DLL, his values" "$(sums new) $(f1 "$T/d3d9.dll") $(f1 "$T/sm3fix.ini")" "$both $D2 $(f1 want.ini)"
+ok "nothing kept aside" "$(find "$PF/ProgramData/SM3-Restored" -path '*forced*' -type f | wc -l)" 0; fixes; gone "the fixes over the new release, uninstall"
+aim; ok "the old setup again, a foreign DLL" "$(ins "$E1")" 0; echo reshade > foreign.dll; cp --remove-destination foreign.dll "$T/d3d9.dll"; sums mod > /dev/null; cp now.txt was.txt; r=$(ins "$E2")
+ok "refused, nothing written" "$([ "$r" != 0 ] && echo refused) $(sums mod > /dev/null; cmp -s now.txt was.txt && echo same)" "refused same"; echo "      code $r"
+cp --remove-destination "$OLD/SM3-Restored/fps/files/d3d9.dll" "$T/d3d9.dll"; gone "with the DLL of the mod back, uninstall"
 fi
 ok "the saves in the documents are as they were" "$(list "$SV" | cmp -s - saves.txt && echo same) $(grep -c "Spider-Man 3" saves.txt)" "same 2"
 [ $bad = 0 ] && echo "ALL PASS" || echo "SOMETHING FAILED"; exit $bad

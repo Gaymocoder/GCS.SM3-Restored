@@ -13,7 +13,10 @@ The parts do not depend on each other, each needs a WORK of its own:
   patched    fixes put over the old release by hand (player/known_files.json): the update and the removal take them for ours, anything else is refused        (small game, light)
   patched_kill, patched_setup  the same killed on the way; through the setup and its uninstaller        (small game, light)
   room       the update with every amount of free space: it goes through, or it is refused before the first write        (small game, light)
+  full       a disk that is really full (a tmpfs of a chosen size, in a mount namespace of its own), with the count of the space and with it switched off        (small game, light)
   patched_all1, 2, 3  the fixes over the old release on the whole game: check, then the update, then remove; one after another with the same --state
+  fresh1, fresh2      the whole game in pieces with the same --state: a clean install with the graphics, once more; then remove
+  renew1, renew2, renew3      the same for the update over his settings: the old release goes in; check of the room it asks for, the update; check and remove
   kill_all   the update of everything killed at 12 steps, then install again        (long: about 2 GB written for a step; --shard K/N takes every Nth of them)
   prep, cut, again    kill_all in small pieces for a slow or a busy disk (t11_slow.py), STATE keeps the game between them: --part prep, then for every step
              --part cut --at STEP and --part again --at STEP
@@ -23,6 +26,7 @@ The setup: setup/wine_update.sh."""
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -39,7 +43,7 @@ EXP = os.path.expanduser('~/.cache/claude-tools/sm3-exp')
 WORK = os.path.join(EXP, 'res', 't11-installer')
 DLL, INI = 'd3d9.dll', 'sm3fix.ini'
 MY = {b'fps': b'60', b'light_black': b'55', b'reflect_houses': b'0', b'smoke': b'0'}      # what the player has set
-PARTS = ('install', 'settings', 'back', 'kill_dll', 'kill_mini', 'patched', 'patched_kill', 'patched_setup', 'room', 'kill_all')
+PARTS = ('install', 'settings', 'back', 'kill_dll', 'kill_mini', 'patched', 'patched_kill', 'patched_setup', 'room', 'full', 'kill_all')
 TOPIC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIXES = {DLL: 'res/wave2/patch/d3d9.dll', 'packs/STORY_SCORPION_3.PCPACK': 'res/wave2/scorpion2/packs/STORY_SCORPION_3.PCPACK'}      # what was given to players
 SMALL = 10 << 20                                 # a pack of the small game is not bigger
@@ -499,6 +503,63 @@ class Update:
                 check('%s, %s: with 0, 4, 8 ... 100 MB free the update goes through (from %s MB) or is refused with nothing written' % (what, 'the originals on another disk' if two else 'one disk', enough),
                       not bad and enough and not any(seen[seen.index(0):]), '%s %s' % (seen, bad[:2]))
 
+    def part_full(self):
+        x = self.by_hand()
+        beta, new, clean, full, a = x.beta, x.new, x.clean, x.full, self.a
+        mnt = os.path.join(a.work, 'disk')
+        os.makedirs(mnt)
+        size = sum(os.path.getsize(os.path.join(dp, f)) for dp, _, fn in os.walk(beta) for f in fn)
+        blind = 'import os, runpy, sys\nos.fsync = lambda fd: None\nsys.argv = sys.argv[1:]\nsys.path.insert(0, os.path.dirname(sys.argv[0]))\nimport sm3_t11\nsm3_t11.running_game = lambda: []\n' \
+                'sm3_t11.check_space = lambda *a, **k: None\nrunpy.run_path(sys.argv[0], run_name="__main__")\n'
+
+        def one(free, counted, then):
+            """In a child of its own: the game with the old release on a disk with `free` MB left, the update, then room again and `then`."""
+            r, w = os.pipe()
+            pid = os.fork()
+            if not pid:
+                try:
+                    uid, gid = os.getuid(), os.getgid()
+                    os.unshare(os.CLONE_NEWUSER | os.CLONE_NEWNS)
+                    for f, t in (('setgroups', 'deny'), ('uid_map', '0 %d 1' % uid), ('gid_map', '0 %d 1' % gid)):
+                        with open('/proc/self/' + f, 'w') as h:
+                            h.write(t)
+                    subprocess.run(['mount', '-t', 'tmpfs', '-o', 'size=%d' % (size + (400 << 20)), 'none', mnt], check=True)
+                    g = os.path.join(mnt, 'g')
+                    shutil.copytree(beta, g)
+                    st = os.statvfs(mnt)
+                    subprocess.run(['mount', '--options-mode', 'ignore', '-o', 'remount,size=%d' % ((st.f_blocks - st.f_bfree) * st.f_frsize + (free << 20)), mnt], check=True)
+                    before = tree(g, state=True)
+                    if counted:
+                        rc, out = self.front(new, 'install', g, 'fast')
+                    else:
+                        p = subprocess.run([sys.executable, '-B', '-I', '-c', blind, os.path.join(new, 'restored.py'), 'install', g], capture_output=True, text=True)
+                        rc, out = p.returncode, p.stdout + p.stderr
+                    same, done = tree(g, state=True) == before, tree(g) == full
+                    subprocess.run(['mount', '--options-mode', 'ignore', '-o', 'remount,size=%d' % (size + (400 << 20)), mnt], check=True)
+                    rc2, out2 = self.front(new, then, g, 'fast')
+                    end = tree(g, state=then == 'remove') == (full if then == 'install' else clean)
+                    res = {'rc': rc, 'same': same, 'done': done, 'after': rc2 == 0 and end, 'out': out[-500:], 'out2': out2[-300:]}
+                except BaseException as e:       # noqa: B902 (a child must not go on with the test of its parent)
+                    res = {'rc': None, 'same': False, 'done': False, 'after': False, 'out': repr(e), 'out2': ''}
+                os.write(w, json.dumps(res).encode())
+                os._exit(0)
+            os.close(w)
+            with os.fdopen(r, 'rb') as f:
+                res = json.loads(f.read())
+            os.waitpid(pid, 0)
+            return res
+        for counted in (True, False):
+            seen, bad = [], []
+            for k, mb in enumerate(list(range(0, 336, 16))):
+                res = one(mb, counted, ('install', 'remove')[k % 2])
+                seen.append(res['rc'])
+                ok = res['after'] and 'Traceback' not in res['out'] and (res['done'] if res['rc'] == 0 else res['rc'] is not None and (res['same'] or not counted))
+                if not ok:
+                    bad.append((mb, res))
+            check('a full disk, the space is %s: %s' % (('counted', 'the update goes in or is refused with nothing written; with room again install and remove work') if counted else
+                  ('not counted, the disk fills up on the way', 'with room again install gives the new version and remove the clean game')), not bad and 0 in seen and any(seen), '%s %s' % (seen, bad[:2]))
+            print('      codes with 0, 16, 32 ... MB free: %s' % seen)
+
     def part_kill_all(self):
         g, beta = self.g, self.beta
         self.before(edited(self.ini0), 'fast')
@@ -516,6 +577,59 @@ class Update:
                 bad.append((at, rc, M.differ(tree(g), self.whole(self.kept)), out[-300:]))
         check('install killed at the steps %s of %d, then install again: the new packs, the new DLL and his values' % (' '.join(map(str, todo)), n), todo and not bad, bad[:3])
 
+
+    def need_room(self, dist, g):
+        """How much an install asks for, from its refusals: with the originals on the disk of the game, then on another one, as with the setup. True: refused both times, nothing written."""
+        ask = 'import os\nos.fsync = lambda fd: None\n' + B.DRIVER.replace('T = R.T\n', 'T = R.T\nT.running_game = lambda: []\n')
+        here, st = os.path.join(g, '.sm3mod'), g + '_originals'
+        was, ok, said = tree(g), True, []
+        for two in (False, True):
+            if two and os.path.isdir(here):
+                os.rename(here, st)
+            p = subprocess.run([sys.executable, '-B', '-I', '-c', ask, dist, json.dumps({'rooms': [1 << 20, 1 << 20]} if two else {'room': 1 << 20}), 'install', g, *(['--state=' + st] if two else [])], capture_output=True, text=True)
+            said += re.findall(r'on the disk ([CD]:|\S+?):? need about (\d+) MB', p.stdout + p.stderr) or [p.stdout + p.stderr]
+            ok = ok and p.returncode == 1 and 'need about' in p.stdout + p.stderr
+            if two and os.path.isdir(st):
+                os.rename(st, here)
+        return ok and tree(g) == was, ', '.join('%s MB on %s' % (n, d if d in ('C:', 'D:') else 'one disk') if not isinstance(x, str) else x[-300:] for x in said for d, n in [x if not isinstance(x, str) else ('', '')])
+
+    def part_fresh1(self):
+        self.g = g = os.path.join(self.a.state, 'fresh')
+        link(self.a.clean, g)
+        ok, need = self.need_room(self.new, g)
+        check('a clean game without room (the game on D:, the originals on C: or on one disk with it): refused, nothing written; it asks for %s' % need, ok)
+        r = [self.front(self.new, x, g, 'fast') for x in ('install', 'fps-on')]
+        check('the whole game, a clean install: the packs of the new set, its DLL and its ini, byte for byte', [x[0] for x in r] == [0, 0] and tree(g) == self.whole(self.ini1), str(r)[-600:])
+        rc, out = self.front(self.new, 'install', g, 'fast')
+        check('... once more: nothing changed', rc == 0 and 'nothing changed' in out, out)
+
+    def part_fresh2(self):
+        self.g = g = os.path.join(self.a.state, 'fresh')
+        rc, out = self.front(self.new, 'remove', g, 'fast')
+        check('... remove: the clean game, no state folder', rc == 0 and tree(g, state=True) == self.clean, out)
+        M.wipe(g)
+
+    def part_renew1(self):
+        self.g, self.beta = os.path.join(self.a.state, 'renew'), os.path.join(self.a.state, 'beta')
+        self.before(edited(self.ini0), 'fast')
+
+    def part_renew2(self):
+        self.g = g = os.path.join(self.a.state, 'renew')
+        ok, need = self.need_room(self.new, g)
+        check('the update without room: refused, nothing written; it asks for %s' % need, ok)
+        rc, out = self.front(self.new, 'install', g, 'fast')
+        check('the whole game, the update over his settings: the new set, the new DLL, his values', rc == 0 and tree(g) == self.whole(self.kept), out + str(M.differ(tree(g), self.whole(self.kept))))
+        first = sorted(k for k in self.clean if self.was.get(k) == self.clean[k] != self.want.get(k))
+        kept = {f: os.path.join(dp, f) for dp, _, fn in os.walk(os.path.join(g, '.sm3mod', 'backup')) for f in fn}
+        check('... changed for the first time: %s; the originals are kept' % (', '.join(first) or 'none'), all(os.path.basename(k) in kept and T.sha1_file(kept[os.path.basename(k)]) == self.clean[k] for k in first))
+
+    def part_renew3(self):
+        self.g = g = os.path.join(self.a.state, 'renew')
+        rc, out = self.front(self.new, 'check', g, 'fast')
+        check('... check says %s' % self.name, rc == 0 and self.name in out, out)
+        rc, out = self.front(self.new, 'remove', g, 'fast')
+        check('... remove: the clean game, no state folder', rc == 0 and tree(g, state=True) == self.clean, out)
+        M.wipe(g)
 
     def part_prep(self):
         self.beta = os.path.join(self.a.state, 'beta')
@@ -545,7 +659,7 @@ def main():
     ap.add_argument('--set2')
     ap.add_argument('--work', default=os.path.join(WORK, 'test_update'))
     ap.add_argument('--key', action='append', default=[])
-    ap.add_argument('--part', action='append', choices=PARTS + ('patched_all1', 'patched_all2', 'patched_all3', 'prep', 'cut', 'again'))
+    ap.add_argument('--part', action='append', choices=PARTS + ('patched_all1', 'patched_all2', 'patched_all3', 'fresh1', 'fresh2', 'renew1', 'renew2', 'renew3', 'prep', 'cut', 'again'))
     ap.add_argument('--state')
     ap.add_argument('--at', type=int)
     ap.add_argument('--shard', default='1/1')
