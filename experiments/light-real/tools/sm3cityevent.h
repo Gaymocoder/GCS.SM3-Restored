@@ -39,7 +39,7 @@ static float g_mix, g_half = 0.055f, g_adapted, g_dazzle; // the eye: how much o
 static float g_moon = 0.18f, g_fill = 0.18f, g_sky = 0.08f, g_least = 0.055f, g_most = 0.8f, g_grain = 0.024f, g_band = 0.6f, g_clouds = 0;
 static float g_streets = 0.6f; // what is left of the light that lies in the streets up to 75 m (two tables of 8 heights, the lower and the upper side of things), then without a colour
 static float g_low = 0.006f; // from above that light, strongest between 10 and 40 m, stood at the foot of every house as if the lamps burnt. There all heights get this instead: houses, bridges and the ground of the other shore alike
-static float g_up;           // 0..1: how far he is above the streets, 15 to 60 m
+static float g_up;           // 0..1: how far he is above the streets, 6 to 25 m; follows in two seconds, or the walls would flicker with every swing
 static float g_mirror = 0; // what is left of the pictures that things and the water mirror: they show a lit city
 static float g_wide = 0.45f;   // in a street as dark as 0.001 the eye opens further: g_least times this. From 0.0022 on it is g_least
 static float g_glass = -0.15f; // the light of what shines by itself: below 0 a screen takes some of the light around it, and is dark glass and no white sheet
@@ -49,7 +49,7 @@ static float g_dim = 1.73f;     // the light seen half as bright as can be, for 
 static float g_shuts = 0.75f, g_after = 1.8f, g_recover = 0.5f; // light in view: the dark around it is seen by so many steps (halves) less; just after it, by so many; seconds until 1/e of that is left
 static float g_blinds = 0.35f;  // and how much of a dazzle it is at first
 static float g_lit_from = 0.015f, g_lit_full = 0.215f; // share of the picture that is lit (light_seen()) from which on it counts, and at which it counts wholly
-static float g_pane = 0.6f;     // the dark sky in the glass of the houses, a factor
+static float g_pane = 0.35f;    // the dark sky in the glass of the houses, a factor. At 0.6 and as blue as the sky the upper panes of a tower, seen along the wall (there glass mirrors 2.6 times as much), looked like lit rooms
 static const float SIDE[8] = {1.f / 48, 128.005f, 0.618034f, 0.414214f, 25, 22, 0.12f, 0}; // the middle of a room is counted in steps of 2.5 m: 48 = 120 m; 128 keeps the numbers of the squares above 0
 
 // ---- shaders
@@ -319,7 +319,7 @@ static void step(uint32_t ms) // every picture
     float at[3] = {0, 0, 0};
     place(at);
     const float high = slope(at[1], 40, 120);
-    g_up = slope(at[1], 15, 60);
+    g_up += (slope(at[1], 6, 25) - g_up) * near_by(dt, 0.8f);
     g_t += dt;
     g_panes += g_phase != NONE ? -dt * 2 : dt * 0.4f, g_panes = g_panes < 0.06f ? 0.06f : g_panes > 1 ? 1 : g_panes;
     if (g_phase == COMES)
@@ -377,7 +377,7 @@ static void windows(float *when) // c250 of sm3windows.h: the share of lit rooms
 }
 static void glass(float *side, float *top) // what the glass of the houses has for a sky, at the horizon and above: the pale one of a lit city, as made, stood in every dark pane
 {
-    static const float SIDE_[3] = {0.015f, 0.020f, 0.037f}, TOP_[3] = {0.004f, 0.005f, 0.009f}; // the light of the dome in the event
+    static const float SIDE_[3] = {0.017f, 0.020f, 0.027f}, TOP_[3] = {0.0045f, 0.005f, 0.0065f}; // the light of the dome in the event, half as blue
     for (int i = 0; i < 3; ++i)
         side[i] += (SIDE_[i] * g_pane - side[i]) * shown(), top[i] += (TOP_[i] * g_pane - top[i]) * shown();
 }
