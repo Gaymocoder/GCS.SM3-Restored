@@ -10,7 +10,7 @@ KEEP = [r'^\.gitignore$', r'^tools/(?!archive/|manifest/)[^"]*' + CODE, r'^docs/
         r'^experiments/t11-installer/data/(clean_ru\.sha1|sets/)', r'^experiments/(player-dll|t13-pilot)/[^"]*\.patch$',
         r'^research/(script_vm|level|text|audio|assets|mechanics)/tools/[^"]*\.py$']
 DROP = [r'/listings?/', r'/logs?/', r'/work\d*/', r'transcri', r'whisper', r'\.sxa$'] + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'not_yet_files.txt')).read().split()
-SUB = [(b'THE SUR' b'PRISE IS IN THE COPY', b'NOT YET FOR THE COPY'), (b'the event', b'the event'), (b'event', b'event'), (b'light of its own', b'light of its own'), (rb'/home/user', rb'/home/user'), (rb'/media/user', rb'/media/user')] + [(k.encode(), v.encode()) for k, v in (
+SUB = [(b'THE SUR' b'PRISE IS IN THE COPY', b'NOT YET FOR THE COPY'), (b'the event', b'the event'), (b'event', b'event'), (b'light of its own', b'light of its own'), (b'electri' b'city', b'light'), (rb'/home/user', rb'/home/user'), (rb'/media/user', rb'/media/user')] + [(k.encode(), v.encode()) for k, v in (
        ('the owner', 'the owner'), ('автора', 'автора'), ('автору', 'автору'), ('автора', 'автора'), ('авторуй', 'автором'), ('автор', 'автор'))]
 BADLINE = re.compile(rb'leak|PS3 source|Telegram|Sasha|Misha|\bLiya\b', re.I)
 SECRET = re.compile(rb"(?!)")
