@@ -39,7 +39,7 @@ static float g_mix, g_half = 0.055f, g_adapted, g_dazzle; // the eye: how much o
 static float g_moon = 0.18f, g_fill = 0.18f, g_sky = 0.08f, g_least = 0.055f, g_most = 0.8f, g_grain = 0.024f, g_band = 0.6f, g_clouds = 0;
 static float g_streets = 0.6f; // what is left of the light that lies in the streets up to 75 m (two tables of 8 heights, the lower and the upper side of things), then without a colour
 static float g_low = 0.006f; // from above that light, strongest between 10 and 40 m, stood at the foot of every house as if the lamps burnt. There all heights get this instead: houses, bridges and the ground of the other shore alike
-static float g_up;           // 0..1: how far he is above the streets, 6 to 25 m; follows in two seconds, or the walls would flicker with every swing
+static float g_up;           // 0..1: how far he is above the street or the bridge, 6 to 25 m; follows in two seconds, or the walls would flicker with every swing
 static float g_mirror = 0; // what is left of the pictures that things and the water mirror: they show a lit city
 static float g_wide = 0.45f;   // in a street as dark as 0.001 the eye opens further: g_least times this. From 0.0022 on it is g_least
 static float g_glass = -0.15f; // the light of what shines by itself: below 0 a screen takes some of the light around it, and is dark glass and no white sheet
@@ -311,6 +311,22 @@ static void eye(float dt, const float *at, float high)
     g_dazzle -= g_dazzle * near_by(dt, g_eye.dazzle), g_dazzle = now > g_dazzle ? (now < 1 ? now : 1) : g_dazzle > 0.003f ? g_dazzle : 0;
 }
 static float grain() { return g_grain * (0.4f + 0.6f * (g_lack < 3 ? g_lack / 3 : 1)); }
+// The streets and the parks lie between -1 and 5 m, but the decks of the six bridges up to 47: from the boxes of the city, 10 m apart (light-reflect/NOTES.md). x, z, height along each, 35 m to both sides
+struct Deck { float x, z, y; };
+static const Deck DECKS[] = {{-2500, -1800, 41}, {-2500, -1100, 39.5f}, {-2500, -890, 32}, {0, 0, 0}, {-1895, 940, 30}, {-1895, 1050, 38.5f}, {-1895, 1200, 43}, {-1895, 1800, 44.5f}, {-1895, 2050, 40}, {-1895, 2440, 24.5f}, {0, 0, 0},
+    {-395, 1080, 37}, {-395, 1160, 43}, {-395, 1950, 43}, {-395, 2270, 38}, {0, 0, 0}, {2065, 1350, 6}, {2045, 1600, 25}, {1980, 2250, 25.5f}, {1965, 2350, 20}, {1950, 2550, 5}, {0, 0, 0},
+    {2405, 1240, 36}, {2430, 1400, 45.5f}, {2460, 1550, 47}, {2520, 1950, 40.5f}, {2555, 2150, 33}, {2590, 2340, 25}, {0, 0, 0}, {2725, 820, 16}, {2745, 1150, 33}, {2755, 1300, 38}, {2775, 1600, 36}, {2805, 2000, 19}, {2810, 2110, 15}, {0, 0, 0}};
+static float ground(const float *at) // what he would fall on, as far as the bridges go; roofs do not count
+{
+    for (const Deck *d = DECKS; d < DECKS + sizeof(DECKS) / sizeof(DECKS[0]) - 1; ++d)
+        if (d[0].y > 0 && d[1].y > 0 && at[2] >= d[0].z && at[2] <= d[1].z)
+        {
+            const float k = (at[2] - d[0].z) / (d[1].z - d[0].z), x = at[0] - d[0].x - (d[1].x - d[0].x) * k, y = d[0].y + (d[1].y - d[0].y) * k;
+            if (x > -35 && x < 35 && at[1] > y - 5)
+                return y;
+        }
+    return 0;
+}
 static void step(uint32_t ms) // every picture
 {
     if (!active())
@@ -319,7 +335,7 @@ static void step(uint32_t ms) // every picture
     float at[3] = {0, 0, 0};
     place(at);
     const float high = slope(at[1], 40, 120);
-    g_up += (slope(at[1], 6, 25) - g_up) * near_by(dt, 0.8f);
+    g_up += (slope(at[1] - ground(at), 6, 25) - g_up) * near_by(dt, 0.8f);
     g_t += dt;
     g_panes += g_phase != NONE ? -dt * 2 : dt * 0.4f, g_panes = g_panes < 0.06f ? 0.06f : g_panes > 1 ? 1 : g_panes;
     if (g_phase == COMES)

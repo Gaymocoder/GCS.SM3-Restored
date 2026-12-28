@@ -121,6 +121,8 @@ extern "C" __attribute__((used)) void real_main(long *sp)
             for (float &v : f) v = 0; for (int i = 0; i < 0x40; ++i) f[i] = i / 4 % 8 < 4 ? 0.7f : 0;
             ev::g_up = 0.05f * (float)k, ev::fog(f), even &= last - f[0] > -0.00001f && last - f[0] < 0.03f, last = f[0];
         }
+        { const auto g = [](float x, float y, float z) { const float at[3] = {x, y, z}; return ev::ground(at); };
+          check(g(440, 2, -150) == 0 && g(657, 372, 75) == 0 && g(-2500, 60, -950) > 33 && g(-1895, 46, 1700) > 44 && g(-1895, 2, 1700) == 0 && g(-1840, 46, 1700) == 0 && g(2460, 60, 1550) == 47 && g(2755, 40, 1300) == 38 && g(-1895, 46, 700) == 0 && g(0, 500, 100000) == 0, "the street is at 0, on a bridge its deck, under it the water"); }
         check(even && close(f[0], ev::g_low, 0.00001f) && close(f[0x1C], ev::g_low, 0.00001f) && close(f[0x3C], ev::g_low, 0.00001f) && close(f[0x20], 2.5f * ev::g_low, 0.00001f), "from above no light stands in the streets"), ev::g_up = up;
     }
     { float when[4] = {0.5f, 0.4f, 7, 1}; ev::windows(when), check(when[0] == -1 && when[2] == 7, "no window is lit"); }
