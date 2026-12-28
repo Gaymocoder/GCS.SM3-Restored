@@ -854,13 +854,22 @@ static int patches(uint32_t list, int cars, float dark, const float *eye) // ver
 // A car that looks into the camera. The eye shuts for it (glare() of sm3cityevent.h), and around each lamp there is a wide light, veil(), as large from any distance
 static const int BLINDING = 3;
 static float g_flare = 1; // how bright
-static struct Blinding { int car; float k; } g_blinding[BLINDING];
-static int g_n_blinding;
-static float blinds(const float *eye, const float *look, const Known &c, float d) // 0..1: whole from 7 to 30 m, before the camera, and in the middle of the light
+static const int CLOSE = 8; // so many may be on their way in or out, BLINDING of them blind
+static struct Blinding // a car that blinds, or did a moment ago, or could if nothing stood between. It is known again by its place: in the list of the game its number changes
 {
-    float f = 0, a = 0;
+    float at[3], lamp[2][3], mid[3], half; // its middle; its lamps, the point between them, metres from there to each
+    float k, to, d;                        // what is seen of it, soft; where that goes; distance
+    uint32_t asked;                        // picture of the last check of the line, 0 = never
+    bool clear, chosen, here;
+} g_blinding[CLOSE];
+static int g_n_blinding, g_lines; // lines checked in this picture
+static uint32_t g_blinding_at;
+static float blinds(const float *eye, const float *look, const Known &c) // 0..1: whole from 7 to 30 m, before the camera, and in the middle of the light. From the middle of the car: g_car has the distance of a point three metres before it, and near by that made 40 degrees beside the beam as good as in it
+{
+    float f = 0, a = 0, d = 0;
     for (int j = 0; j < 3; ++j)
-        f += (eye[j] - c.at[j]) * c.ahead[j], a += (c.at[j] - eye[j]) * look[j];
+        f += (eye[j] - c.at[j]) * c.ahead[j], a += (c.at[j] - eye[j]) * look[j], d += (eye[j] - c.at[j]) * (eye[j] - c.at[j]);
+    d = root(d > 1 ? d : 1);
     return smooth(f / d, 0.82f, 0.96f) * smooth(a / d, 0.70f, 0.88f) * (1 - smooth(d, 30, 60)) * smooth(d, 3, 7);
 }
 static bool in_sight(const float *eye, const float *at) // the level and solid things, no people
@@ -878,36 +887,90 @@ static bool in_sight(const float *eye, const float *at) // the level and solid t
     const bool hit = ((bool(__attribute__((thiscall)) *)(Segment *, uint32_t, uint32_t, uint32_t, int))0x7FA430)(&s, rd(0xF28A58), rd(0xF28A4C), 0, 0);
     return !(hit && s.done == 1 && s.collided);
 }
-static void blinding(int cars, const float *eye, const float *right, const float *up, float much) // after look(). The three strongest
+static void blinding(uint32_t list, int cars, const float *eye, const float *right, const float *up, float much) // after look(). The three nearest that he sees
 {
-    g_n_blinding = 0;
+    const uint32_t now = GetTickCount(), ms = now - g_blinding_at;
+    g_blinding_at = now, g_lines = 0;
+    if (!(much > 0.01f) || ms > 1000)
+        g_n_blinding = 0;
     if (!(much > 0.01f))
         return;
-    const float look[3] = {right[1] * up[2] - right[2] * up[1], right[2] * up[0] - right[0] * up[2], right[0] * up[1] - right[1] * up[0]};
+    const float soft = city_event::near_by(ms < 200 ? (float)ms * 0.001f : 0.2f, 0.1f), look[3] = {right[1] * up[2] - right[2] * up[1], right[2] * up[0] - right[0] * up[2], right[0] * up[1] - right[1] * up[0]};
+    for (int b = 0; b < g_n_blinding; ++b)
+        g_blinding[b].here = false;
     for (int i = 0; i < cars; ++i)
     {
-        const float d = g_car[i][1] > 1 ? g_car[i][1] : 1;
-        const float k = CARS_AT[g_kind[i]].front.w > 0 && d < 60 ? blinds(eye, look, g_known[i], d) * g_car[i][2] * much : 0;
-        int to = 0;
-        if (g_n_blinding < BLINDING)
-            to = g_n_blinding;
-        else
-            for (int b = 1; b < BLINDING; ++b)
-                to = g_blinding[b].k < g_blinding[to].k ? b : to;
-        if (k < 0.02f || (to < g_n_blinding && g_blinding[to].k >= k))
+        const Known &c = g_known[i];
+        const Lamp &l = CARS_AT[g_kind[i]].front;
+        const float k = l.w > 0 && g_car[i][1] < 70 ? blinds(eye, look, c) * g_car[i][2] * much : 0;
+        int to = -1;
+        float near_ = 3 * 3, q = 0;
+        for (int b = 0; b < g_n_blinding; ++b)
+        {
+            const float *a = g_blinding[b].at, m = (a[0] - c.at[0]) * (a[0] - c.at[0]) + (a[1] - c.at[1]) * (a[1] - c.at[1]) + (a[2] - c.at[2]) * (a[2] - c.at[2]);
+            if (!g_blinding[b].here && m < near_)
+                near_ = m, to = b;
+        }
+        if (to < 0 && k < 0.02f)
             continue;
-        g_blinding[to] = {i, k < 1 ? k : 1}, g_n_blinding += to == g_n_blinding;
+        for (int j = 0; j < 3; ++j)
+            q += (eye[j] - c.at[j]) * (eye[j] - c.at[j]);
+        q = root(q);
+        if (to < 0) // a new one: a free place, or that of the farthest of which nothing is seen
+        {
+            for (int b = 0; b < g_n_blinding && g_n_blinding == CLOSE; ++b)
+                if (!g_blinding[b].here && g_blinding[b].k < 0.01f && g_blinding[b].d > q && (to < 0 || g_blinding[b].d > g_blinding[to].d))
+                    to = b;
+            if (g_n_blinding < CLOSE)
+                to = g_n_blinding++;
+            if (to < 0)
+                continue;
+            g_blinding[to] = {};
+        }
+        Blinding &one = g_blinding[to];
+        const uint32_t o = rd(list + 4) + 64 * (uint32_t)g_car[i][0];
+        one.here = true, one.to = k < 1 ? k : 1, one.d = q, one.half = l.side;
+        for (int j = 0; j < 3; ++j)
+        {
+            one.at[j] = c.at[j], one.mid[j] = c.at[j] + rf(o + 16 + 4 * j) * l.up + c.ahead[j] * l.ahead;
+            one.lamp[0][j] = one.mid[j] - rf(o + 4 * j) * l.side, one.lamp[1][j] = one.mid[j] + rf(o + 4 * j) * l.side;
+        }
+    }
+    for (; g_lines < BLINDING; ++g_lines) // three lines a picture as before, each time for those that have waited longest; then the nearest
+    {
+        int next = -1;
+        for (int b = 0; b < g_n_blinding; ++b)
+        {
+            const Blinding &one = g_blinding[b];
+            if (one.here && one.to >= 0.02f && one.asked != g_frame && (next < 0 || one.asked < g_blinding[next].asked || (one.asked == g_blinding[next].asked && one.d < g_blinding[next].d)))
+                next = b;
+        }
+        if (next < 0)
+            break;
+        g_blinding[next].asked = g_frame, g_blinding[next].clear = in_sight(eye, g_blinding[next].mid);
+    }
+    bool was[CLOSE];
+    for (int b = 0; b < g_n_blinding; ++b)
+        was[b] = g_blinding[b].chosen, g_blinding[b].chosen = false;
+    for (int n = 0; n < BLINDING; ++n)
+    {
+        int next = -1;
+        const auto far_ = [&](int b) { return g_blinding[b].d - (was[b] ? 3.f : 0.f); }; // one that blinds stays, unless another is clearly nearer
+        for (int b = 0; b < g_n_blinding; ++b)
+            if (g_blinding[b].here && g_blinding[b].clear && !g_blinding[b].chosen && g_blinding[b].to >= 0.02f && (next < 0 || far_(b) < far_(next)))
+                next = b;
+        if (next < 0)
+            break;
+        g_blinding[next].chosen = true;
     }
     float none = 1;
     int n = 0;
     for (int b = 0; b < g_n_blinding; ++b)
     {
-        const Blinding one = g_blinding[b];
-        const Known &c = g_known[one.car];
-        const Lamp &l = CARS_AT[g_kind[one.car]].front;
-        const float at[3] = {c.at[0] + c.ahead[0] * l.ahead, c.at[1] + c.ahead[1] * l.ahead + l.up, c.at[2] + c.ahead[2] * l.ahead};
-        if (in_sight(eye, at))
-            none *= 1 - one.k, g_blinding[n++] = one;
+        Blinding one = g_blinding[b];
+        one.k += ((one.chosen ? one.to : 0) - one.k) * soft, none *= 1 - one.k;
+        if (one.k > 0.004f || (one.here && one.to >= 0.02f)) // the others are forgotten
+            g_blinding[n++] = one;
     }
     g_n_blinding = n;
     city_event::glare_seen(1 - none);
@@ -968,7 +1031,7 @@ static void ours(void *dev) // the states of our triangles; g_block brings the o
 // and glass drawn later cut holes into it. By the depth of the world it stays behind what stands before the car. Each has two parts: the upper stands just before the lamps, the lower lies over the road
 // towards the camera, or the road would cut it off. Where the light is in it, the shader knows by the point of the screen
 struct Veil { Vertex v[12]; float c[12]; };
-static Veil g_veil[BLINDING];
+static Veil g_veil[CLOSE];
 static int g_n_veil;
 static uint32_t g_veils, g_veils_deep; // drawn since the start; with the depth of the world
 static float g_veil_m[16];
@@ -1012,7 +1075,7 @@ static void veil(void *dev)
     }
     reflect::release(rt), reflect::release(g_depth);
 }
-static void veils(void *dev, uint32_t list, const float *eye, const float *right, const float *up, const float *m) // after blinding()
+static void veils(void *dev, const float *eye, const float *right, const float *up, const float *m) // after blinding()
 {
     static const float RADIUS = 0.5f, BEFORE = 1.5f, OVER = 0.35f; // of the height of the screen; metres before the lamps; over the road
     for (int i = 0; i < 16; ++i)
@@ -1020,28 +1083,24 @@ static void veils(void *dev, uint32_t list, const float *eye, const float *right
     const auto clip = [&](const float *at, int j) { return at[0] * m[j] + at[1] * m[4 + j] + at[2] * m[8 + j] + m[12 + j]; };
     for (int b = 0; b < g_n_blinding; ++b)
     {
-        const Known &c = g_known[g_blinding[b].car];
-        const Lamp &l = CARS_AT[g_kind[g_blinding[b].car]].front;
-        const uint32_t o = rd(list + 4) + 64 * (uint32_t)g_car[g_blinding[b].car][0];
+        const Blinding &c = g_blinding[b];
         Veil &to = g_veil[g_n_veil];
         float mid[3], q = 0, tall = 0;
         bool seen = true;
         for (int s = 0; s < 2; ++s)
         {
-            float at[3];
-            for (int j = 0; j < 3; ++j)
-                at[j] = c.at[j] + rf(o + 4 * j) * l.side * (float)(2 * s - 1) + rf(o + 16 + 4 * j) * l.up + c.ahead[j] * l.ahead;
+            const float *at = c.lamp[s];
             const float w = clip(at, 3);
             seen = seen && w > 0.5f;
             to.c[2 * s] = 0.5f + 0.5f * clip(at, 0) / w, to.c[2 * s + 1] = 0.5f - 0.5f * clip(at, 1) / w;
         }
         for (int j = 0; j < 3; ++j)
-            mid[j] = c.at[j] + rf(o + 16 + 4 * j) * l.up + c.ahead[j] * l.ahead, q += (eye[j] - mid[j]) * (eye[j] - mid[j]), tall += m[4 * j + 1] * m[4 * j + 1];
+            mid[j] = c.mid[j], q += (eye[j] - mid[j]) * (eye[j] - mid[j]), tall += m[4 * j + 1] * m[4 * j + 1];
         q = BEFORE / root(q > 9 ? q : 9);
         for (int j = 0; j < 3; ++j)
             mid[j] += (eye[j] - mid[j]) * q;
-        const float shut = city_event::g_glared, k = (shut < g_blinding[b].k ? shut : g_blinding[b].k) * g_flare * city_event::g_glares; // comes with the eye, not at once
-        const float high = 2 * RADIUS * clip(mid, 3) / root(tall), wide = high + 1.2f * l.side, over = c.at[1] + OVER;
+        const float shut = city_event::g_glared, k = (shut < c.k ? shut : c.k) * g_flare * city_event::g_glares; // comes with the eye, not at once
+        const float high = 2 * RADIUS * clip(mid, 3) / root(tall), wide = high + 1.2f * c.half, over = c.at[1] + OVER;
         if (!seen || !(k > 0.004f))
             continue;
         for (int i = 0; i < 12; ++i)
@@ -1094,8 +1153,8 @@ static void draw(void *dev, uint32_t list)
         right[i] = m[4 * i], up[i] = m[4 * i + 1], a += right[i] * right[i], b += up[i] * up[i];
     for (int i = 0; i < 3; ++i)
         right[i] /= root(a > 0 ? a : 1), up[i] /= root(b > 0 ? b : 1);
-    blinding(cars, eye, right, up, dark * (k > 1 ? 1 : k));
-    veils(dev, list, eye, right, up, m), city_event::g_veil = &veil;
+    blinding(list, cars, eye, right, up, dark * (k > 1 ? 1 : k));
+    veils(dev, eye, right, up, m), city_event::g_veil = &veil;
     const int n = patches(list, cars, dark, eye), glow = lights(list, cars, eye, right, up), n2 = dark > 0.01f ? in_the_air(glow, list, eye) : glow;
     reflect::method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, const float *, uint32_t)>(dev, 0x178)(dev, 0, m, 4);
     for (int p = 0; p < 3 && n; ++p) // twice "the road, lit": picture * (1 + light); once a little light of its own, a black road would stay black; more of it in the event, when the road is black. The colour is that of the lamp

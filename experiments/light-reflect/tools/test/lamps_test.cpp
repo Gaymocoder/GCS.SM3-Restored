@@ -173,13 +173,22 @@ static void dark_city(uintptr_t world, uintptr_t clock, uintptr_t list, uintptr_
     { // a car that looks into the camera
         const float e[3] = {rfl(world + 0x110), rfl(world + 0x114), rfl(world + 0x118)};
         const uintptr_t scene_m = g32(0x11098AC) + 0x190; float m[16]; for (int i = 0; i < 16; ++i) m[i] = rfl(scene_m + 4 * i);
-        const auto see = [&](float x, float z, float towards) { wfl(world + 0x110, x), wfl(world + 0x114, 1.8f), wfl(world + 0x118, z); for (int i = 0; i < 16; ++i) wfl(scene_m + 4 * i, 0); wfl(scene_m, towards), wfl(scene_m + 0x14, 1), wfl(scene_m + 0x28, 1), wfl(scene_m + 0x2C, towards), wfl(scene_m + 0x3C, -towards * z); turn(23, 1); return ev::g_glare; };
+        const auto settle = [&] { g_now += 2000; for (int i = 0; i < 60; ++i) g_now += 16, turn(23, 1); };
+        const auto sine = [](float deg) { float x = deg * 0.0174533f; bool minus = x < 0; x = minus ? -x : x; if (x > 1.5708f) x = 3.14159f - x; const float q = x * x, s = x * (1 - q / 6 * (1 - q / 20 * (1 - q / 42))); return minus ? -s : s; };
+        const auto see = [&](float x, float z, float towards) { wfl(world + 0x110, x), wfl(world + 0x114, 1.8f), wfl(world + 0x118, z); for (int i = 0; i < 16; ++i) wfl(scene_m + 4 * i, 0); wfl(scene_m, towards), wfl(scene_m + 0x14, 1), wfl(scene_m + 0x28, 1), wfl(scene_m + 0x2C, towards), wfl(scene_m + 0x3C, -towards * z); settle(); return ev::g_glare; };
+        // d metres from the middle of the car, turned from its beam by the first angle, and the look turned from the car by the second
+        const auto from = [&](float d, float side, float off) {
+            const float c = lamps::g_known[0].at[2], sn = sine(side), cs = sine(90 - side), L[3] = {-sine(side + off), 0, -sine(90 - side - off)}, C[3] = {d * sn, 1.8f, c + d * cs};
+            for (int i = 0; i < 16; ++i) wfl(scene_m + 4 * i, 0);
+            wfl(scene_m, L[2]), wfl(scene_m + 0x20, -L[0]), wfl(scene_m + 0x14, 1), wfl(scene_m + 0xC, L[0]), wfl(scene_m + 0x2C, L[2]), wfl(scene_m + 0x3C, -(L[0] * C[0] + L[2] * C[2]));
+            for (int i = 0; i < 3; ++i) wfl(world + 0x110 + 4 * i, C[i]);
+            return settle(), ev::g_glare; };
         const float at20 = see(0, 20, -1), at30 = see(0, 30, -1), at50 = see(0, 50, -1), away = see(0, 20, 1), aside = see(16, 16, -1), behind = see(0, -20, 1);
         say("  glare: 20 m %d, 30 m %d, 50 m %d, looks away %d, beside the beam %d, behind the car %d\n", (int)(at20 * 100), (int)(at30 * 100), (int)(at50 * 100), (int)(away * 100), (int)(aside * 100), (int)(behind * 100));
         check(at20 > 0.95f && at30 > 0.95f && at50 > 0.1f && at50 < 0.5f && !away && aside < 0.05f && !behind, "a car that looks into the camera blinds, one from the side or from behind does not");
         { // the wide light over the finished picture: by the depth of the world, clear of the road, away with the lamps
             ev::g_glared = 1, see(0, 20, -1); const lamps::Veil &v = lamps::g_veil[0]; const int n = lamps::g_n_veil; bool before = true, over = true; float low = 9, high = -9;
-            for (int i = 0; i < 12; ++i) before = before && v.v[i].z < 20 && v.v[i].z > 0, over = over && v.v[i].y > lamps::g_known[lamps::g_blinding[0].car].at[1] + 0.2f, low = v.v[i].z < low ? v.v[i].z : low, high = v.v[i].y > high ? v.v[i].y : high;
+            for (int i = 0; i < 12; ++i) before = before && v.v[i].z < 20 && v.v[i].z > 0, over = over && v.v[i].y > lamps::g_blinding[0].at[1] + 0.2f, low = v.v[i].z < low ? v.v[i].z : low, high = v.v[i].y > high ? v.v[i].y : high;
             check(n == 1 && lamps::g_depth && before && over && low < 14 && high > 3, "a wide light before the lamps, its lower half over the road");
             check(v.c[0] != v.c[2] && close_(v.c[1], v.c[3]) && close_(v.c[6], lamps::g_flare), "both lamps are its middles");
             const int kept = g_kept, back_ = g_back; g_passes = 0, g_depth_set = 0, ev::g_veil((void *)g_devo);
@@ -189,7 +198,23 @@ static void dark_city(uintptr_t world, uintptr_t clock, uintptr_t list, uintptr_
             ev::g_glared = 0, see(0, 20, -1), check(!lamps::g_n_veil && !lamps::g_depth, "it comes with the eye that shuts"), ev::g_glared = 1;
             see(0, 20, 1), check(!lamps::g_n_veil, "none when he looks away"), ev::g_glared = 0;
         }
-        g_wall_z = 10, see(0, 20, -1), check(ev::g_glare == 0 && !lamps::g_n_blinding, "a wall between them: nothing"), g_wall_z = 1e9f;
+        g_wall_z = 10, see(0, 20, -1), check(ev::g_glare == 0 && !lamps::g_n_veil, "a wall between them: nothing"), g_wall_z = 1e9f;
+        { // how far beside the beam, how far beside the look
+            bool in = true, out_ = true, away_ = true; static const float DS[] = {10, 13, 20, 33}, AS[] = {0, 20, 30, 40, 60};
+            for (float d : DS) { float g[5]; int n = 0; for (float a_ : AS) g[n++] = from(d, a_, 0); say("  glare at %d m, 0 20 30 40 60 degrees beside the beam: %d %d %d %d %d; he looks 40 and 50 beside the car: %d", (int)d, (int)(g[0] * 100), (int)(g[1] * 100), (int)(g[2] * 100), (int)(g[3] * 100), (int)(g[4] * 100), (int)(100 * from(d, 0, 40))); const float w = from(d, 0, 50); say(" %d\n", (int)(w * 100));
+                in = in && g[0] > 0.9f && g[1] > 0.6f && g[1] <= g[0] + 0.01f, out_ = out_ && g[2] < 0.35f && g[3] < 0.01f && g[4] < 0.01f, away_ = away_ && w < 0.01f; }
+            check(in, "in the beam it blinds at any distance"), check(out_, "30 degrees beside it hardly, from 40 on not at all"), check(away_, "nor does a car 50 degrees beside his look");
+            const uint32_t m0 = g32(list + 4); from(20, 0, 0); // a wall comes and goes; the numbers of the cars change
+            const auto steps = [&](int n) { float most = 0, was_ = ev::g_glare; for (int i = 0; i < n; ++i) { g_now += 16, turn(23, 1); const float s = ev::g_glare > was_ ? ev::g_glare - was_ : was_ - ev::g_glare; most = s > most ? s : most, was_ = ev::g_glare; } return most; };
+            g_wall_z = 10; const float gone = steps(1); check(lamps::g_n_veil == 0 || lamps::g_n_blinding == 1, "a post before it: known still"); const float more = steps(40), left = ev::g_glare; g_wall_z = 1e9f; const float again = steps(40);
+            check(gone < 0.2f && more < 0.2f && again < 0.2f && left < 0.02f && ev::g_glare > 0.95f, "behind a post it goes and comes back softly");
+            const uintptr_t two = alloc(5 * 64); for (int c = 0; c < 5; ++c) for (int i = 0; i < 16; ++i) w32(two + 64 * c + 4 * i, g32(m0 + 4 * i));
+            const auto cars_at = [&](const float *x) { for (int c = 0; c < 5; ++c) wfl(two + 64 * c + 48, x[c]); }; const float A[5] = {0, 60, 60, 60, 60}, B[5] = {60, 60, 60, 0, 60}, C[5] = {4, -4, 0, 8, -8};
+            w32(list + 4, two), cars_at(A); const auto five = [&](int n) { float most = 0, was_ = ev::g_glare; for (int i = 0; i < n; ++i) { g_now += 16, turn(23, 5); const float s = ev::g_glare > was_ ? ev::g_glare - was_ : was_ - ev::g_glare; most = s > most ? s : most, was_ = ev::g_glare; } return most; };
+            five(60), cars_at(B); check(five(10) < 0.01f && lamps::g_n_blinding == 1, "the same car under another number keeps what it has");
+            cars_at(C); five(60); int chosen = 0; bool nearest_ = true; for (int b = 0; b < lamps::g_n_blinding; ++b) chosen += lamps::g_blinding[b].chosen, nearest_ = nearest_ && (!lamps::g_blinding[b].chosen || (lamps::g_blinding[b].at[0] < 5 && lamps::g_blinding[b].at[0] > -5));
+            check(chosen == 3 && nearest_ && lamps::g_lines <= 3, "of five the three nearest, and three lines a picture at the most"); w32(list + 4, m0), g_now += 2000, turn(23, 1);
+        }
         ev::g_lamp_eye = 0, ev::g_glare = 9, see(0, 20, -1), check(ev::g_glare == 9 && !lamps::g_n_blinding, "without the event nobody asks"), ev::g_lamp_eye = 1, ev::g_glare = 0;
         for (int i = 0; i < 16; ++i) wfl(scene_m + 4 * i, m[i]); for (int i = 0; i < 3; ++i) wfl(world + 0x110 + 4 * i, e[i]); turn(23, 1);
     }
