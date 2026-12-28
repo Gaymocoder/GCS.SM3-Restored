@@ -377,7 +377,7 @@ static void every_frame(void *dev, float h) // from signs::our_world
 {
     static bool event;
     if (city_event::active() || event)
-        g_city_light = (event = city_event::active()) ? city_event::g_lights : 1;
+        g_city_light = (event = city_event::active()) ? 1 - city_event::g_sky_gone : 1;
     const uint32_t ms = look_up(h);
     if (h < 0 || (!city_event::active() && g_eye.now.second > 0)) // no clock, or the event was taken away at once: a load
         g_eye.open = false;

@@ -64,7 +64,7 @@ def dome(D,k,T,band=.6):
     return np.clip(base+.92*np.clip(R['r1'][...,:3],0,1)**1.34,0,1)
 def eye(im,half,mix=1.,dazzle=0.,grain=.014,now=0,glow=None,rest=.78,sky=False,blue=.35,clear=None):
     h,w=im.shape[:2]; tall=h/1080; most=.34; im=np.round(np.append(im,np.full((h,w,1),89/255. if sky else 1),2)*255)/255; uv=np.zeros((h,w,4)); uv[...,0]=np.arange(w)/w; uv[...,1]=(np.arange(h)/h)[:,None]; v=np.zeros((h,w,4)); v[...,0]=np.arange(w); v[...,1]=np.arange(h)[:,None]
-    C={'c0':[.05,.53,.42,grain/most],'c1':[(.858+(x-.858)*blue)*most for x in (.72,.88,1.12)]+[half],'c2':[mix,rest,10 if glow is not None else 0,.5/tall],'c3':[.5/w,.5/h,most,clear or half],'c6':[clear or half,0,0,0],'c4':[now*37%499,now*71%503,1/.12,-.04/.12],'c5':[1.2*tall/w,1.2*tall/h,.6*dazzle if glow is not None else 0,.3*dazzle]}
+    C={'c0':[.05,.53,.42,grain/most],'c1':[(.858+(x-.858)*blue)*most for x in (.72,.88,1.12)]+[half],'c2':[mix,rest,10 if glow is not None else 0,.5/tall],'c3':[.5/w,.5/h,most,clear or half],'c6':[clear or half,mix,0,0],'c4':[now*37%499,now*71%503,1/.12,-.04/.12],'c5':[1.2*tall/w,1.2*tall/h,.6*dazzle if glow is not None else 0,.3*dazzle]}
     return np.clip(run(Q.EYE,(h,w),{'v0':uv,'vP0':v},{k:np.array(x,float) for k,x in C.items()},{0:(im,True),1:(glow if glow is not None else im,True)})['oC0'][...,:3],0,1)
 def save(a,n): Image.fromarray((np.clip(a,0,1)*255+.5).astype(np.uint8)).save(sys.argv[1]+'/'+n)
 half=lambda a:.055*2**((1-a)*3.15)

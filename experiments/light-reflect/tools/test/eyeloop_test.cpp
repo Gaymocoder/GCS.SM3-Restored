@@ -117,6 +117,25 @@ static void begin(int fps, const View &v, float seconds) // lit, then the event,
     ev::light_seen(measured(lit)), ev::start(true, 6);
     for (int i = 0; i < (int)(seconds * (float)fps); ++i) picture(fps, mix(lit, v, ev::shown()));
 }
+// The sky on the screen, picture by picture, as EYE of ps_cityevent.py makes it from the light of the dome. lit: that light in the lit city; it is what the dome has, times sky_to()
+struct Sky_ { float dome, screen; };
+static Sky_ sky_now(float lit, float k) { const float x = lit * ev::sky_to(k), rod = x / (x + ev::g_half_sky) * 0.3f; return {x, x + (rod - x) * ev::g_sky_mix}; }
+static void sky_series(int fps, float seconds, float lit, float k, const View &a, const View &b, bool falls, const char *what)
+{
+    Sky_ was = sky_now(lit, k); float edge = was.screen, back = 0, most = 0, low = was.screen, top = 0; bool one_way = true, turned = false, again = false, said = false; const int n = (int)(seconds * (float)fps);
+    for (int i = 0; i < n; ++i)
+    {
+        picture(fps, mix(a, b, ev::g_phase == ev::FULL ? 1 : ev::g_phase == ev::NONE ? 0 : ev::g_p)); const Sky_ s = sky_now(lit, k);
+        one_way &= falls ? s.dome <= was.dome * 1.00001f : s.dome >= was.dome * 0.99999f;
+        const float d = s.screen > was.screen ? s.screen / was.screen - 1 : was.screen / s.screen - 1; most = d > most ? d : most;
+        edge = falls ? (s.screen < edge ? s.screen : edge) : s.screen > edge ? s.screen : edge; const float b_ = falls ? s.screen / edge - 1 : edge / s.screen - 1; back = b_ > back ? b_ : back; was = s;
+        if (!turned) low = s.screen < low ? s.screen : low, turned = s.screen > low * 1.005f, top = s.screen; else top = s.screen > top ? s.screen : top, again |= s.screen < top * 0.995f; if (fps == 60 && again && !said) said = true, say(" <again at %d ms: low %d top %d now %d>", i * 1000 / fps, (int)(low * 1e4f), (int)(top * 1e4f), (int)(s.screen * 1e4f)); // it goes down and may turn once, when he begins to see in the dark
+        if (fps == 60 && i % 30 == 0) say(" %d", (int)(was.screen * 2550));
+    }
+    say("  %s, %d FPS: back %d, most in a picture %d thousandths; dome one way %d\n", what, fps, (int)(back * 1000), (int)(most * 1000), one_way);
+    if (falls) check(!again, "the sky on the screen turns once at the most while the light goes");
+    check(one_way, "the light of the sky goes one way, without a flare"); if (!falls) check(back <= 0.005f, "the sky on the screen never sinks while the light comes back or he gets used to the dark");
+}
 extern "C" __attribute__((used)) void real_main(long *sp)
 {
     g_exe = ((char **)(sp + 1))[1];
@@ -124,6 +143,13 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     const uint32_t world = 0x10D2F20, him = HEAP + 0x1000; w32(world, him); for (int i = 0; i < 0x200; i += 4) w32(him + (uint32_t)i, 0);
     const View ROOF = {0.25f, 0, 0.045f, 0, 0}, STREET = {0.1f, 0, 0.032f, 0, 0}, SKY_ = {1, 0.35f, 0.02f, 0, 0}, TRUSS = {0.8f, 0.4f, 0.02f, 0, 0};
     static const int RATES[3] = {30, 60, 144};
+    static const float LIT[4][2] = {{0.1f, 0.08f}, {0.15f, 0.117f}, {0.25f, 0.117f}, {0.25f, 0.24f}}; // of the sky, high and low, and what is left of it: g_sky, and three times that at the horizon
+    for (const auto &lit_ : LIT) for (int fps : RATES)
+    {
+        wfl(him + 0x114, 370); View v = ROOF, l = ROOF; v.sky = l.sky = 0.8f, l.ground = 0.33f, l.lamps = 0.05f, l.lamp = 0.8f;
+        ev::start(false, 0), ev::g_light_at = 0, g_order = 0, g_clock_rest = 0; for (int i = 0; i < 2 * fps; ++i) picture(fps, l);
+        ev::start(true, 6), sky_series(fps, 6.5f, lit_[0], lit_[1], l, v, true, "the light goes"), sky_series(fps, 20, lit_[0], lit_[1], l, v, false, "he gets used to it"), ev::start(false, 10), sky_series(fps, 16, lit_[0], lit_[1], l, v, false, "it comes back");
+    }
     for (int high = 1; high >= 0; --high)
         for (int late = 0; late < 5; late += 4)
             for (int fps : RATES)

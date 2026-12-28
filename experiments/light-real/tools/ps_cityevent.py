@@ -65,6 +65,8 @@ add r4.x, r4.x, c10.y
 mul r4.y, r4.x, c3.w
 mov r4.z, c1.w
 cmp r4.z, r9.x, c6.x, r4.z
+mov r4.w, c2.x
+cmp r4.w, r9.x, c6.y, r4.w
 mul r4.x, r4.x, r4.z
 dp3 r3.x, r1, c0
 add r3.y, r3.x, r4.x
@@ -110,7 +112,7 @@ max r9.xyz, r9, r0
 add r2.yzw, r9.xxyz, -r3.xxyz
 mad r3.xyz, r2.x, r2.yzww, r3
 add r3.xyz, r3, -r0
-mad r0.xyz, r3, c2.x, r0
+mad r0.xyz, r3, r4.w, r0
 mad r1.xyz, r0, c5.w, r0
 mad r0.xyz, r8, c5.z, r1
 mov oC0, r0'''

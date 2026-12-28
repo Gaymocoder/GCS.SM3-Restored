@@ -214,6 +214,16 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     ev::start(true, 6), go(4), ev::start(false, 10), go(18), check(!ev::active(), "turned round half way");
     at(657, 370, 75), ev::start(true, 6); float most = 0; last = 0; for (int i = 0; i < 80; ++i) { go(0.1f); const float d = ev::shown() - last; most = d > most ? d : most, last = ev::shown(); }
     check(last == 1 && most < 0.3f, "from a high roof the street light goes with the mean of all quarters"), ev::start(false, 0);
+    // the sky has no steps and no flares, wherever he stands; the quarters keep theirs (video of 28.12.2026: all of it blinked with every quarter)
+    for (int high = 0; high < 2; ++high)
+    {
+        at(657, high ? 370.f : 5.f, 75), ev::start(false, 0), ev::start(true, 6); int flares = 0; float s = 0, p = 0, l = 1, step_ = 0; bool one = true, roof = true;
+        const auto run = [&](float seconds, float way) { for (int i = 0; i < (int)(seconds * 60); ++i) { go(1 / 60.f); const float d = (ev::g_sky_gone - s) * way; one &= d >= 0, step_ = d > step_ ? d : step_; flares += (ev::g_p - p) * way < -0.01f && ev::g_phase == (way > 0 ? ev::COMES : ev::GOES); roof &= !high || (ev::g_lights - l) * way <= 1e-6f; s = ev::g_sky_gone, p = ev::g_p, l = ev::g_lights; } };
+        run(9, 1), check(one && roof && s == 1 && flares >= 10 && step_ < 0.006f, "the light goes: the sky evenly, the quarters with their flares");
+        one = roof = true, flares = 0, step_ = 0, ev::start(false, 10), run(10.5f, -1), check(one && roof && s == 0 && ev::g_phase == ev::NONE && flares >= 10 && step_ < 0.004f, "it comes back: the same");
+        one = true, step_ = 0, ev::start(true, 6), p = 0, run(3, 1); const float half_ = s; ev::start(false, 10), run(10.5f, -1), check(one && half_ > 0.3f && half_ < 0.7f && s == 0 && step_ < 0.008f, "turned round half way: no jump");
+    }
+    ev::start(false, 0);
     mod::stop(), say("%d checks, %d failed\n", g_checks, g_failed);
     sys(1, g_failed ? 1 : 0);
 }

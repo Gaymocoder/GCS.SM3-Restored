@@ -45,7 +45,7 @@ static float g_out = 1;             // 1 in the city, 0 in a room
 static float g_show = 1;            // 0: the passes are off because they are too dear, see BY_COST
 static bool g_seen;
 static float g_grey_most = 0.55f;   // how much colour the pass takes away at g_grey = 1
-static float greyed() { const float k = g_grey_most / 0.55f; return g_grey * city_event::to(0) * (k < 1 ? k : 1); } // the same for the light, the sky and the fog: tuned at 0.55, weaker below it, not stronger above
+static float greyed() { const float k = g_grey_most / 0.55f; return g_grey * city_event::sky_to(0) * (k < 1 ? k : 1); } // the same for the light, the sky and the fog: tuned at 0.55, weaker below it, not stronger above
 static bool g_black, g_force_black; // the hero wears the black suit; for tests
 static bool g_nobody = true;        // there was no hero the last time we looked
 static uint32_t g_lit, g_fogged, g_glows, g_greys, g_last, g_pictures;
@@ -117,13 +117,13 @@ static void __attribute__((fastcall)) our_outdoors(uint32_t rec, int, float *o)
     heaven(g_p, h, greyed(), o + 0x14, &g_sky, &g_glow, &g_cut);
     smoke(g_p, h, g_smoke);
     g_night = hours(h).night;
-    if (city_event::shown() > 0)
-        city_event::three(g_sky.rise, city_event::to(3 * city_event::g_sky)), city_event::three(g_sky.top, city_event::to(city_event::g_sky));
+    if (city_event::g_sky_gone > 0)
+        city_event::three(g_sky.rise, city_event::sky_to(3 * city_event::g_sky)), city_event::three(g_sky.top, city_event::sky_to(city_event::g_sky));
     const bool ours = sky[0] == was[0] && horizon[0] == was[1]; // 0x472C10 keeps them only when they are bright enough
     outdoors(o, g_p, h, greyed(), glass, g_suit);
     if (ours)
         for (int i = 0; i < 3; ++i)
-            sky[i] = glass[i] * city_event::to(0.12f), horizon[i] = glass[4 + i] * city_event::to(0.12f);
+            sky[i] = glass[i] * city_event::sky_to(0.12f), horizon[i] = glass[4 + i] * city_event::sky_to(0.12f);
     city_event::lights(o);
     ++g_lit;
 }
@@ -216,7 +216,7 @@ static void suit_constants(void *dev) // registers the game does not know. It is
     constants(dev, 200, c, 5);
     Sky s = g_sky;
     s.mix *= k;
-    if (const float dark = city_event::shown(); dark > 0 && s.mix > 0) // no cloud before the second sky, not even the last three of 100
+    if (const float dark = city_event::g_sky_gone; dark > 0 && s.mix > 0) // no cloud before the second sky, not even the last three of 100
         s.tint[3] += ((city_event::g_clouds - 1) / s.mix - s.tint[3]) * dark;
     s.spare[0] = city_event::g_band * city_event::g_sky_in, s.spare[1] = city_event::g_sky_side; // in every picture: the first one of an event reads what the one before has sent
     constants(dev, 205, &s.mix, 5);
@@ -270,7 +270,7 @@ static bool is_smoke(const char *name)
 // after it: the painter belongs to the pack, others share it. Eight kinds of painters go through 0x987860, all are drawn from 0x9864C0..0x988400
 static float g_sheets = 0.5f; // what is left of them at night and in flight, factor; key haze_sheets
 static uint32_t g_thinned;
-static float sheets_now() { return g_on && g_out > 0 ? (1 + (g_sheets - 1) * (g_night > g_fly ? g_night : g_fly) * g_out) * city_event::to(0.03f) : 1; }
+static float sheets_now() { return g_on && g_out > 0 ? (1 + (g_sheets - 1) * (g_night > g_fly ? g_night : g_fly) * g_out) * city_event::sky_to(0.03f) : 1; }
 struct Thin
 {
     volatile float *at[8];
@@ -356,7 +356,7 @@ static bool shaders(void *dev)
 static void grey_pass(void *dev, uint32_t scene, uint32_t full)
 {
     const float px = *(volatile float *)0xE92B28, py = *(volatile float *)0xE92BA4; // one point of the screen
-    const float c[16] = {0.30f, 0.59f, 0.11f, g_grey * city_event::to(0) * g_out * g_show * g_grey_most, 5.f, 4.f, -3.2f, 0, 0.97f, 1.00f, 1.04f, 1, px * 0.5f, py * 0.5f, 0, 0};
+    const float c[16] = {0.30f, 0.59f, 0.11f, g_grey * city_event::sky_to(0) * g_out * g_show * g_grey_most, 5.f, 4.f, -3.2f, 0, 0.97f, 1.00f, 1.04f, 1, px * 0.5f, py * 0.5f, 0, 0};
     opaque();
     input(0, scene, false);
     constants(dev, 0, c, 4);
@@ -385,7 +385,7 @@ static void eye_pass(void *dev, uint32_t scene, uint32_t full, uint32_t small, u
     const float most = 0.34f;
     const auto blue = [](float x) { return 0.858f + (x - 0.858f) * city_event::g_blue; }; // the same light, more or less of the colour of the rods
     const float c[28] = {0.05f, 0.53f, 0.42f, city_event::grain() / most, blue(0.72f) * most, blue(0.88f) * most, blue(1.12f) * most, city_event::g_half, city_event::g_mix * g_out, city_event::g_rest, small ? 10.f : 0.f, 0.5f / tall,
-        px * 0.5f, py * 0.5f, most, city_event::g_clear, (float)(n * 37 % 499), (float)(n * 71 % 503), 1 / (city_event::g_tone_full - city_event::g_tone_from), -city_event::g_tone_from / (city_event::g_tone_full - city_event::g_tone_from), px * 1.2f * tall, py * 1.2f * tall, small ? 0.6f * city_event::g_dazzle * g_out : 0, 0.3f * city_event::g_dazzle * g_out, city_event::g_half_sky, 0, 0, 0};
+        px * 0.5f, py * 0.5f, most, city_event::g_clear, (float)(n * 37 % 499), (float)(n * 71 % 503), 1 / (city_event::g_tone_full - city_event::g_tone_from), -city_event::g_tone_from / (city_event::g_tone_full - city_event::g_tone_from), px * 1.2f * tall, py * 1.2f * tall, small ? 0.6f * city_event::g_dazzle * g_out : 0, 0.3f * city_event::g_dazzle * g_out, city_event::g_half_sky, city_event::g_sky_mix * g_out, 0, 0};
     opaque();
     input(0, scene, false);
     constants(dev, 0, c, 7);
@@ -631,8 +631,8 @@ static void __cdecl our_post()
     if (!scene || !flags || *(volatile uint16_t *)(uintptr_t)(flags + 0x8840)) // the effects of the spider sense have the targets now
         return;
     const float show = g_out * g_show;
-    const bool grey = g_grey * city_event::to(0) * show * g_grey_most > 0.004f && full, glow = g_on && g_glows_on && show > 0.004f && g_p.glow * (1 - g_night * (1 - g_lamps_halo)) > 0.004f && quarter && quarter2 && small;
-    const bool eye = (city_event::g_mix > 0.004f || city_event::g_dazzle > 0.004f) && g_eye_ps && g_out > 0.004f && full;
+    const bool grey = g_grey * city_event::sky_to(0) * show * g_grey_most > 0.004f && full, glow = g_on && g_glows_on && show > 0.004f && g_p.glow * (1 - g_night * (1 - g_lamps_halo)) > 0.004f && quarter && quarter2 && small;
+    const bool eye = (city_event::g_mix > 0.004f || city_event::g_sky_mix > 0.004f || city_event::g_dazzle > 0.004f) && g_eye_ps && g_out > 0.004f && full;
     if ((!grey && !glow && !eye) || !shaders(dev))
         return;
     clock_begin(dev, ms);
