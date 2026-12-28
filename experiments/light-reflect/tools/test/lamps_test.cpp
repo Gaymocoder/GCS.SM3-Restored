@@ -289,6 +289,12 @@ static void dark_city(uintptr_t world, uintptr_t clock, uintptr_t list, uintptr_
           say("  both lamps change at once: a weight falls by %d thousandths a picture\n", (int)(jump * 1000)); check(jump < 0.04f && lit == 2, "both lamps change at once: softly, and both new ones burn in the end"); }
         ev::g_told = false; check(!place(5, -30, 0, 1), "nor he without the event"), ev::g_told = true, w32(world + 0x214, 0), lamps::g_him_at = 0, wfl(world + 0x118, 15), turn(23, 1); }
     { float most = 0; for (uint32_t i = 0; i < g_verts[0]; ++i) most = lamps::g_v[i].y > most ? lamps::g_v[i].y : most; check(lamps::g_v[1].y < 0.045f && most < 0.08f, "the light lies as low as can be near the camera"); }
+    { // the steel plate before the taxi of the video of 28.12.2026, its top 0.025 above the road; every point of it is at most 5.9 m from its middle
+        bool over = true, same_ = true, taxi = false; for (const auto &p : lamps::PLATES) taxi = taxi || (p[0] == 462 && p[1] == -155);
+        for (float d = 0; d < 60; d += 0.25f) { const float at[3] = {458, 1.2f, -168 - d}, x = 458 - 462.f, z = -168 - d + 155, c = lamps::root(x * x + z * z); const float low = lamps::road_low(at); over = over && low + 0.0015f * (c - 5.9f) > 0.028f; }
+        const float far_[3] = {-9000, 1, 9000}, on_[3] = {461.5f, 1.2f, -154.8f}; same_ = lamps::road_low(far_) == lamps::g_low; const float on = lamps::road_low(on_);
+        check(taxi && over && on > 0.0299f && on < 0.0301f && same_, "the light runs over the steel plates on the road, and elsewhere as low as before");
+    }
     // and the shader for it: 0x4E5340 of the game makes the table
     ((void(__cdecl *)())0x4E5340)();
     const auto kind = [](int horizon, int lamps_, int quality) { return (int)*(uint8_t *)(0xDE7C28 + ((quality << 4 | lamps_) << 1 | horizon)); };

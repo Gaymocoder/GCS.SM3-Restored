@@ -18,6 +18,7 @@ static const mod::Module *g_whose; // set by our init()
 using reflect::rd;
 using reflect::rf;
 #include "lamps_ps.inc"
+#include "road_plates.inc"
 #include "lamps_proofs.inc"
 struct Lamp { float side, up, ahead, w, h; };
 struct Car { Lamp front, rear; };
@@ -815,10 +816,21 @@ static int in_the_air(int out, uint32_t list, const float *eye) // on the walls 
     }
     return out;
 }
+static float road_low(const float *eye) // g_low, but near a steel plate on the road (its top is 2.5 cm above it) as high as that: the light ran under it and left a black field. From 13 m on it is high enough anyway
+{
+    float d2 = 1e9f;
+    for (const auto &p : PLATES)
+    {
+        const float x = eye[0] - p[0], z = eye[2] - p[1], q = x * x + z * z;
+        d2 = q < d2 ? q : d2;
+    }
+    const float over = 0.030f - g_low, near_ = 1 - smooth(root(d2), 15, 19); // to its middle, 6 m from the corner
+    return over > 0 ? g_low + over * near_ : g_low;
+}
 static int patches(uint32_t list, int cars, float dark, const float *eye) // vertices
 {
     static const float AT[PARTS + 1] = {0, 0.06f, 0.14f, 0.26f, 0.42f, 0.66f, 1}; // the light is strongest near the car, there the pieces are short
-    const float LONG = dark > 0 ? 17 + (g_long - 17) * dark : 17, WIDE = dark > 0 ? 4 + 3.5f * dark : 4;
+    const float LONG = dark > 0 ? 17 + (g_long - 17) * dark : 17, WIDE = dark > 0 ? 4 + 3.5f * dark : 4, low = dark > 0 && cars > 0 ? road_low(eye) : g_low;
     int out = 0;
     for (int i = 0; i < cars; ++i)
     {
@@ -841,7 +853,7 @@ static int patches(uint32_t list, int cars, float dark, const float *eye) // ver
                 c[j] = {rf(o + 48) + rf(o) * w + rf(o + 32) * a, rf(o + 52) + rf(o + 4) * w + rf(o + 36) * a + lift, rf(o + 56) + rf(o + 8) * w + rf(o + 40) * a, side, t, k};
                 if (dark > 0) // what stands in it is painted over as high as it lies: as low as the depth allows at this place and not at the car
                 {
-                    const float x = c[j].x - eye[0], y = c[j].y - eye[1], z = c[j].z - eye[2], own = g_low + 0.0015f * root(x * x + y * y + z * z);
+                    const float x = c[j].x - eye[0], y = c[j].y - eye[1], z = c[j].z - eye[2], own = low + 0.0015f * root(x * x + y * y + z * z);
                     c[j].y += (own - lift) * dark;
                 }
             }
