@@ -28,10 +28,12 @@ static void __attribute__((thiscall)) fake_none(uint32_t) { __asm__ volatile("")
 static float g_wall_z = 1e9f, g_wall_n[3] = {0, 0, -1};
 static uint32_t g_wall_ent;
 static int g_asked;
+static int g_thin = -1; // then a line comes through only to this side of the car
 static bool __attribute__((thiscall)) fake_ray(lamps::Segment *s, uint32_t e, uint32_t l, uint32_t, int)
 {
     ++g_asked, s->done = 1;
     check(e == 0xF289F8 && l == 0xF28A50, "the filters of the game");
+    if (g_thin >= 0 && (g_thin ? s->b[0] > -0.2f : s->b[0] < 0.2f)) return s->collided = 1, true;
     const float t = (g_wall_z - s->a[2]) / (s->b[2] - s->a[2]);
     if (!(t > 0 && t < 1)) return false;
     for (int i = 0; i < 3; ++i) s->hit[i] = s->a[i] + t * (s->b[i] - s->a[i]), s->normal[i] = g_wall_n[i];
@@ -188,13 +190,13 @@ static void dark_city(uintptr_t world, uintptr_t clock, uintptr_t list, uintptr_
         check(at20 > 0.95f && at30 > 0.95f && at50 > 0.1f && at50 < 0.5f && !away && aside < 0.05f && !behind, "a car that looks into the camera blinds, one from the side or from behind does not");
         { // the wide light over the finished picture: by the depth of the world, clear of the road, away with the lamps
             ev::g_glared = 1, see(0, 20, -1); const lamps::Veil &v = lamps::g_veil[0]; const int n = lamps::g_n_veil; bool before = true, over = true; float low = 9, high = -9;
-            for (int i = 0; i < 12; ++i) before = before && v.v[i].z < 20 && v.v[i].z > 0, over = over && v.v[i].y > lamps::g_blinding[0].at[1] + 0.2f, low = v.v[i].z < low ? v.v[i].z : low, high = v.v[i].y > high ? v.v[i].y : high;
-            check(n == 1 && lamps::g_depth && before && over && low < 14 && high > 3, "a wide light before the lamps, its lower half over the road");
+            for (int i = 0; i < 18; ++i) before = before && v.v[i].z < 20 && v.v[i].z > 0, over = over && v.v[i].y > lamps::g_blinding[0].at[1] + 0.03f, low = v.v[i].z < low ? v.v[i].z : low, high = v.v[i].y > high ? v.v[i].y : high;
+            check(n == 1 && lamps::g_depth && before && over && low < 14 && high > 3, "a wide light before the lamps, its lower part on the road");
             check(v.c[0] != v.c[2] && close_(v.c[1], v.c[3]) && close_(v.c[6], lamps::g_flare), "both lamps are its middles");
             const int kept = g_kept, back_ = g_back; g_passes = 0, g_depth_set = 0, ev::g_veil((void *)g_devo);
-            check(g_passes == 1 && g_verts[0] == 12 && g_depth_set == 2 && g_depth_is == g_deep_bound && lamps::g_veils_deep == 1 && g_kept == kept + 1 && g_back == back_ + 1 && !lamps::g_depth, "drawn once by the depth of the picture, and the depth, the states and the reference are given back");
+            check(g_passes == 1 && g_verts[0] == 18 && g_depth_set == 2 && g_depth_is == g_deep_bound && lamps::g_veils_deep == 1 && g_kept == kept + 1 && g_back == back_ + 1 && !lamps::g_depth, "drawn once by the depth of the picture, and the depth, the states and the reference are given back");
             g_passes = 0, ev::g_veil((void *)g_devo), check(!g_passes, "and not again without lamps");
-            g_deep_wide = 320, see(0, 20, -1), g_passes = 0, g_depth_set = 0, ev::g_veil((void *)g_devo), check(g_passes == 1 && !g_depth_set && lamps::g_veils_deep == 1, "a depth of another size is not used"), g_deep_wide = 640;
+            g_deep_wide = 320, see(0, 20, -1), g_passes = 0, g_depth_set = 0, ev::g_veil((void *)g_devo), check(g_passes == 1 && !g_depth_set && lamps::g_veils_deep == 1 && close_(lamps::g_veil[0].c[6], 0.25f * lamps::g_flare), "a depth of another size is not used, and the light is faint"), g_deep_wide = 640;
             ev::g_glared = 0, see(0, 20, -1), check(!lamps::g_n_veil && !lamps::g_depth, "it comes with the eye that shuts"), ev::g_glared = 1;
             see(0, 20, 1), check(!lamps::g_n_veil, "none when he looks away"), ev::g_glared = 0;
         }
@@ -207,11 +209,25 @@ static void dark_city(uintptr_t world, uintptr_t clock, uintptr_t list, uintptr_
             const uint32_t m0 = g32(list + 4); from(20, 0, 0); // a wall comes and goes; the numbers of the cars change
             const auto steps = [&](int n) { float most = 0, was_ = ev::g_glare; for (int i = 0; i < n; ++i) { g_now += 16, turn(23, 1); const float s = ev::g_glare > was_ ? ev::g_glare - was_ : was_ - ev::g_glare; most = s > most ? s : most, was_ = ev::g_glare; } return most; };
             g_wall_z = 10; const float gone = steps(1); check(lamps::g_n_veil == 0 || lamps::g_n_blinding == 1, "a post before it: known still"); const float more = steps(40), left = ev::g_glare; g_wall_z = 1e9f; const float again = steps(40);
+            { // the recorded way: he looks for 5 s, a narrow thing passes before the lamps, first the one, then the other; he looks away
+                const int phase_ = (int)ev::g_phase; const float keep_[] = {ev::g_taken_over, ev::g_keep, ev::g_first}, none_[3] = {0, 0, 0}; ev::g_phase = ev::FULL, ev::g_taken_over = ev::g_keep = 1, ev::g_first = 0;
+                float least = 9, most = 0, glare_ = 9, burnt = 0; const auto look_ = [&](int n, bool count) { for (int i = 0; i < n; ++i) { g_now += 16, turn(23, 1), ev::light_seen(0.004f, 0.04f), ev::eye(0.016f, none_, 0); if (count) least = ev::g_dazzle < least ? ev::g_dazzle : least, most = ev::g_dazzle > most ? ev::g_dazzle : most, glare_ = ev::g_glare < glare_ ? ev::g_glare : glare_; } };
+                from(20, 0, 0), look_(60, false), look_(250, true); burnt = ev::g_burn; g_thin = 0, look_(20, true), g_thin = 1, look_(20, true), g_thin = -1, look_(60, true);
+                say("  5 s of looking and a post: dazzle %d to %d, glare at least %d, burnt %d", (int)(least * 100), (int)(most * 100), (int)(glare_ * 100), (int)(burnt * 100));
+                check(least > 0.45f && most < 0.55f && glare_ > 0.95f && burnt < 0.02f, "blind as long as he looks, a post puts nothing out, the road is not burnt");
+                const float still_ = ev::g_half; see(0, 20, 1); g_now -= 2000; ev::g_glare = 0; look_(31, false); const float worst = ev::g_half; look_(62, false); say("; away: dazzle after 1.5 s %d, half %d, %d, %d\n", (int)(ev::g_dazzle * 100), (int)(still_ * 1000), (int)(worst * 1000), (int)(ev::g_half * 1000));
+                check(ev::g_dazzle < 0.06f && ev::g_half < worst, "and back in 1.5 s"); ev::g_phase = (ev::Phase)phase_, ev::g_taken_over = keep_[0], ev::g_keep = keep_[1], ev::g_first = keep_[2], ev::g_dazzle = ev::g_burn = ev::g_light_at = 0; from(20, 0, 0);
+            }
             check(gone < 0.2f && more < 0.2f && again < 0.2f && left < 0.02f && ev::g_glare > 0.95f, "behind a post it goes and comes back softly");
             const uintptr_t two = alloc(5 * 64); for (int c = 0; c < 5; ++c) for (int i = 0; i < 16; ++i) w32(two + 64 * c + 4 * i, g32(m0 + 4 * i));
             const auto cars_at = [&](const float *x) { for (int c = 0; c < 5; ++c) wfl(two + 64 * c + 48, x[c]); }; const float A[5] = {0, 60, 60, 60, 60}, B[5] = {60, 60, 60, 0, 60}, C[5] = {4, -4, 0, 8, -8};
             w32(list + 4, two), cars_at(A); const auto five = [&](int n) { float most = 0, was_ = ev::g_glare; for (int i = 0; i < n; ++i) { g_now += 16, turn(23, 5); const float s = ev::g_glare > was_ ? ev::g_glare - was_ : was_ - ev::g_glare; most = s > most ? s : most, was_ = ev::g_glare; } return most; };
             five(60), cars_at(B); check(five(10) < 0.01f && lamps::g_n_blinding == 1, "the same car under another number keeps what it has");
+            { // a car that blinds, and one across, earlier in the list, whose middle comes 1.8 m beside it
+                const float P[5] = {60, 2.5f, 60, 60, 60}, P2[5] = {3.7f, 2.5f, 60, 60, 60}; const float z0 = rfl(two + 56);
+                cars_at(P), five(60); const float had = ev::g_glare; for (int i = 0; i < 3; ++i) wfl(two + 32 + 4 * i, i == 0), wfl(two + 4 * i, i == 2 ? -1.f : 0.f);
+                cars_at(P2), wfl(two + 56, z0 - 3); const float most = five(6); check(had > 0.9f && most < 0.01f && ev::g_glare > 0.9f, "a car that does not blind takes no light from its neighbour"); for (int i = 0; i < 16; ++i) w32(two + 4 * i, g32(m0 + 4 * i));
+            }
             cars_at(C); five(60); int chosen = 0; bool nearest_ = true; for (int b = 0; b < lamps::g_n_blinding; ++b) chosen += lamps::g_blinding[b].chosen, nearest_ = nearest_ && (!lamps::g_blinding[b].chosen || (lamps::g_blinding[b].at[0] < 5 && lamps::g_blinding[b].at[0] > -5));
             check(chosen == 3 && nearest_ && lamps::g_lines <= 3, "of five the three nearest, and three lines a picture at the most"); w32(list + 4, m0), g_now += 2000, turn(23, 1);
         }

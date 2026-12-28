@@ -859,7 +859,8 @@ static struct Blinding // a car that blinds, or did a moment ago, or could if no
 {
     float at[3], lamp[2][3], mid[3], half; // its middle; its lamps, the point between them, metres from there to each
     float k, to, d;                        // what is seen of it, soft; where that goes; distance
-    uint32_t asked;                        // picture of the last check of the line, 0 = never
+    uint32_t asked, seen;                  // picture of the last check of the line, 0 = never; when a line has come through last
+    int point, shut;                       // the next line goes there: a lamp, the other, between them; so many have not come through since
     bool clear, chosen, here;
 } g_blinding[CLOSE];
 static int g_n_blinding, g_lines; // lines checked in this picture
@@ -904,7 +905,7 @@ static void blinding(uint32_t list, int cars, const float *eye, const float *rig
         const Lamp &l = CARS_AT[g_kind[i]].front;
         const float k = l.w > 0 && g_car[i][1] < 70 ? blinds(eye, look, c) * g_car[i][2] * much : 0;
         int to = -1;
-        float near_ = 3 * 3, q = 0;
+        float near_ = k < 0.02f ? 1 : 3 * 3, q = 0; // one that does not blind takes only its own, or the light of the car beside it would go out
         for (int b = 0; b < g_n_blinding; ++b)
         {
             const float *a = g_blinding[b].at, m = (a[0] - c.at[0]) * (a[0] - c.at[0]) + (a[1] - c.at[1]) * (a[1] - c.at[1]) + (a[2] - c.at[2]) * (a[2] - c.at[2]);
@@ -947,7 +948,11 @@ static void blinding(uint32_t list, int cars, const float *eye, const float *rig
         }
         if (next < 0)
             break;
-        g_blinding[next].asked = g_frame, g_blinding[next].clear = in_sight(eye, g_blinding[next].mid);
+        // One line to the middle was stopped by a narrow thing with both lamps in plain sight, and the light went out. Now it takes all three and a quarter of a second: what hides the lamps hides their light by its depth anyway
+        Blinding &one = g_blinding[next];
+        const bool through = in_sight(eye, one.point < 2 ? one.lamp[one.point] : one.mid);
+        one.asked = g_frame, one.point = (one.point + 1) % 3, one.shut = through ? 0 : one.shut + 1, one.seen = through ? now : one.seen;
+        one.clear = through || (one.clear && (one.shut < 3 || now - one.seen < 250));
     }
     bool was[CLOSE];
     for (int b = 0; b < g_n_blinding; ++b)
@@ -998,10 +1003,14 @@ static int lights(uint32_t list, int cars, const float *eye, const float *right,
         const float f2 = f * f, f4 = f2 * f2, tint = front ? 1.f : -1.f;
         const float K[2] = {(front ? 0.45f : 0.22f) * f4 * f4 * smooth(d, 2, 9), (front ? 1.5f : 0.8f) * f2 * smooth(d, 25, 80)}; // blinds only from ahead, and not right in front of the lamp; from afar a point instead of the glass, which is smaller than a pixel there
         const float W[2] = {l.w * 2 + 0.15f + d * 0.008f, l.w * 0.8f + d * 0.0030f}, H[2] = {l.h * 2 + 0.15f + d * 0.008f, l.h * 0.8f + d * 0.0030f};
+        float less = 1; // the eye lifts the rim of this glow to an edge; where veil() is, that does the work
+        for (int b = 0; b < g_n_blinding; ++b)
+            if (front && g_blinding[b].here && g_blinding[b].at[0] == c.at[0] && g_blinding[b].at[1] == c.at[1] && g_blinding[b].at[2] == c.at[2])
+                less = 1 - 0.7f * g_blinding[b].k;
         const float pull = (d > 30 ? 0.9f : 0.15f + 0.025f * d) / d; // nearer to us than the glass, or the body would cut the glow in half
         for (int g = 0; g < 2; ++g)
         {
-            const float k = K[g] * g_car[i][2] * (1 + 0.8f * city_event::g_lamp_eye); // in the event a lamp blinds more
+            const float k = K[g] * g_car[i][2] * (1 + 0.8f * city_event::g_lamp_eye) * less; // in the event a lamp blinds more
             if (k < 0.02f)
                 continue;
             for (int s = -1; s <= 1; s += 2)
@@ -1028,9 +1037,9 @@ static void ours(void *dev) // the states of our triangles; g_block brings the o
     reflect::method<int32_t(__attribute__((stdcall)) *)(void *, void *)>(dev, 0x170)(dev, g_vs);
 }
 // The wide light around the lamps. It is made in the eye, so it is laid over the finished picture (city_event::g_veil, after the eye has changed it): drawn into the world it was lifted to a flat disc with an edge,
-// and glass drawn later cut holes into it. By the depth of the world it stays behind what stands before the car. Each has two parts: the upper stands just before the lamps, the lower lies over the road
-// towards the camera, or the road would cut it off. Where the light is in it, the shader knows by the point of the screen
-struct Veil { Vertex v[12]; float c[12]; };
+// and glass drawn later cut holes into it. By the depth of the world it stays behind what stands before the car. Each has three parts: two stand just before the lamps, above them and down to the road, the third lies on the road
+// towards the camera, or the road would cut it off. It has to lie as low as that: half a metre high it went over the shins of the hero and over the lower half of a car before it. Where the light is in it, the shader knows by the point of the screen
+struct Veil { Vertex v[18]; float c[12]; };
 static Veil g_veil[CLOSE];
 static int g_n_veil;
 static uint32_t g_veils, g_veils_deep; // drawn since the start; with the depth of the world
@@ -1064,9 +1073,9 @@ static void veil(void *dev)
             float *const c = g_veil[i].c;
             for (int j = 0; j < 4; ++j)
                 c[j] *= (float)(j & 1 ? a.h : a.w);
-            c[4] /= (float)a.h;
+            c[4] /= (float)a.h, c[6] *= deep ? 1 : 0.25f; // over the hero too then: faint
             reflect::constants(dev, 0, c, 3);
-            reflect::method<int32_t(__attribute__((stdcall)) *)(void *, int, uint32_t, const void *, uint32_t)>(dev, 0x14C)(dev, 4, 4, g_veil[i].v, sizeof(Vertex));
+            reflect::method<int32_t(__attribute__((stdcall)) *)(void *, int, uint32_t, const void *, uint32_t)>(dev, 0x14C)(dev, 4, 6, g_veil[i].v, sizeof(Vertex));
         }
         if (deep)
             reflect::method<Set>(dev, 0x9C)(dev, was), reflect::release(was), ++g_veils_deep;
@@ -1077,7 +1086,7 @@ static void veil(void *dev)
 }
 static void veils(void *dev, const float *eye, const float *right, const float *up, const float *m) // after blinding()
 {
-    static const float RADIUS = 0.5f, BEFORE = 1.5f, OVER = 0.35f; // of the height of the screen; metres before the lamps; over the road
+    static const float RADIUS = 0.5f, BEFORE = 0.5f; // of the height of the screen; metres before the lamps
     for (int i = 0; i < 16; ++i)
         g_veil_m[i] = m[i];
     const auto clip = [&](const float *at, int j) { return at[0] * m[j] + at[1] * m[4 + j] + at[2] * m[8 + j] + m[12 + j]; };
@@ -1100,21 +1109,25 @@ static void veils(void *dev, const float *eye, const float *right, const float *
         for (int j = 0; j < 3; ++j)
             mid[j] += (eye[j] - mid[j]) * q;
         const float shut = city_event::g_glared, k = (shut < c.k ? shut : c.k) * g_flare * city_event::g_glares; // comes with the eye, not at once
-        const float high = 2 * RADIUS * clip(mid, 3) / root(tall), wide = high + 1.2f * c.half, over = c.at[1] + OVER;
+        const float high = 2 * RADIUS * clip(mid, 3) / root(tall), wide = high + 1.2f * c.half, over = c.at[1] + 0.05f + 0.0015f * c.d; // over the road, as patches() far from the event
+        const bool above = eye[1] > over + 0.1f && mid[1] > over;
         if (!seen || !(k > 0.004f))
             continue;
-        for (int i = 0; i < 12; ++i)
+        for (int i = 0; i < 18; ++i)
         {
-            const int j = ORDER[i % 6];
-            const float x = (j & 1) ? wide : -wide, y = (float)((j >> 1) - i / 6) * high;
+            const int j = ORDER[i % 6], row = i / 6 + 1 - (j >> 1); // the rows from above: 0 the top, 1 the lamps, 2 the road below them, 3 the lower edge on the screen
+            const float x = (j & 1) ? wide : -wide, y = row == 0 ? high : row == 3 || (row == 2 && !above) ? -high : 0;
             float at[3], t = 1;
             for (int e = 0; e < 3; ++e)
                 at[e] = mid[e] + right[e] * x + up[e] * y;
-            if (y < 0 && eye[1] > over && at[1] < over)
+            if (row == 2 && above)
+                at[1] = over;
+            if (row == 3 && above && at[1] < over)
                 t = (eye[1] - over) / (eye[1] - at[1]);
             to.v[i] = {eye[0] + (at[0] - eye[0]) * t, eye[1] + (at[1] - eye[1]) * t, eye[2] + (at[2] - eye[2]) * t, 0, 0, k};
         }
-        const float rest[8] = {1 / RADIUS, 0.045f, k, 0, 1, 0.95f, 0.84f, 0};
+        const float near_ = c.d < 12 ? 1 : c.d > 40 ? 0.3f : 12 / c.d; // the bright middle gets smaller with the lamps, or at 25 m it hid the whole car
+        const float rest[8] = {1 / RADIUS, 0.045f * near_ * near_, k, 0, 1, 0.95f, 0.84f, 0};
         for (int i = 0; i < 8; ++i)
             to.c[4 + i] = rest[i];
         ++g_n_veil;
