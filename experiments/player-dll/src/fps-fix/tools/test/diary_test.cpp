@@ -151,7 +151,7 @@ static void split_tests()
     for (uint32_t o : ODD)
         diary::g_stumble[diary::g_stumbles++ % 32] = o;
     check(!diary::period(), "and an uneven one is none"), diary::g_stumbles = 0;
-    diary::key("fps", 0, 60), diary::key("fps", 0, 60), diary::key("stars", 100, 100);
+    diary::key("fps", 0, 60), diary::key("fps", 0, 60), diary::key("stars", 100, 100), diary::key("city_events", 1, 0);
     check(diary::g_keys == 1 && diary::g_key[0].is == 60, "keys that are not as usual, once each");
 }
 static bool toy_module(uint32_t at, T &t)

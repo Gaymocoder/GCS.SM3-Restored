@@ -106,6 +106,12 @@ static uint32_t key(const char *name, uint32_t usual, uint32_t is) // from numbe
 {
     if (is == usual || g_keys == 24)
         return is;
+    static const char QUIET[] = "city_events"; // a line of an older ini, not to be pointed at
+    int q = 0;
+    while (QUIET[q] && name[q] == QUIET[q])
+        ++q;
+    if (!QUIET[q] && !name[q])
+        return is;
     for (int i = 0; i < g_keys; ++i)
     {
         int k = 0;
