@@ -62,7 +62,7 @@ while line:
                 if r in blobs: b = clean(blobs.pop(r)); secret(b, op); O.write(b'blob\nmark %s\ndata %d\n' % (r, len(b)) + b + b'\n')
         msg = clean(b'\n'.join(x for i, x in enumerate(msg.split(b'\n')) if i == 0 or not BADLINE.search(x)))
         if SECRET.search(msg): msg = b'NOCODE | The plan is updated\n'
-        msg = re.sub(rb'^(\w+(?:-DEV)?) #20 \|', rb'\1 |', msg)  # GitHub closes an issue by "FIX #N"; the picture of the tokens is not in beta 3
+        msg = re.sub(rb'^(\w+(?:-DEV)?) #(?:18|20) \|', rb'\1 |', msg)  # GitHub closes an issue by "FIX #N"; these two are not finished in beta 3
         if QUIET.search(msg): msg = msg.split(b' | ')[0][:12] + b' | Lights and life of the city\n'
         secret(msg, b'message')
         O.write(head[0] + b'mark ' + mark + b'\n' + b''.join(head[1:]) + b'data %d\n' % len(msg) + msg + b'\n' + (b'from ' + parent + b'\n' if parent else b'') + b''.join(real) + b'\n')
