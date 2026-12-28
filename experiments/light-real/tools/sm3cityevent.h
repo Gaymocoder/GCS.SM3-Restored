@@ -35,7 +35,7 @@ static float g_taken_over;    // 0..1: the eye is ours. Goes up at the start, an
 static float g_panes = 1;                // how much of the city the glass of the houses shows: hardly any while half of it is dark, or a dark window has the pink of a sign across the street
 static float g_mix, g_half = 0.055f, g_adapted, g_dazzle; // the eye: how much of the picture is that of the rods; see above; 0..1 how far it is used to it; blinded for a moment at the end
 // numbers to be tried out by the pilot
-static float g_moon = 0.18f, g_fill = 0.18f, g_sky = 0.08f, g_least = 0.055f, g_most = 0.8f, g_grain = 0.024f, g_band = 0.6f, g_clouds = 0, g_few = 0.0033f;
+static float g_moon = 0.18f, g_fill = 0.18f, g_sky = 0.08f, g_least = 0.055f, g_most = 0.8f, g_grain = 0.024f, g_band = 0.6f, g_clouds = 0, g_few = 0; // g_few: windows with a light of their own, none: the owner wants the houses dark
 static float g_streets = 0.6f; // what is left of the light that lies in the streets up to 75 m (two tables of 8 heights, the lower and the upper side of things), then without a colour
 static float g_mirror = 0.07f; // what is left of the pictures that things and the water mirror: they show a lit city
 static float g_wide = 0.45f;   // in a street as dark as 0.001 the eye opens further: g_least times this. From 0.0022 on it is g_least
@@ -351,7 +351,7 @@ static void fog(float *e) // what 0x82E4C0 has made: the light of the streets by
 static void windows(float *when, float *c) // c250 and c220 of sm3windows.h
 {
     if (g_phase == FULL)
-        when[0] = g_few, c[0] *= 0.28f * g_few_light, c[1] *= 0.28f * g_few_light;
+        when[0] = g_few > 0 ? g_few : -1, c[0] *= 0.28f * g_few_light, c[1] *= 0.28f * g_few_light;
 }
 static void far_houses(float *z, float *w) { *z = -g_p - 0.001f, *w = (g_middle[1] + g_middle[0] / 256) * (g_phase == GOES ? -1.f : 1.f); } // c223.zw of their pixel shader
 static void quarters(void *dev) // c251 to c253 of the vertex shaders of the houses. 0, as the device has them at first, means nothing has changed
