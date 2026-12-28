@@ -43,6 +43,31 @@ static const uint32_t VS[] = {0xFFFE0300, 0x0200001F, 0x80000000, 0x900F0000, 0x
     0x03000002, 0xE00F0000, 0x80E40000, 0xA0E40003,             // add o0, r0, c3
     0x02000001, 0xE00F0001, 0x90E40001, 0x0000FFFF};            // mov o1, v1
 static void state(void *dev, uint32_t what, uint32_t v) { reflect::method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, uint32_t)>(dev, 0xE4)(dev, what, v); }
+static void *g_road_ps, *g_before; // the road in the event: its shader, the picture before our light
+static uint32_t g_before_is[3];
+static bool g_no_road; // refused: then the light is laid over the road as before
+static bool road_copy(void *dev)
+{
+    struct Desc { uint32_t format, type, usage, pool, sample, quality, w, h; } d;
+    typedef int32_t(__attribute__((stdcall)) * Make)(void *, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, void **, void *);
+    void *rt = 0, *to = 0;
+    if (g_no_road || !g_road_ps || reflect::method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, void **)>(dev, 0x98)(dev, 0, &rt) < 0 || !rt)
+        return false;
+    bool good = reflect::method<int32_t(__attribute__((stdcall)) *)(void *, Desc *)>(rt, 0x30)(rt, &d) >= 0;
+    if (good && g_before && (g_before_is[0] != d.w || g_before_is[1] != d.h || g_before_is[2] != d.format))
+        reflect::release(g_before);
+    if (good && !g_before)
+    {
+        good = reflect::method<Make>(dev, 0x5C)(dev, d.w, d.h, 1, 1, d.format, 0, &g_before, 0) >= 0 && g_before;
+        g_before_is[0] = d.w, g_before_is[1] = d.h, g_before_is[2] = d.format;
+    }
+    good = good && reflect::method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, void **)>(g_before, 0x48)(g_before, 0, &to) >= 0 && to &&
+           reflect::method<int32_t(__attribute__((stdcall)) *)(void *, void *, const void *, void *, const void *, uint32_t)>(dev, 0x88)(dev, rt, 0, to, 0, 0) >= 0;
+    reflect::release(to), reflect::release(rt);
+    if (!good)
+        reflect::release(g_before), g_no_road = true, g_error = "no copy of the picture for the road";
+    return good;
+}
 static bool ready(void *dev)
 {
     typedef int32_t(__attribute__((stdcall)) * Make)(void *, const uint32_t *, void **);
@@ -55,6 +80,12 @@ static bool ready(void *dev)
         r[1] = reflect::method<Make>(dev, 0x1A8)(dev, PS_LAMP, &g_ps);
     if (!g_ps2)
         r[2] = reflect::method<Make>(dev, 0x1A8)(dev, PS_LIGHT, &g_ps2);
+    if (!g_road_ps && !g_no_road)
+    {
+        const int32_t no = reflect::method<Make>(dev, 0x1A8)(dev, PS_ROAD, &g_road_ps);
+        if (!g_road_ps)
+            refused::note("headlights, shader", 3, no), g_no_road = true;
+    }
     if (!g_block)
         reflect::method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, void **)>(dev, 0xEC)(dev, 1, &g_block);
     void *const made[3] = {g_vs, g_ps, g_ps2};
@@ -391,6 +422,7 @@ static uint32_t g_beam_at; // when they were made: no cars any more, a room, the
 static uint32_t g_pieces, g_walls; // pieces lit since the start; walls in this picture
 static float g_low = 0.012f, g_grow = 0.3f; // in the event: how high the light of the road lies, metres; how much it makes the road itself brighter. More of either and feet and tyres burn out, they stand in it
 static float g_long = 42, g_on_road = 0.28f, g_on_things = 0.9f, g_on_walls = 0.30f, g_in_air = 0.06f; // how far, metres; how bright; for the pilot
+static float g_paint = 16, g_plain = 0.13f; // the road in a beam: its own colour so many times, and this much whatever its colour
 static const float COS_IN = 0.985f, COS_OUT = 0.915f, TAN_OUT = 0.441f, FULL_TO = 2; // 10 and 24 degrees from the middle of the beam; metres
 static const float TINT[3] = {1, 0.92f, 0.76f};
 static bool reaches(const Beam &b, const float *at, float r, float *d) // a ball and the cone of the light
@@ -872,6 +904,7 @@ static void draw(void *dev, uint32_t list)
     beams(cars, k > 1 ? 1 : k, dark);
     typedef int32_t(__attribute__((stdcall)) * One)(void *);
     g_clock.begin(dev);
+    const float road = dark > 0.01f && road_copy(dev) ? dark : 0, flat = 1 - road; // road: how much of the light goes the new way
     reflect::method<One>(g_block, 0x10)(g_block); // remember everything
     static const uint32_t S[][2] = {{7, 1}, {14, 0}, {23, 4}, {22, 1}, {15, 0}, {27, 1}, {171, 1}, {52, 0}, {28, 0}, {174, 0}, {194, 0}, {206, 0}, {168, 7}, {195, 0xB7D1B717}, {175, 0xBF800000}};
     for (const auto &s : S)
@@ -892,9 +925,23 @@ static void draw(void *dev, uint32_t list)
     reflect::method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, const float *, uint32_t)>(dev, 0x178)(dev, 0, m, 4);
     for (int p = 0; p < 3 && n; ++p) // twice "the road, lit": picture * (1 + light); once a little light of its own, a black road would stay black; more of it in the event, when the road is black. The colour is that of the lamp
     {
-        const float a_ = (p < 2 ? (dark > 0 ? 1.5f + (g_grow - 1.5f) * dark : 1.5f) : dark > 0 ? 0.22f + g_on_road * dark : 0.22f) * k, c[4] = {a_, 0.92f * a_, 0.76f * a_, 0};
+        const float a_ = (p < 2 ? (dark > 0 ? 1.5f + (g_grow - 1.5f) * dark : 1.5f) : dark > 0 ? 0.22f + (road > 0 ? 0 : g_on_road * dark) : 0.22f) * k * flat, c[4] = {a_, 0.92f * a_, 0.76f * a_, 0};
+        if (!(flat > 0.004f))
+            break;
         state(dev, 19, p < 2 ? 9 : dark > 0.5f ? 10 : 2), state(dev, 20, 2); // 10: times what is missing to white, many lamps at one place do not burn it out
         reflect::constants(dev, 0, c, 1);
+        reflect::method<int32_t(__attribute__((stdcall)) *)(void *, int, uint32_t, const void *, uint32_t)>(dev, 0x14C)(dev, 4, (uint32_t)n / 3, g_v, sizeof(Vertex));
+    }
+    if (road > 0 && n)
+    {
+        const float px = 1 / (float)g_before_is[0], py = 1 / (float)g_before_is[1], c[24] = {TINT[0] * k * road, TINT[1] * k * road, TINT[2] * k * road, 0, 0, 0, 0, 0, 0, 0, 0, 0, px, py, px * 0.5f, py * 0.5f, g_paint, 0.045f, g_plain, 25, px * 0.75f, py * 0.75f, px * 0.75f, py * -0.75f};
+        static const uint32_t LOOK[][2] = {{1, 3}, {2, 3}, {5, 2}, {6, 2}, {7, 0}, {11, 0}}; // the edge once more, smooth, one level, as the numbers are
+        for (const auto &s : LOOK)
+            reflect::method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, uint32_t, uint32_t)>(dev, 0x114)(dev, 0, s[0], s[1]);
+        reflect::method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, void *)>(dev, 0x104)(dev, 0, g_before);
+        state(dev, 19, 10), state(dev, 20, 2);
+        reflect::constants(dev, 0, c, 6);
+        reflect::method<int32_t(__attribute__((stdcall)) *)(void *, void *)>(dev, 0x1AC)(dev, g_road_ps);
         reflect::method<int32_t(__attribute__((stdcall)) *)(void *, int, uint32_t, const void *, uint32_t)>(dev, 0x14C)(dev, 4, (uint32_t)n / 3, g_v, sizeof(Vertex));
     }
     const float c[4] = {k, k, k, 0};
@@ -916,10 +963,10 @@ static void __cdecl our_node(uint32_t list)
 }
 static void lost()
 {
-    reflect::release(g_block), reflect::release(g_vs), reflect::release(g_ps), reflect::release(g_ps2); // the state block first: it holds the shaders
+    reflect::release(g_block), reflect::release(g_vs), reflect::release(g_ps), reflect::release(g_ps2), reflect::release(g_road_ps), reflect::release(g_before); // the state block first: it holds the shaders
     reflect::release(g_picture);
     g_clock.lost();
-    g_no_way = g_no_picture = false, g_n_known = g_n_seen = g_n_beam = 0;
+    g_no_way = g_no_picture = g_no_road = false, g_n_known = g_n_seen = g_n_beam = 0;
 }
 static const uint32_t NODE_AT = 0x8BF16B, NODE_WAS = 0x7873D0, SUBMIT_AT = 0xA5283C, SUBMIT_WAS = 0x4E74C0, CAR_AT = 0x61387C, CAR_WAS = 0x8BF120, DRAW_AT = 0xA534C8, DRAW_WAS = 0x4F9510, LIGHTS_AT = 0x828258, LIGHTS_WAS = 0x827F20;
 static_assert(MOVES_AT + 5 == 0x4EA6F5, "the call before the piece is drawn");

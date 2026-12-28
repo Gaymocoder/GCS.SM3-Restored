@@ -52,11 +52,18 @@ static int32_t W d_up(void *, uint32_t type, uint32_t n, const void *v, uint32_t
     g_verts[g_passes] = n * 3, memcpy(g_first, v, sizeof(g_first)), g_l_last = ((const lamps::Vertex *)v)[n * 3 - 1].k, g_passes ? (void)0 : (void)memcpy(g_road, v, sizeof(g_road)), memcpy(g_col[g_passes], g_c[0], 16), ++g_passes;
     return 0;
 }
+// the picture before the light on the road: the target of the scene, a picture of ours of the same size, from one to the other
+static uint32_t g_wide = 640, g_copies, g_copies_made, g_no_copy, g_rt_vt[24], g_copy_vt[24], g_rt_o;
+static int32_t W s_desc(void *, uint32_t *d) { d[0] = 21, d[1] = d[2] = d[3] = d[4] = d[5] = 0, d[6] = g_wide, d[7] = 360; return 0; }
+static int32_t W d_get_rt(void *, uint32_t i, uint32_t *o) { if (i) return -1; if (!g_rt_o) g_rt_o = thing(0); else { ((Obj *)g_rt_o)->dead = 0; ++g_alive; } g_rt_vt[2] = (uint32_t)&o_release, g_rt_vt[12] = (uint32_t)&s_desc, ((Obj *)g_rt_o)->vt = g_rt_vt; *o = g_rt_o; return 0; }
+static uint32_t g_level_o;
+static int32_t W t_level(void *, uint32_t i, uint32_t *o) { if (i) return -1; if (!g_level_o) g_level_o = thing(0); else { ((Obj *)g_level_o)->dead = 0; ++g_alive; } *o = g_level_o; return 0; }
+static int32_t W d_stretch(void *, uint32_t from, const void *a, uint32_t to, const void *b, uint32_t f) { if (g_no_copy || from != g_rt_o || to != g_level_o || a || b || f) return -1; ++g_copies; return 0; }
 static uint32_t g_pixels[65536], g_corner[9], g_no_tex;
 static int g_locks;
 static uint32_t g_tex_vt[24];
 static uint32_t picture_thing() { const uint32_t o = thing(0); return ((Obj *)o)->vt = g_tex_vt, o; }
-static int32_t W d_picture(void *, uint32_t w, uint32_t h, uint32_t levels, uint32_t, uint32_t format, uint32_t pool, uint32_t *o, void *) { *o = !g_no_tex && w == 256 && h == 256 && !levels && format == 21 && pool == 1 ? picture_thing() : 0; return *o ? 0 : -1; }
+static int32_t W d_picture(void *, uint32_t w, uint32_t h, uint32_t levels, uint32_t usage, uint32_t format, uint32_t pool, uint32_t *o, void *) { if (usage == 1) { const bool ok = w == g_wide && h == 360 && levels == 1 && format == 21 && !pool; *o = ok ? thing(0) : 0; if (ok) g_copy_vt[2] = (uint32_t)&o_release, g_copy_vt[18] = (uint32_t)&t_level, ((Obj *)*o)->vt = g_copy_vt, ++g_copies_made; return ok ? 0 : -1; } *o = !g_no_tex && w == 256 && h == 256 && !levels && format == 21 && pool == 1 ? picture_thing() : 0; return *o ? 0 : -1; }
 static int32_t W o_lock(void *, uint32_t level, uint32_t *r, void *, uint32_t) { r[0] = (256u >> level) * 4, r[1] = (uint32_t)g_pixels, ++g_locks; if (level) g_corner[level] = 0; return 0; }
 static uint32_t g_pic0[65536];
 static int32_t W o_unlock(void *, uint32_t level) { level ? (void)(g_corner[level] = g_pixels[0]) : (void)memcpy(g_pic0, g_pixels, sizeof(g_pic0)); return 0; }
@@ -127,11 +134,17 @@ static void dark_city(uintptr_t world, uintptr_t clock, uintptr_t list, uintptr_
         check(got == 6 && !lamps::g_board_now, "a board is what has a picture that shines or a strength for it, and no light of its own"); w32(mat + 0x3C, p3c), w32(mat + 0x68, p68), put_jump(0x4F9510, (const void *)&fake_draw);
     }
     // the light on the road
+    g_copies = g_copies_made = 0;
     w32(0xF28A58, 0xF289F8), w32(0xF289F8, 0xA939FC), w32(0xF28A4C, 0xF28A50), w32(0xF28A50, 0xA93A8C), w32(0xEEA704, 1), w32(0xEEA708, 1);
     wfl(world + 0x110, 12), wfl(world + 0x114, 1.5f), wfl(world + 0x118, 15), w32(at + 12, lamps::TAG | 0xF1);
     turn(23, 1);
     const float end = g_road[0].z; (void)end;
-    check(g_passes == 4 && g_verts[0] == 36 && close_(g_col[0][0], 0.3f) && g_col[2][0] > 0.49f && g_col[2][0] < 0.51f && lamps::g_n_beam == 1 && g_asked == 1, "dark: as many passes and vertices for the road, a third more light of its own, and what stands in it is hardly made brighter");
+    // the road in a beam is its own colour many times, by a copy of the picture; no pass that multiplies the picture with itself
+    check(g_passes == 2 && g_verts[0] == 36 && g_copies == 1 && g_copies_made == 1 && g_col[0][0] > 0.99f && g_rs[19] == 2 && g_verts[1] >= 12, "dark: one pass for the road from a copy, one of the glow");
+    turn(23, 1), check(g_copies == 2 && g_copies_made == 1, "the copy is made anew in every picture, in the same place"); g_wide = 800, turn(23, 1), check(g_copies == 3 && g_copies_made == 2 && g_passes == 2, "another size of the screen: another one"); g_wide = 640, turn(23, 1);
+    ev::g_lamp_eye = 0.5f, turn(23, 1), check(g_passes == 5 && close_(g_col[0][0], (1.5f + (lamps::g_grow - 1.5f) * 0.5f) * 0.5f) && close_(g_col[2][0], 0.11f) && close_(g_col[3][0], 0.5f), "half way: half of the old light, half of the new"); ev::g_lamp_eye = 1;
+    g_no_copy = 1, g_asked = 0, turn(23, 1);
+    check(g_passes == 4 && g_verts[0] == 36 && close_(g_col[0][0], 0.3f) && g_col[2][0] > 0.49f && g_col[2][0] < 0.51f && lamps::g_n_beam == 1 && g_asked == 1, "no copy: as many passes and vertices for the road, a third more light of its own, and what stands in it is hardly made brighter");
     const auto reach = [&] { float z = 0; for (int i = 0; i < 36; ++i) z = lamps::g_v[i].z > z ? lamps::g_v[i].z : z; return z; };
     check(reach() > 41 && reach() < 42 && g_verts[3] == 48, "it reaches 42 m, and there is light in the air before both lamps");
     g_wall_z = 20, turn(23, 1);
@@ -223,7 +236,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
 {
     g_exe = ((char **)(sp + 1))[1];
     load_exe(), add_map(HEAP, 0x400000), toy_device();
-    g_vt[0xEC / 4] = (uint32_t)&d_block, g_vt[0x16C / 4] = (uint32_t)&d_vs_make, g_vt[0x178 / 4] = (uint32_t)&d_vsc, g_vt[0x14C / 4] = (uint32_t)&d_up, g_vt[0x5C / 4] = (uint32_t)&d_picture;
+    g_vt[0xEC / 4] = (uint32_t)&d_block, g_vt[0x16C / 4] = (uint32_t)&d_vs_make, g_vt[0x178 / 4] = (uint32_t)&d_vsc, g_vt[0x14C / 4] = (uint32_t)&d_up, g_vt[0x5C / 4] = (uint32_t)&d_picture, g_vt[0x98 / 4] = (uint32_t)&d_get_rt, g_vt[0x88 / 4] = (uint32_t)&d_stretch;
 
     g_rs_was = (decltype(g_rs_was))g_vt[0xE4 / 4], g_vt[0xE4 / 4] = (uint32_t)&d_rs_sum, g_pc_was = (decltype(g_pc_was))g_vt[0x1B4 / 4], g_vt[0x1B4 / 4] = (uint32_t)&d_pc_sum;
     static int32_t(W *const NONE4)(void *, uint32_t) = &d_none2;
@@ -349,7 +362,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
 #endif
     const int alive = g_alive;
     mod::lost(), mod::lost();
-    check(alive - g_alive == 5 && !g_twice, "lost: all is given back once, and no question to the card was made");
+    check(alive - g_alive == 6 && !g_twice, "lost: all is given back once, and no question to the card was made");
     tag(0, 1), wfl(world + 0x118, 17), turn(23, 1), check(g_passes == 4, "and made again");
 #ifndef OLD_LAMPS
     mod::stop();

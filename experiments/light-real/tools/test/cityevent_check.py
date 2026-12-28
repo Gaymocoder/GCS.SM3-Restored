@@ -25,7 +25,7 @@ def run(text,shape,R,C,T): # T: number -> (picture, smooth)
         sat=op.endswith('_sat'); op=op.replace('_sat',''); s=[src(x) for x in a[1:] if x[0]!='s']; dot=lambda n:(s[0][...,:n]*s[1][...,:n]).sum(-1,keepdims=True)
         v={'mov':lambda:s[0],'add':lambda:s[0]+s[1],'mul':lambda:s[0]*s[1],'mad':lambda:s[0]*s[1]+s[2],'max':lambda:np.maximum(*s),'min':lambda:np.minimum(*s),'frc':lambda:s[0]-np.floor(s[0]),'rcp':lambda:1/np.where(s[0][...,:1]==0,1e-30,s[0][...,:1]),
            'dp4':lambda:dot(4),'dp3':lambda:dot(3),'nrm':lambda:s[0]/np.linalg.norm(s[0][...,:3],axis=-1,keepdims=True),'dsx':lambda:np.gradient(s[0],axis=1),'dsy':lambda:np.gradient(s[0],axis=0),'cmp':lambda:np.where(s[0]>=0,s[1],s[2]),
-           'slt':lambda:(s[0]<s[1])*1.,'texld':lambda:texel(int(a[-1][1:]),s[0])}[op]()
+           'exp':lambda:2.**s[0][...,:1],'lrp':lambda:s[0]*s[1]+(1-s[0])*s[2],'slt':lambda:(s[0]<s[1])*1.,'texld':lambda:texel(int(a[-1][1:]),s[0])}[op]()
         if sat: v=np.clip(v,0,1)
         d,_,w=a[0].partition('.'); o=R.get(d,np.zeros(shape+(4,))); v=np.broadcast_to(v,o.shape); o=o.copy()
         for q in w or 'xyzw': o[...,'xyzw'.index(q)]=v[...,'xyzw'.index(q)]
