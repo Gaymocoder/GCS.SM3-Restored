@@ -181,7 +181,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
             fast = d > fast ? d : fast, last = now, least = now < least ? now : least, most = ev::g_half > most ? ev::g_half : most, dazzle = ev::g_dazzle > dazzle ? ev::g_dazzle : dazzle, back = i == 10 * 60 - 1 ? ev::g_light : back, after = i == 10 * 60 + 105 ? ev::g_half : after; const float up = ev::g_half > was ? ev::g_half / was - 1 : 0; jump = up > jump ? up : jump, was = ev::g_half;
         }
         say("  beside a car: Y %d -> %d ten thousandths, eye %d -> %d %%, half %d -> %d, dazzle %d %%, 1.75 s later %d, at most %d thousandths a picture, darker by %d\n", (int)(y * 10000), (int)(back * 10000), (int)(m * 100), (int)(least * 100), (int)(h * 10000), (int)(most * 10000), (int)(dazzle * 100), (int)(after * 10000), (int)(fast * 1000), (int)(jump * 1000));
-        check(least > 0.7f && most < 4 * h && dazzle < 0.3f && fast < 0.012f && jump < 0.13f, "a lamp beside him: the city goes dark, its colours stay, no jump"), check(after < 1.35f * h, "and is back soon after");
+        check(least > 0.7f && most < 6 * h && dazzle < 0.3f && fast < 0.012f && jump < 0.13f, "a lamp beside him: the city goes dark, its colours stay, no jump"), check(after < 1.35f * h, "and is back soon after");
     }
     // for the eye of a man: how it goes on a roof, in the square and in a street, off and back; the light of a lit city with a sky over it
     const char *const NAME[3] = {"roof", "square", "street"}; const View PLACE[3] = {ROOF, {0.12f, 0, 0.063f, 0, 0}, STREET};

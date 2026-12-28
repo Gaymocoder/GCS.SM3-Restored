@@ -160,6 +160,18 @@ static void dark_city(uintptr_t world, uintptr_t clock, uintptr_t list, uintptr_
     g_wall_n[0] = 0, g_wall_n[1] = 0.98f, g_wall_n[2] = -0.2f, turn(23, 1), check(!lamps::g_walls && reach() > 41, "the road goes up there: no wall"), g_wall_n[1] = 0, g_wall_n[2] = -1;
     w32(0xEEA704, 0), g_asked = 0, turn(23, 1), check(!g_asked && lamps::g_n_beam == 1 && reach() > 41, "no world to ask: nobody asks"), w32(0xEEA704, 1), g_wall_z = 1e9f;
     turn(12, 1), check(!lamps::g_n_beam && !g_passes, "noon: none"), turn(23, 1);
+    { // a car that looks into the camera
+        const float e[3] = {rfl(world + 0x110), rfl(world + 0x114), rfl(world + 0x118)};
+        const uintptr_t scene_m = g32(0x11098AC) + 0x190; float m[16]; for (int i = 0; i < 16; ++i) m[i] = rfl(scene_m + 4 * i);
+        const auto see = [&](float x, float z, float towards) { wfl(world + 0x110, x), wfl(world + 0x114, 1.8f), wfl(world + 0x118, z); for (int i = 0; i < 16; ++i) wfl(scene_m + 4 * i, 0); wfl(scene_m, towards), wfl(scene_m + 0x14, 1), wfl(scene_m + 0x28, 1); turn(23, 1); return ev::g_glare; };
+        const float at20 = see(0, 20, -1), at30 = see(0, 30, -1), at50 = see(0, 50, -1), away = see(0, 20, 1), aside = see(16, 16, -1), behind = see(0, -20, 1);
+        say("  glare: 20 m %d, 30 m %d, 50 m %d, looks away %d, beside the beam %d, behind the car %d\n", (int)(at20 * 100), (int)(at30 * 100), (int)(at50 * 100), (int)(away * 100), (int)(aside * 100), (int)(behind * 100));
+        check(at20 > 0.95f && at30 > 0.95f && at50 > 0.1f && at50 < 0.5f && !away && aside < 0.05f && !behind, "a car that looks into the camera blinds, one from the side or from behind does not");
+        see(0, 20, -1); const lamps::Vertex *v = lamps::g_l + 0; int wide_ = 0; for (int i = 0; i < 200; i += 6) { const float z = v[i].z - 20; wide_ += v[i].k > 0.3f && z > -2.1f && z < -1.9f; } check(wide_ == 2, "a wide light around each lamp, two metres before him");
+        g_wall_z = 10, see(0, 20, -1), check(ev::g_glare == 0 && !lamps::g_n_blinding, "a wall between them: nothing"), g_wall_z = 1e9f;
+        ev::g_lamp_eye = 0, ev::g_glare = 9, see(0, 20, -1), check(ev::g_glare == 9 && !lamps::g_n_blinding, "without the event nobody asks"), ev::g_lamp_eye = 1, ev::g_glare = 0;
+        for (int i = 0; i < 16; ++i) wfl(scene_m + 4 * i, m[i]); for (int i = 0; i < 3; ++i) wfl(world + 0x110 + 4 * i, e[i]); turn(23, 1);
+    }
     // things and people before the car, through 0x828220 of the game, which makes the inverse matrix
     const uintptr_t obj = alloc(0x100), mesh = alloc(0x80), how = alloc(0x40), L = alloc(0x480), world_m = alloc(64), centre = alloc(16);
     w32(obj + 0x80, mesh), w32(obj + 0x88, how), wfl(mesh + 0x2C, 1), wfl(centre + 12, 1), wfl(centre + 4, 0.4f);

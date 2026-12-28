@@ -33,7 +33,7 @@ static bool picture(void *dev);
 static reflect::Clock g_clock;
 struct Vertex { float x, y, z, u, v, k; };
 static const int CARS = 160, PARTS = 6, BEAMS = 16, RAYS = 10; // BEAMS: cars whose light falls on things in the event; RAYS: the nearest of them, whose light ends at a wall
-static Vertex g_v[(CARS + 3 * RAYS) * PARTS * 6], g_l[CARS * 4 * 6 + RAYS * 2 * 6 * 4]; // the patches; the glow: two lamps, near and far; in the event also light on a wall and in the air
+static Vertex g_v[(CARS + 3 * RAYS) * PARTS * 6], g_l[CARS * 4 * 6 + 3 * 2 * 6 + RAYS * 2 * 6 * 4]; // the patches; the glow: two lamps, near and far; in the event also light on a wall and in the air
 static float g_nearest, g_ahead; // metres; g_ahead: of those in the middle of the picture
 static bool g_through; // the pilot only: without the test of the depth, to see where they are
 static const uint32_t VS[] = {0xFFFE0300, 0x0200001F, 0x80000000, 0x900F0000, 0x0200001F, 0x80000005, 0x900F0001, 0x0200001F, 0x80000000, 0xE00F0000, 0x0200001F, 0x80000005, 0xE00F0001,
@@ -843,6 +843,67 @@ static int patches(uint32_t list, int cars, float dark, const float *eye) // ver
     }
     return out;
 }
+// A car that looks into the camera. The eye shuts for it (glare() of sm3cityevent.h), and around each lamp there is a wide light: it is made in the eye, so it lies over all, the hero too, and is as large from any distance
+static const int BLINDING = 3;
+static float g_flare = 0.4f; // how bright
+static struct Blinding { int car; float k; } g_blinding[BLINDING];
+static int g_n_blinding;
+static float blinds(const float *eye, const float *look, const Known &c, float d) // 0..1: whole from 7 to 30 m, before the camera, and in the middle of the light
+{
+    float f = 0, a = 0;
+    for (int j = 0; j < 3; ++j)
+        f += (eye[j] - c.at[j]) * c.ahead[j], a += (c.at[j] - eye[j]) * look[j];
+    return smooth(f / d, 0.82f, 0.96f) * smooth(a / d, 0.70f, 0.88f) * (1 - smooth(d, 30, 60)) * smooth(d, 3, 7);
+}
+static bool in_sight(const float *eye, const float *at) // the level and solid things, no people
+{
+    if (!world_solid())
+        return true;
+    Segment s;
+    memset(&s, 0, sizeof(s));
+    float d = 0;
+    for (int j = 0; j < 3; ++j)
+        d += (eye[j] - at[j]) * (eye[j] - at[j]);
+    const float off = 1 / root(d > 1 ? d : 1); // to a metre before the lamps, or the car itself is in the way
+    for (int j = 0; j < 3; ++j)
+        s.a[j] = eye[j], s.b[j] = at[j] + (eye[j] - at[j]) * off;
+    const bool hit = ((bool(__attribute__((thiscall)) *)(Segment *, uint32_t, uint32_t, uint32_t, int))0x7FA430)(&s, rd(0xF28A58), rd(0xF28A4C), 0, 0);
+    return !(hit && s.done == 1 && s.collided);
+}
+static void blinding(int cars, const float *eye, const float *right, const float *up, float much) // after look(). The three strongest
+{
+    g_n_blinding = 0;
+    if (!(much > 0.01f))
+        return;
+    const float look[3] = {right[1] * up[2] - right[2] * up[1], right[2] * up[0] - right[0] * up[2], right[0] * up[1] - right[1] * up[0]};
+    for (int i = 0; i < cars; ++i)
+    {
+        const float d = g_car[i][1] > 1 ? g_car[i][1] : 1;
+        const float k = CARS_AT[g_kind[i]].front.w > 0 && d < 60 ? blinds(eye, look, g_known[i], d) * g_car[i][2] * much : 0;
+        int to = 0;
+        if (g_n_blinding < BLINDING)
+            to = g_n_blinding;
+        else
+            for (int b = 1; b < BLINDING; ++b)
+                to = g_blinding[b].k < g_blinding[to].k ? b : to;
+        if (k < 0.02f || (to < g_n_blinding && g_blinding[to].k >= k))
+            continue;
+        g_blinding[to] = {i, k < 1 ? k : 1}, g_n_blinding += to == g_n_blinding;
+    }
+    float none = 1;
+    int n = 0;
+    for (int b = 0; b < g_n_blinding; ++b)
+    {
+        const Blinding one = g_blinding[b];
+        const Known &c = g_known[one.car];
+        const Lamp &l = CARS_AT[g_kind[one.car]].front;
+        const float at[3] = {c.at[0] + c.ahead[0] * l.ahead, c.at[1] + c.ahead[1] * l.ahead + l.up, c.at[2] + c.ahead[2] * l.ahead};
+        if (in_sight(eye, at))
+            none *= 1 - one.k, g_blinding[n++] = one;
+    }
+    g_n_blinding = n;
+    city_event::glare_seen(1 - none);
+}
 static int lights(uint32_t list, int cars, const float *eye, const float *right, const float *up) // the glow around the glass, towards us. k > 0 white, < 0 red
 {
     int out = 0;
@@ -885,6 +946,22 @@ static int lights(uint32_t list, int cars, const float *eye, const float *right,
             }
         }
     }
+    for (int b = 0; b < g_n_blinding; ++b) // two metres from the camera, so that neither the road nor he himself cuts it
+    {
+        const uint32_t o = rd(list + 4) + 64 * (uint32_t)g_car[g_blinding[b].car][0];
+        const Known &c = g_known[g_blinding[b].car];
+        const Lamp &l = CARS_AT[g_kind[g_blinding[b].car]].front;
+        for (int s = -1; s <= 1; s += 2)
+        {
+            float at[3], q = 0;
+            for (int j = 0; j < 3; ++j)
+                at[j] = c.at[j] + rf(o + 4 * j) * l.side * (float)s + rf(o + 16 + 4 * j) * l.up + c.ahead[j] * l.ahead - eye[j], q += at[j] * at[j];
+            q = 2 / root(q > 4 ? q : 4);
+            for (int j = 0; j < 3; ++j)
+                at[j] = eye[j] + at[j] * q;
+            out = oval(out, at, right, up, 0.42f, 0.3f, g_blinding[b].k * g_flare * city_event::g_glares);
+        }
+    }
     return out;
 }
 static void draw(void *dev, uint32_t list)
@@ -921,6 +998,7 @@ static void draw(void *dev, uint32_t list)
         right[i] = m[4 * i], up[i] = m[4 * i + 1], a += right[i] * right[i], b += up[i] * up[i];
     for (int i = 0; i < 3; ++i)
         right[i] /= root(a > 0 ? a : 1), up[i] /= root(b > 0 ? b : 1);
+    blinding(cars, eye, right, up, dark * (k > 1 ? 1 : k));
     const int n = patches(list, cars, dark, eye), glow = lights(list, cars, eye, right, up), n2 = dark > 0.01f ? in_the_air(glow, list, eye) : glow;
     reflect::method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, const float *, uint32_t)>(dev, 0x178)(dev, 0, m, 4);
     for (int p = 0; p < 3 && n; ++p) // twice "the road, lit": picture * (1 + light); once a little light of its own, a black road would stay black; more of it in the event, when the road is black. The colour is that of the lamp

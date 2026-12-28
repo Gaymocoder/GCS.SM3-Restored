@@ -113,9 +113,9 @@ extern "C" __attribute__((used)) void real_main(long *sp)
         ev::start(false, 0), ev::g_light_at = 0, ev::start(true, 6), go(20);
     }
     go(600), check(ev::g_phase == ev::FULL && close(ev::g_half, ev::g_least * ev::g_dim) && close(ev::g_clear, ev::g_least) && close(ev::g_half_sky, ev::g_least) && ev::shown() == 1, "ten minutes later the same");
-    ev::lights(o), check(o[0x10] < 0.5f && o[0x2C] == 0, "the light of the streets is gone"), ev::fog(e), check(close(e[0], 0.7f * ev::g_streets) && close(e[0x3E], e[0]) && e[3] == 0.7f, "the light that lies in the streets is weaker"), ev::quarters(g_devo), check(g_sent == 1 && g_quarter[0] == 0, "no quarter is asked for");
+    ev::lights(o), check(o[0x10] < 0.5f && o[0x2C] == 0, "the light of the streets is gone"), ev::fog(e), check(close(e[0], ev::g_low, 0.00001f) && close(e[0x1C], e[0], 0.00001f) && close(e[0x3E], e[0], 0.00001f) && close(e[0x20], 2.5f * e[0], 0.00001f) && e[3] == 0.7f, "no light stands in the streets: a wall is as dark at its foot as above"), ev::quarters(g_devo), check(g_sent == 1 && g_quarter[0] == 0, "no quarter is asked for");
     { // from a roof all heights are alike, and none is lighter than the weakest light of a street; in between no step
-        float f[0xA4]; bool even = true; float last = 0.7f * ev::g_streets; const float up = ev::g_up;
+        float f[0xA4]; bool even = true; float last = 0.7f * 0.6f + ev::g_low; const float up = ev::g_up, streets = ev::g_streets; ev::g_streets = 0.6f; // the pilot's streets=
         for (int k = 0; k <= 20; ++k)
         {
             for (float &v : f) v = 0; for (int i = 0; i < 0x40; ++i) f[i] = i / 4 % 8 < 4 ? 0.7f : 0;
@@ -123,7 +123,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
         }
         { const auto g = [](float x, float y, float z) { const float at[3] = {x, y, z}; return ev::ground(at); };
           check(g(440, 2, -150) == 0 && g(657, 372, 75) == 0 && g(-2500, 60, -950) > 33 && g(-1895, 46, 1700) > 44 && g(-1895, 2, 1700) == 0 && g(-1840, 46, 1700) == 0 && g(2460, 60, 1550) == 47 && g(2755, 40, 1300) == 38 && g(-1895, 46, 700) == 0 && g(0, 500, 100000) == 0, "the street is at 0, on a bridge its deck, under it the water"); }
-        check(even && close(f[0], ev::g_low, 0.00001f) && close(f[0x1C], ev::g_low, 0.00001f) && close(f[0x3C], ev::g_low, 0.00001f) && close(f[0x20], 2.5f * ev::g_low, 0.00001f), "from above no light stands in the streets"), ev::g_up = up;
+        check(even && close(f[0], ev::g_low, 0.00001f) && close(f[0x1C], ev::g_low, 0.00001f) && close(f[0x3C], ev::g_low, 0.00001f) && close(f[0x20], 2.5f * ev::g_low, 0.00001f), "from above no light stands in the streets"), ev::g_up = up, ev::g_streets = streets;
     }
     { float when[4] = {0.5f, 0.4f, 7, 1}; ev::windows(when), check(when[0] == -1 && when[2] == 7, "no window is lit"); }
     ev::own_light(g_devo), ev::world_done(g_devo), g_owns = 0; // the first 0 to a new device
@@ -158,11 +158,19 @@ extern "C" __attribute__((used)) void real_main(long *sp)
             in[k] = ev::g_half / still; check(d > 0.08f && d < 0.35f, "a weak dazzle"); go_(0.03f, 0.35f, 3, 0); const float steady = ev::g_half / still;
             out[k] = 0, go_(0.004f, 0, 0.4f, &out[k]), out[k] /= still, go_(0.004f, 0, 0.35f, 0), half_[k] = ev::g_half / still, go_(0.004f, 0, 0.75f, 0), end[k] = ev::g_half / still;
             say("  a lit place, %d FPS: after 0.3 s %d %%, 3 s %d; away from it at most %d, after 0.75 s %d, after 1.5 s %d; dazzle %d\n", (int)RATE[k], (int)(in[k] * 100), (int)(steady * 100), (int)(out[k] * 100), (int)(half_[k] * 100), (int)(end[k] * 100), (int)(d * 100));
-            check(in[k] > 1.5f && steady > 1.6f && steady < 1.75f && out[k] > 1.2f * steady && half_[k] > 1.1f && end[k] < 1.1f, "darker, darker still, and back in 1.5 s");
+            check(in[k] > 2.2f && steady > 2.7f && steady < 2.9f && out[k] > 1.2f * steady && half_[k] > 1.1f && end[k] < 1.15f, "darker, darker still, and back in 1.5 s");
         }
         check(in[0] < 1.1f * in[2] && in[2] < 1.1f * in[0] && out[0] < 1.1f * out[2] && out[2] < 1.1f * out[0], "at any frame rate");
         check(colour > 0.8f && clear < 1.05f * ev::g_least, "what a lamp lights and the colours keep what they had"), ev::g_light_at = 0, go(20);
         check(ev::lit_of(34, 0) == 0 && ev::lit_of(51, 0) == 0 && ev::lit_of(140, 0) == 1020 && ev::lit_of(255, 255) > 6000, "the sky and pale walls are not lit, a road in a beam is, a lamp counts for more");
+    }
+    { // headlights that look into the camera, two small lamps: 4 % of the picture is lit
+        const float none[3] = {0, 0, 0}, dt = 1.f / 60; float top = 0; const auto go_ = [&](float glare, float lit, float s) { for (int i = 0; i < (int)(s * 60 + 0.5f); ++i) { ev::glare_seen(glare), ev::light_seen(0.004f, lit), ev::eye(dt, none, 0); top = ev::g_half > top ? ev::g_half : top; } return ev::g_half; };
+        const float still = go_(0, 0, 30), poor = go_(0, 0.045f, 2) / still; go_(0, 0, 5);
+        const float in = go_(1, 0.045f, 0.4f) / still, d = ev::g_dazzle, stay = go_(1, 0.045f, 4) / still, d4 = ev::g_dazzle; top = 0; go_(0, 0, 0.4f); const float out = top / still, back = go_(0, 0, 1.1f) / still;
+        say("  a car that looks at him: the dark %d %% as light after 0.4 s, dazzle %d; after 4 s %d, dazzle %d; away from it at worst %d, after 1.5 s %d. By the picture alone %d\n", (int)(100 / in), (int)(d * 100), (int)(100 / stay), (int)(d4 * 100), (int)(100 / out), (int)(100 / back), (int)(100 / poor));
+        check(poor < 1.35f && in > 2.2f && d > 0.4f && d4 > 0.55f && d4 < 0.65f && out > 3.5f && back < 1.15f, "it blinds as long as he looks, then it is nearly black, and all is back in 1.5 s");
+        go_(1, 0, 1); for (int i = 0; i < 180; ++i) g_now += 16, ev::light_seen(0.004f, 0), ev::eye(dt, none, 0); check(ev::g_glared < 0.01f, "the lamps are not drawn any more: no glare is left"); ev::g_glare = 0, ev::g_light_at = 0, go(20);
     }
     // light that comes from afar or from nearby
     ev::start(false, 10); float m = 0, z = 0; for (int i = 0; i < 100; ++i) { go(0.1f); m = ev::g_dazzle > m ? ev::g_dazzle : m; if (i % 10 == 9) say("  back +%d s: light %d thousandths, mix %d, adapted %d, dazzle %d\n", i / 10 + 1, (int)(ev::g_light * 1000), (int)(ev::g_mix * 100), (int)(ev::g_adapted * 100), (int)(ev::g_dazzle * 100)); }
