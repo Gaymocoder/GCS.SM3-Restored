@@ -222,9 +222,10 @@ def read_settings(path):
     """{key: value} of an ini, as text; empty if there is none or it cannot be read."""
     try:
         with open(path, 'rb') as f:
-            text = f.read().decode('utf-8', 'surrogateescape')
+            text = f.read()
     except OSError:
         return {}
+    text = text.decode('utf-16', 'replace') if text[:2] in (b'\xff\xfe', b'\xfe\xff') else text.decode('utf-8', 'surrogateescape')     # Notepad can save it as "Unicode"
     return {m.group(1).lower(): m.group(2) for m in re.finditer(r'(?m)^[ \t]*(\w+)[ \t]*=[ \t]*([^;\r\n]*?)[ \t]*(?=;|\r?$)', text)}
 
 
@@ -238,11 +239,11 @@ def release_name(version):
 
 
 def carry_settings(path, old):
-    """The values the player had set go into the ini of the new version. A key that it has no more may still be obeyed: such a line is kept at the end,
-    but not a plain 1, a part that is on needs no line."""
+    """The values the player had set go into the ini of the new version. A key that it has no more may still be obeyed: such a line is kept at the end.
+    Not city_events=1: that is what the game does without the line."""
     now = read_settings(path)
     todo = {k: v for k, v in old.items() if k in now and now[k] != v}
-    more = {k: v for k, v in old.items() if k not in now and v != '1'}
+    more = {k: v for k, v in old.items() if k not in now and (k, v) != ('city_events', '1')}
     if not todo and not more:
         return
     with open(path, 'rb') as f:
