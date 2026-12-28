@@ -299,7 +299,8 @@ static void real_states()
     float most = 0, was = m.shown; for (int i = 0; i < 330; ++i) m.step(), most = fmaxf(most, was - m.shown), was = m.shown;
     check(m.shown == 0 && most < 0.01f && m.stops == 1, "ten seconds, nothing jumps"), m.run(5), m.mission = false, m.run(60), check(m.starts == 1, "and not again this night");
     Game b; give(b.slot[0], 43, 14), b.load(0), b.until(23.6), b.run(20), b.mission = true, b.run(1.5), check(b.shown > 0.8f && !b.stops_now, "the screen is becoming black"), b.covered = true, b.step(), check(b.shown == 0 && b.stops_now == 1, "it is black: the rest at once");
-    Game t; give(t.slot[0], 43, 14), t.load(0), t.until(23.6), t.run(20), t.mission = true, t.run(1), t.hour = 9, t.step(), check(t.shown == 0 && t.stops_now == 1, "the mission turns the clock to the morning: at once");
+    Game t; give(t.slot[0], 43, 14), t.load(0), t.until(23.6), t.run(20), t.mission = true, t.run(1), t.hour = 9; float jump = 0; was = t.shown; for (int i = 0; i < 330; ++i) t.step(), jump = fmaxf(jump, was - t.shown), was = t.shown; check(t.shown == 0 && jump < 0.01f && !t.stops_now, "the mission turns the clock to the morning, nothing is black: no jump");
+    Game u; give(u.slot[0], 43, 14), u.load(0), u.until(23.6), u.run(20), u.hour = 9, jump = 0, was = u.shown; for (int i = 0; i < 330; ++i) u.step(), jump = fmaxf(jump, was - u.shown), was = u.shown; check(u.stops == 1 && u.shown == 0 && jump < 0.01f && !u.stops_now, "somebody turns it in the free city: the same");
     // the states that no log has
     bool f = false; const auto is = [&](uint32_t s, bool mi = false, bool ev = false, bool q = false) { return a_mission(f, s, mi, ev, q); };
     check(is(8) && is(9), "the DLL comes in while something is cleared away: a mission, to be sure"), check(!is(1) && is(1, true) && is(1, false, false, true), "the city; an icon; one waits in line");
@@ -411,7 +412,7 @@ static void nobody_left_out()
       g.run(3), check(g.nights == 1 && g.hour >= 23.5, "back in the city: 23:30"), g.run(70), check(g.me().times == 1, "seen"); }
     { Game g; give(g.slot[0], 35, 14), g.load(0), g.run(20), check(!g.clocks && !g.nights && g.hour < 15.2, "a save in the middle of the story: the clock is left alone"); }
     { Game g; give(g.slot[0], 43, 14), g.load(0), g.me().times = 1, g.me().won = 0, g.quit(), g.load(0); }
-    { Game g; g.mission = true, give(g.slot[0], 43, 14), g.load(0), g.mission = true, g.run(30), check(!g.clocks, "loaded into something else than the free city: it waits"), g.mission = false, g.run(3), check(g.clocks == 1, "then"); }
+    { Game g; give(g.slot[0], 43, 14), g.now = g.slot[0], g.mission = true, g.city = true, g.run(30), check(!g.clocks, "loaded into something else than the free city: it waits"), g.mission = false, g.run(3), check(g.clocks == 1, "then"); }
 }
 static void clock_put()
 {
@@ -427,6 +428,10 @@ static void clock_put()
     { Game g; done_before(g.slot[0], 36, true), g.load(0), g.d.after = 0, g.me().due = 26, g.me().missed = 3, g.until(21.05), check(g.starts == 1, "after three missed evenings from 21:00"), g.run(3), g.near = false, g.x = 30000, one(g, 36, 22), g.run(35), check(g.nights == 1 && g.starts == 2, "broken off by a mission of the list: it comes again the same evening"); }
     { Game g; done_before(g.slot[0], 36, true), g.load(0), g.d.after = 0, g.me().due = 26, g.near = false, g.x = g.z = 30000, g.until(23.53), g.run(5), check(g.starts == 1 && g.d.running, "it runs"), one(g, 36, 23.7), check(g.d.blocked && !g.me().times, "broken off by a mission of the list that leaves him at 23:42");
       g.run(20), check(!g.nights && !(g.me().won & 2) && g.d.after, "nothing can come of this night: the mission is not used up"), g.run(190), check(g.nights == 1 && g.starts == 2, "later it brings its night, and it comes"), g.run(60), check(g.me().times == 1, "seen"); }
+    const auto broken = [](Game &g) { done_before(g.slot[0], 36, true), g.load(0), g.d.after = 0, g.me().due = 26, g.near = false, g.x = g.z = 30000, g.until(23.53), g.run(5), one(g, 36, 23.7), g.run(10); };
+    { Game g; broken(g), g.mission = true, g.step(), g.hour = 13.9, g.run(60), g.mission = false, g.run(300), check(!g.nights && g.hour > 14 && g.hour < 16.5, "while it waits another mission leaves him at 14:04: nobody turns the clock"), g.until(23.53), g.run(45), check(!g.nights && g.starts == 2 && g.me().times == 1, "the next evening comes by itself"); }
+    { Game g; broken(g), one(g, 37, 14), g.run(4), check(g.nights == 1 && g.me().won == 2 && g.d.after == 4, "two of the list wait: one night costs one"); g.run(12), g.mission = true, g.step(), g.hour = 14, g.run(60), g.mission = false, g.run(60), check(g.nights == 1 && g.hour < 15, "the other one does not turn the clock by day"); }
+    { Game g; give(g.slot[0], 43, 14), g.load(0), check(!g.clocks, "a save is loaded"), g.mission = true, g.run(60), g.mission = false, g.run(60), check(!g.clocks, "a mission at once: the clock stays"), g.quit(), g.load(0), g.run(3), check(g.clocks == 1, "at the next start"); }
 }
 // ---- our ways under the ground: a mission for the game (SEWER_MANHOLE), not for the event
 struct Way { double at; int is; bool flag, screen, in; };

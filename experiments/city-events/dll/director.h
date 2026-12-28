@@ -255,6 +255,7 @@ struct Director
     float passing, lost; // seconds that are left of a passage; seconds without the picture while it runs
     float seen, hours;   // seconds he has seen of it, hours of the game since it began
     uint32_t after;      // Account::won, the bits that wait for the free city: missions that are done, a save that was loaded
+    bool armed, freed;   // these bits may turn the clock: until he has been in the free city and begins another mission
     float way;           // seconds of peace that are left after a mission of the story
     float put;           // where the clock was put, hours since 18:00, below 0 = it was not, or it stands
     uint32_t put_steps, put_tries;
@@ -369,7 +370,7 @@ static void recognize(Director &d, const World &w, Orders &o)
     d.me = i, d.x = -1, d.out = d.calm = 0, d.blocked = false, d.way = 0, d.put = -1;
     touch(d, w);
     Account &a = d.book.a[i];
-    d.after = !a.times && due(a) && (a.kind == FINISHED || bit(a.done, LAST_MISSION)) ? LOADED & ~a.won : 0;
+    d.after = !a.times && due(a) && (a.kind == FINISHED || bit(a.done, LAST_MISSION)) ? LOADED & ~a.won : 0, d.armed = d.after != 0, d.freed = false;
     if (older) // restored: what it has not done yet is still to come
         for (int k = 0; k < STORIES; ++k)
             if (!bit(w.done, STORY[k]))
@@ -387,8 +388,7 @@ static void recognize(Director &d, const World &w, Orders &o)
 static Orders step(Director &d, const World &w, float dt, int days)
 {
     Orders o = {};
-    const float turned = d.x < 0 || w.hour < 0 ? 0 : since_six(w.hour) - d.x;
-    if (d.coming && (!w.city || w.covered || turned > 0.25f || turned < -0.1f)) // nothing slow where nobody sees it, or after a clock that was turned
+    if (d.coming && (!w.city || w.covered)) // nothing slow where nobody sees it
         o.stop = o.at_once = true, d.coming = false;
     else if (d.coming && w.shown <= 0)
         d.coming = false;
@@ -431,7 +431,9 @@ static Orders step(Director &d, const World &w, float dt, int days)
         for (uint32_t i = 0; i < sizeof(AFTER); ++i)
             now |= (uint32_t)(bit(w.done, AFTER[i]) && !bit(a.done, AFTER[i])) << i;
         touch(d, w), o.save = true;
-        d.after |= !a.times && due(a) ? now & ~a.won : 0;
+        now = !a.times && due(a) ? now & ~a.won : 0;
+        if (now)
+            d.after |= now, d.armed = true, d.freed = false;
         if (!could && due(a) && !a.times)
             o.news = FAR_ENOUGH;
     }
@@ -462,11 +464,14 @@ static Orders step(Director &d, const World &w, float dt, int days)
     // ---- the night is brought to him: once for each bit. Not for nothing: a night that is over already is waited out. Not at every start when the file cannot be written
     if (w.mission)
         d.put = -1;
+    if (w.mission && d.freed) // another one, it may leave him in the middle of the day: the clock stays. The next mission of the list, or an evening that comes by itself
+        d.armed = false;
+    d.freed = d.freed || (w.idle && !w.mission);
     const bool there = x >= (d.after & (LOADED - 1) ? AIM : FROM) && x < TO - 0.5f; // the hour is right already
-    if (d.after && could && !(there && d.blocked) && w.idle && !w.scene && w.picture && !d.idle && w.kept && d.calm >= SOON && !d.running && !d.coming)
+    if (d.after && d.armed && could && !(there && d.blocked) && w.idle && !w.scene && w.picture && !d.idle && w.kept && d.calm >= SOON && !d.running && !d.coming)
     {
-        const uint32_t now = d.after;
-        d.after = 0;
+        const uint32_t done = d.after & (LOADED - 1), now = done ? done & (0 - done) : d.after; // one night costs one
+        d.after = way_to_next(w) >= FAR_WAY ? d.after & ~now : 0, d.armed = false;
         if (now & (LOADED | LOADED >> 1) || way_to_next(w) >= FAR_WAY) // too near: the next of them will do
         {
             const float to = now & (LOADED - 1) ? AIM : FROM;
@@ -516,7 +521,7 @@ static Orders step(Director &d, const World &w, float dt, int days)
             a.evening = 0; // not his fault, not missed
         }
         else if (jump > 0.25f || jump < -0.1f)
-            leave(d, o, true, full ? OVER_CLOCK : BROKEN_CLOCK);
+            leave(d, o, w.covered, full ? OVER_CLOCK : BROKEN_CLOCK);
         else if (d.hours >= LONG || x >= LATEST || d.ran >= MOST)
             leave(d, o, false, full ? OVER : OVER_UNSEEN);
         else if (d.lost > 0) // there again, and at once: it was dark before
