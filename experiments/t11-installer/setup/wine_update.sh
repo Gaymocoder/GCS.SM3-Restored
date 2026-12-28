@@ -3,6 +3,7 @@
 # SET2=all_v29: the packs of the new release, if they are not those of the old one (all_v28).
 # SET1=all_v30 VER1=1.0.0-beta2 KEY=mission_tokens=1: the old release is a later one than the first beta: its packs, the name it has in Windows, a key that is new after it.
 # CASES="5 6": only these. Without it all of them, one after another.
+# LIMIT=5400: seconds for one install or removal; under a limit of the disk (t11_slow.py 12) an update takes more than half an hour.
 # OLD, NEW: folders of releases (SM3-Restored/, *.exe). Every line of the log is PASS or FAIL. WORK is not deleted: wine_test.sh can go on in it.
 OLD=$(realpath "$1"); NEW=$(realpath "$2"); HERE=$(cd "$(dirname "$0")" && pwd); C=~/.cache/claude-tools; R=$C/sm3-exp/res/t11-installer; W=${3:-$R/test_beta2}; ulimit -v unlimited 2>/dev/null
 SET1=${SET1:-all_v28}; VER1=${VER1:-beta 28}; KEY=${KEY:-steady_houses=1}
@@ -14,8 +15,8 @@ ok() { if [ "$2" = "$3" ]; then echo "PASS  $1"; else echo "FAIL  $1: '$2' and n
 sums() { local k=$1 f=old.sha1; [ $k = new ] && k=mod f=new.sha1; python3 -I "$HERE/sums.py" "$T" "$R/clean_ru" clean_ru.sha1 cache.json > now.txt || echo "sums.py failed "; python3 -I cmp.py clean_ru.sha1 $f now.txt $k | sed 's/.*differ: //'; }
 aim() { $WN reg add 'HKLM\Software\SM3-Restored' /v GamePath /d "$WT" /f /reg:64 >/dev/null 2>&1; }
 val() { $WN reg query "HKLM\\Software\\$1" /v "$2" /reg:64 2>/dev/null | tr -d '\r' | LC_ALL=C sed -n "s/^ *$2 *REG_[A-Z]* *//p"; }
-ins() { local e=$1; shift; timeout 1500 $WN "$e" /S "$@" >/dev/null 2>&1; echo $?; $WB/wineserver -w; }
-uns() { timeout 300 $WN "$PF/Program Files/SM3-Restored/Uninstall.exe" /S >/dev/null 2>&1; timeout 900 $WB/wineserver -w; }
+ins() { local e=$1; shift; timeout ${LIMIT:-5400} $WN "$e" /S "$@" >/dev/null 2>&1; echo $?; $WB/wineserver -w; }
+uns() { timeout 300 $WN "$PF/Program Files/SM3-Restored/Uninstall.exe" /S >/dev/null 2>&1; timeout ${LIMIT:-5400} $WB/wineserver -w; }
 left() { echo "$(find "$PF/ProgramData/SM3-Restored" -type f 2>/dev/null | wc -l) $(find "$PF/Program Files/SM3-Restored" -type f 2>/dev/null | wc -l) $($WN reg query 'HKLM\Software' /s /f SM3-Restored /k /reg:64 2>/dev/null | tr -d '\r' | grep -ac 'SM3-Restored$') $(ls -A "$T" | grep -c sm3)"; }
 f1() { sha1sum < "$1" | cut -c1-40; }
 gone() { uns; ok "$1: the clean game" "$(sums clean)" "[]"; ok "$1: nothing left (originals, programs, registry, game folder)" "$(left)" "0 0 0 0"; }
@@ -89,6 +90,21 @@ ok "nothing kept aside" "$(find "$PF/ProgramData/SM3-Restored" -path '*forced*' 
 aim; ok "the old setup again, a foreign DLL" "$(ins "$E1")" 0; echo reshade > foreign.dll; cp --remove-destination foreign.dll "$T/d3d9.dll"; sums mod > /dev/null; cp now.txt was.txt; r=$(ins "$E2")
 ok "refused, nothing written" "$([ "$r" != 0 ] && echo refused) $(sums mod > /dev/null; cmp -s now.txt was.txt && echo same)" "refused same"; echo "      code $r"
 cp --remove-destination "$OLD/SM3-Restored/fps/files/d3d9.dll" "$T/d3d9.dll"; gone "with the DLL of the mod back, uninstall"
+fi; if run 13; then echo "== 13 the update cut off as by a power cut, then the new setup again"
+O() { find "$PF/ProgramData/SM3-Restored" "$@" 2>/dev/null; }
+for at in out half; do aim; ok "$at: the old setup" "$(ins "$E1")" 0; edit "$T/sm3fix.ini"; cp "$NEW/SM3-Restored/fps/files/sm3fix.ini" want.ini; edit want.ini
+$WN "$E2" /S >/dev/null 2>&1 & K=$!
+case $at in out) until [ "$(f1 "$T/amalga.toc")" = "$(f1 "$R/clean_ru/amalga.toc")" ] || ! kill -0 $K 2>/dev/null; do sleep 1; done; sleep 60 ;;
+half) until O -path '*journals*' -name '*sm3-restored.json' -exec grep -l '"applying"' {} + | grep -q . || ! kill -0 $K 2>/dev/null; do sleep 0.05; done; sleep 0.3 ;; esac
+kill -0 $K 2>/dev/null && c=cut; $WB/wineserver -k; wait $K; ok "$at: all processes ended in the middle" "$c" cut; c=
+sums new > /dev/null; python3 -I - clean_ru.sha1 new.sha1 now.txt <<'Y'
+import sys
+r=lambda p: {x.split(None,1)[1].strip().removeprefix('./').lower().removeprefix('packs/'): x[:40] for x in open(p, encoding='utf-8') if len(x) > 42}
+c, n, w = map(r, sys.argv[1:4]); k = [x for x in n if x.endswith(('.pcpack', '.toc')) and c.get(x) != n[x]]
+print('      of %d files of the new version: %d are new already, %d are the originals or not there, %d are something else; d3d9.dll %s' % (len(k), sum(w.get(x) == n[x] for x in k), sum(w.get(x) == c.get(x) for x in k), sum(w.get(x) not in (n[x], c.get(x)) for x in k), 'there' if 'd3d9.dll' in w else 'not there'))
+Y
+echo "      Windows still calls it $(val "$UN" DisplayVersion)"
+ok "$at: the new setup again" "$(ins "$E2")" 0; ok "$at: packs, the new DLL, his values" "$(sums new) $(f1 "$T/d3d9.dll") $(f1 "$T/sm3fix.ini")" "$both $D2 $(f1 want.ini)"; ok "$at: the version in Windows" "$(val "$UN" DisplayVersion)" "$REL"; gone "$at: uninstall"; done
 fi
 ok "the saves in the documents are as they were" "$(list "$SV" | cmp -s - saves.txt && echo same) $(grep -c "Spider-Man 3" saves.txt)" "same 2"
 [ $bad = 0 ] && echo "ALL PASS" || echo "SOMETHING FAILED"; exit $bad
