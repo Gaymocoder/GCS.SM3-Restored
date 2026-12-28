@@ -15,8 +15,9 @@ The parts do not depend on each other, each needs a WORK of its own:
   room       the update with every amount of free space: it goes through, or it is refused before the first write        (small game, light)
   full       a disk that is really full (a tmpfs of a chosen size, in a mount namespace of its own), with the count of the space and with it switched off        (small game, light)
   patched_all1, 2, 3  the fixes over the old release on the whole game: check, then the update, then remove; one after another with the same --state
-  fresh1, fresh2      the whole game in pieces with the same --state: a clean install with the graphics, once more; then remove
-  renew1, renew2, renew3      the same for the update over his settings: the old release goes in; check of the room it asks for, the update; check and remove
+  fresh1, fresh2      the whole game in pieces with the same --state: a clean install with the graphics; once more, then remove
+  renew1, renew2, renew3      the same for the update over his settings: the old release goes in; the update; check and remove
+  fresh_room, renew_room      how much room they ask for, before fresh1 and between renew1 and renew2
   kill_all   the update of everything killed at 12 steps, then install again        (long: about 2 GB written for a step; --shard K/N takes every Nth of them)
   prep, cut, again    kill_all in small pieces for a slow or a busy disk (t11_slow.py), STATE keeps the game between them: --part prep, then for every step
              --part cut --at STEP and --part again --at STEP
@@ -593,18 +594,25 @@ class Update:
                 os.rename(st, here)
         return ok and tree(g) == was, ', '.join('%s MB on %s' % (n, d if d in ('C:', 'D:') else 'one disk') if not isinstance(x, str) else x[-300:] for x in said for d, n in [x if not isinstance(x, str) else ('', '')])
 
+    def part_fresh_room(self):
+        g = link(self.a.clean, os.path.join(self.a.state, 'fresh'))
+        ok, need = self.need_room(self.new, g)
+        check('a clean game without room (the game on D:, the originals on C: or on one disk with it): refused, nothing written; it asks for %s' % need, ok)
+
+    def part_renew_room(self):
+        ok, need = self.need_room(self.new, os.path.join(self.a.state, 'renew'))
+        check('the update without room: refused, nothing written; it asks for %s' % need, ok)
+
     def part_fresh1(self):
         self.g = g = os.path.join(self.a.state, 'fresh')
         link(self.a.clean, g)
-        ok, need = self.need_room(self.new, g)
-        check('a clean game without room (the game on D:, the originals on C: or on one disk with it): refused, nothing written; it asks for %s' % need, ok)
         r = [self.front(self.new, x, g, 'fast') for x in ('install', 'fps-on')]
         check('the whole game, a clean install: the packs of the new set, its DLL and its ini, byte for byte', [x[0] for x in r] == [0, 0] and tree(g) == self.whole(self.ini1), str(r)[-600:])
-        rc, out = self.front(self.new, 'install', g, 'fast')
-        check('... once more: nothing changed', rc == 0 and 'nothing changed' in out, out)
 
     def part_fresh2(self):
         self.g = g = os.path.join(self.a.state, 'fresh')
+        rc, out = self.front(self.new, 'install', g, 'fast')
+        check('... once more: nothing changed', rc == 0 and 'nothing changed' in out, out)
         rc, out = self.front(self.new, 'remove', g, 'fast')
         check('... remove: the clean game, no state folder', rc == 0 and tree(g, state=True) == self.clean, out)
         M.wipe(g)
@@ -615,8 +623,6 @@ class Update:
 
     def part_renew2(self):
         self.g = g = os.path.join(self.a.state, 'renew')
-        ok, need = self.need_room(self.new, g)
-        check('the update without room: refused, nothing written; it asks for %s' % need, ok)
         rc, out = self.front(self.new, 'install', g, 'fast')
         check('the whole game, the update over his settings: the new set, the new DLL, his values', rc == 0 and tree(g) == self.whole(self.kept), out + str(M.differ(tree(g), self.whole(self.kept))))
         first = sorted(k for k in self.clean if self.was.get(k) == self.clean[k] != self.want.get(k))
@@ -659,7 +665,7 @@ def main():
     ap.add_argument('--set2')
     ap.add_argument('--work', default=os.path.join(WORK, 'test_update'))
     ap.add_argument('--key', action='append', default=[])
-    ap.add_argument('--part', action='append', choices=PARTS + ('patched_all1', 'patched_all2', 'patched_all3', 'fresh1', 'fresh2', 'renew1', 'renew2', 'renew3', 'prep', 'cut', 'again'))
+    ap.add_argument('--part', action='append', choices=PARTS + ('patched_all1', 'patched_all2', 'patched_all3', 'fresh_room', 'fresh1', 'fresh2', 'renew_room', 'renew1', 'renew2', 'renew3', 'prep', 'cut', 'again'))
     ap.add_argument('--state')
     ap.add_argument('--at', type=int)
     ap.add_argument('--shard', default='1/1')
