@@ -38,13 +38,13 @@ static float g_mix, g_half = 0.055f, g_adapted, g_dazzle; // the eye: how much o
 // numbers to be tried out by the pilot
 static float g_moon = 0.18f, g_fill = 0.18f, g_sky = 0.08f, g_least = 0.055f, g_most = 0.8f, g_grain = 0.024f, g_band = 0.6f, g_clouds = 0;
 static float g_streets = 0.6f; // what is left of the light that lies in the streets up to 75 m (two tables of 8 heights, the lower and the upper side of things), then without a colour
-static float g_mirror = 0.07f; // what is left of the pictures that things and the water mirror: they show a lit city
+static float g_mirror = 0; // what is left of the pictures that things and the water mirror: they show a lit city
 static float g_wide = 0.45f;   // in a street as dark as 0.001 the eye opens further: g_least times this. From 0.0022 on it is g_least
 static float g_glass = -0.15f; // the light of what shines by itself: below 0 a screen takes some of the light around it, and is dark glass and no white sheet
 static float g_rest = 0.78f, g_blue = 0.35f, g_tone_from = 0.04f, g_tone_full = 0.16f; // colour, by the light of a place alone: how much of it is left where no light falls, how blue it is there; from which brightness of the picture on it comes back, and is whole
 static float g_calm = 0.75f;   // once the city is dark a lamp in the picture moves the eye by this part less, and slowly: a view with a lamp and one without are one world
-static float g_dim = 1.45f;     // the light seen half as bright as can be, for what is built and lies in the dark: g_least times this. Not for the sky and not for what a lamp lights
-static float g_shuts = 1.1f, g_after = 2.4f, g_recover = 0.5f; // light in view: the dark around it is seen by so many steps (halves) less; just after it, by so many; seconds until 1/e of that is left
+static float g_dim = 1.73f;     // the light seen half as bright as can be, for what is built and lies in the dark: g_least times this. Not for the sky and not for what a lamp lights
+static float g_shuts = 0.75f, g_after = 1.8f, g_recover = 0.5f; // light in view: the dark around it is seen by so many steps (halves) less; just after it, by so many; seconds until 1/e of that is left
 static float g_blinds = 0.35f;  // and how much of a dazzle it is at first
 static float g_lit_from = 0.015f, g_lit_full = 0.215f; // share of the picture that is lit (light_seen()) from which on it counts, and at which it counts wholly
 static float g_pane = 0.6f;     // the dark sky in the glass of the houses, a factor

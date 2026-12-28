@@ -147,7 +147,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
             in[k] = ev::g_half / still; check(d > 0.08f && d < 0.35f, "a weak dazzle"); go_(0.03f, 0.35f, 3, 0); const float steady = ev::g_half / still;
             out[k] = 0, go_(0.004f, 0, 0.4f, &out[k]), out[k] /= still, go_(0.004f, 0, 0.35f, 0), half_[k] = ev::g_half / still, go_(0.004f, 0, 0.75f, 0), end[k] = ev::g_half / still;
             say("  a lit place, %d FPS: after 0.3 s %d %%, 3 s %d; away from it at most %d, after 0.75 s %d, after 1.5 s %d; dazzle %d\n", (int)RATE[k], (int)(in[k] * 100), (int)(steady * 100), (int)(out[k] * 100), (int)(half_[k] * 100), (int)(end[k] * 100), (int)(d * 100));
-            check(in[k] > 1.7f && steady > 2 && steady < 2.3f && out[k] > 1.15f * steady && half_[k] > 1.1f && end[k] < 1.12f, "darker, darker still, and back in 1.5 s");
+            check(in[k] > 1.5f && steady > 1.6f && steady < 1.75f && out[k] > 1.2f * steady && half_[k] > 1.1f && end[k] < 1.1f, "darker, darker still, and back in 1.5 s");
         }
         check(in[0] < 1.1f * in[2] && in[2] < 1.1f * in[0] && out[0] < 1.1f * out[2] && out[2] < 1.1f * out[0], "at any frame rate");
         check(colour > 0.8f && clear < 1.05f * ev::g_least, "what a lamp lights and the colours keep what they had"), ev::g_light_at = 0, go(20);

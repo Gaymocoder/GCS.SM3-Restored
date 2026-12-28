@@ -90,7 +90,7 @@ if __name__=='__main__':
     # a lamp in view and the dark after it (half = 0.28): what is lit and the sky keep their light, what lies in the dark goes
     for v,what in ((.02,'dark'),(.05,'dark'),(.3,'lit'),(.02,'sky')):
         a,b=(eye(np.full((9,16,3),v),x,1,grain=0,sky=what=='sky',clear=.055).mean() for x in (.055,.28)); check(b<.5*a if what=='dark' else abs(a-b)<.004,'%.2f %s: %.0f -> %.0f'%(v,what,a*255,b*255))
-    a,b=(eye(np.full((9,16,3),v),.08,1,grain=0,clear=.055).mean()/eye(np.full((9,16,3),v),.055,1,grain=0).mean() for v in (.0086,.03)); check(.66<a<.76 and .7<b<.8,'the dark is deeper by a quarter to a third: asphalt %.2f, wall %.2f'%(a,b))
+    a,b=(eye(np.full((9,16,3),v),.095,1,grain=0,clear=.055).mean()/eye(np.full((9,16,3),v),.055,1,grain=0).mean() for v in (.0086,.03)); check(.58<a<.7 and .62<b<.78,'the dark is deeper by a third or so: asphalt %.2f, wall %.2f'%(a,b))
     # quarters: the words of both shaders against the rule of the header, at places all over the city
     q=np.random.default_rng(2).uniform(-4200,4200,(40,50,2)); C=np.zeros((40,50,4)); C[...,0]=np.floor(q[...,0]*.4+.5); C[...,2]=np.floor(q[...,1]*.4+.5); C[...,1]=20; frac=lambda x:x-np.floor(x); sq=lambda v:np.floor(v/48+128.005); hx,hz=(np.floor(v*.4/48+128.005) for v in (657,75))
     a,b=sq(C[...,0]),sq(C[...,2]); rank=22/(25+(a-hx)**2+(b-hz)**2)+.12*frac(a*.618034+b*.414214)
