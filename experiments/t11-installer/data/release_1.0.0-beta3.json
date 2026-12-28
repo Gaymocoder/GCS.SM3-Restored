@@ -7,10 +7,10 @@
   "id": "sm3-fps60",
   "name": "frame rate, new light, button tests with a keyboard, web slam, camera on the wall",
   "version": "dll",
-  "dir": "~/.cache/claude-tools/sm3-exp/res/beta3/dll",
+  "dir": "~/.cache/claude-tools/sm3-exp/res/beta3/event2/dll",
   "files": {
    "d3d9.dll": {
-    "sha1": "a5ac97f9794fbe52d8fe24863aba00920424ef70"
+    "sha1": "acb5e5d027eb877c76406f9d588ba6412b002cf8"
    },
    "sm3fix.ini": {
     "sha1": "cd91b5e8682f370b4bb3d8cc94e6f62082dc5b53",
@@ -20,14 +20,14 @@
  },
  "artifacts": {
   "SM3-Restored-1.0.0-beta3.zip": {
-   "size": 76973087,
-   "sha1": "c20640d1da67fa83fae9642c7ab712177f6aa2d6",
-   "sha256": "43172434e3fe4c8ed2059aa0f2bd2991de585d765e7d5937ec4bf9dce6a46a49"
+   "size": 76973889,
+   "sha1": "5b56f0d313292eda06d5993c9cacfad47d307698",
+   "sha256": "8975f9fbeb3f1b388f0a2ce85c16242feb7293393143a894774be89b820293c1"
   },
   "SM3-Resurrection-1.0.0-beta3.exe": {
-   "size": 75267989,
-   "sha1": "7e7a1f1f637d77754f5b12d6850fd46543daf96f",
-   "sha256": "df2760f6f6b030018a6adbedb4c917e50db5d2ac25d35f600b82772ff061a166"
+   "size": 75271240,
+   "sha1": "7e92ac3484e78515acb67fcbd48e97029ab796c8",
+   "sha256": "4464ec5ff9947a0b3d71afe040d098688a53f65f241d36b68e8a886eedd6b59d"
   }
  },
  "files": {
@@ -37,9 +37,9 @@
   "fps-off.sh": "416f1b7fb571c76d14917f17bad0931ba82c550c",
   "fps-on.bat": "127e1e9cf586cf4a3470b058dd851757fcbf20ca",
   "fps-on.sh": "2613f6e469449bb02732d2af61c9d65d03bc0417",
-  "fps/files/d3d9.dll": "a5ac97f9794fbe52d8fe24863aba00920424ef70",
+  "fps/files/d3d9.dll": "acb5e5d027eb877c76406f9d588ba6412b002cf8",
   "fps/files/sm3fix.ini": "cd91b5e8682f370b4bb3d8cc94e6f62082dc5b53",
-  "fps/patch.json": "df7a7aa3be65c758c54971082c694e3c1b98116f",
+  "fps/patch.json": "92649af625628d27dc9c7734d3c39356e72f474c",
   "install.bat": "9071e1df6556f7d0a17f19eef612db9f4b8e1e54",
   "install.sh": "a392641bf3f155e4d98bc19580a54a51df1f553d",
   "known_files.json": "5e3b40c8b241681e01d02b5ff3c5c92a023fcef8",
