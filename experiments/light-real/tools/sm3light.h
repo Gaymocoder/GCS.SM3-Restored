@@ -385,7 +385,7 @@ static void eye_pass(void *dev, uint32_t scene, uint32_t full, uint32_t small, u
     const float most = 0.34f;
     const auto blue = [](float x) { return 0.858f + (x - 0.858f) * city_event::g_blue; }; // the same light, more or less of the colour of the rods
     const float c[28] = {0.05f, 0.53f, 0.42f, city_event::grain() / most, blue(0.72f) * most, blue(0.88f) * most, blue(1.12f) * most, city_event::g_half, city_event::g_mix * g_out, city_event::g_rest, small ? 10.f : 0.f, 0.5f / tall,
-        px * 0.5f, py * 0.5f, most, city_event::g_clear, (float)(n * 37 % 499), (float)(n * 71 % 503), 1 / (city_event::g_tone_full - city_event::g_tone_from), -city_event::g_tone_from / (city_event::g_tone_full - city_event::g_tone_from), px * 1.2f * tall, py * 1.2f * tall, small ? 0.6f * city_event::g_burn * g_out : 0, 0.3f * city_event::g_burn * g_out, city_event::g_half_sky, 0, 0, 0};
+        px * 0.5f, py * 0.5f, most, city_event::g_clear, (float)(n * 37 % 499), (float)(n * 71 % 503), 1 / (city_event::g_tone_full - city_event::g_tone_from), -city_event::g_tone_from / (city_event::g_tone_full - city_event::g_tone_from), px * 1.2f * tall, py * 1.2f * tall, small ? 0.6f * city_event::g_dazzle * g_out : 0, 0.3f * city_event::g_dazzle * g_out, city_event::g_half_sky, 0, 0, 0};
     opaque();
     input(0, scene, false);
     constants(dev, 0, c, 7);

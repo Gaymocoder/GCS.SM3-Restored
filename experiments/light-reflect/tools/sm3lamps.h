@@ -858,7 +858,7 @@ static const int CLOSE = 8; // so many may be on their way in or out, BLINDING o
 static struct Blinding // a car that blinds, or did a moment ago, or could if nothing stood between. It is known again by its place: in the list of the game its number changes
 {
     float at[3], lamp[2][3], mid[3], half; // its middle; its lamps, the point between them, metres from there to each
-    float k, to, d;                        // what is seen of it, soft; where that goes; distance
+    float k, to, d, shown;                 // what is seen of it, soft; where that goes; distance; how strong its light is drawn in this picture, veils()
     uint32_t asked, seen;                  // picture of the last check of the line, 0 = never; when a line has come through last
     int point, shut;                       // the next line goes there: a lamp, the other, between them; so many have not come through since
     bool clear, chosen, here;
@@ -1006,7 +1006,7 @@ static int lights(uint32_t list, int cars, const float *eye, const float *right,
         float less = 1; // the eye lifts the rim of this glow to an edge; where veil() is, that does the work
         for (int b = 0; b < g_n_blinding; ++b)
             if (front && g_blinding[b].here && g_blinding[b].at[0] == c.at[0] && g_blinding[b].at[1] == c.at[1] && g_blinding[b].at[2] == c.at[2])
-                less = 1 - 0.7f * g_blinding[b].k;
+                less = 1 - 0.7f * g_blinding[b].shown;
         const float pull = (d > 30 ? 0.9f : 0.15f + 0.025f * d) / d; // nearer to us than the glass, or the body would cut the glow in half
         for (int g = 0; g < 2; ++g)
         {
@@ -1092,7 +1092,8 @@ static void veils(void *dev, const float *eye, const float *right, const float *
     const auto clip = [&](const float *at, int j) { return at[0] * m[j] + at[1] * m[4 + j] + at[2] * m[8 + j] + m[12 + j]; };
     for (int b = 0; b < g_n_blinding; ++b)
     {
-        const Blinding &c = g_blinding[b];
+        Blinding &c = g_blinding[b];
+        c.shown = 0;
         Veil &to = g_veil[g_n_veil];
         float mid[3], q = 0, tall = 0;
         bool seen = true;
@@ -1113,6 +1114,7 @@ static void veils(void *dev, const float *eye, const float *right, const float *
         const bool above = eye[1] > over + 0.1f && mid[1] > over;
         if (!seen || !(k > 0.004f))
             continue;
+        c.shown = k;
         for (int i = 0; i < 18; ++i)
         {
             const int j = ORDER[i % 6], row = i / 6 + 1 - (j >> 1); // the rows from above: 0 the top, 1 the lamps, 2 the road below them, 3 the lower edge on the screen

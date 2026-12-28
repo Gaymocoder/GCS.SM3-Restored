@@ -167,9 +167,9 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     { // headlights that look into the camera, two small lamps: 4 % of the picture is lit
         const float none[3] = {0, 0, 0}, dt = 1.f / 60; float top = 0; const auto go_ = [&](float glare, float lit, float s) { for (int i = 0; i < (int)(s * 60 + 0.5f); ++i) { ev::glare_seen(glare), ev::light_seen(0.004f, lit), ev::eye(dt, none, 0); top = ev::g_half > top ? ev::g_half : top; } return ev::g_half; };
         const float still = go_(0, 0, 30), poor = go_(0, 0.045f, 2) / still; go_(0, 0, 5);
-        const float in = go_(1, 0.045f, 0.4f) / still, d = ev::g_dazzle, stay = go_(1, 0.045f, 4) / still, d4 = ev::g_dazzle; top = 0; go_(0, 0, 0.4f); const float out = top / still, back = go_(0, 0, 1.1f) / still;
-        say("  a car that looks at him: the dark %d %% as light after 0.4 s, dazzle %d; after 4 s %d, dazzle %d; away from it at worst %d, after 1.5 s %d. By the picture alone %d\n", (int)(100 / in), (int)(d * 100), (int)(100 / stay), (int)(d4 * 100), (int)(100 / out), (int)(100 / back), (int)(100 / poor));
-        check(poor < 1.35f && in > 2.05f && d > 0.35f && d4 > 0.45f && d4 < 0.55f && ev::g_burn < 0.03f && out > 2.9f && back < 1.15f, "a car shuts the eye, the picture is burnt for a moment only, then it is darker still, and all is back in 1.5 s");
+        const float in = go_(1, 0.045f, 0.4f) / still, d = ev::g_dazzle, stay = go_(1, 0.045f, 4) / still, d4 = ev::g_dazzle, darker = ev::g_darker; top = 0; go_(0, 0, 0.4f); const float out = top / still, back = go_(0, 0, 1.1f) / still;
+        say("  a car that looks at him: the dark %d %% as light after 0.4 s, dazzle %d; after 4 s %d, dazzle %d; away from it at worst %d, after 1.5 s %d. By the picture alone %d. On the screen a wall aside is %d hundredths of a step darker\n", (int)(100 / in), (int)(d * 100), (int)(100 / stay), (int)(d4 * 100), (int)(100 / out), (int)(100 / back), (int)(100 / poor), (int)(darker * 100));
+        check(poor < 1.35f && in > 2.05f && d > 0.15f && d < 0.35f && d4 < 0.03f && stay > 2.05f && darker > 1 && out > 2.9f && back < 1.15f, "a car shuts the eye, the picture is burnt for a moment only, then it is darker still, and all is back in 1.5 s");
         go_(1, 0, 1); for (int i = 0; i < 180; ++i) g_now += 16, ev::light_seen(0.004f, 0), ev::eye(dt, none, 0); check(ev::g_glared < 0.01f, "the lamps are not drawn any more: no glare is left"); ev::g_glare = 0, ev::g_light_at = 0, go(20);
     }
     // light that comes from afar or from nearby

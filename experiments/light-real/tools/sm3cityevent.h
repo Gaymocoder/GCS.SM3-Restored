@@ -39,7 +39,7 @@ static uint32_t g_glare_at;
 static void (*g_veil)(void *dev); // of the lamps: the light around those that blind, over the picture the eye has made
 static void glare_seen(float x) { g_glare = x, g_glare_at = GetTickCount() | 1; }
 static float g_shut_in, g_shut, g_tired; // 0..1: how far the eye is shut by the light in view; how much of it is left in the eye
-static float g_mix, g_half = 0.055f, g_adapted, g_dazzle, g_burn; // the eye: how much of the picture is that of the rods; see above; 0..1 how far it is used to it; blinded; the first moment of that, which burns the picture. While he goes on looking it is dark around the lamps, but what they light is not burnt
+static float g_mix, g_half = 0.055f, g_adapted, g_dazzle, g_darker; // the eye: how much of the picture is that of the rods; see above; 0..1 how far it is used to it; blinded for a moment at the end, which burns the picture; by how many steps (halves) what lies in the dark is darker on the screen than it would be without a light in view, for the pilot
 // numbers to be tried out by the pilot
 static float g_moon = 0.18f, g_fill = 0.18f, g_sky = 0.08f, g_least = 0.055f, g_most = 0.8f, g_grain = 0.024f, g_band = 0.6f, g_clouds = 0;
 static float g_streets = 0;    // what is left of the light that lies in the streets up to 75 m (two tables of 8 heights, the lower and the upper side of things), then without a colour. With 0.6 the walls were lighter at the foot, and no lamp there
@@ -53,7 +53,7 @@ static float g_calm = 0.75f;   // once the city is dark a lamp in the picture mo
 static float g_dim = 1.73f;     // the light seen half as bright as can be, for what is built and lies in the dark: g_least times this. Not for the sky and not for what a lamp lights
 static float g_shuts = 1.2f, g_after = 2.2f, g_recover = 0.5f; // light in view: the dark around it is seen by so many steps (halves) less; just after it, by so many; seconds until 1/e of that is left
 static float g_blinds = 0.35f;  // and how much of a dazzle it is at first
-static float g_glares = 1, g_stays = 0.5f; // headlights that look at him: how much they count; the dazzle that stays as long as they do
+static float g_glares = 1, g_stays = 0.2f; // headlights that look at him: how much they count; so many steps more than g_shuts the dark is darker before them
 static float g_lit_from = 0.015f, g_lit_full = 0.14f; // share of the picture that is lit (light_seen()) from which on it counts, and at which it counts wholly
 static float g_pane = 0.35f;    // the dark sky in the glass of the houses, a factor. At 0.6 and as blue as the sky the upper panes of a tower, seen along the wall (there glass mirrors 2.6 times as much), looked like lit rooms
 static const float SIDE[8] = {1.f / 48, 128.005f, 0.618034f, 0.414214f, 25, 22, 0.12f, 0}; // the middle of a room is counted in steps of 2.5 m: 48 = 120 m; 128 keeps the numbers of the squares above 0
@@ -209,7 +209,7 @@ static void start(bool on, float seconds) // on = false, seconds = 0: at once an
     float at[3] = {0, 0, 0};
     if (!on && seconds <= 0)
     {
-        g_phase = NONE, g_p = g_glare = g_glare_in = g_glared = g_shut_in = g_shut = g_tired = g_mix = g_adapted = g_taken_over = g_dazzle = g_burn = g_open_wide = g_lamp_eye = g_keep = 0, g_lights = g_panes = g_first = 1, g_eye_open = false;
+        g_phase = NONE, g_p = g_glare = g_glare_in = g_glared = g_shut_in = g_shut = g_tired = g_mix = g_adapted = g_taken_over = g_dazzle = g_darker = g_open_wide = g_lamp_eye = g_keep = 0, g_lights = g_panes = g_first = 1, g_eye_open = false;
         return;
     }
     if (on == (g_phase == COMES || g_phase == FULL) || (!on && g_phase == NONE))
@@ -291,7 +291,7 @@ static float glare(float dt) // steps of darkness. Light in the picture shuts th
     const float area = slope(g_lit, g_lit_from, g_lit_full) * g_keep, to = area > now ? area : now;
     g_shut_in += (to - g_shut_in) * near_by(dt, 0.07f), g_shut += (g_shut_in - g_shut) * near_by(dt, 0.07f);
     g_tired += (g_shut - g_tired) * near_by(dt, g_shut > g_tired ? 0.7f : g_recover);
-    return g_shuts * g_shut + 0.4f * g_stays * g_glared + (g_tired > g_shut ? g_after * (g_tired - g_shut) : 0);
+    return g_shuts * g_shut + g_stays * g_glared + (g_tired > g_shut ? g_after * (g_tired - g_shut) : 0);
 }
 static void eye(float dt, const float *at, float high)
 {
@@ -315,10 +315,10 @@ static void eye(float dt, const float *at, float high)
     const float lack = (g_c.lack < 8 ? g_c.lack : 8) * g_first, dark = glare(dt), wide_ = g_least * (1 + (g_wide - 1) * g_open_wide) * power2(lack), most = g_most;
     const auto upto = [most](float v) { return v < most ? v : most; };
     g_clear = upto(wide_), g_half_sky = upto(wide_ * power2(0.6f * dark)), g_half = upto(wide_ * g_dim * power2(dark));
+    g_darker = g_mix * log_2((0.02f + g_half) / (0.02f + upto(wide_ * g_dim))); // 0.02: the light of a wall aside
     g_adapted = slope(g_fast, g_eye.colour_from, g_eye.colour_none) * g_taken_over * (1 - slope(g_lack, 0.2f, 2));
-    const float start_ = (g_c.over - 1) * (1.f / 3), first_ = (g_shut - g_tired) * g_blinds, now = (start_ > first_ ? start_ : first_) * g_taken_over, stays_ = g_glared * g_stays * g_taken_over;
-    const auto falls = [dt](float &x, float to) { x -= x * near_by(dt, g_eye.dazzle), x = to > x ? (to < 1 ? to : 1) : x > 0.003f ? x : 0; };
-    falls(g_burn, now), falls(g_dazzle, now > stays_ ? now : stays_);
+    const float start_ = (g_c.over - 1) * (1.f / 3), first_ = (g_shut - g_tired) * g_blinds, now = (start_ > first_ ? start_ : first_) * g_taken_over;
+    g_dazzle -= g_dazzle * near_by(dt, g_eye.dazzle), g_dazzle = now > g_dazzle ? (now < 1 ? now : 1) : g_dazzle > 0.003f ? g_dazzle : 0;
 }
 static float grain() { return g_grain * (0.4f + 0.6f * (g_lack < 3 ? g_lack / 3 : 1)); }
 // The streets and the parks lie between -1 and 5 m, but the decks of the six bridges up to 47: from the boxes of the city, 10 m apart (light-reflect/NOTES.md). x, z, height along each, 35 m to both sides
