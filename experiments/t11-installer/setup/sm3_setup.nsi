@@ -248,7 +248,7 @@ FunctionEnd
 
 Section "$(SecMod)" IdMod
   SectionIn RO
-  AddSize 1400000            ; the changed and new packs, and the originals that are kept
+  AddSize 1640000            ; the changed and new packs, and the originals that are kept
 SectionEnd
 Section "$(SecFps)" IdFps
 SectionEnd
