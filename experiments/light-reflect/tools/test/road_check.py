@@ -13,7 +13,7 @@ im[...,:3]=np.round(np.clip(im[...,:3]+rng.normal(0,.0015,im[...,:3].shape),0,1)
 px,py=1/w,1/h; v=np.zeros((h,w,4)); v[...,0],v[...,1]=np.meshgrid(np.arange(w),np.arange(h))
 def light(picture,copy,across,ahead,strength=1.,text=L.ROAD):
     u=np.zeros((h,w,4)); u[...,0],u[...,1],u[...,2]=across,ahead,strength
-    C={'c0':[1,.92,.76,0],'c3':[px,py,px/2,py/2],'c4':[16,.045,.13,0],'c5':[px*.75,py*.75,px*.75,-py*.75]}
+    C={'c0':[1,.92,.76,0],'c3':[px,py,px/2,py/2],'c4':[30,.045,.2,0],'c5':[px*.75,py*.75,px*.75,-py*.75]}
     if text is L.LAMP: C['c0']=[.5,.46,.38,0]
     o=np.clip(run(text,(h,w),{'v0':u,'vP0':v},{k:np.array(x,float) for k,x in C.items()},{0:(copy,True)})['oC0'][...,:3],0,1); return picture+o*(1-picture)
 part=lambda a:{n:a[10:-10,x+4:x+16].mean((0,1)) for n,x in (('asphalt',20),('white',40),('yellow',80),('foot',120))}

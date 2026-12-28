@@ -422,7 +422,7 @@ static uint32_t g_beam_at; // when they were made: no cars any more, a room, the
 static uint32_t g_pieces, g_walls; // pieces lit since the start; walls in this picture
 static float g_low = 0.012f, g_grow = 0.3f; // in the event: how high the light of the road lies, metres; how much it makes the road itself brighter. More of either and feet and tyres burn out, they stand in it
 static float g_long = 42, g_on_road = 0.28f, g_on_things = 0.9f, g_on_walls = 0.30f, g_in_air = 0.06f; // how far, metres; how bright; for the pilot
-static float g_paint = 16, g_plain = 0.13f; // the road in a beam: its own colour so many times, and this much whatever its colour
+static float g_paint = 30, g_plain = 0.2f; // the road in a beam: its own colour so many times, and this much whatever its colour
 static const float COS_IN = 0.985f, COS_OUT = 0.915f, TAN_OUT = 0.441f, FULL_TO = 2; // 10 and 24 degrees from the middle of the beam; metres
 static const float TINT[3] = {1, 0.92f, 0.76f};
 static bool reaches(const Beam &b, const float *at, float r, float *d) // a ball and the cone of the light

@@ -33,10 +33,10 @@ mul r1.xyz, r0.x, c0
 mov r1.w, c1.z
 mov oC0, r1'''
 # The same light in the event (event), where the road is nearly black: what the road itself gives back, so marks and asphalt stay. s0 = the picture before any lamp, so the light of many cars adds and
-# does not multiply. c3 = one point of the screen, half of it; c4 = how much brighter, of what brightness at the most (feet and tyres have light already), a little light for the black of the road;
+# does not multiply. c3 = one point of the screen, half of it; c4 = how much brighter, of what brightness at the most (feet and tyres have light already: the lighter a thing is above that, the less it gets, c9.z), a little light for the black of the road;
 # c5 = the taps, less than a point away: they take the steps of 255 out, but where they are far from the point itself (c8.z, c8.w, c9) it counts alone, or the road beside the hero would take his light and make a rim around him.
 # Colours count from 0.01 on and wholly from 0.035 (c8.x, c8.y): below they are one or two steps, brown and green stains
-ROAD=LAMP[:LAMP.index('mul r1.xyz')].replace('dcl_uv v0.xyz','dcl_uv v0.xyz\ndcl_pos vP0.xy\ndcl_2d s0\ndef c6, 0.25, 0.002, 1, 0\ndef c7, 0.3, 0.59, 0.11, 1.3\ndef c8, 40, -0.4, 1.1, 0.006\ndef c9, 0.9, -0.006, 0, 0')+'''mad r2.xy, vP0, c3, c3.zwzw
+ROAD=LAMP[:LAMP.index('mul r1.xyz')].replace('dcl_uv v0.xyz','dcl_uv v0.xyz\ndcl_pos vP0.xy\ndcl_2d s0\ndef c6, 0.25, 0.002, 1, 0\ndef c7, 0.3, 0.59, 0.11, 1.3\ndef c8, 40, -0.4, 1.1, 0.006\ndef c9, 0.9, -0.006, 0.0018, 0')+'''mad r2.xy, vP0, c3, c3.zwzw
 add r3.xy, r2, c5
 texld r4, r3, s0
 add r3.xy, r2, -c5
@@ -57,10 +57,12 @@ mad r9.xyz, r8, c9.x, c9.y
 add r9.xyz, r4, -r9
 cmp r4.xyz, r9, r4, r8
 dp3 r4.w, r4, c7
-min r5.w, r4.w, c4.y
-mul r5.w, r5.w, c4.x
 add r6.x, r4.w, c6.y
 rcp r6.x, r6.x
+min r5.w, r4.w, c4.y
+mul r6.y, r6.x, c9.z
+min r5.w, r5.w, r6.y
+mul r5.w, r5.w, c4.x
 mul r6.xyz, r4, r6.x
 mad_sat r6.w, r4.w, c8.x, c8.y
 lrp r7.xyz, r6.w, r6, c6.z
