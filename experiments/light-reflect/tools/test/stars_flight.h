@@ -21,7 +21,7 @@ static void see(Seen *s)
     some = second && city_event::night_sky() > 0 ? 1.f : 0.f;
     s->full = 1.25f + 0.75f * city_event::night_sky();
 #else
-    if (c[2] < 0) { const float w = g_c[205][3], f = w - (float)(int)w; gx = (w - f) / 2048 - .5f, gz = f - .5f; }
+    if (c[2] < 0) { const float w = g_c[205][3] + 1024.5f, f = w - (float)(int)w; gx = (w - f) / 2048 - .5f, gz = f - .5f; }
     some = second ? g_c[205][2] * 1.6667f : 0, some = some < 1 ? some : 1;
     s->full = 1.25f + 0.75f * city_event::g_sky_in;
 #endif

@@ -359,7 +359,20 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     w32(pi, 0xA6C9F4), w32(world + 0x214, 0); post(9, o, e, g_out); w32(world + 0x214, hero); post(1, o, e, g_out); check(!light::g_black && light::g_grey == 0, "another save, red: colour at once"); w32(pi, 0xA6D474); post(40, o, e, g_out);
     // the option switched off in the menu
     *(uint8_t *)0xDE30E8 = 1, mod::step(0.033f), *(uint8_t *)0xDE30E8 = 0; mod::step(0.033f); check(g_c[200][0] == 0 && g_c[200][2] == 0 && g_c[203][0] == 0 && g_c[204][2] == 0 && g_c[205][0] == 0 && light::g_grey == 0, "no automatic exposure: suit and light as in the release");
-    mod::lost(); for (int i = 200; i < 206; ++i) for (float &v : g_c[i]) v = 7; *(uint8_t *)0xDE30E8 = 0; mod::step(0.033f); check(g_c[200][0] == 0 && g_c[203][0] == 0 && g_c[205][0] == 0, "and told once more after a Reset"); post(12, o, e, g_out);
+    mod::lost(); for (int i = 200; i < 206; ++i) for (float &v : g_c[i]) v = 7; *(uint8_t *)0xDE30E8 = 0; mod::step(0.033f); check(g_c[200][0] == 0 && g_c[203][0] == 0 && g_c[205][0] == 0, "and told once more after a Reset");
+    { // the event of the city: the second sky needs its two numbers also where our_post does not send them
+        namespace ev = city_event; const float side = ev::both(0.11f, -0.07f), band = ev::g_band; const auto is = [&](float z, float w) { return g_c[205][2] == z && g_c[205][3] == w; }; const auto dirty = [] { for (float &v : g_c[205]) v = 7; };
+        check(ev::both(0, 0) == 0, "no side of the sky = 0, what a device has after a Reset");
+        dirty(), mod::step(0.033f), check(is(7, 7), "no exposure, no event: told once, and no more");
+        ev::g_sky_in = 0.7f, ev::g_sky_side = side, mod::step(0.033f), check(is(band * 0.7f, side) && !g_c[205][0] && !g_c[205][1], "the event without the exposure: the second sky is there");
+        ev::g_sky_in = 0.66f, mod::step(0.033f), check(is(band * 0.66f, side), "in every picture");
+        mod::lost(), dirty(), mod::step(0.033f), check(is(band * 0.66f, side), "after a Reset as well");
+        ev::g_sky_in = 0, mod::step(0.033f), check(is(0, 0), "after the event 0 again"), dirty(), mod::step(0.033f), check(is(7, 7), "once");
+        *(uint8_t *)0xDE30E8 = 1, mod::step(0.033f), ev::g_sky_in = 0.7f, mod::step(0.033f), check(is(7, 7), "with the exposure our_post sends it"), mod::lost(), mod::step(0.033f), check(is(band * 0.7f, side), "but not before the first sky after a Reset: step() does");
+        dirty(), mod::step(0.033f), check(is(7, 7), "once"), ev::g_sky_in = ev::g_sky_side = 0, mod::lost(), mod::step(0.033f), check(is(7, 7), "a Reset without the event: as before");
+        *(uint8_t *)0xDE30E8 = 0, mod::step(0.033f);
+    }
+    post(12, o, e, g_out);
     eval(g_city, g_out, o, e); check(o[0x10] - o[0x12] > 0.05f, "the sun has its colour"); *(uint8_t *)0xDE30E8 = 1; mod::step(0.033f); post(40, o, e, g_out); check(light::g_grey == 1, "on again: grey");
     *(uint8_t *)(flags + 0x8840) = 1; post(12, o, e, g_out); check(g_rn == 0, "spider sense: we keep out"); *(uint8_t *)(flags + 0x8840) = 0;
     light::strength(0); post(12, o, e, g_out); check(g_rn == 6 && o[0x32] == 0.3f, "light=0: grey works alone"); light::strength(2);

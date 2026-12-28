@@ -76,6 +76,11 @@ if __name__=='__main__':
     for f in sys.argv[2:]: # a frame of the night with its lights is not the event: only the tones are to be judged
         im=Image.open(f).convert('RGB'); im.thumbnail((960,960)); im=np.asarray(im)/255.; g=np.asarray(Image.fromarray((np.clip((im-.55)*2.2,0,1)*255).astype(np.uint8)).resize((160,120)).resize((160,120)))/255.; g=np.append(g,np.ones(g.shape[:2]+(1,)),2)
         save(np.concatenate([np.concatenate([im,eye(im,.8)],1),np.concatenate([eye(im,half(.6),now=3,glow=g),eye(im,half(1),now=5,glow=g)],1)]),'eye_'+os.path.splitext(os.path.basename(f))[0]+'.png')
+    def side(c223,w): # the stars alone by what the dome is given: c223.z, c223.w outside of an event, one number in c205.w while c223.z is below 0
+        D=screen(215,38,w=640,h=360)*np.array([1,1/.6,1]); z=np.zeros(D.shape[:2]+(4,)); return run(swapped(S.DEFS+'\n'+S.STAR,Q.DOME),D.shape[:2],{'v0':np.append(D,z[...,:1],2),'r1':z},{'c223':np.array(c223,float),'c205':np.array([0,0,.6,w])},{15:(T,False),14:(np.repeat(FINE[...,None]/255.,4,-1),True)})['r1'][...,:3]
+    both=lambda x,y:np.floor((x+.5)*2048+.5)-1024+y # sm3cityevent.h
+    flat=side((1.2,.35,1,0),0); check(flat.max()>.1 and np.abs(side((1.2,.35,-.3,.2),0)-flat).max()<1e-6 and both(0,0)==0,'c205.w = 0, as after a Reset: no side of the sky is lighter')
+    for x,y in ((.125,-.0625),(-.25,.1875)): a=side((1.2,.35,1+x,y),0); check(np.abs(side((1.2,.35,-.3,.2),both(x,y))-a).max()<1e-3 and np.abs(a-flat).max()>.05,'the side of the sky %g, %g comes out of one number as it went in'%(x,y))
     r=np.random.default_rng(1).random((90,160,3)); r=np.round(r*255)/255; check(np.abs(eye(r,.09,0,0)-r).max()<.004,'EYE with nothing to do gives the picture back')
     g=eye(np.full((90,160,3),.045),.055); check(.07<g.mean()<.2 and g[...,1].std()<.02,'a wall of 11 of 255 is seen: %.0f, grain +-%.1f'%(g.mean()*255,g[...,1].std()*255)); check(eye(np.full((90,160,3),.05),.8).max()<.05,'right after the start it is not')
     red,cyan=(eye(np.full((9,16,3),1.)*c,.055,grain=0,rest=0).mean() for c in ([.07,0,0],[0,.045,.045])); check(cyan>2*red,'red is black, blue-green is light: %.0f, %.0f'%(red*255,cyan*255))

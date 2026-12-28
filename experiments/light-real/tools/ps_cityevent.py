@@ -152,9 +152,10 @@ FAR=[('def c223, 11, -10.12, 0, 0',''),('def c210, 1.25, 0, 0.35, 1.28','def c21
 # 0 < c217.x < 1: the light of a sign itself goes down
 SIGN=[('max r30.x, r30.x, c205.x','cmp r30.x, -r30.x, c205.x, r30.x')]
 # the sky: a second picture on stage 14, how much of it: c205.z. Read beside the first one: the moon takes r21 for itself afterwards
-DOME=[('def c215, -0.28, 0.3916, 1.955, 0','def c215, -0.28, 0.3916, 1.955, 0\ndef c216, 0.95, 0.97, 1, 0\ndef c197, 127.5, 1.6667, 0.00048828125, -0.5\ndcl_2d s14'),('texld r24, r21.zwzw, s15','texld r24, r21.zwzw, s15\ntexld r19, r21.zwzw, s14'),
-  # faint stars of the second sky (alpha odd) by c205.z, and the lighter side from c205.w, both only in an event (c223.z below 0): neither comes or goes at once
+DOME=[('def c215, -0.28, 0.3916, 1.955, 0','def c215, -0.28, 0.3916, 1.955, 0\ndef c216, 0.95, 0.97, 1, 1024.5\ndef c197, 127.5, 1.6667, 0.00048828125, -0.5\ndcl_2d s14'),('texld r24, r21.zwzw, s15','texld r24, r21.zwzw, s15\ntexld r19, r21.zwzw, s14'),
+  # faint stars of the second sky (alpha odd) by c205.z, and the lighter side from c205.w, both only in an event (c223.z below 0): neither comes or goes at once. c205.w = 0, as after a Reset, is no side
   ('cmp r25.xy, r25.z, r25, c213.w','''mov r25.w, c205.w
+add r25.w, r25.w, c216.w
 frc r19.y, r25.w
 add r19.z, r25.w, -r19.y
 mad r19.z, r19.z, c197.z, c197.w

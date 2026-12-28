@@ -551,9 +551,10 @@ static void clock_end()
         issue(g_q[1], 1), issue(g_q[2], 1), g_asked = true, g_open = false;
 }
 static bool g_sent_off; // step() has told the device that the suit and the city are as released
+static bool g_forgot, g_sky_sent; // the device has had a Reset; step() sends the second sky itself
 static void lost() // before a Reset and before another device: everything that was made with this one
 {
-    g_sent_off = g_no_ps = g_smoke_known = false; // a Reset forgets all constants
+    g_sent_off = g_no_ps = g_smoke_known = g_sky_sent = false, g_forgot = true; // a Reset forgets all constants
     city_event::g_zero = false;
     const uint32_t bound = rd(0x1100AE4); // the pixel shader the game believes to be set
     for (void *&p : g_ps)
@@ -574,6 +575,7 @@ static void step() // before every step of the world. With the automatic exposur
     void *dev = (void *)(uintptr_t)rd(0x10FFA24);
     const bool off = !*(volatile uint8_t *)0xDE30E8;
     city_event::g_part[0] = g_on && !off && !g_no_ps;
+    const bool event = city_event::active();
     if (off && !g_sent_off && dev)
     {
         const float c[20] = {0, 0, 0, 0.0001f, 0, 1, 0, 3}, sky[4] = {0, 0, 0, 0};
@@ -581,6 +583,17 @@ static void step() // before every step of the world. With the automatic exposur
         constants(dev, 205, sky, 1);
         g_grey = 0;
     }
+    if (off && dev && (event || g_sky_sent)) // the second sky goes on without our_post, and is taken back once after the event
+    {
+        const float sky[4] = {0, 0, event ? city_event::g_band * city_event::g_sky_in : 0, event ? city_event::g_sky_side : 0};
+        constants(dev, 205, sky, 1), g_sky_sent = event;
+    }
+    else if (!off && dev && event && g_forgot) // the first picture after a Reset: our_post comes behind the sky
+        suit_constants(dev);
+    if (dev)
+        g_forgot = false;
+    if (!off)
+        g_sky_sent = false;
     g_sent_off = off && dev;
 }
 static float glide(float x, float to, float step) { return x < to ? (x + step < to ? x + step : to) : (x - step > to ? x - step : to); }

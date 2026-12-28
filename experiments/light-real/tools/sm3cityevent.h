@@ -205,7 +205,7 @@ static bool place(float *at) // the camera, he is a few metres before it
 }
 static float g_sky_in;   // 0..1: how much of the second sky is there, from sm3stars.h: slowly after night_sky(), and longer than all the rest
 static float g_sky_side; // where the sky is lighter, two numbers in one for c205.w: the dome cannot have them in c223 while the far houses need that
-static float both(float x, float z) { return (float)(int)((x + 0.5f) * 2048 + 0.5f) + z + 0.5f; } // each within 0.4 of 0
+static float both(float x, float z) { return (float)((int)((x + 0.5f) * 2048 + 0.5f) - 1024) + z; } // each within 0.4 of 0; none = 0, what a device has after a Reset
 static bool active() { return g_sky_in > 0 || g_phase != NONE || g_mix > 0 || g_dazzle > 0 || g_taken_over > 0 || g_panes < 1; }
 static void start(bool on, float seconds) // on = false, seconds = 0: at once and in any phase
 {
