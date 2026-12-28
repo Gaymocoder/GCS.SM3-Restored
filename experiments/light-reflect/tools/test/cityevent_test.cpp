@@ -39,7 +39,7 @@ static void game_makes(uint32_t push, uint32_t code)
 }
 static void all_shaders()
 {
-    g_made = g_ours = 0, g_objs = 0, ev::g_have = 0, ev::g_signs = 0;
+    g_made = g_ours = 0, g_objs = 0, ev::g_have = 0, ev::g_signs = ev::g_glass_signs = 0;
     for (const auto &s : windows::HOUSES) game_makes(s.push, s.code);
     for (const auto &s : signs::SIGNS) game_makes(s.push, s.code);
     for (const auto &s : stars::DOMES) game_makes(s.push, s.code);
@@ -66,7 +66,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     check(!g_ours && !ev::g_have && !ev::ready(), "city_events=0: no shader has a word of it"), mod::stop();
     g_wants = 1, mod::start(ALL, 6, true), all_shaders();
     say("have %x, signs %d of %d, shaders with our words %d\n", ev::g_have, ev::g_signs, ev::CITY_SIGNS, g_ours);
-    check(ev::g_have == 63 && ev::g_signs == ev::CITY_SIGNS && ev::g_things == 319 && ev::g_thing_sites == 319 && !ev::g_thing_failed, "every shader of the event is made");
+    check(ev::g_have == 63 && ev::g_signs == ev::CITY_SIGNS && ev::g_glass_signs == ev::GLASS_SIGNS && ev::g_things == 319 && ev::g_thing_sites == 319 && !ev::g_thing_failed, "every shader of the event is made");
     g_refuse_ours = 1, all_shaders(), g_refuse_ours = 0;
     int same = 0; for (int i = 0; i < g_made && i < made; ++i) same += sum(i) == plain[i];
     check(g_made == made && same == made && !ev::g_have && !ev::g_things && ev::g_thing_failed && !ev::ready(), "all of them refused: word by word the shaders without the event, and it never comes");
@@ -158,7 +158,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
             in[k] = ev::g_half / still; check(d > 0.08f && d < 0.35f, "a weak dazzle"); go_(0.03f, 0.35f, 3, 0); const float steady = ev::g_half / still;
             out[k] = 0, go_(0.004f, 0, 0.4f, &out[k]), out[k] /= still, go_(0.004f, 0, 0.35f, 0), half_[k] = ev::g_half / still, go_(0.004f, 0, 0.75f, 0), end[k] = ev::g_half / still;
             say("  a lit place, %d FPS: after 0.3 s %d %%, 3 s %d; away from it at most %d, after 0.75 s %d, after 1.5 s %d; dazzle %d\n", (int)RATE[k], (int)(in[k] * 100), (int)(steady * 100), (int)(out[k] * 100), (int)(half_[k] * 100), (int)(end[k] * 100), (int)(d * 100));
-            check(in[k] > 2.2f && steady > 2.7f && steady < 2.9f && out[k] > 1.2f * steady && half_[k] > 1.1f && end[k] < 1.15f, "darker, darker still, and back in 1.5 s");
+            check(in[k] > 2.05f && steady > 2.2f && steady < 2.4f && out[k] > 1.2f * steady && half_[k] > 1.1f && end[k] < 1.15f, "darker, darker still, and back in 1.5 s");
         }
         check(in[0] < 1.1f * in[2] && in[2] < 1.1f * in[0] && out[0] < 1.1f * out[2] && out[2] < 1.1f * out[0], "at any frame rate");
         check(colour > 0.8f && clear < 1.05f * ev::g_least, "what a lamp lights and the colours keep what they had"), ev::g_light_at = 0, go(20);
@@ -169,7 +169,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
         const float still = go_(0, 0, 30), poor = go_(0, 0.045f, 2) / still; go_(0, 0, 5);
         const float in = go_(1, 0.045f, 0.4f) / still, d = ev::g_dazzle, stay = go_(1, 0.045f, 4) / still, d4 = ev::g_dazzle; top = 0; go_(0, 0, 0.4f); const float out = top / still, back = go_(0, 0, 1.1f) / still;
         say("  a car that looks at him: the dark %d %% as light after 0.4 s, dazzle %d; after 4 s %d, dazzle %d; away from it at worst %d, after 1.5 s %d. By the picture alone %d\n", (int)(100 / in), (int)(d * 100), (int)(100 / stay), (int)(d4 * 100), (int)(100 / out), (int)(100 / back), (int)(100 / poor));
-        check(poor < 1.35f && in > 2.2f && d > 0.4f && d4 > 0.55f && d4 < 0.65f && out > 3.5f && back < 1.15f, "it blinds as long as he looks, then it is nearly black, and all is back in 1.5 s");
+        check(poor < 1.35f && in > 2.05f && d > 0.15f && d < 0.35f && d4 < 0.03f && out > 2.9f && back < 1.15f, "a car shuts the eye, the picture is burnt for a moment only, then it is darker still, and all is back in 1.5 s");
         go_(1, 0, 1); for (int i = 0; i < 180; ++i) g_now += 16, ev::light_seen(0.004f, 0), ev::eye(dt, none, 0); check(ev::g_glared < 0.01f, "the lamps are not drawn any more: no glare is left"); ev::g_glare = 0, ev::g_light_at = 0, go(20);
     }
     // light that comes from afar or from nearby

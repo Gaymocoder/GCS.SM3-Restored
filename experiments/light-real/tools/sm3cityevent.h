@@ -16,6 +16,7 @@ struct Swap { const uint32_t *find; int nf; const uint32_t *put; int np; };
 enum Phase { NONE, COMES, FULL, GOES };
 static bool g_wanted;                   // set before the game makes its shaders
 static uint32_t g_have;                 // what was made with our words: bits 0..2 the houses, 3 and 4 the sky, 5 the eye
+static int g_glass_signs;               // boards that mirror the surroundings
 static int g_signs;                     // and how many of the signs
 static bool g_part[4];                  // light, windows, signs and stars are at work; each says so in every picture
 static bool g_sky_failed;               // a picture of the sky could not be made
@@ -35,6 +36,7 @@ static float g_panes = 1;                // how much of the city the glass of th
 static float g_first = 1;   // 1: the first time in the dark, it takes its seconds. Later 0: then he is used to it, and what lamps do to him is the glare() alone
 static float g_glare, g_glare_in, g_glared; // 0..1: headlights that look into the camera, as the lamps say it (glare_seen()); the same, soft
 static uint32_t g_glare_at;
+static void (*g_veil)(void *dev); // of the lamps: the light around those that blind, over the picture the eye has made
 static void glare_seen(float x) { g_glare = x, g_glare_at = GetTickCount() | 1; }
 static float g_shut_in, g_shut, g_tired; // 0..1: how far the eye is shut by the light in view; how much of it is left in the eye
 static float g_mix, g_half = 0.055f, g_adapted, g_dazzle; // the eye: how much of the picture is that of the rods; see above; 0..1 how far it is used to it; blinded for a moment at the end
@@ -49,9 +51,9 @@ static float g_glass = -0.15f; // the light of what shines by itself: below 0 a 
 static float g_rest = 0.78f, g_blue = 0.35f, g_tone_from = 0.04f, g_tone_full = 0.16f; // colour, by the light of a place alone: how much of it is left where no light falls, how blue it is there; from which brightness of the picture on it comes back, and is whole
 static float g_calm = 0.75f;   // once the city is dark a lamp in the picture moves the eye by this part less, and slowly: a view with a lamp and one without are one world
 static float g_dim = 1.73f;     // the light seen half as bright as can be, for what is built and lies in the dark: g_least times this. Not for the sky and not for what a lamp lights
-static float g_shuts = 1.5f, g_after = 2.5f, g_recover = 0.5f; // light in view: the dark around it is seen by so many steps (halves) less; just after it, by so many; seconds until 1/e of that is left
+static float g_shuts = 1.2f, g_after = 2.2f, g_recover = 0.5f; // light in view: the dark around it is seen by so many steps (halves) less; just after it, by so many; seconds until 1/e of that is left
 static float g_blinds = 0.35f;  // and how much of a dazzle it is at first
-static float g_glares = 1, g_stays = 0.6f; // headlights that look at him: how much they count; the dazzle that stays as long as they do
+static float g_glares = 1, g_stays = 0; // headlights that look at him: how much they count; the dazzle that stays as long as they do
 static float g_lit_from = 0.015f, g_lit_full = 0.14f; // share of the picture that is lit (light_seen()) from which on it counts, and at which it counts wholly
 static float g_pane = 0.35f;    // the dark sky in the glass of the houses, a factor. At 0.6 and as blue as the sky the upper panes of a tower, seen along the wall (there glass mirrors 2.6 times as much), looked like lit rooms
 static const float SIDE[8] = {1.f / 48, 128.005f, 0.618034f, 0.414214f, 25, 22, 0.12f, 0}; // the middle of a room is counted in steps of 2.5 m: 48 = 120 m; 128 keeps the numbers of the squares above 0

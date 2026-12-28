@@ -58,6 +58,10 @@ static int32_t __attribute__((stdcall)) make_sign(void *dev, const uint32_t *cod
                     return ++city_event::g_signs, ++g_taken, 0;
                 refused::note("sign, second", SIGNS[i].code, took), *out = 0;
             }
+            for (int k = 0; k < city_event::GLASS_KINDS; ++k) // boards that mirror; without these words they stay too light in the event, nothing else
+                if (const uint32_t *ours = city_event::changed(room, reflect::WORDS, city_event::GLASS + k, 1); ours && make(dev, ours, out) >= 0 && *out)
+                    return ++city_event::g_glass_signs, ++g_taken, 0;
+            *out = 0;
             const int32_t r = make(dev, room, out);
             if (r >= 0 && *out)
                 return ++g_taken, 0;

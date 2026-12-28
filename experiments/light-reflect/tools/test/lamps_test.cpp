@@ -56,6 +56,16 @@ static int32_t W d_up(void *, uint32_t type, uint32_t n, const void *v, uint32_t
 static uint32_t g_wide = 640, g_copies, g_copies_made, g_no_copy, g_rt_vt[24], g_copy_vt[24], g_rt_o;
 static int32_t W s_desc(void *, uint32_t *d) { d[0] = 21, d[1] = d[2] = d[3] = d[4] = d[5] = 0, d[6] = g_wide, d[7] = 360; return 0; }
 static int32_t W d_get_rt(void *, uint32_t i, uint32_t *o) { if (i) return -1; if (!g_rt_o) g_rt_o = thing(0); else { ((Obj *)g_rt_o)->dead = 0; ++g_alive; } g_rt_vt[2] = (uint32_t)&o_release, g_rt_vt[12] = (uint32_t)&s_desc, ((Obj *)g_rt_o)->vt = g_rt_vt; *o = g_rt_o; return 0; }
+static uint32_t g_deep_wide = 640, g_depth_vt[24], g_depth_o, g_depth_is; static int g_depth_set;
+static int32_t W s_deep(void *, uint32_t *d) { d[0] = 75, d[1] = d[2] = d[3] = d[4] = d[5] = 0, d[6] = g_deep_wide, d[7] = 360; return 0; }
+static uint32_t g_deep_bound; // what the game has bound: another reference than ours
+static int32_t W d_get_deep(void *, uint32_t *o)
+{
+    uint32_t &one = g_depth_o && !((Obj *)g_depth_o)->dead ? g_deep_bound : g_depth_o; // the first asks for the picture's, the second, before ours is bound, for what has to come back
+    if (!one) one = thing(0); else ((Obj *)one)->dead = 0, ++g_alive;
+    return g_depth_vt[2] = (uint32_t)&o_release, g_depth_vt[12] = (uint32_t)&s_deep, ((Obj *)one)->vt = g_depth_vt, *o = one, 0;
+}
+static int32_t W d_set_deep(void *, uint32_t o) { ++g_depth_set, g_depth_is = o; return 0; }
 static uint32_t g_level_o;
 static int32_t W t_level(void *, uint32_t i, uint32_t *o) { if (i) return -1; if (!g_level_o) g_level_o = thing(0); else { ((Obj *)g_level_o)->dead = 0; ++g_alive; } *o = g_level_o; return 0; }
 static int32_t W d_stretch(void *, uint32_t from, const void *a, uint32_t to, const void *b, uint32_t f) { if (g_no_copy || from != g_rt_o || to != g_level_o || a || b || f) return -1; ++g_copies; return 0; }
@@ -163,11 +173,22 @@ static void dark_city(uintptr_t world, uintptr_t clock, uintptr_t list, uintptr_
     { // a car that looks into the camera
         const float e[3] = {rfl(world + 0x110), rfl(world + 0x114), rfl(world + 0x118)};
         const uintptr_t scene_m = g32(0x11098AC) + 0x190; float m[16]; for (int i = 0; i < 16; ++i) m[i] = rfl(scene_m + 4 * i);
-        const auto see = [&](float x, float z, float towards) { wfl(world + 0x110, x), wfl(world + 0x114, 1.8f), wfl(world + 0x118, z); for (int i = 0; i < 16; ++i) wfl(scene_m + 4 * i, 0); wfl(scene_m, towards), wfl(scene_m + 0x14, 1), wfl(scene_m + 0x28, 1); turn(23, 1); return ev::g_glare; };
+        const auto see = [&](float x, float z, float towards) { wfl(world + 0x110, x), wfl(world + 0x114, 1.8f), wfl(world + 0x118, z); for (int i = 0; i < 16; ++i) wfl(scene_m + 4 * i, 0); wfl(scene_m, towards), wfl(scene_m + 0x14, 1), wfl(scene_m + 0x28, 1), wfl(scene_m + 0x2C, towards), wfl(scene_m + 0x3C, -towards * z); turn(23, 1); return ev::g_glare; };
         const float at20 = see(0, 20, -1), at30 = see(0, 30, -1), at50 = see(0, 50, -1), away = see(0, 20, 1), aside = see(16, 16, -1), behind = see(0, -20, 1);
         say("  glare: 20 m %d, 30 m %d, 50 m %d, looks away %d, beside the beam %d, behind the car %d\n", (int)(at20 * 100), (int)(at30 * 100), (int)(at50 * 100), (int)(away * 100), (int)(aside * 100), (int)(behind * 100));
         check(at20 > 0.95f && at30 > 0.95f && at50 > 0.1f && at50 < 0.5f && !away && aside < 0.05f && !behind, "a car that looks into the camera blinds, one from the side or from behind does not");
-        see(0, 20, -1); const lamps::Vertex *v = lamps::g_l + 0; int wide_ = 0; for (int i = 0; i < 200; i += 6) { const float z = v[i].z - 20; wide_ += v[i].k > 0.3f && z > -2.1f && z < -1.9f; } check(wide_ == 2, "a wide light around each lamp, two metres before him");
+        { // the wide light over the finished picture: by the depth of the world, clear of the road, away with the lamps
+            ev::g_glared = 1, see(0, 20, -1); const lamps::Veil &v = lamps::g_veil[0]; const int n = lamps::g_n_veil; bool before = true, over = true; float low = 9, high = -9;
+            for (int i = 0; i < 12; ++i) before = before && v.v[i].z < 20 && v.v[i].z > 0, over = over && v.v[i].y > lamps::g_known[lamps::g_blinding[0].car].at[1] + 0.2f, low = v.v[i].z < low ? v.v[i].z : low, high = v.v[i].y > high ? v.v[i].y : high;
+            check(n == 1 && lamps::g_depth && before && over && low < 14 && high > 3, "a wide light before the lamps, its lower half over the road");
+            check(v.c[0] != v.c[2] && close_(v.c[1], v.c[3]) && close_(v.c[6], lamps::g_flare), "both lamps are its middles");
+            const int kept = g_kept, back_ = g_back; g_passes = 0, g_depth_set = 0, ev::g_veil((void *)g_devo);
+            check(g_passes == 1 && g_verts[0] == 12 && g_depth_set == 2 && g_depth_is == g_deep_bound && lamps::g_veils_deep == 1 && g_kept == kept + 1 && g_back == back_ + 1 && !lamps::g_depth, "drawn once by the depth of the picture, and the depth, the states and the reference are given back");
+            g_passes = 0, ev::g_veil((void *)g_devo), check(!g_passes, "and not again without lamps");
+            g_deep_wide = 320, see(0, 20, -1), g_passes = 0, g_depth_set = 0, ev::g_veil((void *)g_devo), check(g_passes == 1 && !g_depth_set && lamps::g_veils_deep == 1, "a depth of another size is not used"), g_deep_wide = 640;
+            ev::g_glared = 0, see(0, 20, -1), check(!lamps::g_n_veil && !lamps::g_depth, "it comes with the eye that shuts"), ev::g_glared = 1;
+            see(0, 20, 1), check(!lamps::g_n_veil, "none when he looks away"), ev::g_glared = 0;
+        }
         g_wall_z = 10, see(0, 20, -1), check(ev::g_glare == 0 && !lamps::g_n_blinding, "a wall between them: nothing"), g_wall_z = 1e9f;
         ev::g_lamp_eye = 0, ev::g_glare = 9, see(0, 20, -1), check(ev::g_glare == 9 && !lamps::g_n_blinding, "without the event nobody asks"), ev::g_lamp_eye = 1, ev::g_glare = 0;
         for (int i = 0; i < 16; ++i) wfl(scene_m + 4 * i, m[i]); for (int i = 0; i < 3; ++i) wfl(world + 0x110 + 4 * i, e[i]); turn(23, 1);
@@ -248,7 +269,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
 {
     g_exe = ((char **)(sp + 1))[1];
     load_exe(), add_map(HEAP, 0x400000), toy_device();
-    g_vt[0xEC / 4] = (uint32_t)&d_block, g_vt[0x16C / 4] = (uint32_t)&d_vs_make, g_vt[0x178 / 4] = (uint32_t)&d_vsc, g_vt[0x14C / 4] = (uint32_t)&d_up, g_vt[0x5C / 4] = (uint32_t)&d_picture, g_vt[0x98 / 4] = (uint32_t)&d_get_rt, g_vt[0x88 / 4] = (uint32_t)&d_stretch;
+    g_vt[0xEC / 4] = (uint32_t)&d_block, g_vt[0x16C / 4] = (uint32_t)&d_vs_make, g_vt[0x178 / 4] = (uint32_t)&d_vsc, g_vt[0x14C / 4] = (uint32_t)&d_up, g_vt[0x5C / 4] = (uint32_t)&d_picture, g_vt[0x98 / 4] = (uint32_t)&d_get_rt, g_vt[0xA0 / 4] = (uint32_t)&d_get_deep, g_vt[0x9C / 4] = (uint32_t)&d_set_deep, g_vt[0x88 / 4] = (uint32_t)&d_stretch;
 
     g_rs_was = (decltype(g_rs_was))g_vt[0xE4 / 4], g_vt[0xE4 / 4] = (uint32_t)&d_rs_sum, g_pc_was = (decltype(g_pc_was))g_vt[0x1B4 / 4], g_vt[0x1B4 / 4] = (uint32_t)&d_pc_sum;
     static int32_t(W *const NONE4)(void *, uint32_t) = &d_none2;
@@ -374,7 +395,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
 #endif
     const int alive = g_alive;
     mod::lost(), mod::lost();
-    check(alive - g_alive == 6 && !g_twice, "lost: all is given back once, and no question to the card was made");
+    check(alive - g_alive == 7 && !g_twice, "lost: all is given back once, and no question to the card was made");
     tag(0, 1), wfl(world + 0x118, 17), turn(23, 1), check(g_passes == 4, "and made again");
 #ifndef OLD_LAMPS
     mod::stop();

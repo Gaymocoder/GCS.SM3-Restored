@@ -33,7 +33,7 @@ static bool picture(void *dev);
 static reflect::Clock g_clock;
 struct Vertex { float x, y, z, u, v, k; };
 static const int CARS = 160, PARTS = 6, BEAMS = 16, RAYS = 10; // BEAMS: cars whose light falls on things in the event; RAYS: the nearest of them, whose light ends at a wall
-static Vertex g_v[(CARS + 3 * RAYS) * PARTS * 6], g_l[CARS * 4 * 6 + 3 * 2 * 6 + RAYS * 2 * 6 * 4]; // the patches; the glow: two lamps, near and far; in the event also light on a wall and in the air
+static Vertex g_v[(CARS + 3 * RAYS) * PARTS * 6], g_l[CARS * 4 * 6 + RAYS * 2 * 6 * 4]; // the patches; the glow: two lamps, near and far; in the event also light on a wall and in the air
 static float g_nearest, g_ahead; // metres; g_ahead: of those in the middle of the picture
 static bool g_through; // the pilot only: without the test of the depth, to see where they are
 static const uint32_t VS[] = {0xFFFE0300, 0x0200001F, 0x80000000, 0x900F0000, 0x0200001F, 0x80000005, 0x900F0001, 0x0200001F, 0x80000000, 0xE00F0000, 0x0200001F, 0x80000005, 0xE00F0001,
@@ -45,6 +45,8 @@ static const uint32_t VS[] = {0xFFFE0300, 0x0200001F, 0x80000000, 0x900F0000, 0x
 static void state(void *dev, uint32_t what, uint32_t v) { reflect::method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, uint32_t)>(dev, 0xE4)(dev, what, v); }
 static void *g_road_ps, *g_before; // the road in the event: its shader, the picture before our light
 static uint32_t g_before_is[3];
+static void *g_veil_ps; // the wide light around lamps that blind
+static bool g_no_veil;
 static bool g_no_road; // refused: then the light is laid over the road as before
 static bool road_copy(void *dev)
 {
@@ -85,6 +87,12 @@ static bool ready(void *dev)
         const int32_t no = reflect::method<Make>(dev, 0x1A8)(dev, PS_ROAD, &g_road_ps);
         if (!g_road_ps)
             refused::note("headlights, shader", 3, no), g_no_road = true;
+    }
+    if (!g_veil_ps && !g_no_veil)
+    {
+        const int32_t no = reflect::method<Make>(dev, 0x1A8)(dev, PS_VEIL, &g_veil_ps);
+        if (!g_veil_ps)
+            refused::note("headlights, shader", 4, no), g_no_veil = true;
     }
     if (!g_block)
         reflect::method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, void **)>(dev, 0xEC)(dev, 1, &g_block);
@@ -843,9 +851,9 @@ static int patches(uint32_t list, int cars, float dark, const float *eye) // ver
     }
     return out;
 }
-// A car that looks into the camera. The eye shuts for it (glare() of sm3cityevent.h), and around each lamp there is a wide light: it is made in the eye, so it lies over all, the hero too, and is as large from any distance
+// A car that looks into the camera. The eye shuts for it (glare() of sm3cityevent.h), and around each lamp there is a wide light, veil(), as large from any distance
 static const int BLINDING = 3;
-static float g_flare = 0.4f; // how bright
+static float g_flare = 1; // how bright
 static struct Blinding { int car; float k; } g_blinding[BLINDING];
 static int g_n_blinding;
 static float blinds(const float *eye, const float *look, const Known &c, float d) // 0..1: whole from 7 to 30 m, before the camera, and in the middle of the light
@@ -946,23 +954,114 @@ static int lights(uint32_t list, int cars, const float *eye, const float *right,
             }
         }
     }
-    for (int b = 0; b < g_n_blinding; ++b) // two metres from the camera, so that neither the road nor he himself cuts it
+    return out;
+}
+static void ours(void *dev) // the states of our triangles; g_block brings the others back
+{
+    static const uint32_t S[][2] = {{7, 1}, {14, 0}, {23, 4}, {22, 1}, {15, 0}, {27, 1}, {171, 1}, {52, 0}, {28, 0}, {174, 0}, {194, 0}, {206, 0}, {168, 7}, {195, 0xB7D1B717}, {175, 0xBF800000}};
+    for (const auto &s : S)
+        state(dev, s[0], s[1]);
+    reflect::method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t)>(dev, 0x164)(dev, 0x002 | 0x100 | 1u << 16); // place, three numbers
+    reflect::method<int32_t(__attribute__((stdcall)) *)(void *, void *)>(dev, 0x170)(dev, g_vs);
+}
+// The wide light around the lamps. It is made in the eye, so it is laid over the finished picture (city_event::g_veil, after the eye has changed it): drawn into the world it was lifted to a flat disc with an edge,
+// and glass drawn later cut holes into it. By the depth of the world it stays behind what stands before the car. Each has two parts: the upper stands just before the lamps, the lower lies over the road
+// towards the camera, or the road would cut it off. Where the light is in it, the shader knows by the point of the screen
+struct Veil { Vertex v[12]; float c[12]; };
+static Veil g_veil[BLINDING];
+static int g_n_veil;
+static uint32_t g_veils, g_veils_deep; // drawn since the start; with the depth of the world
+static float g_veil_m[16];
+static void *g_depth; // of this picture, taken when the lamps are drawn
+struct Desc { uint32_t format, type, usage, pool, sample, quality, w, h; };
+static bool desc(void *surface, Desc *d) { return reflect::method<int32_t(__attribute__((stdcall)) *)(void *, Desc *)>(surface, 0x30)(surface, d) >= 0; }
+static void veil(void *dev)
+{
+    const int n = g_n_veil;
+    g_n_veil = 0;
+    Desc a, d;
+    void *rt = 0, *was = 0;
+    typedef int32_t(__attribute__((stdcall)) * One)(void *);
+    typedef int32_t(__attribute__((stdcall)) * Set)(void *, void *);
+    typedef int32_t(__attribute__((stdcall)) * Get)(void *, void **);
+    if (n && g_vs && g_veil_ps && g_block && reflect::method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, void **)>(dev, 0x98)(dev, 0, &rt) >= 0 && rt && desc(rt, &a))
     {
-        const uint32_t o = rd(list + 4) + 64 * (uint32_t)g_car[g_blinding[b].car][0];
+        const bool deep = g_depth && desc(g_depth, &d) && d.w >= a.w && d.h >= a.h && d.sample == a.sample && d.quality == a.quality;
+        reflect::method<One>(g_block, 0x10)(g_block);
+        ours(dev);
+        state(dev, 19, 2), state(dev, 20, 4); // never over white
+        if (deep)
+            reflect::method<Get>(dev, 0xA0)(dev, &was), reflect::method<Set>(dev, 0x9C)(dev, g_depth);
+        else
+            state(dev, 7, 0);
+        reflect::method<Set>(dev, 0x1AC)(dev, g_veil_ps);
+        reflect::method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, const float *, uint32_t)>(dev, 0x178)(dev, 0, g_veil_m, 4);
+        for (int i = 0; i < n; ++i)
+        {
+            float *const c = g_veil[i].c;
+            for (int j = 0; j < 4; ++j)
+                c[j] *= (float)(j & 1 ? a.h : a.w);
+            c[4] /= (float)a.h;
+            reflect::constants(dev, 0, c, 3);
+            reflect::method<int32_t(__attribute__((stdcall)) *)(void *, int, uint32_t, const void *, uint32_t)>(dev, 0x14C)(dev, 4, 4, g_veil[i].v, sizeof(Vertex));
+        }
+        if (deep)
+            reflect::method<Set>(dev, 0x9C)(dev, was), reflect::release(was), ++g_veils_deep;
+        reflect::method<One>(g_block, 0x14)(g_block);
+        ++g_veils;
+    }
+    reflect::release(rt), reflect::release(g_depth);
+}
+static void veils(void *dev, uint32_t list, const float *eye, const float *right, const float *up, const float *m) // after blinding()
+{
+    static const float RADIUS = 0.5f, BEFORE = 1.5f, OVER = 0.35f; // of the height of the screen; metres before the lamps; over the road
+    for (int i = 0; i < 16; ++i)
+        g_veil_m[i] = m[i];
+    const auto clip = [&](const float *at, int j) { return at[0] * m[j] + at[1] * m[4 + j] + at[2] * m[8 + j] + m[12 + j]; };
+    for (int b = 0; b < g_n_blinding; ++b)
+    {
         const Known &c = g_known[g_blinding[b].car];
         const Lamp &l = CARS_AT[g_kind[g_blinding[b].car]].front;
-        for (int s = -1; s <= 1; s += 2)
+        const uint32_t o = rd(list + 4) + 64 * (uint32_t)g_car[g_blinding[b].car][0];
+        Veil &to = g_veil[g_n_veil];
+        float mid[3], q = 0, tall = 0;
+        bool seen = true;
+        for (int s = 0; s < 2; ++s)
         {
-            float at[3], q = 0;
+            float at[3];
             for (int j = 0; j < 3; ++j)
-                at[j] = c.at[j] + rf(o + 4 * j) * l.side * (float)s + rf(o + 16 + 4 * j) * l.up + c.ahead[j] * l.ahead - eye[j], q += at[j] * at[j];
-            q = 2 / root(q > 4 ? q : 4);
-            for (int j = 0; j < 3; ++j)
-                at[j] = eye[j] + at[j] * q;
-            out = oval(out, at, right, up, 0.42f, 0.3f, g_blinding[b].k * g_flare * city_event::g_glares);
+                at[j] = c.at[j] + rf(o + 4 * j) * l.side * (float)(2 * s - 1) + rf(o + 16 + 4 * j) * l.up + c.ahead[j] * l.ahead;
+            const float w = clip(at, 3);
+            seen = seen && w > 0.5f;
+            to.c[2 * s] = 0.5f + 0.5f * clip(at, 0) / w, to.c[2 * s + 1] = 0.5f - 0.5f * clip(at, 1) / w;
         }
+        for (int j = 0; j < 3; ++j)
+            mid[j] = c.at[j] + rf(o + 16 + 4 * j) * l.up + c.ahead[j] * l.ahead, q += (eye[j] - mid[j]) * (eye[j] - mid[j]), tall += m[4 * j + 1] * m[4 * j + 1];
+        q = BEFORE / root(q > 9 ? q : 9);
+        for (int j = 0; j < 3; ++j)
+            mid[j] += (eye[j] - mid[j]) * q;
+        const float shut = city_event::g_glared, k = (shut < g_blinding[b].k ? shut : g_blinding[b].k) * g_flare * city_event::g_glares; // comes with the eye, not at once
+        const float high = 2 * RADIUS * clip(mid, 3) / root(tall), wide = high + 1.2f * l.side, over = c.at[1] + OVER;
+        if (!seen || !(k > 0.004f))
+            continue;
+        for (int i = 0; i < 12; ++i)
+        {
+            const int j = ORDER[i % 6];
+            const float x = (j & 1) ? wide : -wide, y = (float)((j >> 1) - i / 6) * high;
+            float at[3], t = 1;
+            for (int e = 0; e < 3; ++e)
+                at[e] = mid[e] + right[e] * x + up[e] * y;
+            if (y < 0 && eye[1] > over && at[1] < over)
+                t = (eye[1] - over) / (eye[1] - at[1]);
+            to.v[i] = {eye[0] + (at[0] - eye[0]) * t, eye[1] + (at[1] - eye[1]) * t, eye[2] + (at[2] - eye[2]) * t, 0, 0, k};
+        }
+        const float rest[8] = {1 / RADIUS, 0.045f, k, 0, 1, 0.95f, 0.84f, 0};
+        for (int i = 0; i < 8; ++i)
+            to.c[4 + i] = rest[i];
+        ++g_n_veil;
     }
-    return out;
+    if (g_n_veil && reflect::method<int32_t(__attribute__((stdcall)) *)(void *, void **)>(dev, 0xA0)(dev, &g_depth) < 0)
+        g_depth = 0;
 }
 static void draw(void *dev, uint32_t list)
 {
@@ -971,6 +1070,7 @@ static void draw(void *dev, uint32_t list)
     if (!scene || !world || h < 0 || rd(scene + 0x2FC) == (uint32_t)(uintptr_t)&reflect::g_cube_tex)
         return;
     ++g_frame;
+    g_n_veil = 0, reflect::release(g_depth);
     const float k = amount(h), eye[3] = {rf(world + 0x110), rf(world + 0x114), rf(world + 0x118)};
     const int cars = k > 0.01f ? nearest(list, eye) : 0;
     g_cars = (uint32_t)cars;
@@ -983,11 +1083,7 @@ static void draw(void *dev, uint32_t list)
     g_clock.begin(dev);
     const float road = dark > 0.01f && road_copy(dev) ? dark : 0, flat = 1 - road; // road: how much of the light goes the new way
     reflect::method<One>(g_block, 0x10)(g_block); // remember everything
-    static const uint32_t S[][2] = {{7, 1}, {14, 0}, {23, 4}, {22, 1}, {15, 0}, {27, 1}, {171, 1}, {52, 0}, {28, 0}, {174, 0}, {194, 0}, {206, 0}, {168, 7}, {195, 0xB7D1B717}, {175, 0xBF800000}};
-    for (const auto &s : S)
-        state(dev, s[0], s[1]);
-    reflect::method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t)>(dev, 0x164)(dev, 0x002 | 0x100 | 1u << 16); // place, three numbers
-    reflect::method<int32_t(__attribute__((stdcall)) *)(void *, void *)>(dev, 0x170)(dev, g_vs);
+    ours(dev);
     reflect::method<int32_t(__attribute__((stdcall)) *)(void *, void *)>(dev, 0x1AC)(dev, g_ps);
     if (g_through)
         state(dev, 23, 8);
@@ -999,6 +1095,7 @@ static void draw(void *dev, uint32_t list)
     for (int i = 0; i < 3; ++i)
         right[i] /= root(a > 0 ? a : 1), up[i] /= root(b > 0 ? b : 1);
     blinding(cars, eye, right, up, dark * (k > 1 ? 1 : k));
+    veils(dev, list, eye, right, up, m), city_event::g_veil = &veil;
     const int n = patches(list, cars, dark, eye), glow = lights(list, cars, eye, right, up), n2 = dark > 0.01f ? in_the_air(glow, list, eye) : glow;
     reflect::method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, const float *, uint32_t)>(dev, 0x178)(dev, 0, m, 4);
     for (int p = 0; p < 3 && n; ++p) // twice "the road, lit": picture * (1 + light); once a little light of its own, a black road would stay black; more of it in the event, when the road is black. The colour is that of the lamp
@@ -1041,10 +1138,10 @@ static void __cdecl our_node(uint32_t list)
 }
 static void lost()
 {
-    reflect::release(g_block), reflect::release(g_vs), reflect::release(g_ps), reflect::release(g_ps2), reflect::release(g_road_ps), reflect::release(g_before); // the state block first: it holds the shaders
+    reflect::release(g_block), reflect::release(g_vs), reflect::release(g_ps), reflect::release(g_ps2), reflect::release(g_road_ps), reflect::release(g_veil_ps), reflect::release(g_depth), reflect::release(g_before); // the state block first: it holds the shaders
     reflect::release(g_picture);
     g_clock.lost();
-    g_no_way = g_no_picture = g_no_road = false, g_n_known = g_n_seen = g_n_beam = 0;
+    g_no_way = g_no_picture = g_no_road = g_no_veil = false, g_n_veil = 0, g_n_known = g_n_seen = g_n_beam = 0;
 }
 static const uint32_t NODE_AT = 0x8BF16B, NODE_WAS = 0x7873D0, SUBMIT_AT = 0xA5283C, SUBMIT_WAS = 0x4E74C0, CAR_AT = 0x61387C, CAR_WAS = 0x8BF120, DRAW_AT = 0xA534C8, DRAW_WAS = 0x4F9510, LIGHTS_AT = 0x828258, LIGHTS_WAS = 0x827F20;
 static_assert(MOVES_AT + 5 == 0x4EA6F5, "the call before the piece is drawn");

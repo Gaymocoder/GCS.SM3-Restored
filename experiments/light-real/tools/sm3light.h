@@ -628,7 +628,7 @@ static void __cdecl our_post()
     if (glow)
         glow_pass(dev, scene, quarter, quarter2, small);
     if (eye)
-        eye_pass(dev, scene, full, glow ? small : 0, now);
+        eye_pass(dev, scene, full, glow ? small : 0, now), city_event::g_veil ? city_event::g_veil(dev) : (void)0;
     clock_end();
 }
 

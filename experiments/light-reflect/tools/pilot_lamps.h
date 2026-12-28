@@ -40,7 +40,7 @@ static void lamps_command(const Args &a)
         lamps::g_clock.us = lamps::g_clock.n = 0;
     lamps::g_strength = (int)n, lamps::g_through = through > 0.5f, lamps::g_long = far_, lamps::g_on_road = road, lamps::g_on_things = things, lamps::g_on_walls = walls, lamps::g_in_air = air, lamps::g_low = low, lamps::g_grow = grow, lamps::g_board = board, lamps::g_night = night, lamps::g_paint = paint, lamps::g_plain = plain, lamps::g_probe = probe > 0.5f;
     Str s;
-    s.i(lamps::g_strength).s(" cars=").u(lamps::g_cars).s(" nearest=").i((int)lamps::g_nearest).s(" ahead=").i((int)lamps::g_ahead).s(" drawn=").u(lamps::g_drawn).s(" glass=").u(lamps::g_lit).s(" full=").u(lamps::g_full).s(" beams=").i(lamps::g_n_beam).s(" rays=").i(lamps::g_n_ray).s(" boards=").u(lamps::g_boards_drawn).s(" walls=").u(lamps::g_walls).s(" lit_pieces=").u(lamps::g_pieces).s(" own_supply=").u(lamps::g_own_drawn).s(" gpu_us=").i(lamps::g_clock.mean());
+    s.i(lamps::g_strength).s(" cars=").u(lamps::g_cars).s(" nearest=").i((int)lamps::g_nearest).s(" ahead=").i((int)lamps::g_ahead).s(" drawn=").u(lamps::g_drawn).s(" glass=").u(lamps::g_lit).s(" full=").u(lamps::g_full).s(" beams=").i(lamps::g_n_beam).s(" rays=").i(lamps::g_n_ray).s(" boards=").u(lamps::g_boards_drawn).s(" walls=").u(lamps::g_walls).s(" lit_pieces=").u(lamps::g_pieces).s(" own_supply=").u(lamps::g_own_drawn).s(" veils=").u(lamps::g_veils).s(" deep=").u(lamps::g_veils_deep).s(" glass_signs=").i(city_event::g_glass_signs).s(" gpu_us=").i(lamps::g_clock.mean());
     if (lamps::g_error)
         s.s(" ERROR ").s(lamps::g_error);
     result(id, "headlights", "done", s.b);

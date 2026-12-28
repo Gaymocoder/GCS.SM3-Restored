@@ -182,6 +182,17 @@ def materials():
         out.append((G.find(D.f2v(o)),D.f2v(o),tuple(w),tuple(w)+tuple(P.asm('mad %s.%s, %s.%s, c61.x, %s.%s'%((m[1],k[0])*3)+('\nmad %s.z, %s.z, c61.w, %s.z'%((m[1],)*3) if mirror else '')))))
         a=sum(not x.startswith(('def','dcl')) for x in l); COUNT.append((a,1+mirror))
     return out
+def mirrors(): # signs and boards that mirror the picture of the surroundings, which is of a lit city: white strips and boards were lighter than anything beside them. The word is that of the texture, once in each
+    import re,struct
+    D=G.D; out=[]
+    for s in G.table():
+        o=D.v2f(s['va']); c=dict((a,b) for a,b,_ in D.ctab(o))
+        if 'environment_sampler' not in c: continue
+        v,l,n=D.dis(o); n//=4; assert not any(re.search(r'\bc(61|6[2-9]|[7-9]\d|1\d\d)\b',x) for x in l),hex(s['va'])
+        hit=[x for x in l if re.search(r', %s$'%c['environment_sampler'],x) and not x.startswith('dcl')]; m=re.fullmatch(r'texld (r\d+), (r\d+), s\d+',hit[0]); assert len(hit)==1 and m,(hex(s['va']),hit)
+        own=struct.unpack_from('<%dI'%n,D.d,o); r=int(c['environment_sampler'][1:]); at=[i for i in range(n-3) if own[i]==0x03000042 and own[i+3]&0x7FF==r and own[i+3]>>28==0xA]; assert len(at)==1 and own[at[0]+1]&0x7FF==int(m[1][1:]),hex(s['va'])
+        w=own[at[0]:at[0]+4]; out.append((s['va'],w,w+tuple(P.asm('mad %s.xyz, %s, c61.w, %s'%((m[1],)*3)))))
+    return out
 FARWALL=[('mul r8.xyz, r7, v1.w','mov_sat r20.x, v1.w\nadd r20.x, r20.x, -v1.w\nmad r20.x, r20.x, c61.z, v1.w\nmul r8.xyz, r7, r20.x'),('max_sat r7.xyz, r9, c30.x','max_sat r7.xyz, r9, c30.x\nmad r7.x, r7.x, c61.x, r7.x')]
 WATER=[('mad r0.xyz, r0, c55.y, c55.z','mad r0.xyz, r0, c55.y, c55.z\nmad r0.xyz, r0, c61.w, r0')]
 CLOUD=[('mul oC0.w, r0.w, r1.w','mul r0.w, r0.w, r1.w\nmad oC0.w, r0.w, c61.y, r0.w')]
@@ -197,6 +208,7 @@ if __name__=='__main__':
             assert L.count(a)==1,(name,a,L.count(a)); o.append('static const uint32_t %s_F%d[] = {%s}, %s_P%d[] = {%s};'%(name,i,P.arr(P.asm(a)),name,i,P.arr(P.asm(b) or [0])))
         o.append('static const Swap %s[] = {%s};'%(name,', '.join('{%s_F%d, %d, %s_P%d, %d}'%(name,i,len(P.asm(a)),name,i,len(P.asm(b))) for i,(a,b) in enumerate(E))))
     o.append('struct Known { uint32_t code; const Swap *s; int n; };\nstatic const Known HOUSES[] = {{0xADAFC0, NEAR_A, 1}, {0xADA4C8, NEAR_B, 1}, {0xB0A1A0, DISTANT, %d}};'%len(FAR))
+    R=mirrors(); K=sorted({(a,b) for _,a,b in R}); o+=['static const uint32_t GLASS_F%d[] = {%s}, GLASS_P%d[] = {%s};'%(i,P.arr(a),i,P.arr(b)) for i,(a,b) in enumerate(K)]; o.append('static const Swap GLASS[] = {%s};\nstatic const int GLASS_KINDS = %d, GLASS_SIGNS = %d;'%(', '.join('{GLASS_F%d, 4, GLASS_P%d, %d}'%(i,i,len(b)) for i,(a,b) in enumerate(K)),len(K),len(R)))
     M=materials(); K=sorted({(a,b) for _,_,a,b in M}); o.append('static const Swap OWN[] = {%s};'%', '.join('{OWN_F%d, %d, OWN_P%d, %d}'%(i,len(a),i,len(b)) for i,(a,b) in enumerate(K)))
     o[-1:-1]=['static const uint32_t OWN_F%d[] = {%s}, OWN_P%d[] = {%s};'%(i,P.arr(a),i,P.arr(b)) for i,(a,b) in enumerate(K)]
     o.append('struct Thing { uint32_t push, code; const Swap *s; int n; };\nstatic const Thing THINGS[] = {{0x%X, 0xB0B8E0, FARWALL, 2}, {0x%X, 0xAC8460, CLOUD, 1}, %s};'%(G.find(0xb0b8e0),G.find(0xac8460),', '.join('{0x%X, 0x%X, OWN + %d, 1}'%(p,c,K.index((a,b))) for p,c,a,b in M))); print('things',len(M),'kinds',len(K)); A=sorted(COUNT); print('instructions: %d in all, +%d (%.2f %%); the shortest %d, the middle one %d, the longest %d; +1: %d shaders, +2: %d; most in one %.1f %%'%(sum(a for a,_ in A),sum(b for _,b in A),100*sum(b for _,b in A)/sum(a for a,_ in A),A[0][0],A[len(A)//2][0],A[-1][0],sum(b==1 for _,b in A),sum(b==2 for _,b in A),max(100*b/a for a,b in A)))
