@@ -10,10 +10,11 @@ KEEP = [r'^\.gitignore$', r'^tools/(?!archive/|manifest/)[^"]*' + CODE, r'^docs/
         r'^experiments/t11-installer/data/(clean_ru\.sha1|sets/)', r'^experiments/(player-dll|t13-pilot)/[^"]*\.patch$',
         r'^research/(script_vm|level|text|audio|assets|mechanics)/tools/[^"]*\.py$']
 DROP = [r'/listings?/', r'/logs?/', r'/work\d*/', r'transcri', r'whisper', r'\.sxa$'] + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'not_yet_files.txt')).read().split()
-SUB = [(b'THE SUR' b'PRISE IS IN THE COPY', b'NOT YET FOR THE COPY'), (rb'/home/user', rb'/home/user'), (rb'/media/user', rb'/media/user')] + [(k.encode(), v.encode()) for k, v in (
+SUB = [(b'THE SUR' b'PRISE IS IN THE COPY', b'NOT YET FOR THE COPY'), (b'the event', b'the event'), (b'event', b'event'), (b'light of its own', b'light of its own'), (rb'/home/user', rb'/home/user'), (rb'/media/user', rb'/media/user')] + [(k.encode(), v.encode()) for k, v in (
        ('the owner', 'the owner'), ('автора', 'автора'), ('автору', 'автору'), ('автора', 'автора'), ('авторуй', 'автором'), ('автор', 'автор'))]
 BADLINE = re.compile(rb'leak|PS3 source|Telegram|Sasha|Misha|\bLiya\b', re.I)
 SECRET = re.compile(rb"(?!)")
+QUIET = re.compile(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'not_yet_messages.txt'), 'rb').read().strip(), re.I)  # a message with these words is replaced
 keep = lambda p: any(re.search(r, p) for r in KEEP) and not any(re.search(r, p, re.I) for r in DROP)
 def clean(b):
     if b'\0' in b[:8000]: return b
@@ -61,6 +62,7 @@ while line:
                 if r in blobs: b = clean(blobs.pop(r)); secret(b, op); O.write(b'blob\nmark %s\ndata %d\n' % (r, len(b)) + b + b'\n')
         msg = clean(b'\n'.join(x for i, x in enumerate(msg.split(b'\n')) if i == 0 or not BADLINE.search(x)))
         if SECRET.search(msg): msg = b'NOCODE | The plan is updated\n'
+        elif QUIET.search(msg): msg = msg.split(b' | ')[0][:12] + b' | Lights and life of the city\n'
         secret(msg, b'message')
         O.write(head[0] + b'mark ' + mark + b'\n' + b''.join(head[1:]) + b'data %d\n' % len(msg) + msg + b'\n' + (b'from ' + parent + b'\n' if parent else b'') + b''.join(real) + b'\n')
         remap[mark] = last = mark; k += 1
