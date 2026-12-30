@@ -20,19 +20,19 @@
  },
  "artifacts": {
   "SM3-Restored-1.0.0-beta3.zip": {
-   "size": 77511641,
-   "sha1": "c8b3b9fae1e3d76f228bd2d62f7663b919ed03a7",
-   "sha256": "25e4d8b4186617099d899981b081041c214491876442ec36b6b9814e0cdfe9db"
+   "size": 77512362,
+   "sha1": "6c1a45cec10882d0f8ddf3322deaf968e0ea8cc3",
+   "sha256": "ad49276512f1e8accb0501053f3d87fc9ee54ac7d42de692521399e22b96a4d5"
   },
   "SM3-Resurrection-1.0.0-beta3.exe": {
-   "size": 75773609,
-   "sha1": "564a12a1a160db0d21c09c25ac9fac8cc7f425c7",
-   "sha256": "3a1ffaa1dd19ab67bb43d06a3e6366ab0e9f125712596c2e356ba7e20cdd3cfa"
+   "size": 75767752,
+   "sha1": "976d10094cbdf48c6afa4a4b992ec1e55c4ccd7a",
+   "sha256": "ff0b99eff6ef6272190d80e2289a503322b755269e97099ca649fca3532391ae"
   }
  },
  "files": {
-  "README.en.md": "fca6eaeed019117039bef1938eacb9dbebff4ebc",
-  "README.ru.md": "745552860dd22004939f20da907b49cf401cf55b",
+  "README.en.md": "9c5c0ff27eda2824053213dbd7d392402a99af62",
+  "README.ru.md": "759974c5d6bff734bf186c2c486ad3a9d11b7f7e",
   "fps-off.bat": "98c9413ce3d65efcdd17a20650b9a149685bc2cd",
   "fps-off.sh": "416f1b7fb571c76d14917f17bad0931ba82c550c",
   "fps-on.bat": "127e1e9cf586cf4a3470b058dd851757fcbf20ca",
