@@ -5,7 +5,7 @@
 namespace ev = city_event;
 static uint32_t g_wants = 1;
 static uint32_t ini4(const char *k, uint32_t o) { return same_text(k, "city_events") ? g_wants : same_text(k, "light") ? 2 : o; }
-static uint32_t g_codes[512][3328], g_len[512], g_of[512], g_txs[16], g_sky_px[2][1048576], g_sky_pitch = 1024, g_sky_vt[24];
+static uint32_t g_codes[512][3328], g_len[512], g_of[512], g_txs[16], g_sky_px[2][4194304], g_sky_pitch = 1024, g_sky_vt[24];
 static int g_made, g_skies, g_no_sky, g_sent, g_ours, g_refuse_ours;
 static bool ours(const uint32_t *c) { return (c >= ev::g_room[0] && c < ev::g_room[1] + 3328) || c == ev::PS_EYE; }
 static int32_t make_any(const uint32_t *c, uint32_t *o)
