@@ -160,7 +160,7 @@ def part_refuse(a, clean, want):
     p = os.path.join(bad, 'mod', 'delta', sorted(os.listdir(os.path.join(bad, 'mod', 'delta')))[-1])
     with open(p, 'r+b') as f:
         f.truncate(os.path.getsize(p) // 2)
-    case('a damaged download', lambda: None, 'повреждена', dist=bad)
+    case('a damaged download', lambda: None, 'поврежд', dist=bad)
     exe = os.path.join(a.work, 'Game.exe')
     shutil.copy(shutil.which('sleep'), exe)
     run = subprocess.Popen([exe, '1000'])
