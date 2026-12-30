@@ -142,8 +142,13 @@ Every mission has been started in the game without a crash, but not every one ha
 - **The Contest:** the pictures count, the victory has not been checked.
 - **Lizard 3** and **Dragon Tails 8:** not played to the end.
 - **Windows:** an early build of this version was played for an hour and a half on one laptop with Windows 10. Other computers and Windows 11 have not been checked.
+- **The new light** has been seen on an Intel card only. If it flickers or is slow, send us `sm3fix.log`; `light_all=0` in `sm3fix.ini` turns it off.
 - **The difficulty** of the cut missions has not been checked by real players.
 
 ## Thanks
 
 AkyrosXD for RaimiHook. Spidey Santa for the videos about the cut content.
+
+The stars of the night are real ones. Stars and sky: ESA/Gaia/DPAC, ESA Hipparcos, CC BY-NC 3.0 IGO, modified.
+
+This work has made use of data from the European Space Agency (ESA) mission Gaia (https://www.cosmos.esa.int/gaia), processed by the Gaia Data Processing and Analysis Consortium (DPAC, https://www.cosmos.esa.int/web/gaia/dpac/consortium). Funding for the DPAC has been provided by national institutions, in particular the institutions participating in the Gaia Multilateral Agreement.

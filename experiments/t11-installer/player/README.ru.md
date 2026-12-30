@@ -139,8 +139,13 @@ Enter, дальше `Program Files (x86)` и папка игры. Там же м
 - **«Состязание»:** снимки засчитываются, победа не проверена.
 - **«Ящер 3»** и **«Драконохвостые 8»:** не пройдены целиком.
 - **Windows:** предварительную сборку этой версии полтора часа играли на одном ноутбуке с Windows 10. Другие компьютеры и Windows 11 не проверены.
+- **Новый свет** проверен только на видеокарте Intel. Если мерцает или тормозит, пришлите `sm3fix.log`; выключить весь свет мода можно строкой `light_all=0` в `sm3fix.ini`.
 - **Сложность** вырезанных миссий настоящими игроками не проверена.
 
 ## Спасибо
 
 AkyrosXD — за RaimiHook. Spidey Santa — за ролики о вырезанном контенте.
+
+Звёзды на ночном небе настоящие. Stars and sky: ESA/Gaia/DPAC, ESA Hipparcos, CC BY-NC 3.0 IGO, modified.
+
+This work has made use of data from the European Space Agency (ESA) mission Gaia (https://www.cosmos.esa.int/gaia), processed by the Gaia Data Processing and Analysis Consortium (DPAC, https://www.cosmos.esa.int/web/gaia/dpac/consortium). Funding for the DPAC has been provided by national institutions, in particular the institutions participating in the Gaia Multilateral Agreement.
