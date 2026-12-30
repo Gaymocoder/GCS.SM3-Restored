@@ -142,7 +142,7 @@ Every mission has been started in the game without a crash, but not every one ha
 - **The Contest:** the pictures count, the victory has not been checked.
 - **Lizard 3** and **Dragon Tails 8:** not played to the end.
 - **Windows:** an early build of this version was played for an hour and a half on one laptop with Windows 10. Other computers and Windows 11 have not been checked.
-- **The new light** has been seen on an Intel card and on an RTX 3050, but not on AMD. If it flickers or is slow, send us `sm3fix.log`; `light_all=0` in `sm3fix.ini` turns it off.
+- **The new light** is heavy for integrated graphics. On a laptop with a Ryzen 5 5500U and its integrated Radeon, at 1920×1080, the city at night gave about 30 FPS with it and about 55 without; an RTX 3050 kept 89 and more. We will make it lighter in a later version. Until then, if it is slow, put `light_all=0` in `sm3fix.ini`: that turns off all the light of the mod. If it flickers, send us `sm3fix.log`.
 - **Street events that we brought back:** blows may have no sound, and in "Save the innocent people" the thugs can appear beside you on a roof.
 - **The difficulty** of the cut missions has not been checked by real players.
 
