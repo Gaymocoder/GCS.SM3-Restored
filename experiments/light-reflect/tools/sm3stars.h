@@ -362,7 +362,7 @@ static void moon(void *dev, float h, float dark)
     const float b[8] = {m > 0 ? at[0] : s.sun[0], m > 0 ? at[1] : s.sun[1], m > 0 ? at[2] : s.sun[2], m, s.warm[0], s.warm[1], s.warm[2], v >= 1 ? v + (low[1] > 0 ? low[1] : 0) : 0};
     reflect::constants(dev, 206, a, 2), reflect::constants(dev, 218, b, 2);
 }
-// Copies what the thread of real_sky.h has made: 2048 x 2048 for the band of stars, 512 x 512 for the stars
+// Copies what the thread of real_sky.h has made: 4096 x 4096 for the band of stars, 512 x 512 for the stars
 static void *second_sky(void *dev, bool band)
 {
     typedef int32_t(__attribute__((stdcall)) * Make)(void *, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, void **, void *);

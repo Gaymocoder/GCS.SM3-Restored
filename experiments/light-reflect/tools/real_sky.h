@@ -3,7 +3,7 @@
 // It takes a while, so a thread of its own does it when the game starts, far from any picture; the frame that needs it only copies. No thread: the sky of an event stays the one of an ordinary night
 #include "real_stars.inc"
 #include "gaia_sky.inc"
-static const int BAND_N = 2048, FINE_N = 512, EVEN_N = 1024;
+static const int BAND_N = 4096, FINE_N = 512, EVEN_N = 1024;
 static uint8_t g_band_px[BAND_N * BAND_N], g_even_px[EVEN_N * EVEN_N];  // what the shader adds, 255 = 1; the even light in between. Empty pages until the thread writes them
 static uint32_t g_fine_px[FINE_N * FINE_N]; // FINE_N x FINE_N: red, green = where the star of the cell is, -1..2 cells from its corner; blue = brightness, 0 = magnitude 7.0; alpha = colour, odd = a faint one, not in the sky of an ordinary night
 static volatile int g_real_sky; // 0 not begun, 1 at work, 2 ready, 3 there will be none
@@ -72,7 +72,7 @@ static float for_level(float t)
 static const float BRIGHTEST = 136, STEEP = 0.98f, GRAIN = 29, EVEN_MOST = 1100, EVEN_DARK = 48; // "bright" of dust.py: the level of the brightest cloud (900 stars of magnitude 10 a square degree); the level of a star of magnitude 7
 static void band_picture(const uint8_t *even, uint8_t *to)
 {
-    static float light[256], tone[1101], level[1281], grain[32], row[4][EVEN_N], dust[8][BAND_N]; // of light: what is wanted on the screen; of a level: what to add, eight to a level
+    static float light[256], tone[1101], level[1281], grain[32], weight[BAND_N / EVEN_N][4], row[4][EVEN_N], dust[8][BAND_N]; // of light: what is wanted on the screen; of a level: what to add, eight to a level
     for (int i = 0; i < 256; ++i)
         light[i] = (float)(i * i) / (255.f * 255) * EVEN_MOST;
     for (int i = 0; i <= 1100; ++i)
@@ -84,7 +84,13 @@ static void band_picture(const uint8_t *even, uint8_t *to)
     for (auto &r : dust)
         for (float &v : r)
             v = 0;
-    static const float FAR_[4] = {0.015625f / 6, (3 * 0.421875f - 6 * 0.5625f + 4) / 6, (-3 * 0.421875f + 3 * 0.5625f + 3 * 0.75f + 1) / 6, 0.421875f / 6}; // a smooth curve through the points (B-spline), a quarter of a point before and behind each
+    static const int M = BAND_N / EVEN_N; // so many points to one of the even light: 2048 looked soft on a screen of 1920, one point of it was nearly three of the screen. The faint stars take half the place now; still smaller ones twinkle when he turns
+    static const float CELL = (float)BAND_N / 256;
+    for (int i = 0; i < M; ++i) // a smooth curve through the points (B-spline); the place between the second and the third of four
+    {
+        const float f = ((float)i + 0.5f) / M + (i < M / 2 ? 0.5f : -0.5f), g = 1 - f;
+        weight[i][0] = g * g * g / 6, weight[i][1] = (3 * f * f * f - 6 * f * f + 4) / 6, weight[i][2] = (3 * g * g * g - 6 * g * g + 4) / 6, weight[i][3] = f * f * f / 6;
+    }
     Bits b = {DUST, 0};
     uint32_t k = 0, place = 0;
     int taken = 0;
@@ -94,10 +100,10 @@ static void band_picture(const uint8_t *even, uint8_t *to)
     const auto at = [](int i) { return i < 0 ? 0 : i > EVEN_N - 1 ? EVEN_N - 1 : i; };
     for (int y = 0; y < BAND_N; ++y)
     {
-        while (taken < DUST_STARS && (int)(place >> 13) <= y + 3) // a star reaches three points far
+        while (taken < DUST_STARS && (int)((float)(place >> 12) + 0.5f) * M / 4 <= y + 3) // a star reaches three points far
         {
-            const float g = grain[b.get(5)], x = ((float)(place & 4095) + 0.5f) * 0.5f, z = ((float)(place >> 12) + 0.5f) * 0.5f;
-            const float u = (x / 8 - 128) / 110, v = (z / 8 - 128) / 110, r2 = u * u + v * v, s = 0.45f * (1 + (r2 < 1 ? r2 : 1)), per = 1 / (2 * s * s);
+            const float g = grain[b.get(5)], x = ((float)(place & 4095) + 0.5f) * (BAND_N / 4096.f), z = ((float)(place >> 12) + 0.5f) * (BAND_N / 4096.f);
+            const float u = (x / CELL - 128) / 110, v = (z / CELL - 128) / 110, r2 = u * u + v * v, s = 0.6f * (1 + (r2 < 1 ? r2 : 1)), per = 1 / (2 * s * s);
             const int i = (int)x, j = (int)z;
             float gx[7];
             for (int e = -3; e <= 3; ++e)
@@ -113,25 +119,25 @@ static void band_picture(const uint8_t *even, uint8_t *to)
             if (++taken < DUST_STARS)
                 next();
         }
-        const int half = y >> 1, first = y & 1 ? half - 1 : half - 2;
+        const int part = y % M, first = y / M - (part < M / 2 ? 2 : 1);
         for (int i = 0; i < 4; ++i)
         {
             const uint8_t *const e = even + at(first + i) * EVEN_N;
             for (int x = 0; x < EVEN_N; ++x)
                 row[i][x] = light[e[x]];
         }
-        const float *const w = FAR_;
+        const float *const w = weight[part];
         static float column[EVEN_N + 4];
-        for (int x = 0; x < EVEN_N; ++x) // an even point lies three quarters of the way, an odd one a quarter
-            column[x + 2] = y & 1 ? w[3] * row[0][x] + w[2] * row[1][x] + w[1] * row[2][x] + w[0] * row[3][x] : w[0] * row[0][x] + w[1] * row[1][x] + w[2] * row[2][x] + w[3] * row[3][x];
+        for (int x = 0; x < EVEN_N; ++x)
+            column[x + 2] = w[0] * row[0][x] + w[1] * row[1][x] + w[2] * row[2][x] + w[3] * row[3][x];
         column[0] = column[1] = column[2], column[EVEN_N + 2] = column[EVEN_N + 3] = column[EVEN_N + 1];
         float *const d = dust[y & 7];
-        const float v = (((float)y + 0.5f) / 8 - 128) / 110;
+        const float v = (((float)y + 0.5f) / CELL - 128) / 110;
         for (int x = 0; x < BAND_N; ++x)
         {
-            const float *const c = column + (x >> 1) + (x & 1);
-            const float u = (((float)x + 0.5f) / 8 - 128) / 110, r2 = u * u + v * v;
-            float l = x & 1 ? w[3] * c[0] + w[2] * c[1] + w[1] * c[2] + w[0] * c[3] : w[0] * c[0] + w[1] * c[1] + w[2] * c[2] + w[3] * c[3];
+            const float *const c = column + x / M + (x % M < M / 2 ? 0 : 1), *const h_ = weight[x % M];
+            const float u = (((float)x + 0.5f) / CELL - 128) / 110, r2 = u * u + v * v;
+            float l = h_[0] * c[0] + h_[1] * c[1] + h_[2] * c[2] + h_[3] * c[3];
             l = l < 0 ? 0 : l > 1099 ? 1099 : l;
             float t = tone[(int)l] + (tone[(int)l + 1] - tone[(int)l]) * (l - (float)(int)l);
             t += d[x] * (1 + t / 55), d[x] = 0;
