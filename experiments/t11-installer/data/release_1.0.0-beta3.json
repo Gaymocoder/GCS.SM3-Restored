@@ -7,27 +7,27 @@
   "id": "sm3-fps60",
   "name": "frame rate, new light, button tests with a keyboard, web slam, camera on the wall",
   "version": "dll",
-  "dir": "~/.cache/claude-tools/sm3-exp/res/wave2/event_b3_10/dll",
+  "dir": "~/.cache/claude-tools/sm3-exp/res/beta3/dll4/dll",
   "files": {
    "d3d9.dll": {
-    "sha1": "fd6f7b3748a46943b1dc8692908de9c25ef1a4a0"
+    "sha1": "04237d797fb0f6ec18d026ae99cdb38cdf94701d"
    },
    "sm3fix.ini": {
-    "sha1": "cd91b5e8682f370b4bb3d8cc94e6f62082dc5b53",
+    "sha1": "82cdaa4f5e8489e2eba59d743a45b5d2fb9b4fb6",
     "settings": true
    }
   }
  },
  "artifacts": {
   "SM3-Restored-1.0.0-beta3.zip": {
-   "size": 76985345,
-   "sha1": "4bf41989d46fdf1e467ffe9cf51e968cc6f170a0",
-   "sha256": "1c2f1a77e6f91bb0870b7abae9ef77ed650e7203e65700ea7bfd70ff2ad0a14f"
+   "size": 77511641,
+   "sha1": "c8b3b9fae1e3d76f228bd2d62f7663b919ed03a7",
+   "sha256": "25e4d8b4186617099d899981b081041c214491876442ec36b6b9814e0cdfe9db"
   },
   "SM3-Resurrection-1.0.0-beta3.exe": {
-   "size": 75275576,
-   "sha1": "96d325b181ef18d4356cd1d8a0ad6da6b93ebd8d",
-   "sha256": "25c26348d861ebfe9701076254f2f684650e5b3dc0b8275abd8bd644eb1c3e98"
+   "size": 75773609,
+   "sha1": "564a12a1a160db0d21c09c25ac9fac8cc7f425c7",
+   "sha256": "3a1ffaa1dd19ab67bb43d06a3e6366ab0e9f125712596c2e356ba7e20cdd3cfa"
   }
  },
  "files": {
@@ -37,9 +37,9 @@
   "fps-off.sh": "416f1b7fb571c76d14917f17bad0931ba82c550c",
   "fps-on.bat": "127e1e9cf586cf4a3470b058dd851757fcbf20ca",
   "fps-on.sh": "2613f6e469449bb02732d2af61c9d65d03bc0417",
-  "fps/files/d3d9.dll": "fd6f7b3748a46943b1dc8692908de9c25ef1a4a0",
-  "fps/files/sm3fix.ini": "cd91b5e8682f370b4bb3d8cc94e6f62082dc5b53",
-  "fps/patch.json": "6db36c3eeef5dd411313516c9a8186950392855a",
+  "fps/files/d3d9.dll": "04237d797fb0f6ec18d026ae99cdb38cdf94701d",
+  "fps/files/sm3fix.ini": "82cdaa4f5e8489e2eba59d743a45b5d2fb9b4fb6",
+  "fps/patch.json": "4f97054983cb31a3b9be7d4d59ef6d889baff75f",
   "install.bat": "9071e1df6556f7d0a17f19eef612db9f4b8e1e54",
   "install.sh": "a392641bf3f155e4d98bc19580a54a51df1f553d",
   "known_files.json": "5e3b40c8b241681e01d02b5ff3c5c92a023fcef8",
