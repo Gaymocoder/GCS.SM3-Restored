@@ -72,6 +72,11 @@ static void *g_tdev_vt[120], *g_tdev[1] = {g_tdev_vt}, *g_td3d_vt[20], *g_td3d[1
 static long W t_create(void *, uint32_t, int, void *, uint32_t, uint32_t *, void **out) { return *out = g_tdev, 0; }
 static int W f_one(void *) { return 1; }
 static uint32_t W f_zero() { return 0; }
+static uint32_t W f_Environment(const void *, void *, uint32_t) { return 0; } // the names of the computer, for the diary: none here
+static int W f_ComputerName(void *, uint32_t *) { return 0; }
+static uint32_t W f_CharBuff(void *, uint32_t n) { return n; }
+static int W f_WideToMulti(uint32_t, uint32_t, const void *, int, char *, int, const char *, int *) { return 0; }
+static int W f_Duplicate(void *, void *, void *, void **to, uint32_t, int, uint32_t) { return *to = (void *)11, 1; } // the thread of the game, for the diary
 static int W f_counter(long long *q) { return *q = 1000, 1; }
 static void W f_Sleep(uint32_t) {}
 // for the diary: the thread is only remembered, the crash filter is called by the test
@@ -98,7 +103,8 @@ static void *find(const char *n)
     static const struct { const char *n; void *f; } F[] = {{"CreateFileW", (void *)&f_CreateFileW}, {"GetFileAttributesExW", (void *)&f_GetFileAttributesExW}, {"MoveFileExW", (void *)&f_MoveFileExW}, {"CreateFileA", (void *)&f_CreateFileA}, {"CreateDirectoryW", (void *)&f_CreateDirectoryW}, {"FileTimeToLocalFileTime", (void *)&f_FileTime}, {"FileTimeToSystemTime", (void *)&f_FileTimeToSystemTime}, {"GetLocalTime", (void *)&f_GetLocalTime}, {"GetModuleFileNameW", (void *)&f_GetModuleFileNameW}, {"GetModuleFileNameA", (void *)&f_GetModuleFileNameA},
         {"GetPrivateProfileStringW", (void *)&f_GetPrivateProfileStringW}, {"GetPrivateProfileIntW", (void *)&f_GetPrivateProfileIntW}, {"GetPrivateProfileIntA", (void *)&f_GetPrivateProfileIntA}, {"WriteFile", (void *)&f_WriteFile}, {"GetSystemDirectoryW", (void *)&f_GetSystemDirectoryW},
         {"GetSystemDirectoryA", (void *)&f_GetSystemDirectoryA}, {"LoadLibraryW", (void *)&f_LoadLibraryW}, {"GetFileAttributesW", (void *)&f_GetFileAttributesW}, {"LoadLibraryA", (void *)&f_LoadLibraryA}, {"GetProcAddress", (void *)&f_GetProcAddress}, {"GetModuleHandleA", (void *)&f_GetModuleHandle},
-        {"DisableThreadLibraryCalls", (void *)&f_one}, {"GetTickCount", (void *)&f_zero}, {"GetCurrentThreadId", (void *)&f_zero}, {"GetLastError", (void *)&f_zero}, {"GetCurrentProcess", (void *)&f_zero}, {"QueryPerformanceCounter", (void *)&f_counter},
+        {"DisableThreadLibraryCalls", (void *)&f_one}, {"DuplicateHandle", (void *)&f_Duplicate}, {"GetEnvironmentVariableW", (void *)&f_Environment}, {"GetComputerNameW", (void *)&f_ComputerName}, {"CharLowerBuffW", (void *)&f_CharBuff}, {"CharUpperBuffW", (void *)&f_CharBuff},
+        {"WideCharToMultiByte", (void *)&f_WideToMulti}, {"GetCurrentThread", (void *)&f_zero}, {"GetTickCount", (void *)&f_zero}, {"GetCurrentThreadId", (void *)&f_zero}, {"GetLastError", (void *)&f_zero}, {"GetCurrentProcess", (void *)&f_zero}, {"QueryPerformanceCounter", (void *)&f_counter},
         {"QueryPerformanceFrequency", (void *)&f_counter}, {"Sleep", (void *)&f_Sleep}, {"VirtualQuery", (void *)&f_query}, {"VirtualProtect", (void *)&f_protect}, {"FlushInstructionCache", (void *)&f_flush}, {"wsprintfA", (void *)&wsprintfA}, {"wvsprintfA", 0}, {"SetUnhandledExceptionFilter", (void *)&f_SetFilter}, {"AddVectoredExceptionHandler", (void *)&f_AddHandler}, {"CreateThread", (void *)&f_CreateThread}, {"SetThreadPriority", (void *)&f_SetThreadPriority},
         {"GetSystemInfo", (void *)&f_GetSystemInfo}, {"GlobalMemoryStatusEx", (void *)&f_GlobalMemoryStatusEx}, {"SetFilePointer", (void *)&f_SetFilePointer}, {"ReadFile", (void *)&f_ReadFile}, {"SetEndOfFile", (void *)&f_one}, {"CloseHandle", (void *)&f_one}, {"FlushFileBuffers", (void *)&f_one}};
     for (const auto &f : F)
@@ -173,7 +179,7 @@ static void before_start() // the DLL is in memory, its DllMain has not run. In 
 }
 static void load(const char *path)
 {
-    static uint8_t file[1000000];
+    static uint8_t file[8000000];
     const long fd = sys(5, (long)path, 0, 0), n = fd < 0 ? 0 : sys(3, fd, (long)file, sizeof(file));
     if (n < 1000)
         say("no dll at %s\n", path), sys(1, 2);

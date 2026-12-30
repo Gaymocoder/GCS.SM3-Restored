@@ -5,6 +5,16 @@
 namespace pilot
 {
 static const char *g_lamps_why = "not started";
+static bool lamps_people()
+{
+    for (int i = 0; i < lamps::N_PEOPLE; ++i)
+    {
+        const uint32_t to = (uint32_t)(uintptr_t)lamps::OUR_PEOPLE[i];
+        if (!fr::poke(lamps::PEOPLE[i].at, (const uint8_t *)&to, 4))
+            return false;
+    }
+    return true;
+}
 static void lamps_start()
 {
     for (const lamps::Want &w : lamps::WANTS)
@@ -15,32 +25,213 @@ static void lamps_start()
         if (!fr::there(w.va, w.n) || !fr::same(w.va, w.b, w.n))
             more = false, logf("pilot: MISMATCH at 0x%X (%s): \"headlights\" works without the lamps of the event", (unsigned)w.va, w.what);
     lamps::g_event = more, city_event::g_picture = more ? &lamps::his_picture : 0;
-    const uint32_t ours = (uint32_t)(uintptr_t)&lamps::our_node, submit = (uint32_t)(uintptr_t)&lamps::our_submit, piece = (uint32_t)(uintptr_t)&lamps::our_draw;
-    uint8_t car[5], light[5], moves[5];
-    fr::jump(car, 0xE8, lamps::CAR_AT, (uintptr_t)&lamps::our_car, 5), fr::jump(light, 0xE8, lamps::LIGHTS_AT, (uintptr_t)&lamps::our_lights, 5), fr::jump(moves, 0xE8, lamps::MOVES_AT, (uintptr_t)&lamps::our_moves, 5);
-    g_lamps_why = fr::poke(lamps::NODE_AT, (const uint8_t *)&ours, 4) && fr::poke(lamps::CAR_AT, car, 5) && fr::poke(lamps::SUBMIT_AT, (const uint8_t *)&submit, 4) && (!more || (fr::poke(lamps::DRAW_AT, (const uint8_t *)&piece, 4) && fr::poke(lamps::MOVES_AT, moves, 5) && fr::poke(lamps::LIGHTS_AT, light, 5))) ? "" : "memory could not be written";
+    const uint32_t ours = (uint32_t)(uintptr_t)&lamps::our_node, submit = (uint32_t)(uintptr_t)&lamps::our_submit, piece = (uint32_t)(uintptr_t)&lamps::our_draw, tyre = (uint32_t)(uintptr_t)&lamps::our_tyre, far_ = (uint32_t)(uintptr_t)&lamps::our_far, him = (uint32_t)(uintptr_t)&lamps::our_him, sea = (uint32_t)(uintptr_t)&lamps::our_water, lens = (uint32_t)(uintptr_t)&lamps::our_lens, road_ = (uint32_t)(uintptr_t)&lamps::our_road;
+    uint8_t car[5], light[5], moves[5], crowd[5];
+    fr::jump(car, 0xE8, lamps::CAR_AT, (uintptr_t)&lamps::our_car, 5), fr::jump(light, 0xE8, lamps::LIGHTS_AT, (uintptr_t)&lamps::our_lights, 5), fr::jump(moves, 0xE8, lamps::MOVES_AT, (uintptr_t)&lamps::our_moves, 5), fr::jump(crowd, 0xE8, lamps::CROWD_AT, (uintptr_t)&lamps::our_crowd, 5);
+    g_lamps_why = fr::poke(lamps::NODE_AT, (const uint8_t *)&ours, 4) && fr::poke(lamps::CAR_AT, car, 5) && fr::poke(lamps::SUBMIT_AT, (const uint8_t *)&submit, 4) && (!more || (fr::poke(lamps::DRAW_AT, (const uint8_t *)&piece, 4) && fr::poke(lamps::TYRE_AT, (const uint8_t *)&tyre, 4) && fr::poke(lamps::FAR_AT, (const uint8_t *)&far_, 4) && fr::poke(lamps::LENS_AT, (const uint8_t *)&lens, 4) && fr::poke(lamps::ROAD_AT, (const uint8_t *)&road_, 4) && fr::poke(lamps::HIM_AT, (const uint8_t *)&him, 4) && lamps_people() && fr::poke(lamps::WATER_AT, (const uint8_t *)&sea, 4) && fr::poke(lamps::MOVES_AT, moves, 5) && fr::poke(lamps::LIGHTS_AT, light, 5) && fr::poke(lamps::CROWD_AT, crowd, 5))) ? "" : "memory could not be written";
     logf("pilot: headlights: %s", *g_lamps_why ? g_lamps_why : "ready");
 }
 static void lamps_lost() { lamps::lost(); } // before a Reset
+struct Pass { int pass; int32_t code; void *to, *from, *deep; uint32_t s[7]; void *stream, *decl, *vs, *ps; uint32_t step, cull, view[6], stream_is, decl_is; };
+static Pass g_pass[2][10]; // of the picture before, and of this one
+static int g_passes_n[2];
+static uint32_t g_pass_frame;
+static void *level0(void *texture) // only to compare, nothing holds it
+{
+    void *s = 0;
+    if (texture && reflect::method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, void **)>(texture, 0x48)(texture, 0, &s) >= 0 && s)
+        ((IUnknown *)s)->Release();
+    return s;
+}
+static void spy(void *dev, int pass, int32_t code) // where each pass has its picture from and what it draws to, as the card has it and not as the game remembers it
+{
+    if (g_pass_frame != lamps::g_frame)
+        g_pass_frame = lamps::g_frame, memcpy(g_pass[0], g_pass[1], sizeof(g_pass[0])), g_passes_n[0] = g_passes_n[1], g_passes_n[1] = 0;
+    if (g_passes_n[1] >= 10)
+        return;
+    Pass &p = g_pass[1][g_passes_n[1]++];
+    p = {}, p.pass = pass, p.code = code;
+    typedef int32_t(__attribute__((stdcall)) * Get)(void *, void **);
+    typedef int32_t(__attribute__((stdcall)) * At)(void *, uint32_t, void **);
+    void *texture = 0;
+    if (reflect::method<At>(dev, 0x98)(dev, 0, &p.to) >= 0 && p.to)
+        ((IUnknown *)p.to)->Release();
+    if (reflect::method<Get>(dev, 0xA0)(dev, &p.deep) >= 0 && p.deep)
+        ((IUnknown *)p.deep)->Release();
+    if (pass == 3) // before all is set: how many states are not what the game believes, and the first; instead of the picture and the depth
+        for (uint32_t s = 7, wrong = 0; s < 210; ++s)
+        {
+            uint32_t v = 0;
+            const uint32_t is = lamps::rd(0x1100638 + 4 * s);
+            if (reflect::method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, uint32_t *)>(dev, 0xE8)(dev, s, &v) >= 0 && is != 0xFFFFFFFF && is != v)
+                p.from = (void *)(uintptr_t)++wrong, p.deep = wrong == 1 ? (void *)(uintptr_t)s : p.deep;
+        }
+    else if (pass != 1 && reflect::method<At>(dev, 0x100)(dev, 0, &texture) >= 0 && texture)
+        p.from = level0(texture), ((IUnknown *)texture)->Release();
+    else if (pass == 1)
+        p.from = level0(lamps::g_before);
+    static const uint32_t WHAT[7] = {7, 23, 15, 27, 52, 168, 174};
+    for (int i = 0; i < 7; ++i)
+        reflect::method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, uint32_t *)>(dev, 0xE8)(dev, WHAT[i], &p.s[i]);
+    reflect::method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, uint32_t *)>(dev, 0xE8)(dev, 22, &p.cull);
+    uint32_t from = 0;
+    if (reflect::method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, void **, uint32_t *, uint32_t *)>(dev, 0x194)(dev, 0, &p.stream, &from, &p.step) >= 0 && p.stream)
+        ((IUnknown *)p.stream)->Release();
+    void **const got[3] = {&p.decl, &p.vs, &p.ps};
+    static const int GET[3] = {0x160, 0x174, 0x1B0};
+    for (int i = 0; i < 3; ++i)
+        if (reflect::method<Get>(dev, GET[i])(dev, got[i]) >= 0 && *got[i])
+            ((IUnknown *)*got[i])->Release();
+    reflect::method<int32_t(__attribute__((stdcall)) *)(void *, void *)>(dev, 0xC0)(dev, p.view);
+    p.stream_is = lamps::rd(0x1100AA0), p.decl_is = lamps::rd(0x1100AEC); // what the game remembers: it sets neither again when it thinks that it is there
+}
 static void lamps_command(const Args &a)
 {
     const char *id = a.w[0], *w = a.pos_ >= 3 ? a.w[2] : "";
     if (*g_lamps_why)
         return result(id, "headlights", "error", g_lamps_why);
-    float n = (float)lamps::g_strength, through = lamps::g_through, far_ = lamps::g_long, road = lamps::g_on_road, things = lamps::g_on_things, walls = lamps::g_on_walls, air = lamps::g_in_air, low = lamps::g_low, grow = lamps::g_grow, board = lamps::g_board, probe = lamps::g_probe, night = lamps::g_night, paint = lamps::g_paint, plain = lamps::g_plain;
+    if (ieq(w, "traces")) // what lamps leave in the eye: where in the picture, how much, how long the lamp stood, whether it has gone from there, how many lamps; then how often there was no place, and for which
+    {
+        Str t_;
+        for (int i = 0; i < lamps::TRACES; ++i)
+        {
+            const lamps::Trace &c = lamps::g_trace[i];
+            t_.s(" t").i(i).s("=").f(c.at[0]).s(",").f(c.at[1]).s("/").f(c.burnt).s("/").f(c.stood).s("/").i(c.left).s("/").i(c.lamps);
+        }
+        t_.s(" none=").u(lamps::g_no_trace).s("/").f(lamps::g_no_trace_of[0]).s("/").f(lamps::g_no_trace_of[1]).s(",").f(lamps::g_no_trace_of[2]);
+        return result(id, "headlights", "done", t_.b);
+    }
+    if (ieq(w, "hides")) // for the same cars: metres; how much of each lamp the level leaves; how much of each people and posts hide; how much is seen; the glow as it is drawn; what a stream of cars leaves of it. Then people and posts: metres aside and along the look, from what height to what, half as thick
+    {
+        Str h_;
+        h_.s("every=").u(lamps::g_every).s(" crowd=").f(lamps::g_crowd).s(" part=").f(lamps::g_sight_part).s(" eye=").f(pupil::g_shut);
+        for (int i = 0; i < lamps::g_n_blinding; ++i)
+        {
+            const lamps::Blinding &c = lamps::g_blinding[i];
+            h_.s(" h").i(i).s("=").i((int)c.d).s("/").f(c.wall[0]).s(",").f(c.wall[1]).s("/").f(c.hid[0]).s(",").f(c.hid[1]).s("/").f(c.open[0]).s(",").f(c.open[1]).s("/").f(c.shown).s("/").f(c.crowd);
+        }
+        const uint32_t w_ = lamps::rd(0x10D2F20);
+        const int n_ = lamps::g_n_stands[1 - lamps::g_stands_now];
+        h_.s(" bones=").i(lamps::g_n_bones).s(lamps::named_bones() ? "/named" : "").s(" stands=").i(n_).s(" posts=").i(lamps::g_n_posts).s(" people=").i(lamps::g_people_seen).s(" far=").u(lamps::g_walkers_dark);
+        for (int i = 0; w_ && i < n_ && i < 6; ++i)
+        {
+            const lamps::Stand &c = lamps::g_stand[1 - lamps::g_stands_now][i];
+            const float x = c.x - lamps::rf(w_ + 0x110), z = c.z - lamps::rf(w_ + 0x118), ax = lamps::rf(w_ + 0x100), az = lamps::rf(w_ + 0x108);
+            h_.s(" s").i(i).s("=").f(x * az - z * ax).s(",").f(x * ax + z * az).s("/").f(c.low).s(",").f(c.high).s("/").f(c.thick).s(c.person ? "p" : "");
+        }
+        return result(id, "headlights", "done", h_.b);
+    }
+    if (ieq(w, "glasses")) // the pieces of glass nearest to the camera in the last picture: name; metres to the camera, to the middle of its car (-1: none there); level 1..16, 0 dark, -1 a name we do not know. The first call only begins to look
+    {
+        Str g_;
+        g_.s(lamps::g_panes_on ? "" : "looking ").s("lit=").u(lamps::g_lit).s(" no_place=").u(lamps::g_full).s(" cars=").i(lamps::g_n_known);
+        lamps::g_panes_on = true;
+        for (const lamps::Pane &q : lamps::g_pane[1])
+            if (q.name)
+                g_.s(" ").x(q.name).s("=").f(lamps::root(q.eye)).s("/").f(q.car < 0 ? -1 : lamps::root(q.car)).s("/").i(q.level);
+        return result(id, "headlights", "done", g_.b);
+    }
+    if (ieq(w, "counted")) // the card against the shapes, the same cars: metres; how much of each lamp the card has counted (-1: no answer), how much the shapes leave, what the glow goes by. Then rectangles, answers, ms they are late, no place, pictures nobody counted in, us of the processor a picture, us of the card (measure=1)
+    {
+        Str c_;
+        c_.s("count=").u(lamps::g_count_on).s(lamps::g_no_count ? "/refused" : lamps::g_count_good ? "/good" : "/shapes");
+        for (int i = 0; i < lamps::g_n_blinding; ++i)
+        {
+            const lamps::Blinding &c = lamps::g_blinding[i];
+            if (c.here)
+                c_.s(" c").i(i).s("=").i((int)c.d).s("/").f(c.counted_part[0]).s(",").f(c.counted_part[1]).s("/").f(c.shapes[0]).s(",").f(c.shapes[1]).s("/").f(c.open[0]).s(",").f(c.open[1]);
+        }
+        c_.s(" drawn=").u(lamps::g_count_drawn).s(" answers=").u(lamps::g_answers).s(" late=").u(lamps::g_answers ? lamps::g_count_late / lamps::g_answers : 0).s(" full=").u(lamps::g_count_full).s(" missed=").i(lamps::g_count_missed).s(" kticks=").u(lamps::g_count_turns ? (uint32_t)lamps::g_count_ticks / lamps::g_count_turns / 1000 : 0).s(" card_us=").i(lamps::g_count_clock.mean());
+        lamps::g_answers = lamps::g_count_late = lamps::g_count_turns = 0, lamps::g_count_ticks = 0;
+        return result(id, "headlights", "done", c_.b);
+    }
+    if (ieq(w, "jumps")) // the last changes in one picture that nobody should see: ms ago, what (o how much of a lamp is seen, w how much its car should glow, g lights of the game on the nearest thing, s a near thing that was not known: its light, its size), lamp, metres, from, to, by the shapes, should; answered by the card, outside of the picture, the card answers at all, answers. It looks from the first call on
+    {
+        Str j_;
+        j_.s(lamps::g_jumps_on ? "" : "looking ").s("all=").u(lamps::g_jumps);
+        const uint32_t now_ = GetTickCount(), n_ = lamps::g_jumps < 12 ? lamps::g_jumps : 12;
+        for (uint32_t i = 1; i <= n_; ++i)
+        {
+            const lamps::Jump &q = lamps::g_jump[(lamps::g_jumps - i) % 12];
+            const char what_[2] = {q.what, 0};
+            j_.s(" ").u(now_ - q.at).s(what_).i(q.s).s("/").i((int)q.d).s("m/").f(q.was).s(">").f(q.to).s("/").f(q.shapes).s("/").f(q.want).s("/").i(q.card).i(q.outside).i(q.good).s("/").i(q.many);
+        }
+        lamps::g_jumps_on = lamps::g_watch.want = true, lamps::g_jumps = 0;
+        return result(id, "headlights", "done", j_.b);
+    }
+    if (ieq(w, "cars")) // apart: one answer has 760 letters
+    {
+        Str c_;
+        c_.s("things ").u(lamps::g_soft_new).s("/").u(lamps::g_soft_full); // with light and not known in the last picture; without a place
+        for (int i = 0; i < lamps::g_n_blinding; ++i) // each car that has, or could have, a glow: kind, metres, how much it should have and has, whether it is seen and chosen, lines in turn that were stopped, by what, where that was from a car, how much of each lamp no car hides, what it should have if none did; by the rule of the game: seen, one of those that dim, how much; how much of its glow is light that blinds
+        {
+            const lamps::Blinding &c = lamps::g_blinding[i];
+            c_.s(" car").i(i).s("=").i(c.kind).s("/").i((int)c.d).s("m/").f(c.to).s("/").f(c.k).s("/").i(c.clear).i(c.chosen).i(c.here).s("/").i(c.shut).s("/").u(c.by).s("/").f(c.off[0]).s(",").f(c.off[1]).s("/").f(c.open[0]).s(",").f(c.open[1]).s("/").f(c.want).s("/").i(c.plain).i(c.counted).f(c.felt).s("/").f(c.share);
+        }
+        return result(id, "headlights", "done", c_.b);
+    }
+    if (ieq(w, "box")) // the light of the nearest thing: where, how many of the street and in all, faded, road and its way, ours and theirs, each lamp and how much; then the beams, the nearest first: whose, where from the thing, which way, how bright, to where, the car before them and its shadow. The first time it only begins to look
+    {
+        Str b_;
+        const lamps::Watch &w_ = lamps::g_watched;
+        const uint32_t cam_ = lamps::rd(0x10D2F20);
+        const float eye_[3] = {cam_ ? lamps::rf(cam_ + 0x110) : 0, cam_ ? lamps::rf(cam_ + 0x114) : 0, cam_ ? lamps::rf(cam_ + 0x118) : 0};
+        lamps::g_watch.want = true;
+        b_.s("eye ").f(eye_[0]).s(",").f(eye_[1]).s(",").f(eye_[2]).s(" at ").f(w_.at[0]).s(",").f(w_.at[1]).s(",").f(w_.at[2]).s(" lights ").u(w_.theirs).s("/").u(w_.lights).s(" faded ").f(w_.fades).s(" road ").f(w_.road).s(":").f(w_.soft.push[0][0] + w_.soft.push[1][0]).s(",").f(w_.soft.push[0][1] + w_.soft.push[1][1]).s(",").f(w_.soft.push[0][2] + w_.soft.push[1][2]).s(" ours ").f(w_.soft.ours).s("/").f(w_.soft.theirs).s(" has");
+        for (int i = 0; i < 4; ++i)
+            b_.s(" ").u(w_.soft.w[i] > 0 ? w_.soft.id[i] : 0).s(":").f(w_.soft.w[i]);
+        for (int i = 0; i < lamps::g_n_beam; ++i)
+        {
+            const lamps::Beam &q = lamps::g_beam[i];
+            b_.s(" b").u(q.id).s("=").f(q.at[0] - w_.at[0]).s(",").f(q.at[1] - w_.at[1]).s(",").f(q.at[2] - w_.at[2]).s("/").f(q.ahead[0]).s(",").f(q.ahead[2]).s("/").f(q.k).s("/").f(q.end).s("/").f(q.block < 1e8f ? q.block : 0).s("/").f(q.shade);
+        }
+        return result(id, "headlights", "done", b_.b);
+    }
+    if (ieq(w, "renew")) // the game forgets which vertices and shaders are set, so the next rectangle sets them
+    {
+        *(volatile uint32_t *)0x1100AA0 = *(volatile uint32_t *)0x1100AEC = *(volatile uint32_t *)0x1100AE8 = *(volatile uint32_t *)0x1100AE4 = 0;
+        return result(id, "headlights", "done", "forgotten");
+    }
+    if (ieq(w, "streams")) // the rest of it
+    {
+        Str p_;
+        p_.s("pass:vertices/step,layout,vs,ps cull view; the game thinks: vertices,layout");
+        for (int i = 0; city_event::g_spied && i < g_passes_n[0]; ++i)
+        {
+            const Pass &q = g_pass[0][i];
+            p_.s(" ").i(q.pass).s(":").x((uint32_t)(uintptr_t)q.stream).s("/").u(q.step).s(",").x((uint32_t)(uintptr_t)q.decl).s(",").x((uint32_t)(uintptr_t)q.vs).s(",").x((uint32_t)(uintptr_t)q.ps).s(" ").u(q.cull).s(" ").u(q.view[2]).s("x").u(q.view[3]).s(";").x(q.stream_is).s(",").x(q.decl_is);
+        }
+        return result(id, "headlights", "done", p_.b);
+    }
+    if (ieq(w, "passes")) // the first time it only begins to look
+    {
+        Str p_;
+        const bool on = city_event::g_spied != 0;
+        city_event::g_spied = &spy;
+        p_.s("no copy: ").u(light::g_no_copies).s(light::g_no_stretch ? " by rectangle " : " ").s(on ? "pass/answer:target<picture,depth z,func,alpha,blend,stencil,colour,scissor before=" : "looks from now on, ask again").x(on ? (uint32_t)(uintptr_t)level0(lamps::g_before) : 0);
+        for (int i = 0; on && i < g_passes_n[0]; ++i)
+        {
+            const Pass &q = g_pass[0][i];
+            p_.s(" ").i(q.pass).s("/").x((uint32_t)q.code).s(":").x((uint32_t)(uintptr_t)q.to).s("<").x((uint32_t)(uintptr_t)q.from).s(",").x((uint32_t)(uintptr_t)q.deep).s(" ");
+            for (int j = 0; j < 7; ++j)
+                p_.s(j ? "," : "").u(q.s[j]);
+        }
+        return result(id, "headlights", "done", p_.b);
+    }
+    float n = (float)lamps::g_strength, share = lamps::g_share_night, bend = lamps::g_bend_night, whole = lamps::g_flat_night, sight = lamps::g_sight_night, first = lamps::g_trace_first, glow = lamps::g_sight_glow, every = lamps::g_every, crowd = lamps::g_crowd_far, posts = lamps::g_posts, count = lamps::g_count_on, lead = lamps::g_count_lead, measure = lamps::g_count_measure, through = lamps::g_through, far_ = lamps::g_long, road = lamps::g_on_road, things = lamps::g_on_things, walls = lamps::g_on_walls, air = lamps::g_in_air, low = lamps::g_low, grow = lamps::g_grow, board = lamps::g_board, probe = lamps::g_probe, night = lamps::g_night, paint = lamps::g_paint, plain = lamps::g_plain;
     if (ieq(w, "on") || ieq(w, "off"))
         n = ieq(w, "on") ? 100 : 0;
     else if (*w && (!parse_num(w, &n) || !(n >= 0 && n <= 200)))
         n = -1;
-    if (a.pos_ > 3 || !known_opts(a, "through far road things walls air low grow board probe night paint plain") || !opt_num(a, "through", 0, 1, &through) || !opt_num(a, "far", 17, 80, &far_) || !opt_num(a, "road", 0, 2, &road) || !opt_num(a, "things", 0, 8, &things) || !opt_num(a, "walls", 0, 2, &walls) || !opt_num(a, "air", 0, 1, &air) || !opt_num(a, "low", 0, 0.2f, &low) || !opt_num(a, "grow", 0, 3, &grow) || !opt_num(a, "board", 0, 1, &board) || !opt_num(a, "night", 0, 1, &night) || !opt_num(a, "paint", 0, 60, &paint) || !opt_num(a, "plain", 0, 1, &plain) || !opt_num(a, "probe", 0, 1, &probe) || n < 0)
-        return result(id, "headlights", "refused", "headlights [on | off | 0..200] [through=0|1] [far= road= things= walls= air= low= grow= board= night= paint= plain= probe=0|1]   percent: light of the cars on the road at night; through: not hidden by anything, to look for them; the rest: the light while the city is dark, metres (42) and strengths (0.23 0.9 0.3 0.06)");
+    if (a.pos_ > 3 || !known_opts(a, "through far road things walls air low grow board probe night paint plain share bend whole sight first glow every crowd posts count lead measure") || !opt_num(a, "posts", 0, 1, &posts) || !opt_num(a, "count", 0, 1, &count) || !opt_num(a, "lead", 0, 1, &lead) || !opt_num(a, "measure", 0, 1, &measure) || !opt_num(a, "through", 0, 1, &through) || !opt_num(a, "far", 17, 80, &far_) || !opt_num(a, "road", 0, 2, &road) || !opt_num(a, "things", 0, 8, &things) || !opt_num(a, "walls", 0, 2, &walls) || !opt_num(a, "air", 0, 1, &air) || !opt_num(a, "low", 0, 0.2f, &low) || !opt_num(a, "grow", 0, 3, &grow) || !opt_num(a, "board", 0, 1, &board) || !opt_num(a, "night", 0, 1, &night) || !opt_num(a, "paint", 0, 60, &paint) || !opt_num(a, "plain", 0, 1, &plain) || !opt_num(a, "probe", 0, 1, &probe) || !opt_num(a, "sight", 0, 1, &sight) || !opt_num(a, "first", 0, 1, &first) || !opt_num(a, "glow", 0, 1, &glow) || !opt_num(a, "every", 0, 1, &every) || !opt_num(a, "crowd", 0, 1, &crowd) || !opt_num(a, "share", 0, 1, &share) || !opt_num(a, "bend", 0, 1, &bend) || !opt_num(a, "whole", 0, 1, &whole) || n < 0)
+        return result(id, "headlights", "refused", "headlights [cars | hides | counted | jumps | traces | box | passes | streams | renew | on | off | 0..200] [through=0|1] [share=0|1] [bend=0|1] [whole=0|1] [sight=0|1] [first=0|1] [glow=0..1] [every=0|1] [crowd=0|1] [posts=0|1] [count=0|1] [lead=0|1] [measure=0|1] [far= road= things= walls= air= low= grow= board= night= paint= plain= probe=0|1]   percent: light of the cars on the road at night; through: not hidden by anything, to look for them; the rest: the light while the city is dark, metres (42) and strengths (0.23 0.9 0.3 0.06)");
     if (!device_ours() && n > 0)
         return result(id, "headlights", "refused", "needs the background mode: nobody tells us about a Reset here");
     if (*w)
         lamps::g_clock.us = lamps::g_clock.n = 0;
-    lamps::g_strength = (int)n, lamps::g_through = through > 0.5f, lamps::g_long = far_, lamps::g_on_road = road, lamps::g_on_things = things, lamps::g_on_walls = walls, lamps::g_in_air = air, lamps::g_low = low, lamps::g_grow = grow, lamps::g_board = board, lamps::g_night = night, lamps::g_paint = paint, lamps::g_plain = plain, lamps::g_probe = probe > 0.5f;
+    lamps::g_strength = (int)n, lamps::g_share_night = share > 0.5f, lamps::g_bend_night = bend > 0.5f, lamps::g_flat_night = whole > 0.5f, lamps::g_sight_night = sight > 0.5f, lamps::g_trace_first = first > 0.5f, lamps::g_sight_glow = glow, lamps::g_every = every > 0.5f, lamps::g_crowd_far = crowd > 0.5f, lamps::g_posts = posts > 0.5f, lamps::g_count_on = count > 0.5f, lamps::g_count_lead = lead > 0.5f, lamps::g_count_measure = measure > 0.5f, lamps::g_through = through > 0.5f, lamps::g_long = far_, lamps::g_on_road = road, lamps::g_on_things = things, lamps::g_on_walls = walls, lamps::g_in_air = air, lamps::g_low = low, lamps::g_grow = grow, lamps::g_board = board, lamps::g_night = night, lamps::g_paint = paint, lamps::g_plain = plain, lamps::g_probe = probe > 0.5f;
     Str s;
-    s.i(lamps::g_strength).s(" cars=").u(lamps::g_cars).s(" nearest=").i((int)lamps::g_nearest).s(" ahead=").i((int)lamps::g_ahead).s(" drawn=").u(lamps::g_drawn).s(" glass=").u(lamps::g_lit).s(" full=").u(lamps::g_full).s(" beams=").i(lamps::g_n_beam).s(" rays=").i(lamps::g_n_ray).s(" boards=").u(lamps::g_boards_drawn).s(" walls=").u(lamps::g_walls).s(" lit_pieces=").u(lamps::g_pieces).s(" own_supply=").u(lamps::g_own_drawn).s(" veils=").u(lamps::g_veils).s(" deep=").u(lamps::g_veils_deep).s(" blind=").i(lamps::g_n_blinding).s(" to=").f(lamps::g_n_blinding ? lamps::g_blinding[0].to : 0).s(" k=").f(lamps::g_n_blinding ? lamps::g_blinding[0].k : 0).s(" shut=").i(lamps::g_n_blinding ? lamps::g_blinding[0].shut : 0).s(" glass_signs=").i(city_event::g_glass_signs).s(" gpu_us=").i(lamps::g_clock.mean());
+    s.i(lamps::g_strength).s(" share=").u(lamps::g_share_night).s(" bend=").u(lamps::g_bend_night).s(" whole=").u(lamps::g_flat_night).s(" sight=").u(lamps::g_sight_night).s(" glow=").f(lamps::g_sight_glow).s("*").f(lamps::g_sight_part).s(" every=").u(lamps::g_every).s(" crowd=").u(lamps::g_crowd_far).s("*").f(lamps::g_crowd).s(" stands=").i(lamps::g_n_stands[1 - lamps::g_stands_now]).s(" posts=").i(lamps::g_n_posts).s("/").u(lamps::g_posts).s(" flags=").u(lamps::g_flags).s(" lenses=").u(lamps::g_lenses).s(" near=").f(lamps::g_near).s(" people=").i(lamps::g_people_seen).s(" far=").u(lamps::g_walkers_dark).s(" eye=").f(pupil::g_shut).s("/").f(pupil::sees()).s(" cars=").u(lamps::g_cars).s(" no_road=").u(lamps::g_no_lie).s(" nearest=").i((int)lamps::g_nearest).s(" ahead=").i((int)lamps::g_ahead).s(" drawn=").u(lamps::g_drawn).s(" glass=").u(lamps::g_lit).s(" full=").u(lamps::g_full).s(" beams=").i(lamps::g_n_beam).s(" rays=").i(lamps::g_n_ray).s(" boards=").u(lamps::g_boards_drawn).s(" walls=").u(lamps::g_walls).s(" lit_pieces=").u(lamps::g_pieces).s(" own_supply=").u(lamps::g_own_drawn).s(" veils=").u(lamps::g_veils).s(" deep=").u(lamps::g_veils_deep).s(" flat=").u(lamps::g_flat_all).s(" marks=").u(lamps::g_marks).s(" blind=").i(lamps::g_n_blinding).s(" to=").f(lamps::g_n_blinding ? lamps::g_blinding[0].to : 0).s(" k=").f(lamps::g_n_blinding ? lamps::g_blinding[0].k : 0).s(" shut=").i(lamps::g_n_blinding ? lamps::g_blinding[0].shut : 0).s(" clear=").i(lamps::g_n_blinding ? lamps::g_blinding[0].clear : 0).s(" stop=").u(lamps::g_stopped).s(" off_car=").f(lamps::g_off_car[0]).s(",").f(lamps::g_off_car[1]).s(",").f(lamps::g_off_car[2]).s(" at=").f(lamps::g_stopped_at[0]).s(",").f(lamps::g_stopped_at[1]).s(",").f(lamps::g_stopped_at[2]).s(" glass_signs=").i(city_event::g_glass_signs).s(" gpu_us=").i(lamps::g_clock.mean());
     if (lamps::g_error)
         s.s(" ERROR ").s(lamps::g_error);
     result(id, "headlights", "done", s.b);

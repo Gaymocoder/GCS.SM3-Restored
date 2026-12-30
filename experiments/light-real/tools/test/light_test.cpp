@@ -56,23 +56,31 @@ static int32_t W d_make(void *, const uint32_t *c, uint32_t *o) { g_code = c; if
 static int32_t W d_make_vertex(void *, const uint32_t *c, uint32_t *o) { g_code = c; if (g_refuse || c == g_refused) return -1; *o = thing(0); return *c == 0xFFFE0300 ? 0 : -1; }
 static int32_t W d_const(void *, uint32_t at, const float *v, uint32_t n) { g_smoke_sends += at == 222; for (uint32_t i = 0; i < n * 4; ++i) g_c[at + i / 4][i % 4] = v[i]; return 0; }
 static int32_t W d_stream(void *, uint32_t, uint32_t, uint32_t, uint32_t) { return 0; }
+static uint32_t g_copy_no = 1, g_from, g_to, g_made_copies, g_no_rect, g_wrong_state; // 1: StretchRect refuses, so the rectangles are counted as ever; a target to which no rectangle can be drawn
+static int32_t W d_whole_copy(void *, uint32_t from, const void *, uint32_t to, const void *, uint32_t) { if (g_copy_no) return -1; g_from = from, g_to = to, ++g_made_copies; return 0; }
 static int32_t W d_draw(void *, uint32_t, uint32_t, uint32_t)
 {
+    if (g_no_rect && g_tgt == g_no_rect) return -1;
+    g_wrong_state += g_rs[15] || g_rs[168] != 15 || g_rs[52] || g_rs[174] || g_rs[7];
     if (g_rn == 40) return 0;
     Rect &r = g_r[g_rn++];
     r.target = g_tgt, r.tex0 = g_txr[0], r.tex1 = g_txr[1], r.ps = g_pso, r.blend = g_rs[27], r.src = g_rs[19], r.dst = g_rs[20], r.mag0 = g_mag[0], r.mag1 = g_mag[1], r.factor = g_rs[193], r.src_a = g_rs[207], r.dst_a = g_rs[208];
     memcpy(r.c, g_c, 80);
     return 0;
 }
+static float g_up_row[4];
+static int32_t W d_vconst(void *, uint32_t at, const float *v, uint32_t n) { if (at == 247 && n == 1) memcpy(g_up_row, v, 16); return 0; }
 static void toy_device()
 {
     for (int i = 0; i < 130; ++i) g_vt[i] = (uint32_t)&d_none2;
-    const struct { int at; void *f; } F[] = {{0x94, (void *)&d_rt}, {0x9C, (void *)&d_none2}, {0xE4, (void *)&d_rs}, {0x104, (void *)&d_tex}, {0x114, (void *)&d_ss}, {0x144, (void *)&d_draw}, {0x15C, (void *)&d_none2},
-        {0x170, (void *)&d_none2}, {0x16C, (void *)&d_make_vertex}, {0x1A8, (void *)&d_make}, {0x1D8, (void *)&d_query}, {0x1AC, (void *)&d_ps}, {0x1B4, (void *)&d_const}, {0x190, (void *)&d_stream}};
+    const struct { int at; void *f; } F[] = {{0x94, (void *)&d_rt}, {0x9C, (void *)&d_none2}, {0xE4, (void *)&d_rs}, {0x104, (void *)&d_tex}, {0x114, (void *)&d_ss}, {0x144, (void *)&d_draw}, {0x88, (void *)&d_whole_copy}, {0x15C, (void *)&d_none2},
+        {0x170, (void *)&d_none2}, {0x16C, (void *)&d_make_vertex}, {0x1A8, (void *)&d_make}, {0x1D8, (void *)&d_query}, {0x1AC, (void *)&d_ps}, {0x1B4, (void *)&d_const}, {0x190, (void *)&d_stream}, {0x178, (void *)&d_vconst}};
     for (const auto &f : F) g_vt[f.at / 4] = (uint32_t)f.f;
     g_devo[0] = (uint32_t)g_vt;
     w32(0x10FFA24, (uint32_t)g_devo);
 }
+static uint32_t g_looked[3];
+static void __attribute__((fastcall)) game_draws(uint32_t n) { g_looked[0] = g32(0x115117C), g_looked[1] = g32(0x1151178), g_looked[2] = n; }
 static uintptr_t texture(uint32_t name) // the game's record of a target: +0x13 bit 8 and +0x34 surface, +0x14 the texture
 {
     const uintptr_t t = alloc(0x80), h = alloc(16);
@@ -81,12 +89,13 @@ static uintptr_t texture(uint32_t name) // the game's record of a target: +0x13 
 }
 static float g_sun[4] = {0.199f, 0.182f, 0.145f, 0};
 static uintptr_t g_city, g_out, g_other;
+static float g_toy_lamps; // the light of the street lamps
 static void __attribute__((fastcall)) toy_outdoors(uint32_t, int, float *o)
 {
     memset(o, 0, 0xE0);
     memcpy(o + 0x10, g_sun, 16);
     const float a[16] = {.175f, .178f, .222f, 1, .284f, .442f, .661f, 1, 1, 1, .95f, 1, 0, 0, 0, 1};
-    memcpy(o + 0x20, a, 64), o[0x32] = 0.3f;
+    memcpy(o + 0x20, a, 64), o[0x32] = 0.3f, o[0x2C] = g_toy_lamps;
     ((void(__cdecl *)(float *, float *))0x472C10)(o + 0x24, o + 0x28); // the real one
 }
 static void __attribute__((fastcall)) toy_env(uint32_t, int, float *e) { memset(e, 0, 0x2D0); for (int i = 0; i < 8; ++i) e[0x98 + i] = 0.75f; e[0x9F] = 0.7f, e[0xA1] = 2000, e[0xA2] = 2, e[0xA3] = 1; }
@@ -205,8 +214,15 @@ extern "C" __attribute__((used)) void real_main(long *sp)
         const auto at = [&](float h) { hour(h); mod::step(0.033f); return g_c[220][3]; };
         const float noon = at(12), dusk = at(19.5f), eve = at(20.5f), night = at(23), dawn = at(5);
         const auto lit = [](float h) { float a, b; windows::share(h, &a, &b); return a < 0 ? 0 : a * (1 - b); };
-        check(lit(12) == 0 && lit(18.75f) == 0 && lit(19) < 0.03f && lit(19.5f) > 0.1f && lit(19.5f) < 0.2f && lit(20) > 0.3f && lit(20) < 0.4f && lit(20.5f) > 0.5f && lit(21) > 0.61f && lit(22) == lit(23.5f) && lit(22) > 0.61f && lit(22) < 0.63f && lit(1.5f) < 0.5f && lit(1.5f) > 0.4f && lit(3.5f) < 0.16f && lit(5) > 0 && lit(5) < 0.05f && lit(7.1f) == 0, "windows: one by one from the end of the sunset, most of them until midnight, a few in the morning");
         for (float h = 0; h < 24; h += 0.01f) if (__builtin_fabsf(lit(h) - lit(h + 0.01f < 24 ? h + 0.01f : 0)) > 0.01f) check(false, "windows: no jump");
+        { static const float WANT[24] = {30, 20, 10, 10, 5, 5, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 35, 50, 50, 40}; const auto is = [&](float h, float percent) { return __builtin_fabsf(lit(h) * 100 - percent) < 0.1f; };
+          bool good = lit(18.5f) == 0 && lit(18.6f) > 0 && is(18.75f, 2.5f) && is(6.5f, 2.5f) && is(19.5f, 20) && is(0.5f, 25);
+          for (int h = 0; h < 24; ++h) good = good && is((float)h, WANT[h]);
+          float on = 0, off, was = 0; for (float h = 18.5f; h < 31.5f; h += 0.01f) { windows::share(h < 24 ? h : h - 24, &on, &off); on = on > 0 ? on : 0; good = good && __builtin_fabsf(on - was) < 0.012f && on >= lit(h < 24 ? h : h - 24) - 0.001f && (h < 20 || h > 29.5f || on > 0.2f); was = on; }
+          check(good, "windows: the table of the hours, straight between them; what has been lit stays so until the dawn");
+          static const float ASK[] = {0, 0.1f, 0.5f, 0.8f, 0.9f, 1}; bool as_asked = true; // the mean of all streets, 0.75 to 1.25 times, none above 1
+          for (float w : ASK) for (int h = 0; h < 24; h += 5) { city_windows::g_all = w; float a, b, sum = 0, least = 9; windows::share((float)h, &a, &b); for (int i = 0; i < 1000; ++i) { float s = a * (0.75f + 0.0005f * ((float)i + 0.5f)); s = s < 0 ? 0 : s > 1 ? 1 : s, sum += s * 0.001f, least = s < least ? s : least; } as_asked = as_asked && b == 0 && __builtin_fabsf(sum - w) < 0.002f && (w < 1 || least == 1) && (w > 0 || a == -1); }
+          city_windows::g_all = -1; check(as_asked && lit(12) == 0, "windows: the pilot can ask for a share, 0 none, 100 all, at any hour"); }
         check(noon == 1.5f && dusk == noon && eve == noon && night == noon && dawn == noon && g_c[221][3] == 0.45f && g_c[219][0] == g_c[219][0], "windows: a lamp is as bright at any hour"); hour(12), eval(g_city, g_out, o, e);
         const float slot = windows::g_slot; const float a = at(3), sent = g_c[221][2]; (void)a; check(sent == windows::g_slot && windows::g_slot - slot < 0.01f, "windows: the shaders are told the slot; a clock that is set does not move it");
     }
@@ -214,16 +230,65 @@ extern "C" __attribute__((used)) void real_main(long *sp)
         float from = 0, to = 0; for (float h = 12; h < 24; h += 0.005f) { const float g = light::hours(h).gold; if (g >= 0.5f) { if (from == 0) from = h; to = h; } }
         check(from > 17.1f && from < 17.3f && to - from > 1.9f && to - from < 2.1f, "sunset: two hours from half to half");
         for (float h = 0; h < 24; h += 0.005f) { const light::Hours p = light::hours(h), q = light::hours(h + 0.005f < 24 ? h + 0.005f : 0); if (__builtin_fabsf(p.gold - q.gold) + __builtin_fabsf(p.day - q.day) + __builtin_fabsf(p.night - q.night) + __builtin_fabsf(p.dusk - q.dusk) > 0.06f) check(false, "day, gold, night, dusk: no jump"); }
-        float a, b; windows::share(18.8f, &a, &b); check(a < 0 && light::hours(16.5f).gold == 0 && light::hours(19.6f).gold == 0, "no window before the sunset goes");
+        float a, b; windows::share(18.45f, &a, &b); check(a < 0 && light::hours(16.5f).gold == 0 && light::hours(19.6f).gold == 0, "no window before 18:30");
         check(light::sky_dark(12) == 0 && light::sky_dark(18) == 0 && light::sky_dark(19) == 0 && light::sky_dark(19.4f) == 0 && light::sky_dark(20) < 0.6f && light::sky_dark(20) > 0.05f && light::sky_dark(21.25f) > 0.99f && light::sky_dark(3) == 1 && light::sky_dark(6.5f) == 0, "stars: none in an orange sky, all after the dusk");
         for (float h = 18.5f; h < 21.5f; h += 0.02f) if (light::sky_dark(h + 0.02f) < light::sky_dark(h) - 1e-6f) check(false, "stars: more and more");
         check(light::flight_of(2, 5) == 0 && light::flight_of(130, 0) == 1 && light::flight_of(10, 35) == 1, "high or fast"); hour(23), light::g_fly = 0, eval(g_city, g_out, o, e); const float low = e[0x9F]; light::g_fly = 1, eval(g_city, g_out, o, e); check(e[0x9F] > 0.4f * low && e[0x9F] < 0.6f * low, "and half of the haze is left"); light::g_fly = 0, hour(12), eval(g_city, g_out, o, e);
     }
     { // the evening is lighter and bluer than the night, and the night is as it was
+        check(light::g_late_most == 1 && light::g_water_most == 1, "the night gets darker and the water with it, unless sm3fix.ini says otherwise"), light::g_late_most = light::g_water_most = 0;
         const auto fill = [&](float h, int k) { hour(h), eval(g_city, g_out, o, e); return o[0x20 + k]; };
         const auto top = [&](float h) { hour(h), eval(g_city, g_out, o, e); return light::g_sky.top[2]; };
         check(fill(20, 1) > 1.25f * fill(23, 1) && fill(21, 1) < fill(20, 1) && fill(21, 1) > fill(22, 1) && fill(22.3f, 1) == fill(23, 1) && fill(2, 1) == fill(23, 1), "20:00, 21:00, 22:00, 23:00: the walls get darker");
-        check(top(20) > top(21) && top(21) > top(22) && top(22.3f) == top(23) && top(4) == top(23), "and the sky"); hour(12), eval(g_city, g_out, o, e);
+        check(top(20) > top(21) && top(21) > top(22) && top(22.3f) == top(23) && top(4) == top(23), "and the sky");
+        { const float f22 = fill(22, 1), f3 = fill(3, 1), f12 = fill(12, 1), s3 = top(3), dark = light::sky_dark(3); light::g_late_most = 1; // night_late
+          check(fill(12, 1) == f12 && fill(22, 1) < f22 && fill(22, 1) > 0.85f * f22 && fill(1, 1) < fill(22, 1) && fill(3, 1) < fill(1, 1) && fill(3, 1) > 0.3f * f3 && fill(3, 1) < 0.4f * f3 && fill(5, 1) == fill(3, 1) && top(3) < 0.7f * s3 && top(3) > 0.5f * s3, "night_late=100: darker and darker until 3:00, not black, noon as it was");
+          check(light::sky_dark(3) == dark, "the stars are not asked"); light::g_late_most = 0; check(fill(3, 1) == f3 && top(3) == s3, "0: as before"); } hour(12), eval(g_city, g_out, o, e);
+    }
+    { // night_water: toward the dome at the horizon, a little darker than the sky seen in the game; nothing by day, in a room, with the light off or at 0
+        const auto close = [](float x, float y, float d) { return __builtin_fabsf(x - y) < d; };
+        const auto of = [&](float h, float share) { light::g_water_most = share, hour(h), eval(g_city, g_out, o, e); return light::g_water; };
+        const auto seen = [](float to) { float x = 1; for (int i = 0; i < 20000; ++i) x -= x * (2 * 0.345f * (1 + to) * 0.693147f / 20000); return 255 * (1 - x); }; // 255 * (1 - 2^(-2 * light))
+        bool none = true; for (float h = 0; h < 24; h += 0.05f) { const float *w = of(h, 0); none = none && w[0] == 0 && w[1] == 0 && w[2] == 0; if (light::hours(h).night == 0) w = of(h, 1), none = none && w[0] == 0 && w[1] == 0 && w[2] == 0; }
+        check(none, "night_water: 0 at 0 and by day");
+        float a[3], b[3]; memcpy(a, of(3, 1), 12), memcpy(b, of(3, 0.5f), 12); say("water at 3:00: %d %d %d\n", (int)seen(a[0]), (int)seen(a[1]), (int)seen(a[2]));
+        check(seen(a[0]) < 41 && seen(a[1]) < 48 && seen(a[2]) < 67 && seen(a[0]) > 25 && seen(a[1]) > 32 && seen(a[2]) > 50, "at 100 a little darker than the sky (41, 48, 67)");
+        check(close(b[0], a[0] / 2, 0.0001f) && close(b[2], a[2] / 2, 0.0001f) && of(20, 1)[1] > a[1], "50: half of it; the evening is lighter");
+        light::g_late_most = 1, check(of(3, 1)[1] < a[1], "with night_late the water follows the sky"), light::g_late_most = 0, of(3, 1);
+        city_event::g_night_water = true, g_c[65][0] = 9, light::suit_constants(g_devo); check(close(g_c[65][0], a[0], 0.0001f) && g_c[65][3] == 0, "the shader is told");
+        const float out = light::g_out; light::g_out = 0, light::suit_constants(g_devo); check(g_c[65][0] == 0 && g_c[65][2] == 0, "not in a room"); light::g_out = out;
+        *(uint8_t *)0xDE30E8 = 1, light::step(), g_c[65][0] = 9, *(uint8_t *)0xDE30E8 = 0, light::step(), check(g_c[65][0] == 0, "full-screen effects switched off at night: the water of the release by day too"), *(uint8_t *)0xDE30E8 = 1, light::step();
+        { const float lit = city_event::g_lights; city_event::g_lights = 0, city_event::g_sky_gone = 1, of(3, 1), check(light::g_water[0] == 0 && light::g_water[2] == 0, "the event has the water for itself"), city_event::g_lights = lit, city_event::g_sky_gone = 0; }
+        { // a quarter with a light of its own: dark with the city, as it is without the event and in a room
+            namespace ev = city_event; const float street = ev::g_street, gone = ev::g_sky_gone; const auto phase = ev::g_phase; const bool room = light::g_room; float o0[64], o1[64], o2[64], o3[64], e0[180], e1[180], e2[180];
+            static uintptr_t box, box_light; if (!box) box = alloc(0x200), box_light = alloc(0x200);
+            const auto lit = [&](float *to, float *fog) { hour(23), eval(box, box_light, o, e), memcpy(to, o, 0xE0), memcpy(fog, e, 0x2D0); };
+            g_toy_lamps = 0.8f, light::g_room = false, ev::g_phase = ev::NONE, lit(o0, e0), ev::g_ground = ev::g_street = 0, ev::g_sky_gone = 1, lit(o1, e1); check(!memcmp_(o0, o1, 0xE0) && !memcmp_(e0, e1, 0x2D0), "a light of its own: untouched without the event");
+            const uint32_t n = light::g_others; light::g_seen = false, ev::g_phase = ev::FULL, lit(o2, e2); light::g_room = true; float e3[180]; lit(o3, e3);
+            say("a light of its own: %d, %d, %d %d, fog %d\n", (int)(light::g_others - n), (int)light::g_seen, (int)(o0[0x2C] * 1000), (int)(o2[0x2C] * 1000), memcmp_(e2, e0, 0x40)), check(light::g_others == n + 1 && light::g_seen && o0[0x2C] > 0 && o2[0x2C] == 0 && o2[0x10] < o0[0x10] && memcmp_(e2, e0, 0x40), "in the event its lamps are out too"), check(!memcmp_(o0, o3, 0xE0) && !memcmp_(e0, e3, 0x2D0), "but not in a room");
+            g_toy_lamps = 0, light::g_room = room, ev::g_phase = phase, ev::g_ground = ev::g_street = street, ev::g_sky_gone = gone, of(3, 1);
+        }
+        { // the light comes back: the eye is done before the sky, and the river must not shine blue in between
+            namespace ev = city_event; const bool wanted = ev::g_wanted; const float mix_ = ev::g_mix, phase_street = ev::g_street; float w[3]; ev::g_wanted = true, ev::g_ground = ev::g_street = 1;
+            const float at[3][2] = {{1, 1}, {0.8f, 0}, {0.8f, 1}}; for (int k = 0; k < 3; ++k) ev::g_sky_gone = at[k][0], ev::g_mix = at[k][1], w[k] = 1 + of(3, 1)[1];
+            say("water: ordinary %d, dark %d, light again and the eye not dark %d (it was %d), thousandths\n", (int)((1 + a[1]) * 1000), (int)(w[0] * 1000), (int)(w[1] * 1000), (int)(w[2] * 1000));
+            check(w[0] > 0.1f && w[1] < 0.5f * (1 + a[1]) && w[1] > w[0] / 3.7f && w[2] > 1.5f * w[1], "the river is drawn lighter only as far as the eye makes it dark");
+            { const auto phase_ = ev::g_phase; float r[3]; ev::g_ground = ev::g_street = 0, ev::g_sky_gone = 0.1f, ev::g_mix = 1; const ev::Phase P[3] = {ev::GOES, ev::COMES, ev::GOES}; for (int k = 0; k < 3; ++k) { if (k == 2) ev::g_ground = ev::g_street = 0.9f; ev::g_phase = P[k], r[k] = 1 + of(3, 1)[1]; } ev::g_phase = phase_; say("water: the city back and his quarter not %d, going out %d, both %d thousandths\n", (int)(r[0] * 1000), (int)(r[1] * 1000), (int)(r[2] * 1000)); check(r[0] > 1.3f * r[1] && r[0] < 1.4f * r[1] && r[2] < 1.01f * r[1], "the river does not go down before the lamps burn");
+              const float up[3] = {0.02f, 0.15f, 0.35f}; ev::g_ground = ev::g_street = 0, ev::g_mix = 1; for (int y = 0; y < 3; ++y) { say("  water %d hundredths up, the sky back by tenths 0, 2 ... 10:", (int)(up[y] * 100)); for (int g = 0; g < 6; ++g) { ev::g_phase = g ? ev::GOES : ev::FULL, ev::g_sky_gone = 1 - 0.2f * (float)g; const float light_ = (1 + of(3, 1)[1]) * (1 - ev::g_sky_gone * (1 - 1 / (1 + 3 * up[y]))), old_ = light_ / (1 - ev::g_sky_gone * (1 - 1 / (1 + 3 * up[y]))) / (1 + 0.4f * ev::waits()) * (1 + 0.5f * ev::waits()) / (1 + 3 * up[y]); say(" %d (%d)", (int)(light_ * 1000), (int)(old_ * 1000)); } say("\n"); } ev::g_phase = phase_; }
+            ev::g_wanted = wanted, ev::g_mix = mix_, ev::g_ground = ev::g_street = phase_street, ev::g_sky_gone = 0, of(3, 1);
+        }
+        city_event::g_night_water = false, g_c[65][0] = 9, light::suit_constants(g_devo); check(g_c[65][0] == 9, "without the key nothing is sent");
+        g_c[65][0] = 0, light::g_water_most = 0, hour(12), eval(g_city, g_out, o, e);
+    }
+    { // night_late and what goes with it
+        light::g_late_most = 1, hour(3), eval(g_city, g_out, o, e); const float lit = city_event::g_lights, sun = light::g_suit_late[0], fill_ = light::g_suit_late[1], left = light::late(3, light::LATE_LIGHT);
+        const float a = left * (1 + sun), b = left * (1 + fill_); check(a > 0.86f && a < 0.88f && b > 0.76f && b < 0.78f, "the black suit loses a fifth and a third of what the walls lose");
+        const uint32_t black = light::g_force_black; light::g_force_black = 1, light::suit_constants(g_devo); check(g_c[203][0] == light::g_out * sun && g_c[204][2] == light::g_out * fill_, "and is told");
+        light::g_late_most = 0, hour(3), eval(g_city, g_out, o, e), light::suit_constants(g_devo); check(g_c[203][0] == 0 && g_c[204][0] == 0, "0: the light as it is"); light::g_force_black = black;
+        bool down = true; light::g_late_most = 1; float was = 9; for (int i = 100; i >= 0; --i) { city_event::g_lights = i * 0.01f, hour(3), eval(g_city, g_out, o, e); const float m = o[0x11]; down = down && m <= was * 1.0001f; was = m; }
+        check(down, "the light goes out in a late night: the moon never gets lighter"); city_event::g_lights = lit;
+        const bool on = light::g_on; hour(3), eval(g_city, g_out, o, e); const float late = light::g_late; light::g_on = false, eval(g_city, g_out, o, e); check(late > 0.9f && light::g_late == 0, "light off: no late night"); light::g_on = on;
+        light::g_late_most = 0, hour(12), eval(g_city, g_out, o, e);
     }
     { // smoke at night: only what covers, only in the city
         static uint32_t looks[0x5C0 / 4], thing[0xC8 / 4]; static float m[2][16], r[32]; thing[0xC4 / 4] = (uint32_t)(uintptr_t)looks;
@@ -260,6 +325,20 @@ extern "C" __attribute__((used)) void real_main(long *sp)
                 check(seen("fx_smk_chimneya") == 0.8f && seen("fx_player_dust_g") == 0.8f, "other smoke stays"); painter[0][0] = (uint32_t)(uintptr_t)other; check(seen("fx_player_cam_hn") == 0.8f, "an unknown painter is left alone"); painter[0][0] = (uint32_t)(uintptr_t)kind;
                 light::g_sheets = 1; check(seen("fx_player_cam_hn") == 0.8f, "haze_sheets=100: as the game has them"); light::g_sheets = 0; check(seen("fx_player_cam_hn") == 0 && whole(), "0: not seen"); light::g_sheets = 0.5f;
                 hour(12), eval(g_city, g_out, o, e); check(seen("fx_player_cam_hn") == 0.8f, "noon in the street: whole"); light::g_fly = 1; check(seen("fx_player_cam_hn") == 0.4f && whole(), "noon in flight: half");
+                { // the nodes a sheet makes draw with both shaders of ours, later, at night; those of other effects and the shaders by day stay as they are
+                    static uint32_t node[2][0x40] __attribute__((aligned(16))), *looked, table_[10] = {0, 0x8DC150, 0x7873D0, 0, 0x69EAF0, 5, 6, 7, 8, 9}; const uint32_t old_[3] = {g32(0x115117C), g32(0x1151178), g32(0x11098C4)}; w32(0x115117C, 0x7001), w32(0x1151178, 0x7002);
+                    looked = g_looked; table_[3] = (uint32_t)(uintptr_t)&game_draws;
+                    uint8_t was_[40]; memcpy(was_, (const void *)0xC7FD40, 40), fr::poke(0xC7FD40, (const uint8_t *)table_, 40);
+                    uint8_t make_[24] = {0xC7, 0x05}; const uint32_t next_ = 0x11098C4, end_ = (uint32_t)(uintptr_t)node + sizeof(node); memcpy(make_ + 2, &next_, 4), memcpy(make_ + 6, &end_, 4), make_[10] = 0xC2, make_[11] = 0x0C, make_[12] = 0; fr::poke(0x9833A0, make_, 13);
+                    const auto one_ = [&](const char *name) { memset(node, 0, sizeof(node)); node[0][0] = 0xC7FD44, node[0][0x34] = 0xC7FD44; for (int i = 0; i < 4; ++i) wfl((uintptr_t)node + 0x14 + 16 * i, (float)(i + 2)); w32(0x11098C4, (uint32_t)(uintptr_t)node); hidden(name); const uint32_t at_ = node[0][0]; memset(looked, 0, 12); ((void(__attribute__((fastcall)) *)(uint32_t))(uintptr_t)g32(g32((uintptr_t)node) + 8))((uint32_t)(uintptr_t)node); check(looked[2] == (uint32_t)(uintptr_t)node && g32(0x115117C) == 0x7001 && g32(0x1151178) == 0x7002, "the game draws the node itself, and its shaders are back"); check((at_ == 0xC7FD44) == (node[0][0x34] == 0xC7FD44), "all nodes of the effect or none"); return at_ == 0xC7FD44 ? looked[0] == 0x7001 && looked[1] == 0x7002 ? 0 : -1 : light::g_mist[0] && looked[0] == (uint32_t)(uintptr_t)light::g_mist[0] && looked[1] == (uint32_t)(uintptr_t)light::g_mist[1] ? 1 : looked[0] == 0x7001 && looked[1] == 0x7002 ? 2 : -2; };
+                    hour(12), eval(g_city, g_out, o, e); check(one_("fx_player_cam_hn") == 0 && !light::g_mist[0], "the mist by day: the nodes and shaders of the game");
+                    hour(23), eval(g_city, g_out, o, e); check(one_("fx_player_cam_hn") == 1 && one_("fx_player_cam_ld") == 1 && one_("fx_smk_chimneya") == 0 && one_("fx_player_dust_g") == 0, "at night ours for the sheets; other smoke as it was");
+                    check(g32(g32((uintptr_t)node)) == 0x8DC150, "one table for one kind"); node[0][0] = 0; check(g_up_row[0] == 2 && g_up_row[1] == 3 && g_up_row[2] == 4 && g_up_row[3] == 5, "the height in the world: the second of each row of the matrix of the node"); { uint32_t used = 0; for (const auto &k : light::g_kinds) used += k.was != 0; check(used == 1 && light::g_kinds[0].table[8] == 8 && light::g_kinds[0].table[0] == 0, "all else in the table is that of the game"); }
+                    light::g_soft_mist = false; check(one_("fx_player_cam_hn") == 0, "haze edge=0"); light::g_soft_mist = true;
+                    w32(0x1100AE8, (uint32_t)(uintptr_t)light::g_mist[0]), w32(0x1100AE4, (uint32_t)(uintptr_t)light::g_mist[1]); light::lost(); check(!light::g_mist[0] && !light::g_mist[1] && !g32(0x1100AE8) && !g32(0x1100AE4), "a Reset: both are let go, and the game does not think they are set");
+                    g_refused = light::PS_MIST; check(one_("fx_player_cam_hn") == 2 && light::g_no_mist && one_("fx_player_cam_hn") == 0, "refused: as the game has it, in the same picture too"); g_refused = 0; light::lost(); check(one_("fx_player_cam_hn") == 1, "after a Reset again"); light::lost();
+                    w32(0x115117C, old_[0]), w32(0x1151178, old_[1]), w32(0x11098C4, old_[2]), fr::poke(0xC7FD40, was_, 40);
+                }
                 light::g_fly = fly; hour(23), eval(g_city, g_out, o, e); effect[0x50 / 4] = effect[0x54 / 4] = 0; fr::poke(0x9833A0, old, sizeof(old));
             }
             fr::poke(0x9833A0, was, 3);
@@ -342,6 +421,21 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     w32(pi, 0xA6D474); post(12, o, e, g_out);
     check(light::g_black && light::g_grey > 0.1f && light::g_grey < 0.9f, "black: on its way");
     post(30, o, e, g_out); check(light::g_grey == 1 && g_rn == 13 && g_r[4].target == 0x1500 && g_r[5].target == 0x1100 && g_r[5].tex0 == 0x500 && g_r[5].c[3] > 0.54f, "grey: a copy and a pass, before the glow");
+    { // no old picture on the screen, whatever the card does
+        namespace ev = city_event; static int blinds; const auto reads = [] { int n = 0; for (int i = 4; i < g_rn; ++i) n += g_r[i].tex0 == 0x500 || g_r[i].tex1 == 0x500; return n; };
+        const auto one = [&] { blinds = 0, g_made_copies = 0, post(1, o, e, g_out); }; const int noted = refused::g_n; refused::g_n = 0; // the list of twelve is full of what this test refuses
+        ev::g_wanted = true, ev::g_blinded = [](void *, float) { ++blinds; return true; };
+        const float mix_ = ev::g_mix, blind_ = ev::g_blind_now, shut_ = pupil::g_shut, sky_ = ev::g_sky_mix; const auto event = [&](bool on) { ev::g_mix = ev::g_sky_mix = on ? 1 : 0, ev::g_blind_now = on ? 0.5f : 0; };
+        light::g_no_stretch = false, g_copy_no = 0, one(); check(g_made_copies == 1 && g_from == 0x1100 && g_to == 0x1500 && g_rn == 12 && g_r[4].target == 0x1100 && g_r[4].tex0 == 0x500 && reads() == 1 && !light::g_no_copies, "the copy is made by the card itself, no rectangle has a part in it");
+        event(true), one(); check(light::g_eye_ps && blinds == 1 && g_made_copies == 3 && reads() == 2, "in the event: for the black suit, for the eye and for the glare, each of the picture of that moment");
+        g_copy_no = 1, g_no_rect = 0x1500, one(); check(!reads() && !blinds && light::g_no_copies == 3 && refused::g_n == 1 && light::g_no_stretch, "no copy at all: neither the eye nor the glare nor the pupil draws, one line for the log");
+        for (int i = 0; i < 20; ++i) one(); check(!reads() && !blinds && refused::g_n == 1, "and still one line after twenty pictures");
+        event(false), one(); check(!reads() && light::g_grey == 1, "the grey of the ordinary city neither"); g_no_rect = 0, one(); check(reads() == 1 && g_rn == 13, "a rectangle can be drawn again: all is back in the next picture");
+        // what the game believes and what the card has are two things
+        for (uint32_t s : (const uint32_t[]){15, 168, 52, 174}) w32(0x1100638 + 4 * s, s == 168 ? 15 : 0), g_rs[s] = s == 168 ? 8 : 1; w32(0x1100AA0, 0xE92BA0), w32(0x1100AE8, 0x51);
+        g_wrong_state = 0, one(); check(g_wrong_state <= 4 && !g_rs[15] && g_rs[168] == 15 && !g_rs[52] && !g_rs[174], "a state set behind its back does not reach a rectangle of ours");
+        ev::g_mix = mix_, ev::g_blind_now = blind_, ev::g_sky_mix = sky_, pupil::g_shut = shut_, ev::g_wanted = false, ev::g_blinded = 0, light::g_no_stretch = false, light::g_no_copies = 0, refused::g_n = noted; post(2, o, e, g_out);
+    }
     if (sp[0] > 3) dump(av[3]); // for post_check.py: every rectangle of ours as the device got it
     check(o[0x10] - o[0x12] < (0.199f - 0.145f), "and the sun has less colour");
     { // the setting of the players, 30: the pass and the sun are both weaker than at 55, and there still is some grey
@@ -360,20 +454,49 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     // the option switched off in the menu
     *(uint8_t *)0xDE30E8 = 1, mod::step(0.033f), *(uint8_t *)0xDE30E8 = 0; mod::step(0.033f); check(g_c[200][0] == 0 && g_c[200][2] == 0 && g_c[203][0] == 0 && g_c[204][2] == 0 && g_c[205][0] == 0 && light::g_grey == 0, "no automatic exposure: suit and light as in the release");
     mod::lost(); for (int i = 200; i < 206; ++i) for (float &v : g_c[i]) v = 7; *(uint8_t *)0xDE30E8 = 0; mod::step(0.033f); check(g_c[200][0] == 0 && g_c[203][0] == 0 && g_c[205][0] == 0, "and told once more after a Reset");
-    { // the event of the city: the second sky needs its two numbers also where our_post does not send them
-        namespace ev = city_event; const float side = ev::both(0.11f, -0.07f), band = ev::g_band; const auto is = [&](float z, float w) { return g_c[205][2] == z && g_c[205][3] == w; }; const auto dirty = [] { for (float &v : g_c[205]) v = 7; };
-        check(ev::both(0, 0) == 0, "no side of the sky = 0, what a device has after a Reset");
+    { // the event of the city: the second sky needs its number also where our_post does not send them
+        namespace ev = city_event; const float side = 0, band = ev::g_band; const auto is = [&](float z, float w) { return g_c[205][2] == z && g_c[205][3] == w; }; const auto dirty = [] { for (float &v : g_c[205]) v = 7; };
         dirty(), mod::step(0.033f), check(is(7, 7), "no exposure, no event: told once, and no more");
-        ev::g_sky_in = 0.7f, ev::g_sky_side = side, mod::step(0.033f), check(is(band * 0.7f, side) && !g_c[205][0] && !g_c[205][1], "the event without the exposure: the second sky is there");
+        ev::g_sky_in = 0.7f, mod::step(0.033f), check(is(band * 0.7f, side) && !g_c[205][0] && !g_c[205][1], "the event without the exposure: the second sky is there");
         ev::g_sky_in = 0.66f, mod::step(0.033f), check(is(band * 0.66f, side), "in every picture");
         mod::lost(), dirty(), mod::step(0.033f), check(is(band * 0.66f, side), "after a Reset as well");
         ev::g_sky_in = 0, mod::step(0.033f), check(is(0, 0), "after the event 0 again"), dirty(), mod::step(0.033f), check(is(7, 7), "once");
         *(uint8_t *)0xDE30E8 = 1, mod::step(0.033f), ev::g_sky_in = 0.7f, mod::step(0.033f), check(is(7, 7), "with the exposure our_post sends it"), mod::lost(), mod::step(0.033f), check(is(band * 0.7f, side), "but not before the first sky after a Reset: step() does");
-        dirty(), mod::step(0.033f), check(is(7, 7), "once"), ev::g_sky_in = ev::g_sky_side = 0, mod::lost(), mod::step(0.033f), check(is(7, 7), "a Reset without the event: as before");
+        dirty(), mod::step(0.033f), check(is(7, 7), "once"), ev::g_sky_in = 0, mod::lost(), mod::step(0.033f), check(is(7, 7), "a Reset without the event: as before");
         *(uint8_t *)0xDE30E8 = 0, mod::step(0.033f);
     }
     post(12, o, e, g_out);
     eval(g_city, g_out, o, e); check(o[0x10] - o[0x12] > 0.05f, "the sun has its colour"); *(uint8_t *)0xDE30E8 = 1; mod::step(0.033f); post(40, o, e, g_out); check(light::g_grey == 1, "on again: grey");
+    { // the pupil: in an ordinary night the picture stays as it is; where the city is dark two rectangles more, only while it is shut
+        const auto eye_post = [&] { pupil::g_stepped = true, post(1, o, e, g_out); }; // the stars have done it in this picture
+        const int plain = g_rn; pupil::g_shut = 1, pupil::g_tired = pupil::g_used = 0; eye_post(); check(light::g_dim_now == 1, "headlights in his face in an ordinary night: the picture is not darker");
+        float last_ = 1, step_ = 0; for (int i = 0; i <= 50; ++i) { city_event::g_round = city_event::g_here = 1 - 0.02f * (float)i, eye_post(); step_ = last_ - light::g_dim_now > step_ ? last_ - light::g_dim_now : step_; last_ = light::g_dim_now; } check(step_ < 0.012f && last_ < 0.6f, "it gets darker as the lamps of the quarter go out");
+        check(g_rn == plain + 2 && g_c[2][0] > 0.594f && g_c[2][0] < 0.596f && light::g_dim_now == g_c[2][0], "headlights in his face: the picture at 59 percent");
+        city_event::g_keep = 1, eye_post(), check(g_rn == plain + 2 && light::g_dim_now < 0.6f, "in the event as well"), city_event::g_keep = 0;
+        mod::lost(), check(!light::g_dim_ps, "given back before a Reset"), eye_post(), check(g_rn == plain + 2 && light::g_dim_ps, "made again"); pupil::g_shut = 0; eye_post(), check(g_rn == plain, "open: nothing is drawn"); mod::lost(), eye_post();
+        hour(23);
+        for (int i = 0; i < 60; ++i) pupil::g_lamp[0] = {{1, 0, 0}, 4}, pupil::g_n_lamps = 1, pupil::g_since_lamps = 0, post(1, o, e, g_out);
+        check(pupil::g_shut > 0.5f && light::g_dim_now < 0.9f, "stars=0: the headlights shut the eye all the same"), pupil::g_n_lamps = 0, city_event::g_round = city_event::g_here = 1;
+        light::g_no_dim = true; void *const dim_ = light::g_dim_ps; light::g_dim_ps = 0; static int veils_; city_event::g_veil = [](void *) { ++veils_; }; post(1, o, e, g_out);
+        check(veils_ == 1 && light::g_dim_now == 1, "DIM refused: the light around the lamps is drawn, the picture stays as it is"), light::g_no_dim = false, light::g_dim_ps = dim_, city_event::g_veil = 0, hour(12);
+        { // lamps that only glow: the eye stays open, and their light is drawn all the same
+            const float eye_[4] = {pupil::g_shut, pupil::g_in, pupil::g_tired, pupil::g_used}; pupil::g_shut = pupil::g_in = pupil::g_tired = pupil::g_used = 0, hour(23), post(1, o, e, g_out), veils_ = 0, city_event::g_veil = [](void *) { ++veils_, city_event::g_veils_wait = 0; };
+            const int plain_ = g_rn; post(1, o, e, g_out); check(veils_ == 0, "no lamp glows: nothing is asked for"); city_event::g_veils_wait = 1, post(1, o, e, g_out);
+            say("  lamps that only glow: %d drawn, the picture at %d hundredths\n", veils_, (int)(light::g_dim_now * 100)); check(veils_ == 1 && light::g_dim_now == 1 && !(pupil::closed() > 0) && plain_ >= 0, "lamps that only glow: their light is drawn, the picture is not dimmed");
+            { // the same with everything else of ours off: the halos off in the menu with the red suit; the passes left out by their cost; and never where it can not be drawn
+                const float halo_ = light::g_lamps_halo, show_ = light::g_show; const bool glows_ = light::g_glows_on; const int mode_ = light::g_mode; bool all_ = true, none_ = true, small_ = true;
+                const uint32_t suit_ = g32(pi); w32(pi, 0xA6C9F4), post(60, o, e, g_out);
+                const auto once = [&] { veils_ = 0, city_event::g_veils_wait = 1, post(1, o, e, g_out); return veils_; };
+                const float at_[] = {21, 22, 0.5f, 2, 4}; for (const float h_ : at_) for (int how = 0; how < 3; ++how) { hour(h_), light::g_lamps_halo = how == 0 ? 0 : halo_, light::g_glows_on = how != 1, light::g_mode = how == 2 ? light::ALWAYS_CHEAP : mode_, light::g_show = how == 2 ? 0 : show_; all_ = all_ && once() == 1 && city_event::g_veils_go; light::g_grey == 0 || (none_ = false); }
+                light::g_lamps_halo = halo_, light::g_glows_on = glows_, light::g_mode = mode_, light::g_show = show_, hour(23);
+                *(uint8_t *)(flags + 0x8840) = 1; small_ = small_ && once() == 0 && !city_event::g_veils_go; *(uint8_t *)(flags + 0x8840) = 0; light::strength(0), small_ = small_ && once() == 0 && !city_event::g_veils_go; light::strength(2);
+                w32(pi, suit_), post(60, o, e, g_out);
+                check(all_ && none_, "halos off, or no passes: the light around headlights is there at every hour of the night"), check(small_, "under another effect and with light=0 it is not, and the lamps are told so");
+                static int overs_; city_event::g_picture_over = [] { ++overs_; }, overs_ = 0, city_event::g_veils_wait = 0, post(1, o, e, g_out); check(overs_ == 1, "each picture is over once, also one without such light"), city_event::g_picture_over = 0; }
+            city_event::g_veil = 0, pupil::g_shut = eye_[0], pupil::g_in = eye_[1], pupil::g_tired = eye_[2], pupil::g_used = eye_[3], hour(12);
+        }
+        pupil::g_shut = pupil::g_in = pupil::g_tired = pupil::g_used = 0, mod::lost(), post(1, o, e, g_out);
+    }
     *(uint8_t *)(flags + 0x8840) = 1; post(12, o, e, g_out); check(g_rn == 0, "spider sense: we keep out"); *(uint8_t *)(flags + 0x8840) = 0;
     light::strength(0); post(12, o, e, g_out); check(g_rn == 6 && o[0x32] == 0.3f, "light=0: grey works alone"); light::strength(2);
     w32(pi, 0xA6C9F4); post(40, o, e, g_out); check(light::g_grey == 0 && g_rn == 11, "red again: colour is back");
@@ -401,6 +524,32 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     mod::lost(), g_no_query = 1, light::g_no_clock = false; post(3, o, e, g_out); check(g_rn == 11 && light::g_no_clock && g_alive == light::N_PS + g_games, "a card without a clock: no measuring, the passes run");
     mod::lost();
     g_refuse = 1; post(3, o, e, g_out); check(g_rn == 4 && light::g_error, "shaders refused: the game's picture"); g_refuse = 0;
+    { // No 84: smoke and dust in the event have the light that is around them, a fire stays
+        static uint32_t effect_[0x40], list_[1], emitter_[0x40], painter_[0x20], table_[4]; static float lit_; lit_ = 0; float *const alpha_ = (float *)&painter_[0x2C / 4]; const float here_ = city_event::g_here; const auto was_ = city_event::g_lit_asked;
+        table_[1] = 0x9864C0, painter_[0] = (uint32_t)(uintptr_t)table_, emitter_[0xF0 / 4] = (uint32_t)(uintptr_t)painter_, list_[0] = (uint32_t)(uintptr_t)emitter_, effect_[0x50 / 4] = (uint32_t)(uintptr_t)list_, effect_[0x54 / 4] = 1u << 16; *alpha_ = 0.8f;
+        city_event::g_lit_asked = +[](const float *) { return lit_; };
+        const auto left = [&](const char *name) { const light::Thin t_((uint32_t)(uintptr_t)effect_, name); return *alpha_ / 0.8f; };
+        city_event::g_here = 0;
+        static const char *const CLOUDS_[] = {"fx_player_dust_g", "fx_steam_medium_a", "fx_smoke_bomb_a", "fx_smk_streetgratea", "fx_dustpoof_sm"};
+        for (const char *n : CLOUDS_) { lit_ = 0; const float dark_ = left(n); lit_ = 0.5f; const float half_ = left(n); lit_ = 1; check(dark_ < 0.04f && half_ > 0.4f && half_ < 0.6f && left(n) > 0.99f, "a cloud: hardly there in the dark, there in the light"); }
+        lit_ = 0; float &age_ = *(float *)&effect_[0x40 / 4]; age_ = 0.3f; check(left("fx_explo_10m") == 1 && left("fx_carfire_stg4") == 1 && left("fx_hitsparka") == 1, "fire and sparks shine themselves");
+        *(float *)&effect_[0x30 / 4] = 5; light::fires((uint32_t)(uintptr_t)effect_, "fx_explo_10m"); check(left("fx_smoke_bomb_a") > 0.99f, "smoke of a fire is lit by it"); *(float *)&effect_[0x30 / 4] = 13; const float off_ = left("fx_smoke_bomb_a"); *(float *)&effect_[0x30 / 4] = 40; check(off_ < 0.7f && off_ > 0.3f && left("fx_smoke_bomb_a") < 0.04f, "less with the distance");
+        *(float *)&effect_[0x30 / 4] = 5; float smoke_ = 1, fall_ = 0; for (int t = 0; t < 80; ++t) { g_now += 16; const float v = left("fx_smoke_bomb_a"); fall_ = smoke_ - v > fall_ ? smoke_ - v : fall_, smoke_ = v; } check(smoke_ < 0.04f && fall_ < 0.03f, "the fire goes out: the smoke darkens in a second, not at once"); memset(light::g_fire, 0, sizeof(light::g_fire));
+        { // No 84 and No 100: the smoke of an explosion is a part of it. It is as light as the fire while that burns, and then as any other smoke; the flames are never touched
+            const float blind_ = city_event::g_blind_now; city_event::g_blind_now = 0; uint32_t &blend_ = painter_[0x34 / 4];
+            const auto run = [&](const char *name, int ms, float *own, float *other, float *most) { g_now += 5000, *most = 0; float o0 = 1, s0 = 0.03f; *other = 0; int late = 0;
+                for (int t = 0; t < 6000; t += ms) { g_now += ms, age_ = (float)t * 0.001f; light::fires((uint32_t)(uintptr_t)effect_, name); const float o1 = left(name), s1 = left("fx_smoke_bomb_a"); const float a = o0 - o1 > 0 ? o0 - o1 : o1 - o0, b = s0 - s1 > 0 ? s0 - s1 : s1 - s0;
+                    *most = a > *most ? a : *most, *most = b > *most ? b : *most, o0 = o1, s0 = s1, *other = s1 > *other ? s1 : *other; if (t >= 2000 && (o1 > 0.04f || s1 > 0.04f)) ++late; }
+                *own = o0; return late; };
+            static const char *const BANGS_[] = {"fx_explo_10m_chem", "fx_explo_fuel_a", "fx_explode_car", "fx_explosionsmoke", "FX_EXPLO_10M_CHEM", "FX_EXPLO_FUEL_20M"}; static const int MS_[] = {50, 33, 16, 7}; static const uint32_t COVER_[] = {0, 3}, ADD_[] = {1, 2, 4};
+            for (const char *n : BANGS_) for (uint32_t b : COVER_) for (int ms : MS_) { blend_ = b; float own_, other_, most_; const int late_ = run(n, ms, &own_, &other_, &most_);
+                check(own_ < 0.04f && late_ == 0, "smoke of an explosion: two seconds after it, it is as dark as all smoke, and lights none"), check(other_ > 0.9f, "while it burns, other smoke is lit by it"), check(most_ < 0.006f * (float)ms + 0.01f, "and nothing of it goes or comes in one picture"); }
+            age_ = 0.3f, blend_ = 0; check(left("fx_explo_10m") == 1, "burning: its smoke is there"); age_ = 4; for (uint32_t b : ADD_) blend_ = b, check(left("fx_explo_10m") == 1, "flames and sparks of an explosion stay at any age");
+            blend_ = 0, g_now += 5000, lit_ = 1; check(left("fx_explo_10m") > 0.99f, "its smoke in the light of headlights is seen"); lit_ = 0;
+            age_ = 0.5f, light::fires((uint32_t)(uintptr_t)effect_, "fx_explo_10m"); city_event::g_blind_now = 0.4f; check(left("fx_smoke_bomb_a") < 0.04f, "an eye that sees no sky sees no smoke before it"); lit_ = 1; check(left("fx_smoke_bomb_a") > 0.99f, "but that before headlights it does"); lit_ = 0;
+            city_event::g_here = 1, age_ = 4; check(left("fx_explo_10m") == 1, "an ordinary night: the smoke of an explosion is as the game has it"); city_event::g_here = 0, city_event::g_blind_now = blind_, blend_ = 0, age_ = 0; }
+        city_event::g_here = 1; check(left("fx_player_dust_g") == 1 && *alpha_ == 0.8f, "an ordinary night: as the game has it, and it is put back"); city_event::g_here = here_, city_event::g_lit_asked = was_;
+    }
     g_n_light = (uint32_t)-1, mod::stop();
     check(g_alive == g_games, "switched off: nothing of ours is alive");
     check(!mod::g_patches && target_of(0x79858A) == 0x799E70 && !memcmp_((const void *)0x4F9F4F, light::MAKE_WAS, 6), "switched off: the game's own again");

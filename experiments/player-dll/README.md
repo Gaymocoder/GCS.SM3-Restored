@@ -10,7 +10,7 @@
 | Часть | Ключи | По умолчанию |
 |---|---|---|
 | плавность, сцены с кнопками, удар об землю | `fps`, `qte_keys`, `web_slam` | включено |
-| весь свет | `light_all`, под ним `light`, `light_black`, `light_cheap`, `windows`, `reflect_houses`, `reflect_sun`, `reflect_sky`, `signs`, `signs_halo`, `lamps_halo`, `headlights`, `stars` | включено |
+| весь свет | `light_all`, под ним `light`, `light_black`, `light_cheap`, `windows`, `reflect_houses`, `reflect_sun`, `reflect_sky`, `signs`, `signs_halo`, `lamps_halo`, `headlights`, `trees_lamps`, `stars` | включено |
 | камера на стене | `wall_camera` | включена: её урок в «Ящере 1» без неё не идёт |
 | бой на стене | `wall_combat` | выключен |
 | особый приём за серию | `combo_special` | выключен |

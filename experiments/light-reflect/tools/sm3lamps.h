@@ -23,6 +23,8 @@ using reflect::rf;
 struct Lamp { float side, up, ahead, w, h; };
 struct Car { Lamp front, rear; };
 #include "lamps_cars.inc"
+#include "lamps_own.inc"
+#include "low_posts.inc"
 static const int KINDS = (int)(sizeof(CARS_AT) / sizeof(CARS_AT[0]));
 static int g_strength; // percent, 0 = off
 static uint32_t g_cars, g_drawn;
@@ -33,8 +35,8 @@ static void *g_picture; // for the glass
 static bool picture(void *dev);
 static reflect::Clock g_clock;
 struct Vertex { float x, y, z, u, v, k; };
-static const int CARS = 160, PARTS = 6, BEAMS = 16, RAYS = 10; // BEAMS: cars whose light falls on things in the event; RAYS: the nearest of them, whose light ends at a wall
-static Vertex g_v[(CARS + 3 * RAYS) * PARTS * 6], g_l[CARS * 4 * 6 + RAYS * 2 * 6 * 4]; // the patches; the glow: two lamps, near and far; in the event also light on a wall and in the air
+static const int CARS = 160, PARTS = 6, BEAMS = 16, RAYS = 10, WIDER = 56; // BEAMS: cars whose light falls on things in the event; RAYS: the nearest of them, whose light ends at a wall
+static Vertex g_v[(CARS + 3 * WIDER) * PARTS * 6], g_l[CARS * 4 * 6 + RAYS * 2 * 6 * 4]; // the patches; the glow: two lamps, near and far; in the event also light on a wall and in the air
 static float g_nearest, g_ahead; // metres; g_ahead: of those in the middle of the picture
 static bool g_through; // the pilot only: without the test of the depth, to see where they are
 static const uint32_t VS[] = {0xFFFE0300, 0x0200001F, 0x80000000, 0x900F0000, 0x0200001F, 0x80000005, 0x900F0001, 0x0200001F, 0x80000000, 0xE00F0000, 0x0200001F, 0x80000005, 0xE00F0001,
@@ -48,6 +50,8 @@ static void *g_road_ps, *g_before; // the road in the event: its shader, the pic
 static uint32_t g_before_is[3];
 static void *g_veil_ps; // the wide light around lamps that blind
 static bool g_no_veil;
+static void *g_blind_ps; // the same for what cannot be seen beside them and just after them, BLIND of ps_cityevent.py
+static bool g_no_blind;
 static bool g_no_road; // refused: then the light is laid over the road as before
 static bool road_copy(void *dev)
 {
@@ -67,6 +71,8 @@ static bool road_copy(void *dev)
     good = good && reflect::method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, void **)>(g_before, 0x48)(g_before, 0, &to) >= 0 && to &&
            reflect::method<int32_t(__attribute__((stdcall)) *)(void *, void *, const void *, void *, const void *, uint32_t)>(dev, 0x88)(dev, rt, 0, to, 0, 0) >= 0;
     reflect::release(to), reflect::release(rt);
+    if (city_event::g_spied)
+        city_event::g_spied(dev, 1, good ? 0 : -1);
     if (!good)
         reflect::release(g_before), g_no_road = true, g_error = "no copy of the picture for the road";
     return good;
@@ -94,6 +100,12 @@ static bool ready(void *dev)
         const int32_t no = reflect::method<Make>(dev, 0x1A8)(dev, PS_VEIL, &g_veil_ps);
         if (!g_veil_ps)
             refused::note("headlights, shader", 4, no), g_no_veil = true;
+    }
+    if (!g_blind_ps && !g_no_blind && city_event::g_wanted)
+    {
+        const int32_t no = reflect::method<Make>(dev, 0x1A8)(dev, city_event::PS_BLIND, &g_blind_ps);
+        if (!g_blind_ps)
+            refused::note("headlights, shader", 5, no), g_no_blind = true;
     }
     if (!g_block)
         reflect::method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, void **)>(dev, 0xEC)(dev, 1, &g_block);
@@ -131,6 +143,18 @@ static int nearest(uint32_t list, const float *eye) // the list goes by the numb
             return most;
     }
     return most > CARS ? CARS : most;
+}
+static void count(uint32_t list, const float *eye) // how many cars with their lamps on are within 150 m, for the light in the air: stars_glow.h
+{
+    const uint32_t n = rd(list), m = rd(list + 4);
+    int all = 0;
+    for (uint32_t i = 0; m && n <= 0x1FE && i < n; ++i)
+    {
+        const uint32_t o = m + 64 * i;
+        const float dx = rf(o + 48) - eye[0], dy = rf(o + 52) - eye[1], dz = rf(o + 56) - eye[2];
+        all += dx * dx + dy * dy + dz * dz < 150 * 150;
+    }
+    city_event::g_cars_near = all, city_event::g_cars_at = GetTickCount();
 }
 static float smooth(float x, float a, float b) { x = (x - a) / (b - a), x = x < 0 ? 0 : x > 1 ? 1 : x; return x * x * (3 - 2 * x); }
 static float amount(float h) { const signs::Hours t = signs::hours(h); return (float)g_strength * 0.01f * (t.night + 0.6f * t.dusk); }
@@ -190,14 +214,14 @@ static bool picture(void *dev)
     g_picture_tex.d3d = &g_picture, g_picture_tex.w = g_picture_tex.h = SIDE, g_picture_tex.pad1[2] = 21;
     return g_picture = t, true;
 }
-struct Known { float at[3], ahead[3]; }; // the cars of the last picture: middle, direction
+struct Known { float at[3], ahead[3], up[3]; }; // the cars of the last picture: middle, direction, up
 static Known g_known[CARS];
 struct Seen { float at[3]; int car; }; // glass that went into the scene since then
 static Seen g_seen[64];
 static int g_n_known, g_n_seen;
 static uint32_t g_frame, g_lit, g_full;
 static const int WORDS = 40, COPIES = 1024, LEVELS = 16;
-struct Copy { uint32_t from, level, used, was[WORDS], ours[WORDS]; };
+struct Copy { uint32_t from, level, used, was[WORDS], ours[WORDS]; float seen; }; // seen: how much it looks at him, without the steps of level
 static Copy g_copy[COPIES];
 static int lens(uint32_t name) // line of LENSES or -1
 {
@@ -211,7 +235,7 @@ static int lens(uint32_t name) // line of LENSES or -1
     }
     return -1;
 }
-static uint32_t copy(uint32_t mat, uint32_t level) // the material of the game with our picture in it; the same address as long as it is in use, as a scene is drawn later than it is filled
+static uint32_t copy(uint32_t mat, uint32_t level, float seen) // the material of the game with our picture in it; the same address as long as it is in use, as a scene is drawn later than it is filled
 {
     static const int NORMAL = 0x2C / 4, SHINE = 0x3C / 4, POWER = 0x68 / 4, SHADER = 0x18 / 4, ROOM = 0x78 / 4, COLOUR = 0x28 / 4;
     const uint32_t *w = (const uint32_t *)(uintptr_t)mat, first = (mat >> 4) * 7 + level * 61;
@@ -240,11 +264,32 @@ static uint32_t copy(uint32_t mat, uint32_t level) // the material of the game w
         c->ours[SHADER] = 0, c->ours[NORMAL] = 0, c->ours[ROOM] = w[COLOUR]; // the shader is to be chosen again; one that shines has no bumps and no reflected room, as with the taxis
         c->ours[SHINE] = (uint32_t)(uintptr_t)&g_picture_tex, memcpy(&c->ours[POWER], &power, 4);
     }
-    return c->used = g_frame, (uint32_t)(uintptr_t)c->ours;
+    return c->seen = seen, c->used = g_frame, (uint32_t)(uintptr_t)c->ours;
+}
+// For the pilot: the pieces of glass nearest to the camera, and why one of them is dark (menc1_2 of 6_36 at 30 FPS: a glow and no white glass in it). level: -1 a name that is not in the list, 0 no car there, or no place for a copy
+struct Pane { uint32_t name; float eye, car; int level; };
+static Pane g_pane[2][6];
+static bool g_panes_on;
+static void pane(uint32_t mat, uint32_t what, float car, int level)
+{
+    const uint32_t world = rd(0x10D2F20);
+    float q = 0;
+    for (int i = 0; i < 3 && world; ++i)
+        q += (rf(what + 0x30 + 4 * i) - rf(world + 0x110 + 4 * i)) * (rf(what + 0x30 + 4 * i) - rf(world + 0x110 + 4 * i));
+    int to = 0;
+    for (int i = 1; i < 6; ++i)
+        to = !g_pane[0][to].name || (g_pane[0][i].name && g_pane[0][i].eye <= g_pane[0][to].eye) ? to : i;
+    if (!g_pane[0][to].name || q < g_pane[0][to].eye)
+        g_pane[0][to] = {rd(mat + 4), q, car, level};
 }
 static uint32_t glass(uint32_t mat, uint32_t what) // what: begins with the matrix of the piece
 {
     const int n = lens(rd(mat + 4));
+    static uint32_t all_lamps; // the one picture that the glass of all cars is cut out of
+    if (n >= 0)
+        all_lamps = rd(mat + 0x28);
+    else if (g_panes_on && all_lamps && rd(mat + 0x28) == all_lamps)
+        pane(mat, what, -1, -1);
     if (n < 0 || !g_picture || g_strength <= 0)
         return mat;
     const float h = reflect::hour_now(), k = h < 0 ? 0 : amount(h);
@@ -263,13 +308,16 @@ static uint32_t glass(uint32_t mat, uint32_t what) // what: begins with the matr
             best = q, car = &g_known[i];
     }
     if (!car) // a parked one: dark
-        return mat;
+        return g_panes_on ? pane(mat, what, -1, 0) : (void)0, mat;
     float e[3], d = 0, f = 0;
     for (int i = 0; i < 3; ++i)
         e[i] = rf(world + 0x110 + 4 * i) - car->at[i], d += e[i] * e[i], f += e[i] * car->ahead[i];
     f /= root(d > 1 ? d : 1), f = f < 0 ? -f : f;
     const float s = (k > 1 ? 1 : k) * (0.12f + 0.88f * smooth(f, 0.1f, 0.95f)); // sideways a glimmer
-    return ++g_lit, copy(mat, 1 + (uint32_t)(s * (LEVELS - 1) + 0.5f));
+    const uint32_t level = 1 + (uint32_t)(s * (LEVELS - 1) + 0.5f), ours = copy(mat, level, s);
+    if (g_panes_on)
+        pane(mat, what, best, ours == mat ? 0 : (int)level);
+    return ++g_lit, ours;
 }
 
 // ---- the event
@@ -350,6 +398,23 @@ static bool drives(uint32_t obj) // the plate of a taxi has the matrix of its ca
     }
     return false;
 }
+// In the dark a headlight that looks at him is white from edge to edge. By its picture alone the glass had grey spots as soon as a car was near enough to see them, 242 at 17 m and 217 at 11 (mendstill of 6_37, 17.6 to 18.3 s): the
+// darkest places of the picture are 24 to 47 of 255. The shader gives this light to the clear glass alone (GLASS of ps_signs.py); a factor for the whole piece, as in 6_38, made the amber and the red lamps in it white
+static float white_glass(uint32_t mat) // the least light of the glass, 0 none
+{
+    static const uint32_t FRONT[] = {0x0287F788, 0x17990D14, 0x26D0697D, 0x29BE2929, 0x2F08B0AC, 0x30B5E89D, 0x5C0F5710, 0x6D68959B, 0x82C3459B, 0x9D55910B, 0xE3188ABD}; // the headlights of LENSES
+    const uint32_t i = mat - (uint32_t)(uintptr_t)g_copy;
+    if (i >= sizeof(g_copy))
+        return 0;
+    const Copy &c = g_copy[i / sizeof(Copy)];
+    for (const uint32_t name : FRONT)
+        if (c.ours[1] == name)
+        {
+            const float t = 1.6f * c.seen, s = t < 1 ? t : 1; // whole from 0.63 on: a car close by looks past him by its middle while its lamp has a full glow
+            return 30 * s * s * s * city_event::faded();
+        }
+    return 0;
+}
 static bool own_supply(uint32_t mat, uint32_t obj)
 {
     if (mat - (uint32_t)(uintptr_t)g_copy < sizeof(g_copy))
@@ -402,33 +467,243 @@ static void __cdecl our_moves(uint32_t program, uint32_t obj, uint32_t what)
     }
     ++g_boards_drawn;
 }
+// The light on the road lies up to half a metre over it (the lift for far away, a kerb), and where the wheels of a car stand before it, it covered them: they were half transparent. So the pieces of cars leave a mark
+// in the stencil of the picture, and that light keeps off it. The game has a stencil (D24S8, 0x8C42D1) and uses it for the interface only, which sets its own states but neither what a pass does nor the mask for
+// writing: these go back to what a device has at first. Bodies are sm_phat (0x4F9510), tyres sm_babyphatnormal (0x4F9610), far cars PUV (0x478A80)
+static const uint32_t TYRE_AT = 0xA536C0, TYRE_WAS = 0x4F9610, FAR_AT = 0xA53438, FAR_WAS = 0x478A80, HIM_AT = 0xA534E4, HIM_WAS = 0x5173C0, LENS_AT = 0xA536A4, LENS_WAS = 0x4F95D0, MARK = 0x40, HIM = 0x80, SEA = 0x20, FLAT = 0x10, ALL_MARKS = 0xF0, ROAD_AT = 0xA53634, ROAD_WAS = 0x517120;
+// He has a class of his own, sm_phatspiderman (0x5173C0), in both suits. His mark says where he is seen, for what lies over the whole picture and has to leave him readable: a sheet a metre behind him cut the ground there
+// with a straight line, one for the road and one for the pavement
+static bool g_stencil; // there is one, and the road will be lit the new way: as of the picture before
+static bool g_him_marked, g_sea_marked;
+static bool g_mark_cars; // only in the event: in the ordinary night nothing asks for their marks
+static float g_seas[2]; // how high the water lies that was drawn, metres: the river, a pond
+static int g_n_seas;
+static uint32_t g_flat, g_flat_all; // what lies on the road, in this picture; since the start
+static uint32_t g_marked, g_marked_all; // pieces, since it was wiped; since the start
+static bool of_car(uint32_t obj, float within) // the matrix of a body is that of its car
+{
+    if (!g_stencil || !obj)
+        return false;
+    for (int i = 0; i < g_n_known; ++i)
+    {
+        const float *a = g_known[i].at, x = a[0] - rf(obj + 0x30), y = a[1] - rf(obj + 0x34), z = a[2] - rf(obj + 0x38);
+        if (x * x + y * y + z * z < within * within)
+            return true;
+    }
+    return false;
+}
+static bool car_piece(uint32_t obj, const float *at) // the same for the light, by where the middle of the piece is: a box on the pavement 3 m from the middle of a van was a piece of it for half a second (box2, 29.12.2026)
+{
+    if (!of_car(obj, 3.6f))
+        return false;
+    for (int i = 0; i < g_n_known; ++i)
+    {
+        const Known &c = g_known[i];
+        const float q = 1 / root(c.ahead[0] * c.ahead[0] + c.ahead[2] * c.ahead[2] + 1e-6f), x = at[0] - c.at[0], z = at[2] - c.at[2], side = (x * c.ahead[2] - z * c.ahead[0]) * q, along = (x * c.ahead[0] + z * c.ahead[2]) * q;
+        if (side < 1.6f && side > -1.6f && along < 6 && along > -6 && at[1] - c.at[1] < 5 && at[1] - c.at[1] > -3)
+            return true;
+    }
+    return false;
+}
+static void wipe(void *dev) // before the first mark of a picture
+{
+    reflect::method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, const void *, uint32_t, uint32_t, float, uint32_t)>(dev, 0xAC)(dev, 0, 0, 4, 0, 1, 0);
+}
+// What is drawn later leaves the marks alone. It took them away for a while, since the hero behind a box was seen through it; but steam and smoke are drawn later as well, hardly seen, and tore pieces out of the river and out of
+// him (films of 29.12.2026). A thing that does stand before him is told by its depth: mark_sky()
+// What lies on the road is no piece of the car that drives over it: a lid within 1.6 m of the middle of a truck had its mark and no light, a black oval on a lit road for 0.2 s (cover_way2 of 6_39). Flat to the eye: lids 7.5 cm, steel
+// plates 3 cm; the flattest piece of a car, a roof, has 19 cm. One kind of lid goes 24 cm down into the road, so all of them by name too
+static const uint32_t LIDS[] = {0x62D7F33A, 0x294DB11E, 0x00BA752C}; // s_manholemanhole, the one of the streets (what of 6_36, 14 packs of districts); s_manholebmanhole 02 of the common pack, the same picture; n17rmanhole
+static bool a_lid(uint32_t mat)
+{
+    const uint32_t name = mat > 0x10000 ? rd(mat + 4) : 0;
+    return name == LIDS[0] || name == LIDS[1] || name == LIDS[2];
+}
+static uint32_t g_lid_mesh[8], g_lid_meshes; // of the lids: the light on a thing knows the mesh and not the material
+static void lid_mesh(uint32_t mesh)
+{
+    for (uint32_t m : g_lid_mesh)
+        if (m == mesh)
+            return;
+    g_lid_mesh[g_lid_meshes++ % 8] = mesh;
+}
+static bool flat_mesh(uint32_t mesh) { return mesh && rf(mesh + 0x34) < 0.06f && rf(mesh + 0x30) > 0.25f && rf(mesh + 0x38) > 0.25f; } // half of its size: up, across, along
+static const uint32_t PLATE = 0xD2399761; // s_streetplateasphault, a piece of the class of the road
+static bool on_the_road(uint32_t node)
+{
+    const uint32_t obj = rd(node + 0xC), mesh = obj ? rd(obj + 0x80) : 0, mat = rd(node + 0x14);
+    if (a_lid(mat) || (mat > 0x10000 && rd(mat + 4) == PLATE))
+        return true;
+    return flat_mesh(mesh);
+}
+// It has a mark of its own instead. Our light lies a centimetre or two over the asphalt, as low as it can, for feet and tyres stand in it, and a lid is as high: as a car came near, the plane of its light sank by a few millimetres, the
+// asphalt kept it (its depth is pushed back a little by the game) and the lid lost it, with a straight line where the plane went into the iron (cover_pass3 of 6_40, 18.5 s; with the light at 0 m the lid was black, the asphalt was not).
+// So the same light is laid once more where that mark is, RISE higher: draw()
+static const float RISE = 0.05f, FLAT_TO = 45; // metres; from so far on our light lies higher than any of these
+static bool lies_near(uint32_t node)
+{
+    const uint32_t world = rd(0x10D2F20), obj = rd(node + 0xC);
+    if (!world || !obj)
+        return false;
+    const float x = rf(obj + 0x30) - rf(world + 0x110), y = rf(obj + 0x34) - rf(world + 0x114), z = rf(obj + 0x38) - rf(world + 0x118);
+    return x * x + y * y + z * z < FLAT_TO * FLAT_TO;
+}
+static void draw_marked(Draw how, uint32_t node, float within) // within: metres from the middle of a car; 0 = the hero; -1 = water
+{
+    const bool flat = within > 0 && g_stencil && on_the_road(node) && lies_near(node);
+    const uint32_t what = flat ? FLAT : within > 0 ? MARK : within < 0 ? SEA : HIM;
+    void *const dev = (flat || (within > 0 ? g_mark_cars && of_car(rd(node + 0xC), within) && !on_the_road(node) : g_stencil)) ? (void *)(uintptr_t)rd(0x10FFA24) : 0;
+    if (!dev)
+        return how(node);
+    if (!g_marked)
+        wipe(dev), g_flat = 0;
+    const uint32_t ON[][2] = {{53, 1}, {54, 1}, {55, 3}, {56, 8}, {57, what}, {59, ALL_MARKS}, {52, 1}};
+    for (const auto &s : ON)
+        state(dev, s[0], s[1]);
+    how(node);
+    static const uint32_t OFF[][2] = {{52, 0}, {55, 1}, {57, 0}, {59, 0xFFFFFFFF}};
+    for (const auto &s : OFF)
+        state(dev, s[0], s[1]);
+    ++g_marked, ++g_marked_all, g_him_marked = g_him_marked || within == 0, g_sea_marked = g_sea_marked || within < 0, g_flat += flat, g_flat_all += flat;
+}
+static void __attribute__((thiscall)) our_road(uint32_t node) // of all that has the class of the road only the steel plates
+{
+    const uint32_t mat = g_stencil ? rd(node + 0x14) : 0;
+    mat > 0x10000 && rd(mat + 4) == PLATE ? draw_marked((Draw)ROAD_WAS, node, 1) : ((Draw)ROAD_WAS)(node);
+}
+static void only(void *dev, uint32_t mark, bool on) // what is drawn next lies on what has the mark alone, or on all but that, however far away
+{
+    const uint32_t S[][2] = {{7, 0}, {53, 1}, {54, 1}, {55, 1}, {56, on ? 3u : 6u}, {57, mark}, {58, mark}, {59, 0}, {52, 1}};
+    for (const auto &s : S)
+        state(dev, s[0], s[1]);
+}
+struct Whole_shade // while one of the classes for people is drawn: what shades them keeps all it takes. The paler shadow of the event, c63, is for what they stand on; on them it was more light than they had (researcher, No 86)
+{
+    void *dev;
+    Whole_shade() : dev(city_event::g_own_sent && city_event::paler() > 0 ? (void *)(uintptr_t)rd(0x10FFA24) : 0) { send(0); }
+    ~Whole_shade() { send(city_event::paler()); }
+    void send(float k)
+    {
+        const float c[4] = {k, 0, 0, 0};
+        if (dev)
+            reflect::constants(dev, city_event::SHADE_AT, c, 1);
+    }
+};
+static void __attribute__((thiscall)) our_him(uint32_t node)
+{
+    const Whole_shade whole;
+    draw_marked((Draw)HIM_WAS, node, 0);
+}
+// But not all of him is of that class: the red cloth of the near model is sm_decalchar, his eyes sm_phatpalettecharnormal, and without a mark they went with the background, he had no head and no hands. So these by name;
+// and whoever of the classes for people stands in his place, for a suit or a hero that we do not know
+struct Class { uint32_t at, was; };
+static const Class PEOPLE[] = {{0xA53500, 0x517060}, {0xA5351C, 0x517400}, {0xA53538, 0x5170A0}, {0xA535FC, 0x5170E0}, {0xA53618, 0x517440}, {0xA5366C, 0x517160}, {0xA536DC, 0x5171E0}};
+static const int N_PEOPLE = sizeof(PEOPLE) / sizeof(PEOPLE[0]);
+static bool of_him(uint32_t node);
+static void stands(uint32_t node, bool person);
+template <int I> static void __attribute__((thiscall)) our_people(uint32_t node)
+{
+    stands(node, true);
+    const Whole_shade whole;
+    if (g_stencil && of_him(node))
+        return draw_marked((Draw)PEOPLE[I].was, node, 0);
+    ((Draw)PEOPLE[I].was)(node);
+}
+static const Draw OUR_PEOPLE[] = {&our_people<0>, &our_people<1>, &our_people<2>, &our_people<3>, &our_people<4>, &our_people<5>, &our_people<6>};
+static void __attribute__((thiscall)) our_tyre(uint32_t node);
+static void __attribute__((thiscall)) our_far(uint32_t node) { draw_marked((Draw)FAR_WAS, node, 1.6f); }
+static bool shines(uint32_t mat) // it has light of its own: asked as the game does, 0x4E574E. A material without such a picture has the empty one there (0x11097BC), not 0: so every door and every thing was taken for a board, and had a third of its light
+{
+    if (mat < 0x10000)
+        return false;
+    const uint32_t picture = rd(mat + 0x3C);
+    return rf(mat + 0x68) > 0.05f || (picture > 0x10000 && picture != rd(0x11097BC) && (int32_t)(rd(picture + 0x18) * rd(picture + 0x1C)) >= 0x100);
+}
+// The flags of the city are only lit, and their white is as bright as a lamp: they had a halo (researcher, 29.12.2026). They leave 0 for alpha, by the blending: the shaders write a distance there. TMASK of ps_signs.py knows them by that
+static uint32_t g_flags; // drawn so since the start
+static bool of_flag(uint32_t node)
+{
+    const uint32_t mat = rd(node + 0x14), name = mat > 0x10000 ? rd(mat + 4) : 0;
+    return name == 0x84728223 || name == 0x71E3D8EA || name == 0xAF793395; // s_park_flagpoleflag, s_blg_flagpole_aflag, s_blg_flagpole_bflagpole_b_flag
+}
+static void draw_dull(Draw how, uint32_t node)
+{
+    void *const dev = signs::g_dull ? (void *)(uintptr_t)rd(0x10FFA24) : 0;
+    if (!dev)
+        return how(node);
+    ((void(__cdecl *)())0x471070)(); // the game believes from here on that nothing is blended, and leaves the state alone
+    const uint32_t ON[][2] = {{19, 2}, {20, 1}, {206, 1}, {207, 1}, {208, 1}, {27, 1}}, OFF[][2] = {{27, 0}, {206, 0}, {19, rd(0x1100684)}, {20, rd(0x1100688)}};
+    for (const auto &s : ON)
+        state(dev, s[0], s[1]);
+    how(node);
+    for (const auto &s : OFF)
+        state(dev, s[0], s[1]);
+    ++g_flags;
+}
+// The lenses of traffic lights, lit, are lamps too small for the threshold of 0.84 (TMASK): a second draw of the lens writes 107 of 255 for alpha, more than any distance has (0.4), and TMASK knows it by that. By their material and
+// not by brightness, or the halo of coloured signs would change as well. The game's own way for what is blended: with +0x18 of the node its shader gives the alpha of the picture, here 1, and it asks for the mask 7 and for
+// 0 as the factor. Both stand in its memory already, so it leaves alone what the device really has: alpha only, 107
+static const uint32_t LENS = 107;
+static uint32_t g_lenses; // drawn so since the start
+static bool of_lens(uint32_t node)
+{
+    static const uint32_t LENSES_OF[] = {0x08909B25, 0x0890C842, 0x0890E611, 0x1AA44562, 0x1AAC7ED6, 0xE945AB5E, 0xE945D87B, 0xE945F64A, 0x11FB5CBB, 0x1203962F}; // s_str_trfflight{single,double}atrafficlight_siglight_{gre,red,yel,hand,walk}
+    const uint32_t mat = rd(node + 0x14), name = mat > 0x10000 ? rd(mat + 4) : 0;
+    for (uint32_t n : LENSES_OF)
+        if (n == name)
+            return true;
+    return false;
+}
+static void __attribute__((thiscall)) our_lens(uint32_t node)
+{
+    ((Draw)LENS_WAS)(node);
+    void *const dev = (void *)(uintptr_t)rd(0x10FFA24);
+    uint8_t &blended = *(uint8_t *)(uintptr_t)(node + 0x18);
+    if (!dev || !signs::g_dull || !(signs::g_halo_now > 0.004f) || blended || *(const uint8_t *)0xF26751 || !of_lens(node)) // 0xF26751: only the depth is drawn. In the event the halo goes with the light of the city, and this with it
+        return;
+    uint32_t &mask = *(uint32_t *)0x11008D8, &factor = *(uint32_t *)0x110093C;
+    const uint32_t all = mask;
+    mask = 7, factor = 0, blended = 1;
+    const uint32_t ON[][2] = {{168, 8}, {193, LENS << 24}, {206, 1}, {207, 14}, {208, 1}};
+    for (const auto &s : ON)
+        state(dev, s[0], s[1]);
+    ((Draw)LENS_WAS)(node);
+    blended = 0, mask = all;
+    const uint32_t OFF[][2] = {{206, 0}, {193, 0}, {168, all}};
+    for (const auto &s : OFF)
+        state(dev, s[0], s[1]);
+    ++g_lenses;
+}
 static void __attribute__((thiscall)) our_draw(uint32_t node) // a piece of the class sm_phat; +0x14 its material
 {
-    void *const dev = city_event::g_told ? (void *)(uintptr_t)rd(0x10FFA24) : 0;
+    stands(node, false);
+    if (of_flag(node))
+        return draw_dull((Draw)0x4F9510, node);
+    void *const dev = city_event::g_own_sent ? (void *)(uintptr_t)rd(0x10FFA24) : 0;
     if (!dev)
-        return ((Draw)0x4F9510)(node);
+        return g_stencil && on_the_road(node) ? draw_marked((Draw)0x4F9510, node, 1.6f) : ((Draw)0x4F9510)(node); // a lid, in the ordinary night too
     if (!own_supply(rd(node + 0x14), rd(node + 0xC)))
     {
-        const uint32_t mat = rd(node + 0x14);
-        g_board_now = mat > 0x10000 && (rd(mat + 0x3C) || rf(mat + 0x68) > 0.05f);
-        ((Draw)0x4F9510)(node);
+        g_board_now = shines(rd(node + 0x14));
+        draw_marked((Draw)0x4F9510, node, 1.6f);
         return (void)(g_board_now = false);
     }
-    const float lit[4] = {signs::g_lit[0], signs::g_lit[1], signs::g_now[2], signs::g_lit[3]};
+    const float white = signs::g_lit[1] < 50 ? white_glass(rd(node + 0x14)) : 0, lit[4] = {signs::g_lit[0], signs::g_lit[1], signs::g_now[2], white > 0 ? -white : signs::g_lit[3]};
     float c[4];
     city_event::own_constant(c);
     reflect::constants(dev, 217, lit, 1);
     c[0] = 0, reflect::constants(dev, city_event::OWN_AT, c, 1);
     g_own_now = true;
-    ((Draw)0x4F9510)(node);
+    draw_marked((Draw)0x4F9510, node, 1.6f);
     g_own_now = false;
     reflect::constants(dev, 217, signs::g_now, 1);
     city_event::own_constant(c), reflect::constants(dev, city_event::OWN_AT, c, 1);
     ++g_own_drawn;
 }
+static void __attribute__((thiscall)) our_tyre(uint32_t node) { of_flag(node) ? draw_dull((Draw)TYRE_WAS, node) : draw_marked((Draw)TYRE_WAS, node, 3.6f); }
 // Things and people. The game gives every piece up to four lamps of the room it is in (0x827F20); in a street there are none, and with one it takes the shader for four, which it has for every kind. We add the
 // headlights that reach the piece. Houses and the road have no such shader: they get light drawn over them (patches(), beams()).
-struct Beam { float x, y, z, r, at[3], ahead[3], middle[3], k, far_, end, block; }; // end: a wall; block: a thing before it, in its shadow it is dark
+struct Beam { float x, y, z, r, at[3], ahead[3], middle[3], k, far_, end, block, shade; uint32_t id; }; // shade: 0..1, how far that shadow is there, over a fifth of a second // end: a wall; block: a thing before it, in its shadow it is dark
 static const float SHADOW = 6; // metres: a car that is lit is about so long // first a ball around the whole cone: most pieces are outside of it
 static Beam g_beam[BEAMS];
 static int g_n_beam;
@@ -437,9 +712,10 @@ static uint32_t g_pieces, g_walls; // pieces lit since the start; walls in this 
 static float g_low = 0.012f, g_grow = 0.3f; // in the event: how high the light of the road lies, metres; how much it makes the road itself brighter. More of either and feet and tyres burn out, they stand in it
 static float g_long = 42, g_on_road = 0.28f, g_on_things = 0.9f, g_on_walls = 0.30f, g_in_air = 0.06f; // how far, metres; how bright; for the pilot
 static float g_paint = 30, g_plain = 0.2f; // the road in a beam: its own colour so many times, and this much whatever its colour
+static const float SOFT_OUT = 0.87f, SOFT_TAN = 0.567f; // in the event 29.5 degrees, and brightest in the very middle: with the cone below its rim was an arc on the side of a truck, that eye lifts all faint edges
 static const float COS_IN = 0.985f, COS_OUT = 0.915f, TAN_OUT = 0.441f, FULL_TO = 2; // 10 and 24 degrees from the middle of the beam; metres
 static const float TINT[3] = {1, 0.92f, 0.76f};
-static bool reaches(const Beam &b, const float *at, float r, float *d) // a ball and the cone of the light
+static bool reaches(const Beam &b, const float *at, float r, float *d, float *part = 0) // a ball and the cone of the light. part: what the shadow of a car leaves of it
 {
     const float x = at[0] - b.x, y = at[1] - b.y, z = at[2] - b.z, most = b.r + r;
     if (x * x + y * y + z * z > most * most)
@@ -451,10 +727,18 @@ static bool reaches(const Beam &b, const float *at, float r, float *d) // a ball
         return false;
     for (int i = 0; i < 3; ++i)
         all += v[i] * v[i], own += (at[i] - b.middle[i]) * (at[i] - b.middle[i]);
-    const float wide = (along + r) * TAN_OUT + 1.1f * r, dark = along > 0 ? 1.2f * along / b.block : 0;
+    const float wide = (along + r) * (TAN_OUT + (SOFT_TAN - TAN_OUT) * (1 - city_event::g_round)) + 1.1f * r, dark = along > 0 ? 1.2f * along / b.block : 0;
     *d = along;
-    if (along - r > b.block + SHADOW && all - along * along < dark * dark)
-        return false;
+    if (part)
+        *part = 1;
+    if (b.shade > 0 && dark > 0) // soft at its edges: a car lost all of its light in one picture when another came before the lamps
+    {
+        const float q = root(all > along * along + 1e-6f ? all - along * along : 1e-6f), cover = b.shade * smooth(along - r, b.block + SHADOW - 2, b.block + SHADOW + 2) * (1 - smooth(q, 0.7f * dark, 1.3f * dark));
+        if (cover > 0.98f)
+            return false;
+        if (part)
+            *part = 1 - cover;
+    }
     return all - along * along < wide * wide && !(own < 3.5f * 3.5f && along < 0.5f); // the last: the car itself
 }
 static float falls_off(float d) // light of the lamps d metres away, 1 near them. The shader of the game has a straight line in d * d: at 35 of 42 m still a third of it, when the road has none any more
@@ -462,6 +746,7 @@ static float falls_off(float d) // light of the lamps d metres away, 1 near them
     const float t = d < 0 ? 0 : d / g_long, k = t < 1 ? 1.3f * (1 - t) * (1 - t) : 0;
     return k < 1 ? k : 1;
 }
+static float dot3(const float *a, const float *b);
 static void add_lamp(uint32_t *l, const Beam &b, float d, float much, const float *to_piece, float inverse)
 {
     const float a = d < FULL_TO ? FULL_TO : d < 0.95f * b.far_ ? d : 0.95f * b.far_, game = (b.far_ * b.far_ - a * a) / (b.far_ * b.far_ - FULL_TO * FULL_TO), k = b.k * falls_off(a) / game;
@@ -478,13 +763,232 @@ static void add_lamp(uint32_t *l, const Beam &b, float d, float much, const floa
         back[i] *= q;
     const float far2 = b.far_ * b.far_ * inverse * inverse, near2 = FULL_TO * FULL_TO * inverse * inverse;
     place[3] = 1, back[3] = 0, colour[3] = 0;
-    falls[0] = 1 / (near2 - far2), falls[1] = -far2 * falls[0], falls[2] = 1 / (COS_IN - COS_OUT), falls[3] = -COS_OUT * falls[2];
+    falls[0] = 1 / (near2 - far2), falls[1] = -far2 * falls[0], falls[2] = 1 / (COS_IN - COS_OUT + (1 - COS_IN + COS_OUT - SOFT_OUT) * (1 - city_event::g_round)), falls[3] = -(COS_OUT + (SOFT_OUT - COS_OUT) * (1 - city_event::g_round)) * falls[2];
     ++l[0];
+}
+static void add_even(uint32_t *l, const float *from, const float *colour, float k, const float *to_piece) // a light without an edge and an end
+{
+    float *const f = (float *)l + 4 * l[0], p = 0;
+    for (int i = 0; i < 3; ++i)
+        f[0x70 / 4 + i] = from[0] * to_piece[i] + from[1] * to_piece[4 + i] + from[2] * to_piece[8 + i] + to_piece[12 + i], f[0xB0 / 4 + i] = to_piece[4 + i], p += to_piece[4 + i] * to_piece[4 + i], f[0xF0 / 4 + i] = colour[i] * k;
+    p = 1 / root(p > 1e-12f ? p : 1);
+    for (int i = 0; i < 3; ++i)
+        f[0xB0 / 4 + i] *= p;
+    f[0x70 / 4 + 3] = 1, f[0xB0 / 4 + 3] = 1, f[0xF0 / 4 + 3] = 0;                          // 1: whatever the angle
+    f[0x130 / 4] = 0, f[0x134 / 4] = 1, f[0x138 / 4] = 0, f[0x13C / 4] = 1; // and the distance
+    ++l[0];
+}
+struct Soft { uint32_t mesh, when, frame, id[4], had[4]; float at[3], w[4], push[2][3], way[2], across[2], ours, theirs; }; // push: the light of the road it has, from either side of the line across the road, each a way as long as that is strong; // had: when it last should have had as much
+static float g_back = 1.2f, g_back_small = 2.2f; // the second: people and what is as small. // what a road in the light of lamps gives back to cars and people beside it: black cars stood in a stream of light. Not to houses: no light at their feet
+static uint32_t g_backs, g_backs_full, g_backs_none; // for the pilot: things that got it; that had more than two lamps of the street, lit; those of them that kept these
+static float road_light(const float *at, float wide, bool car, Soft &soft, float dt) // wide: half of its longest side
+{
+    // One light has to do for all of the road, and what comes to each side of a box adds up: so its way is the sum of the ways, each as long as its light is strong. From the middle between the lit places the side that looks the way
+    // the cars drive went dark each time the next one came (films of 29.12.2026). Two parts, each of its own: the road beside the thing, and that beyond it, which grows as a car comes near and goes when it has driven by
+    // And the two sides of it, each a light of its own: with one for both a man lit by the road before him went black as a car came by behind him, the way turned round (researcher, No 83)
+    float most[2] = {}, beyond = 0, sum[2] = {}, from[2][3] = {}, best = 0, way[2] = {0, 1}, push[2][3] = {};
+    const bool small = wide < 4.3f; // the radius that a mesh gives is not that of its box: 6.35 for the body of a sedan, half as long. By it no car was among these
+    const bool lit = small && city_event::g_lamp_eye > 0;
+    for (int i = 0; i < g_n_beam && !car && lit; ++i) // which way they drive: as in the nearest lane
+    {
+        const Beam &b = g_beam[i];
+        const float x = at[0] - b.at[0], z = at[2] - b.at[2], along = x * b.ahead[0] + z * b.ahead[2], aside = x * b.ahead[2] - z * b.ahead[0], over = along < -10 ? -10 - along : along > 40 ? along - 40 : 0, near_ = (b.ahead[0] * soft.way[0] + b.ahead[2] * soft.way[1] > 0.5f ? 1.5f : 1) / (1 + aside * aside + over * over); // of two lanes as near the one that it was stays, or a car on the edge of that turned the light around in each picture
+        if (near_ > best)
+            best = near_, way[0] = b.ahead[0], way[1] = b.ahead[2];
+    }
+    if (best > 0) // no thing changes its sides because the nearest car drives the other way
+    {
+        const float same = way[1] * soft.across[0] - way[0] * soft.across[1] < 0 ? -1.f : 1.f;
+        soft.across[0] = way[1] * same, soft.across[1] = -way[0] * same;
+    }
+    for (int i = 0; i < g_n_beam && lit; ++i)
+    {
+        const Beam &b = g_beam[i];
+        float past = 0;
+        for (int j = 0; j < 3; ++j)
+            past += (at[j] - b.at[j]) * b.ahead[j];
+        const auto far2 = [&](float along) { float q = 0; for (int j = 0; j < 3; ++j) q += (at[j] - b.at[j] - b.ahead[j] * along) * (at[j] - b.at[j] - b.ahead[j] * along); return q; };
+        const float passed = car ? 1 : smooth(past, -1, 5), along = past < 3 ? 3 : past > 18 ? 18 : past; // the lit road goes on with the car: a box by the pavement was lit a second time when the beam had left it
+        const float left = 1 - far2(along) / (10 * 10), k = left > 0 ? b.k * left * left * falls_off(along) * passed : 0;
+        const float beside = car ? along : past; // how far along the light comes from: not from beyond the thing, that is the other part, and not from before it, there the lamps themselves shine on it. One way against the other left neither
+        const float x = b.at[0] + b.ahead[0] * beside - at[0], z = b.at[2] + b.ahead[2] * beside - at[2], one = car ? 1 : smooth((x * soft.across[0] + z * soft.across[1]) / root(x * x + z * z + 1), -0.4f, 0.4f), all = k < 0.3f ? k : 0.3f;
+        for (int n = 0; n < 2; ++n)
+        {
+            const float part = n ? 1 - one : one;
+            most[n] = part * all > most[n] ? part * all : most[n], sum[n] += part * k * k;
+            for (int j = 0; j < 3; ++j)
+                from[n][j] += part * k * k * (b.at[j] + b.ahead[j] * beside);
+        }
+        const float same = smooth(b.ahead[0] * way[0] + b.ahead[2] * way[1], 0.3f, 0.7f);
+        if (car || !(same > 0)) // those that come the other way shine on that side themselves
+            continue;
+        const float there = past > -1 ? past + 4 : 3, rest = 1 - far2(there) / (14 * 14); // 4 m beyond the thing, or as near before the lamps as the road is lit
+        const float part = rest > 0 ? 0.15f * same * b.k * rest * rest * falls_off(there) * (1 - b.shade * smooth(there, b.block, b.block + 4)) * (1 - smooth(there, b.end - 4, b.end)) : 0;
+        beyond = part > beyond ? part : beyond;
+    }
+    soft.way[0] = best > 0 ? way[0] : 0, soft.way[1] = best > 0 ? way[1] : 0;
+    // The road is all around, what is seen of a car is the side to the camera. One light can not come from all sides, and from the middle of the beam it only went along the doors: they stayed black. So from the road before that side; low, so doors have more than the roof
+    const uint32_t world = rd(0x10D2F20);
+    float to[2] = {world ? rf(world + 0x110) - at[0] : 0, world ? rf(world + 0x118) - at[2] : 0};
+    const float far_ = root(to[0] * to[0] + to[1] * to[1] + 0.01f), out = 12;
+    const float k = (car ? 0.8f : 1.f) * (wide > 1.2f ? g_back : g_back > 0 ? g_back_small : 0) * city_event::g_lamp_eye; // the eye takes for lit what has a quarter of white and more, all below it is black beside a white road: with a third of this the doors stayed black
+    const float turn_up = dt < 0 ? 1 : city_event::near_by(dt, 0.12f), turn_down = dt < 0 ? 1 : city_event::near_by(dt, 0.2f); // no light on a thing goes in less than a third of a second while its lamp burns; dt < 0: not in the picture before
+    const float beyond_ = 0.5f * k * (beyond < 0.3f ? beyond : 0.3f); // it comes along the road, half of it to each of the two
+    float all = 0;
+    for (int n = 0; n < 2; ++n)
+    {
+        if (sum[n] > 1e-9f)
+        {
+            float side[3] = {from[n][0] / sum[n] - at[0], from[n][1] / sum[n] - at[1], from[n][2] / sum[n] - at[2]};
+            if (car) // a road is wide: from 2 m before a flat side the light was a round spot on it, that went along with the van
+                side[0] = to[0] / far_ * out, side[2] = to[1] / far_ * out, side[1] = -1;
+            else // a box by the pavement shone on the side that no lamp sees
+                side[1] = (side[1] < 0 ? side[1] : 0) - 0.2f;
+            const float full = k * most[n] / root(side[0] * side[0] + side[1] * side[1] + side[2] * side[2] + 1e-6f);
+            for (int j = 0; j < 3; ++j)
+                push[n][j] = side[j] * full;
+        }
+        push[n][0] += beyond_ * way[0], push[n][1] -= 0.1f * beyond_, push[n][2] += beyond_ * way[1];
+        float is = 0, was = 0, strong = 0;
+        for (int j = 0; j < 3; ++j)
+            is += push[n][j] * push[n][j], was += soft.push[n][j] * soft.push[n][j];
+        for (int j = 0; j < 3; ++j)
+            soft.push[n][j] += (push[n][j] - soft.push[n][j]) * (is < was ? turn_down : turn_up), strong += soft.push[n][j] * soft.push[n][j];
+        all += root(strong + 1e-12f);
+    }
+    return all;
+}
+static float lit_at(const float *at) // 0..1: the light of headlights at a place, for smoke and dust there. Of the brightest beam; it comes and goes with the way of the car, over ten metres to each side
+{
+    float most = 0;
+    for (int i = 0; i < g_n_beam; ++i)
+    {
+        const Beam &b = g_beam[i];
+        float past = 0, q = 0;
+        for (int j = 0; j < 3; ++j)
+            past += (at[j] - b.at[j]) * b.ahead[j];
+        const float along = past > 0 ? past : 0;
+        for (int j = 0; j < 3; ++j)
+            q += (at[j] - b.at[j] - b.ahead[j] * along) * (at[j] - b.at[j] - b.ahead[j] * along);
+        const float left = 1 - q / (10 * 10);
+        const float k = left > 0 ? b.k * left * left * falls_off(along) * (1 - b.shade * smooth(along, b.block, b.block + 4)) * (1 - smooth(along, b.end - 4, b.end)) : 0;
+        most = k > most ? k : most;
+    }
+    return smooth(most, 0, 0.6f);
+}
+static void add_back(uint32_t *l, const float *at, const Soft &soft, float much, const float *to_piece)
+{
+    const auto strong = [&](int n) { return root(soft.push[n][0] * soft.push[n][0] + soft.push[n][1] * soft.push[n][1] + soft.push[n][2] * soft.push[n][2] + 1e-12f); };
+    for (int i = 0; i < 2; ++i) // the stronger one first, if there is no place for both
+    {
+        const int n = strong(1) > strong(0) ? 1 - i : i;
+        const float k = strong(n);
+        float place[3];
+        for (int j = 0; j < 3; ++j)
+            place[j] = at[j] + soft.push[n][j] / k * 12;
+        if (k * much > 0.003f && l[0] < 4)
+            add_even(l, place, TINT, k * much, to_piece), ++g_backs;
+    }
+}
+// How much of each lamp a thing has. The line to a wall and the shadow of a car answer yes or no, and a letter box was lit from one picture to the next, the bin beside it not
+// It is known by its mesh and its place: the matrix it is drawn with may lie elsewhere in each picture (a box on a pavement changed at once with the table by its address, film of 29.12.2026)
+static const int SOFTS = 8192, TRIES = 32; // with 8 the pieces of one mesh over each other had no room in their part of the city: those left over were new in every picture and had all their light at once (records of 6_46)
+static Soft g_soft[SOFTS];
+static uint32_t g_soft_new, g_soft_full; // for the pilot: things with light that were not known; that found no place
+static Soft *softly(uint32_t mesh, const float *at, Soft *other, bool *known) // its place in the table; other: when things of this picture have all that it could have
+{
+    static const float CELL = 4, NEAR_ = 1.5f; // metres; a car goes so far in a picture
+    const uint32_t now = GetTickCount();
+    const auto cell = [](float x) { const int i = (int)(x / CELL); return i - (x < (float)i * CELL); };
+    const int cx = cell(at[0]), cz = cell(at[2]), sx = at[0] - (float)cx * CELL < CELL / 2 ? -1 : 1, sz = at[2] - (float)cz * CELL < CELL / 2 ? -1 : 1;
+    const auto from = [&](int n) { return (((mesh >> 4) + (uint32_t)(cx + (n & 1) * sx) * 73856093u + (uint32_t)(cz + (n >> 1) * sz) * 19349663u) * 2654435761u) >> 19; };
+    Soft *free_ = nullptr, *found = nullptr;
+    float least = NEAR_ * NEAR_;
+    for (int n = 0; n < 4 && !(found && least < 0.0001f); ++n) // its own part of the city, and three beside it: it may have come from there
+        for (int i = 0; i < (n ? 8 : TRIES) && !(found && least < 0.0001f); ++i)
+        {
+            Soft &s = g_soft[(from(n) + i) % SOFTS];
+            const bool old = !s.mesh || now - s.when >= 300;
+            if (!n && !free_ && old)
+                free_ = &s;
+            if (old || s.mesh != mesh)
+                continue;
+            const float x = s.at[0] - at[0], y = s.at[1] - at[1], z = s.at[2] - at[2], q = x * x + y * y + z * z;
+            if (q < least && (s.frame != g_frame || q < 0.0001f)) // of two at one place in one picture each has its own
+                least = q, found = &s;
+        }
+    *known = found != nullptr;
+    if (found && least < 0.0001f)
+        return found;
+    Soft *const to = free_ ? free_ : found ? found : other; // it moves with the thing
+    if (found && to != found)
+        *to = *found, found->mesh = 0;
+    else if (!found)
+        *to = {}, g_soft_full += to == other;
+    memcpy(to->at, at, 12);
+    return to;
+}
+// For the pilot: the light of one thing, the nearest before the camera that is a metre high or wide and no car, in this picture and in the last whole one
+struct Jump { uint32_t at; char what; int s; float d, was, to, shapes, want; bool card, outside, good; int many; };
+static Jump g_jump[12]; // for the pilot: where the glow of a lamp was to change by a third and more in one picture (o), or how much the car should have (w); where a light of the game came to the nearest thing or left it (g); a thing near the camera that was not known, and had all of its light at once (s)
+static uint32_t g_jumps;
+static bool g_jumps_on;
+static void jump(const Jump &j)
+{
+    if (g_jumps_on)
+        g_jump[g_jumps++ % 12] = j;
+}
+struct Watch { bool want; uint32_t frame, theirs, lights; float d, at[3], fades, road; Soft soft; };
+static Watch g_watch, g_watched;
+static void jump_of_things() // the game has other lights on it than in the picture before
+{
+    float q = 0;
+    for (int j = 0; j < 3; ++j)
+        q += (g_watch.at[j] - g_watched.at[j]) * (g_watch.at[j] - g_watched.at[j]);
+    if (q < 1 && g_watch.lights != g_watched.lights)
+        jump({GetTickCount(), 'g', 0, g_watch.d, (float)g_watched.lights, (float)g_watch.lights, (float)g_watch.theirs, 0, false, false, false, 0});
+}
+static void watch(const Soft &soft, const float *at, float wide, uint32_t theirs, uint32_t lights, float road, float fades)
+{
+    const uint32_t world = rd(0x10D2F20);
+    if (!world || wide < 0.4f || wide > 2)
+        return;
+    if (g_watch.frame != g_frame)
+        jump_of_things(), g_watched = g_watch, g_watch = {true, g_frame, 0, 0, 1e9f, {}, 0, 0, {}};
+    float d = 0, before = 0;
+    for (int j = 0; j < 3; ++j)
+        d += (at[j] - rf(world + 0x110 + 4 * j)) * (at[j] - rf(world + 0x110 + 4 * j)), before += (at[j] - rf(world + 0x110 + 4 * j)) * rf(world + 0x100 + 4 * j);
+    if (before > 0 && d < g_watch.d)
+        g_watch.d = d, memcpy(g_watch.at, at, 12), g_watch.theirs = theirs, g_watch.lights = lights, g_watch.road = road, g_watch.fades = fades, g_watch.soft = soft;
+}
+// What lies on the road has the light that is laid over the road, and no other: a lid had that of a thing as well, which knows no edge of the beam, and shone three times as bright as the asphalt as a car drove on
+// (cover_pass1 of 6_44, 47.63 s; researcher, No 91)
+static bool is_a_lid(uint32_t mesh)
+{
+    for (uint32_t m : g_lid_mesh)
+        if (m && m == mesh)
+            return true;
+    return false;
+}
+static bool of_the_road(uint32_t mesh, const float *at)
+{
+    if (is_a_lid(mesh))
+        return true;
+    if (!flat_mesh(mesh))
+        return false;
+    float best = 1e9f, y = -1e9f; // a sign or a roof over a stand is as flat: this lies lower than the lamps of the nearest car
+    for (int i = 0; i < g_n_beam; ++i)
+    {
+        const float x = g_beam[i].at[0] - at[0], z = g_beam[i].at[2] - at[2], d = x * x + z * z;
+        if (d < best)
+            best = d, y = g_beam[i].at[1];
+    }
+    return at[1] < y - 0.25f;
 }
 static void add_lights(uint32_t *l, uint32_t obj, const float *centre, const float *to_piece)
 {
     const uint32_t mesh = rd(obj + 0x80), how = rd(obj + 0x88);
-    if (l[0] >= 4 || !mesh)
+    if (!mesh)
         return;
     float at[3];
     for (int i = 0; i < 3; ++i)
@@ -492,18 +996,145 @@ static void add_lights(uint32_t *l, uint32_t obj, const float *centre, const flo
     const float size = rf(obj + 0x8C), r = size * rf(mesh + 0x2C), inverse = how && (rd(how) & 2) && size > 0 ? 1 / size : 1;
     if (!(r >= 0 && r < 60)) // a whole block has no use for it
         return;
-    int best[2] = {-1, -1};
-    float d[2] = {1e9f, 1e9f}, e;
+    // Only what a beam can reach within the next half second has a place in the table. All that the game draws had one, the table was full, 50 things in each picture found none (recordings of 29.12.2026): without their past
+    // they had their light at once and lost it so, whatever is smooth below
+    bool near_ = false;
+    for (int i = 0; i < g_n_beam && !near_; ++i)
+    {
+        const float x = at[0] - g_beam[i].x, y = at[1] - g_beam[i].y, z = at[2] - g_beam[i].z, most = g_beam[i].r + r + 12;
+        near_ = x * x + y * y + z * z < most * most;
+    }
+    if (!near_ || of_the_road(mesh, at))
+        return;
+    bool known = false;
+    Soft own = {}, &soft = *softly(mesh, at, &own, &known);
+    int best[4] = {-1, -1, -1, -1}; // the strongest first
+    float much[4] = {}, left[4] = {}, e, part;
     for (int i = 0; i < g_n_beam; ++i)
-        if (reaches(g_beam[i], at, r, &e) && falls_off(e - r) * g_beam[i].k > 0.02f)
+        if (float k = reaches(g_beam[i], at, r, &e, &part) ? falls_off(e - r) * g_beam[i].k * part : 0; k > 0.02f)
         {
-            if (e < d[0])
-                d[1] = d[0], best[1] = best[0], d[0] = e, best[0] = i;
-            else if (e < d[1])
-                d[1] = e, best[1] = i;
+            const float whole = part * smooth(k, 0.02f, 0.06f);
+            for (int n = 0; n < 4; ++n)
+                if (soft.w[n] > 0 && soft.id[n] == g_beam[i].id)
+                    k *= 1.4f; // one that it has stays, unless another is clearly stronger
+            int to = 4;
+            for (; to > 0 && k > much[to - 1]; --to)
+                if (to < 4)
+                    best[to] = best[to - 1], much[to] = much[to - 1], left[to] = left[to - 1];
+            if (to < 4)
+                best[to] = i, much[to] = k, left[to] = whole;
         }
-    for (int j = 0; j < 2 && best[j] >= 0 && l[0] < 4; ++j)
-        add_lamp(l, g_beam[best[j]], d[j], 1, to_piece, inverse);
+    // One place stays free for the light of the road; while one lamp goes and another comes both are there. Before, the last went out as the next came up to it, and with one place that was the only one: a letter box
+    // went black for two pictures each time when two cars were as near
+    const bool car = car_piece(obj, at);
+    while (l[0] > 2 && l[0] <= 4 && !(((float *)l)[0xF0 / 4 + 4 * (l[0] - 1)] + ((float *)l)[0xF4 / 4 + 4 * (l[0] - 1)] + ((float *)l)[0xF8 / 4 + 4 * (l[0] - 1)] > 0.001f))
+        --l[0]; // a lamp of the street that is out holds no place. The first two stay, they may have a shadow and a pattern of their own, by their place
+    const uint32_t theirs = l[0] < 4 ? l[0] : 4; // lamps of the street and what else is lit
+    const int room = theirs < 2 ? 3 - (int)theirs : 1; // the light of the road keeps its own place, or it went out for the time that two lamps change
+    const uint32_t now = GetTickCount(), ms = now - soft.when;
+    const float step = known ? (float)ms * 0.005f : 1; // a fifth of a second. A thing that was not in the picture has its light at once
+    g_soft_new += !known && best[0] >= 0;
+    if (g_jumps_on && !known && best[0] >= 0 && r < 8)
+    {
+        const uint32_t world = rd(0x10D2F20);
+        float q = world ? 0 : 1e9f;
+        for (int j = 0; world && j < 3; ++j)
+            q += (at[j] - rf(world + 0x110 + 4 * j)) * (at[j] - rf(world + 0x110 + 4 * j));
+        if (q < 15 * 15)
+            jump({GetTickCount(), 's', 0, root(q), 0, left[0], r, 0, false, false, false, g_n_beam});
+    }
+    float to[4] = {};
+    for (int j = 0; j < room && best[j] >= 0; ++j)
+    {
+        const uint32_t id = g_beam[best[j]].id;
+        int at_ = -1;
+        for (int n = 0; n < 4; ++n)
+            if (soft.w[n] > 0 && soft.id[n] == id)
+                at_ = n;
+        for (int n = 0; n < 4 && at_ < 0; ++n) // a new one. With no place free it waits till one has gone out
+            if (!(soft.w[n] > 0) && !(to[n] > 0))
+                at_ = n, soft.id[n] = id;
+        if (at_ >= 0)
+            to[at_] = left[j];
+    }
+    soft.mesh = mesh, soft.when = now, soft.frame = g_frame;
+    for (int n = 0; n < 4; ++n)
+    {
+        float &w = soft.w[n];
+        if (to[n] >= w)
+            w = w + step < to[n] ? w + step : to[n], soft.had[n] = now;
+        else if (!known || now - soft.had[n] > 70) // a line that was stopped for a picture or two takes nothing
+            w = w - 0.5f * step > to[n] ? w - 0.5f * step : to[n];
+    }
+    float wide = 0;
+    for (int i = 0; i < 3; ++i)
+        wide = rf(mesh + 0x30 + 4 * i) * size > wide ? rf(mesh + 0x30 + 4 * i) * size : wide;
+    const float road = road_light(at, wide, car, soft, known ? (float)ms * 0.001f : -1);
+    // The lamps it has, the strongest first
+    struct Has { float bright, along, cone; int from, n; } has[4];
+    int n_has = 0;
+    for (int n = 0; n < 4; ++n)
+        for (int i = 0; i < g_n_beam && soft.w[n] > 0.003f; ++i)
+            if (g_beam[i].id == soft.id[n])
+            {
+                float along = 0, all = 0;
+                for (int j = 0; j < 3; ++j)
+                    along += (at[j] - g_beam[i].at[j]) * g_beam[i].ahead[j], all += (at[j] - g_beam[i].at[j]) * (at[j] - g_beam[i].at[j]);
+                const float cone = smooth(along / root(all + 1e-6f), 0.8f, 1), bright = soft.w[n] * g_beam[i].k * falls_off(along) * (cone > 0.05f ? cone : 0.05f) + 1e-6f;
+                int to = n_has++;
+                for (; to > 0 && has[to - 1].bright < bright; --to)
+                    has[to] = has[to - 1];
+                has[to] = {bright, along, cone > 0.05f ? cone : 0.05f, i, n};
+                break;
+            }
+    // A thing has four lights. Up to two of the street leave room for ours; with more of them it is either ours or their last two, and one goes before the other comes: by what is stronger they changed in one picture
+    const float fades = city_event::faded();
+    const bool full_ = theirs > 2, any = n_has || road > 0.003f, ours = !full_ || (any && fades > 0.5f);
+    g_backs_full += full_ && any, g_backs_none += full_ && any && !ours;
+    if (!known)
+        soft.ours = ours, soft.theirs = !(full_ && ours);
+    else if (ours)
+        soft.theirs = full_ ? (soft.theirs - step > 0 ? soft.theirs - step : 0) : 0, soft.ours = full_ && soft.theirs > 0 ? soft.ours : soft.ours + step < 1 ? soft.ours + step : 1;
+    else
+        soft.ours = soft.ours - step > 0 ? soft.ours - step : 0, soft.theirs = soft.ours > 0 ? 0 : soft.theirs + step < 1 ? soft.theirs + step : 1;
+    const float much_ = soft.ours * fades;
+    if (full_ && soft.theirs < 1)
+    {
+        if (!(soft.theirs > 0))
+            l[0] = 2;
+        for (uint32_t n = 2; n < l[0]; ++n)
+            for (int i = 0; i < 3; ++i)
+                ((float *)l)[0xF0 / 4 + 4 * n + i] *= soft.theirs;
+    }
+    if (l[0] <= 2 && much_ > 0)
+    {
+        const int most_ = car || l[0] > 1 ? 3 - (int)l[0] : 2 - (int)l[0], places = most_ < n_has ? most_ : n_has; // the road has two of the four, one on a car
+        for (int g = 0; g < places; ++g)
+        {
+            const Has &h = has[g];
+            if (g < places - 1 || n_has == places)
+            {
+                add_lamp(l, g_beam[h.from], h.along, soft.w[h.n] * much_, to_piece, inverse); // goes as his own lamps come: both at once were a flash of one picture to an eye used to the dark
+                continue;
+            }
+            Beam b = g_beam[h.from]; // the last place is for all that are left: one lamp between them, as bright as they are on the whole: while one goes and another comes it is not twice as bright
+            float sum = 0, w = 0, place[3] = {}, ahead[3] = {}, along = 0, all = 0;
+            for (int i = g; i < n_has; ++i)
+            {
+                sum += has[i].bright, w += soft.w[has[i].n], b.k = g_beam[has[i].from].k > b.k ? g_beam[has[i].from].k : b.k;
+                for (int j = 0; j < 3; ++j)
+                    place[j] += has[i].bright * g_beam[has[i].from].at[j], ahead[j] += has[i].bright * g_beam[has[i].from].ahead[j];
+            }
+            const float q = 1 / root(dot3(ahead, ahead) + 1e-12f);
+            for (int j = 0; j < 3; ++j)
+                b.at[j] = place[j] / sum, b.ahead[j] = ahead[j] * q, along += (at[j] - b.at[j]) * b.ahead[j], all += (at[j] - b.at[j]) * (at[j] - b.at[j]);
+            const float cone = smooth(along / root(all + 1e-6f), 0.8f, 1);
+            add_lamp(l, b, along, sum / (b.k * falls_off(along) * (cone > 0.05f ? cone : 0.05f) + 1e-6f) / (w > 1 ? w : 1) * much_, to_piece, inverse);
+        }
+        add_back(l, at, soft, much_, to_piece);
+    }
+    if (!car && g_watch.want)
+        watch(soft, at, wide, theirs, l[0], road, fades);
     g_pieces += best[0] >= 0;
 }
 // The hero. The two lamps are chosen for each thing at once; on him everybody sees it when a car behind the camera comes or goes: he was red and a moment later black. His lamps come and go in half a second, three
@@ -511,23 +1142,100 @@ static void add_lights(uint32_t *l, uint32_t obj, const float *centre, const flo
 struct His { Beam b; float w; bool on; };
 static His g_his[3];
 static bool g_event; // all the places for the event are as we know them; without it nothing of it is called
-static float g_him[3], g_night = 0.07f, g_on_black = 0.55f; // the last: how much of the lamps the black suit gets, it was a grey haze in the beam
+static float g_him[3], g_night = 0.45f, g_on_black = 0.55f; // the last: how much of the lamps the black suit gets, it was a grey haze in the beam
 static uint32_t g_him_at;
+static bool his_own(uint32_t node) // by the name of the cloth, or with its place in his
+{
+    const uint32_t mat = rd(node + 0x14), obj = rd(node + 0xC), name = mat > 0x10000 ? rd(mat + 4) : 0;
+    float q = 0;
+    for (int i = 0; obj && i < 3; ++i)
+        q += (rf(obj + 0x30 + 4 * i) - g_him[i]) * (rf(obj + 0x30 + 4 * i) - g_him[i]);
+    return name == 0x2371F77D || name == 0x841010C3 || name == 0x35CC4BB3 || (obj && g_him_at && q < 0.2f * 0.2f);
+}
+static bool of_him(uint32_t node)
+{
+    const uint32_t mat = rd(node + 0x14), obj = rd(node + 0xC), name = mat > 0x10000 ? rd(mat + 4) : 0;
+    if (name == 0x2371F77D || name == 0x841010C3 || name == 0x35CC4BB3) // ch_spidermanred_ps3, ch_spidermanwhite_ps3, ch_blacksuitred(black)_lod
+        return true;
+    float q = 0;
+    for (int i = 0; obj && i < 3; ++i)
+        q += (rf(obj + 0x30 + 4 * i) - g_him[i]) * (rf(obj + 0x30 + 4 * i) - g_him[i]);
+    return obj && g_him_at && q < 0.9f * 0.9f;
+}
+static const int BONES = 128;
+static float g_bone[BONES][3]; // where his bones are in the world; the post from the feet to the head is wrong as he flies, crawls on a wall or bends down in a fight
+static int g_n_bones;
+// Which two that follow each other in the list are one limb: the list goes from the end of a hand to the next limb, and that line through the air hid a lamp between his arm and his waist. A bone keeps its length, such a gap does not
+static struct Link { float least, most; } g_link[BONES];
+static bool g_joined[BONES]; // this one and the next
 static void where_he_is()
 {
     const uint32_t world = rd(0x10D2F20), hero = world ? rd(world + 0x214) : 0, m = hero && fr::there(hero + 0x10, 4) ? rd(hero + 0x10) : 0;
     if (m && fr::there(m + 0x30, 12))
         memcpy(g_him, (const void *)(uintptr_t)(m + 0x30), 12), g_him_at = GetTickCount() | 1; // the matrix stands in his pelvis
+    g_n_bones = 0;
+    const uint32_t n = m && fr::there(hero + 0x118, 8) && rd(hero) == 0xA86AEC ? rd(hero + 0x118) : 0, at = n ? rd(hero + 0x11C) : 0; // 0x73AA3F: so many matrices, each from its bone to the root
+    if (!n || n > 512 || !at || !fr::there(at, n * 64) || !fr::there(m, 64))
+        return;
+    static uint32_t whose, many;
+    if (whose != hero || many != n) // another suit
+        whose = hero, many = n, memset(g_link, 0, sizeof(g_link));
+    for (uint32_t i = 0; i < n && g_n_bones < BONES; ++i)
+    {
+        if (i + 1 < n && i < BONES)
+        {
+            float l = 0;
+            for (int j = 0; j < 3; ++j)
+                l += (rf(at + 64 * i + 0x70 + 4 * j) - rf(at + 64 * i + 0x30 + 4 * j)) * (rf(at + 64 * i + 0x70 + 4 * j) - rf(at + 64 * i + 0x30 + 4 * j));
+            Link &k = g_link[i];
+            l = root(l < 4 ? l + 1e-6f : 4);
+            k.least = k.most > 0 && k.least < l ? k.least : l, k.most = k.most > l ? k.most : l;
+        }
+        const uint32_t b = at + 64 * i + 0x30;
+        const float x = rf(b), y = rf(b + 4), z = rf(b + 8);
+        if (!(x * x + y * y + z * z < 1.6f * 1.6f))
+        {
+            if (g_n_bones)
+                g_joined[g_n_bones - 1] = false;
+            continue;
+        }
+        g_joined[g_n_bones] = i < BONES && i + 1 < n && g_link[i].most - g_link[i].least < 0.025f;
+        for (int j = 0; j < 3; ++j)
+            g_bone[g_n_bones][j] = x * rf(m + 4 * j) + y * rf(m + 0x10 + 4 * j) + z * rf(m + 0x20 + 4 * j) + rf(m + 0x30 + 4 * j);
+        ++g_n_bones;
+    }
+}
+// What stands beside him is no piece of him: a box half a metre from him had all his faint light, and lost and got it as he breathed (faint_1 of 6_44, from 11.33 s; researcher, No 90). It is known by standing still: it was there when he
+// was farther away, or he has moved and it has not
+struct Stood { uint32_t mesh, when; float at[3], him[3]; bool other; };
+static Stood g_stood[64];
+static bool stands_there(uint32_t mesh, const float *at, float away2) // at: its middle; away2: from his pelvis, squared
+{
+    Stood *to = g_stood;
+    for (Stood &s : g_stood)
+    {
+        if (s.mesh == mesh && (s.at[0] - at[0]) * (s.at[0] - at[0]) + (s.at[1] - at[1]) * (s.at[1] - at[1]) + (s.at[2] - at[2]) * (s.at[2] - at[2]) < 0.01f * 0.01f)
+        {
+            const float x = g_him[0] - s.him[0], y = g_him[1] - s.him[1], z = g_him[2] - s.him[2];
+            s.when = g_frame, s.other = s.other || away2 > 1.2f * 1.2f || x * x + y * y + z * z > 0.25f * 0.25f;
+            return s.other;
+        }
+        to = (int32_t)(s.when - to->when) < 0 ? &s : to;
+    }
+    *to = {mesh, g_frame, {at[0], at[1], at[2]}, {g_him[0], g_him[1], g_him[2]}, away2 > 1.2f * 1.2f};
+    return to->other;
 }
 static bool his(uint32_t obj, const float *centre) // a piece of him, or what is right beside him. The pieces of the near models have their middle within 0.85 m of the pelvis; those of the far ones 1.1 to 2 m from their own origin, wherever that stands
 {
-    float q = 0, own = 0;
+    float q = 0, own = 0, at[3];
     for (int i = 0; i < 3; ++i)
     {
         const float d = centre[0] * rf(obj + 4 * i) + centre[1] * rf(obj + 0x10 + 4 * i) + centre[2] * rf(obj + 0x20 + 4 * i) + rf(obj + 0x30 + 4 * i) - g_him[i], o = rf(obj + 0x30 + 4 * i) - g_him[i];
-        q += d * d, own += o * o;
+        q += d * d, own += o * o, at[i] = d + g_him[i];
     }
-    return q < 1 || own < 0.2f * 0.2f;
+    if (own < 0.2f * 0.2f || q > 3 * 3)
+        return own < 0.2f * 0.2f;
+    return !stands_there(rd(obj + 0x80), at, q) && q < 1;
 }
 static void his_lamps() // once a picture, with the beams of the one before
 {
@@ -587,43 +1295,154 @@ static void add_his(uint32_t *l, uint32_t obj, const float *to_piece)
     const float size = rf(obj + 0x8C), inverse = how && (rd(how) & 2) && size > 0 ? 1 / size : 1, suit = city_event::g_black_suit ? g_on_black : 1;
     for (const His &h : g_his)
         if (h.w > 0 && l[0] < 4)
-            add_lamp(l, h.b, (g_him[0] - h.b.at[0]) * h.b.ahead[0] + (g_him[1] - h.b.at[1]) * h.b.ahead[1] + (g_him[2] - h.b.at[2]) * h.b.ahead[2], h.w * h.w * (3 - 2 * h.w) * suit, to_piece, inverse);
+            add_lamp(l, h.b, (g_him[0] - h.b.at[0]) * h.b.ahead[0] + (g_him[1] - h.b.at[1]) * h.b.ahead[1] + (g_him[2] - h.b.at[2]) * h.b.ahead[2], h.w * h.w * (3 - 2 * h.w) * suit * city_event::faded(), to_piece, inverse);
+}
+// The light of the night that he has in the lit city goes with the far quarters (moon() of sm3cityevent.h), that of the street, on the pavement around him, with his own: he was a black shape on a pavement still lit.
+// So three quarters of the faint light are there as soon as the first of the two goes, as warm as the street, and the rest comes when his own lamps go out
+static float faint(float *colour)
+{
+    static const float BLUE[3] = {0.85f, 0.97f, 1.15f}, WARM[3] = {1.12f, 1, 0.82f};
+    const float here = city_event::g_ground; // on a bridge no lamps go out: there it goes with the city
+    for (int i = 0; i < 3; ++i)
+        colour[i] = BLUE[i] + (WARM[i] - BLUE[i]) * here;
+    return g_night * (1 - here + 0.75f * here * smooth(city_event::g_sky_gone, 0, 0.5f));
 }
 static void add_night(uint32_t *l, const float *to_piece)
 {
-    float e[3], d = 0, p = 0;
+    float e[3], d = 0;
     const uint32_t world = rd(0x10D2F20);
     if (l[0] >= 4 || !world)
         return;
     for (int i = 0; i < 3; ++i)
         e[i] = rf(world + 0x110 + 4 * i) - g_him[i], d += e[i] * e[i];
     d = 20 / root(d > 0.01f ? d : 1);
-    float *const f = (float *)l + 4 * l[0];
-    static const float BLUE[3] = {0.85f, 0.97f, 1.15f};
-    const float from[3] = {g_him[0] + e[0] * d, g_him[1] + e[1] * d + 14, g_him[2] + e[2] * d};
-    for (int i = 0; i < 3; ++i)
-        f[0x70 / 4 + i] = from[0] * to_piece[i] + from[1] * to_piece[4 + i] + from[2] * to_piece[8 + i] + to_piece[12 + i], f[0xB0 / 4 + i] = to_piece[4 + i], p += to_piece[4 + i] * to_piece[4 + i], f[0xF0 / 4 + i] = BLUE[i] * g_night * (city_event::g_black_suit ? 2 : 1) * city_event::g_lamp_eye; // black cloth gives little back
-    p = 1 / root(p > 1e-12f ? p : 1);
-    for (int i = 0; i < 3; ++i)
-        f[0xB0 / 4 + i] *= p;
-    f[0x70 / 4 + 3] = 1, f[0xB0 / 4 + 3] = 1, f[0xF0 / 4 + 3] = 0;                          // 1: whatever the angle
-    f[0x130 / 4] = 0, f[0x134 / 4] = 1, f[0x138 / 4] = 0, f[0x13C / 4] = 1; // and the distance
-    ++l[0];
+    float colour[3];
+    const float k = faint(colour), from[3] = {g_him[0] + e[0] * d, g_him[1] + e[1] * d + 14, g_him[2] + e[2] * d};
+    if (k > 0.003f)
+        add_even(l, from, colour, k, to_piece); // as the light of the street goes, or he was not to be seen for a second. The black suit had twice as much and was lighter than the red one
 }
 typedef void(__attribute__((thiscall)) * Lights)(void *, uint32_t, const float *, uint32_t, const float *, uint32_t, uint32_t, uint32_t, uint32_t);
+static void add_beside(uint32_t *l, uint32_t obj, const float *centre, const float *to_piece) // people beside him, and what is as small: half of his faint light, or they are holes in the dark
+{
+    const uint32_t mesh = rd(obj + 0x80);
+    const float size = rf(obj + 0x8C), r = mesh ? size * rf(mesh + 0x2C) : 99;
+    float colour[3];
+    const float much = faint(colour);
+    if (!(r < 1.3f) || l[0] >= 4 || !(much > 0) || flat_mesh(mesh) || is_a_lid(mesh)) // the road has none of it: the light of the lamps multiplies what is there, and a lid beside him was 1.4 times as bright as the asphalt (No 96)
+        return;
+    float q = 0, from[3];
+    for (int i = 0; i < 3; ++i)
+        from[i] = centre[0] * rf(obj + 4 * i) + centre[1] * rf(obj + 0x10 + 4 * i) + centre[2] * rf(obj + 0x20 + 4 * i) + rf(obj + 0x30 + 4 * i), q += (from[i] - g_him[i]) * (from[i] - g_him[i]);
+    const float k = 0.5f * much * (1 - smooth(root(q > 0.01f ? q : 0.01f), 5, 12));
+    from[1] += 14;
+    if (k > 0.003f)
+        add_even(l, from, colour, k, to_piece);
+}
 static void __attribute__((thiscall)) our_lights(void *l, uint32_t obj, const float *centre, uint32_t a, const float *to_piece, uint32_t b, uint32_t c, uint32_t d, uint32_t e) // instead of the call at 0x828258
 {
     ((Lights)0x827F20)(l, obj, centre, a, to_piece, b, c, d, e);
-    if (!city_event::g_told || !rd(obj + 0x80))
+    if (!city_event::g_own_sent || !rd(obj + 0x80))
         return;
     const uint32_t now = GetTickCount();
     if (g_him_at && now + 1 - g_him_at < 300 && his(obj, centre))
         return add_his((uint32_t *)l, obj, to_piece), add_night((uint32_t *)l, to_piece);
-    if (g_n_beam && now - g_beam_at < 300)
+    if (city_event::g_told && g_n_beam && now - g_beam_at < 300)
         add_lights((uint32_t *)l, obj, centre, to_piece);
+    if (g_him_at && now + 1 - g_him_at < 300)
+        add_beside((uint32_t *)l, obj, centre, to_piece);
+}
+// The people far away are flat pictures (0x7B2D60, the list at 0xE92D10, 0x60 each: +0x30 the place, +0x51 how bright, +0x57 it is in the picture). They know no light at all: in the event they walked down a black
+// pavement as bright as in a lit street, the headlights behind them (side_1 of 6_50; researcher, No 101). How bright they are is written anew for the time of the call: by the lamps of their quarter, and by the headlights
+// that shine on the side we see. Never brighter than the game has them
+static const uint32_t CROWD_AT = 0x80BE70, CROWD_WAS = 0x7B2D60, CROWD = 0xE92D10, CROWD_N = 0xE92D0C;
+static const int WALKERS = 7500; // the most the game can have
+static const float IN_DARK = 0.08f; // what is left without any lamp, as the pavement under them
+struct Walker { float x, z, lit, goal; uint32_t when; };
+static Walker g_walker[WALKERS];
+static uint8_t g_walker_was[WALKERS];
+static uint32_t g_walkers_dark; // for the pilot: in the last picture
+static float front_light(const float *at, const float *eye) // 0..1, of the beams: a picture turns to the camera, light from behind it is not seen
+{
+    float most = 0, d, part;
+    for (int i = 0; i < g_n_beam; ++i)
+    {
+        const Beam &b = g_beam[i];
+        const float x = at[0] - b.x, y = at[1] - b.y, z = at[2] - b.z, far_ = b.r + 1;
+        if (x * x + y * y + z * z > far_ * far_ || !reaches(b, at, 1, &d, &part))
+            continue;
+        const float lx = b.at[0] - at[0], ly = b.at[1] - at[1], lz = b.at[2] - at[2], ex = eye[0] - at[0], ez = eye[2] - at[2];
+        const float front = (lx * ex + lz * ez) / root((lx * lx + lz * lz) * (ex * ex + ez * ez) + 1e-6f), cone = smooth(d / root(lx * lx + ly * ly + lz * lz + 1e-6f), 0.8f, 0.95f);
+        const float k = front > 0 ? front * cone * falls_off(d) * b.k * part * (1 - smooth(d, b.end - 1, b.end)) : 0;
+        most = k > most ? k : most;
+    }
+    return smooth(most, 0, 0.6f);
+}
+static void crowd_light(bool on) // before the call, and after it: what the game has comes back
+{
+    static int many;
+    static uint32_t list, turn;
+    if (!on)
+    {
+        for (int i = 0; i < many; ++i)
+            *(volatile uint8_t *)(uintptr_t)(list + 0x60 * (uint32_t)i + 0x51) = g_walker_was[i];
+        many = 0;
+        return;
+    }
+    many = 0, list = rd(CROWD), g_walkers_dark = 0, ++turn;
+    const int n = (int)rd(CROWD_N) < WALKERS ? (int)rd(CROWD_N) : WALKERS;
+    const uint32_t world = rd(0x10D2F20), now = GetTickCount();
+    if (!g_event || !city_event::active() || !list || !world || n <= 0)
+        return;
+    const float eye[3] = {rf(world + 0x110), rf(world + 0x114), rf(world + 0x118)};
+    const bool home = city_event::dark(eye[0], eye[2]), beams = city_event::g_told && g_n_beam && now - g_beam_at < 300;
+    for (many = 0; many < n; ++many)
+    {
+        const uint32_t o = list + 0x60 * (uint32_t)many;
+        const uint8_t was = g_walker_was[many] = *(volatile uint8_t *)(uintptr_t)(o + 0x51);
+        if (!*(volatile uint8_t *)(uintptr_t)(o + 0x57))
+            continue;
+        const float at[3] = {rf(o + 0x30), rf(o + 0x34), rf(o + 0x38)};
+        const bool gone = city_event::dark(at[0], at[2]);
+        const float street = gone == home ? city_event::g_here : gone ? 0.f : 1.f; // his own quarter goes in a tenth of a second, the others as their windows do
+        if (street >= 1)
+            continue;
+        Walker &w = g_walker[many];
+        const float step = (float)(now - w.when) * 0.005f; // a fifth of a second, as on all things
+        const bool other = now - w.when > 300 || (w.x - at[0]) * (w.x - at[0]) + (w.z - at[2]) * (w.z - at[2]) > 1.5f * 1.5f; // another one has his place in the list, or he was not in the picture
+        if (other || !(((uint32_t)many + turn) & 3)) // a quarter of them in each picture: thousands and sixteen cars took 1.6 ms
+            w.goal = beams ? front_light(at, eye) : 0;
+        const float lit = w.goal;
+        if (other)
+            w.lit = lit;
+        else
+            w.lit = lit > w.lit + step ? w.lit + step : lit < w.lit - 0.5f * step ? w.lit - 0.5f * step : lit;
+        w.x = at[0], w.z = at[2], w.when = now;
+        const float k = street + (1 - street) * (IN_DARK + (1 - IN_DARK) * w.lit);
+        *(volatile uint8_t *)(uintptr_t)(o + 0x51) = (uint8_t)((float)was * k + 0.5f), ++g_walkers_dark;
+    }
+}
+static void __attribute__((cdecl)) our_crowd() // instead of the call at 0x80BE70
+{
+    crowd_light(true);
+    ((void(__cdecl *)())(uintptr_t)CROWD_WAS)();
+    crowd_light(false);
 }
 typedef void(__attribute__((thiscall)) * Submit)(void *, uint32_t, uint32_t, uint32_t);
-static void __attribute__((thiscall)) our_submit(void *self, uint32_t what, uint32_t piece, uint32_t mat) { ((Submit)0x4E74C0)(self, what, piece, mat ? glass(mat, what) : mat); }
+// The round lids on the roads are drawn half transparent, though nothing shows through, and those come after our light, the farthest first: each lid covered the light with its own dark top, a black hole in it from any height
+// (what of 6_36: blended, no depth written). Our node is as far away as a number can be, so the lids go one farther: then they are a part of the road when the light comes, and of its picture
+static const uint32_t NODE = 0xA534C0; // a piece in the scene: +4 the next one, +8 how far, +0x14 its material, +0x18 it is blended
+static uint32_t g_lids; // since the start
+static void __attribute__((thiscall)) our_submit(void *self, uint32_t what, uint32_t piece, uint32_t mat)
+{
+    ((Submit)0x4E74C0)(self, what, piece, mat ? glass(mat, what) : mat);
+    if (!a_lid(mat))
+        return;
+    const uint32_t scene = rd(0x11098AC), node = scene ? rd(scene + 0x314) : 0;
+    if (node && rd(node) == NODE && rd(node + 0x14) == mat && rd(node + 0xC))
+        lid_mesh(rd(rd(node + 0xC) + 0x80));
+    if (node && rd(node) == NODE && rd(node + 0x14) == mat && (rd(node + 0x18) & 255))
+        *(uint32_t *)(uintptr_t)(node + 8) = 0x7F800000, ++g_lids; // no end
+}
 
 // ---- which car a place in the list belongs to
 // The list has every car of the traffic, but only within 200 m of the hero (0xDF1390) the game gives a car its model (entry + 0xE4). Beyond, it is one coarse mesh for the distance, and a camera that has
@@ -691,7 +1510,7 @@ static void look(uint32_t list, int cars)
         const uint32_t o = rd(list + 4) + 64 * (uint32_t)g_car[i][0];
         g_kind[i] = kind(o), g_car[i][2] *= there(rd(o + 12), g_car[i][1]);
         for (int j = 0; j < 3; ++j)
-            g_known[i].ahead[j] = rf(o + 32 + 4 * j), g_known[i].at[j] = rf(o + 48 + 4 * j) - 3 * g_known[i].ahead[j];
+            g_known[i].ahead[j] = rf(o + 32 + 4 * j), g_known[i].at[j] = rf(o + 48 + 4 * j) - 3 * g_known[i].ahead[j], g_known[i].up[j] = rf(o + 16 + 4 * j);
     }
     g_n_seen = 0;
 }
@@ -701,6 +1520,30 @@ static_assert(sizeof(Segment) == 0x5C && __builtin_offsetof(Segment, ent) == 0x4
 static bool world_solid() // is there a world to ask
 {
     return rd(0xF28A58) == 0xF289F8 && rd(0xF289F8) == 0xA939FC && rd(0xF28A4C) == 0xF28A50 && rd(0xF28A50) == 0xA93A8C && rd(0xEEA704) && rd(0xEEA708);
+}
+static bool floor_below(const float *eye, float *y) // how high the ground is under the camera. Not when it falls away before it: from the edge of a roof there is mist below as well. Cars and people are no ground
+{
+    const uint32_t world = rd(0x10D2F20);
+    if (!world_solid() || !world)
+        return false;
+    const float x = rf(world + 0x100), z = rf(world + 0x108), q = 1 / root(x * x + z * z + 1e-6f);
+    bool has = false;
+    for (float to = 0; to < 20; to += 9)
+    {
+        Segment s;
+        memset(&s, 0, sizeof(s));
+        s.a[0] = s.b[0] = eye[0] + x * q * to, s.a[1] = eye[1], s.b[1] = eye[1] - 60, s.a[2] = s.b[2] = eye[2] + z * q * to;
+        const bool hit = ((bool(__attribute__((thiscall)) *)(Segment *, uint32_t, uint32_t, uint32_t, int))0x7FA430)(&s, rd(0xF28A58), rd(0xF28A4C), 0, 0);
+        if (!hit || s.done != 1 || !s.collided)
+            return false;
+        if (s.ent || s.normal[1] < 0.8f || (has && s.hit[1] > *y + 1.5f)) // a car; a wall; the inside of a house
+            continue;
+        if (has && s.hit[1] < *y - 1.5f)
+            return false;
+        if (!has)
+            *y = s.hit[1], has = true;
+    }
+    return has;
 }
 static float g_stop[CARS], g_thing[CARS]; // metres from the lamps to a wall, to a thing before them
 struct Spot { float at[3], side[3], up[3], w, h, k; };
@@ -717,6 +1560,53 @@ static void beams(int cars, float k, float dark) // dark: how far the event is t
         return;
     static bool taken[CARS];
     memset(taken, 0, sizeof(taken));
+    // the shadows of the last picture, by the place of the car
+    static struct Cast { float at[3], block, shade; uint32_t id; } cast[BEAMS];
+    static int n_cast;
+    static uint32_t ids;
+    static uint32_t before;
+    const uint32_t now = GetTickCount(), ms = now - before;
+    const float turn = ms < 500 ? (float)ms * 0.005f : 1; // a fifth of a second
+    Cast was[BEAMS];
+    const int n_was = ms < 500 ? n_cast : 0;
+    memcpy(was, cast, sizeof(was)), n_cast = 0, before = now;
+    float beyond = 130; // of more cars than there are places the last come and go with their distance
+    if (cars > BEAMS)
+    {
+        float near_[BEAMS + 1];
+        int n = 0;
+        for (int i = 0; i < cars; ++i)
+        {
+            int to = n;
+            for (; to > 0 && g_car[i][1] < near_[to - 1]; --to)
+                if (to <= BEAMS)
+                    near_[to] = near_[to - 1];
+            if (to <= BEAMS)
+                near_[to] = g_car[i][1], n += n <= BEAMS;
+        }
+        beyond = near_[BEAMS] < 130 ? near_[BEAMS] : 130;
+    }
+    const auto shadow = [&](Beam &b) // the car before the lamps comes into it softly
+    {
+        const float to = b.block < 1e8f ? 1.f : 0.f;
+        b.id = 0;
+        for (int i = 0; i < n_was; ++i)
+            if (const float x = was[i].at[0] - b.middle[0], y = was[i].at[1] - b.middle[1], z = was[i].at[2] - b.middle[2]; x * x + y * y + z * z < 2 * 2)
+            {
+                b.shade = to > was[i].shade ? (was[i].shade + turn < 1 ? was[i].shade + turn : 1) : was[i].shade - turn > 0 ? was[i].shade - turn : 0;
+                if (to < 1 && b.shade > 0)
+                    b.block = was[i].block;
+                b.id = was[i].id;
+                break;
+            }
+            else
+                b.shade = to;
+        if (!n_was)
+            b.shade = to;
+        if (!b.id)
+            b.id = ++ids;
+        memcpy(cast[n_cast].at, b.middle, 12), cast[n_cast].id = b.id, cast[n_cast].block = b.block, cast[n_cast++].shade = b.shade;
+    };
     const bool solid = world_solid();
     while (g_n_beam < BEAMS) // the nearest first
     {
@@ -729,7 +1619,7 @@ static void beams(int cars, float k, float dark) // dark: how far the event is t
         taken[c] = true;
         const Known &car = g_known[c];
         const Lamp &l = CARS_AT[g_kind[c]].front;
-        const float much = g_car[c][2] * (1 - smooth(g_car[c][1], 90, 130)) * k * dark;
+        const float much = g_car[c][2] * (1 - smooth(g_car[c][1], 90, 130)) * (beyond < 130 ? 1 - smooth(g_car[c][1], 0.75f * beyond, beyond) : 1) * k * dark;
         if (much < 0.01f)
             continue;
         Beam &b = g_beam[g_n_beam++];
@@ -743,8 +1633,9 @@ static void beams(int cars, float k, float dark) // dark: how far the event is t
             for (int j = 0; j < 3; ++j)
                 b.ahead[j] = at[j], b.at[j] = rf(world + 0x110 + 4 * j) - (j == 1 ? 0.6f : 0), b.middle[j] = b.at[j] - 3 * at[j];
         }
-        b.k = much * g_on_things, b.far_ = b.end = g_long, b.block = 1e9f, b.r = g_long * (1 + TAN_OUT * TAN_OUT) * 0.5f;
+        b.k = much * g_on_things, b.far_ = b.end = g_long, b.block = 1e9f, b.shade = 0, b.r = g_long * (1 + SOFT_TAN * SOFT_TAN) * 0.5f;
         b.x = b.at[0] + b.ahead[0] * b.r, b.y = b.at[1] + b.ahead[1] * b.r, b.z = b.at[2] + b.ahead[2] * b.r;
+        struct Done { const decltype(shadow) &f; Beam &b; ~Done() { f(b); } } done = {shadow, b};
         if (g_n_ray >= RAYS || !solid)
             continue;
         g_ray[g_n_ray++] = c;
@@ -832,34 +1723,220 @@ static float road_low(const float *eye) // g_low, but near a steel plate on the 
     const float over = 0.030f - g_low, near_ = 1 - smooth(root(d2), 15, 19); // to its middle, 6 m from the corner
     return over > 0 ? g_low + over * near_ : g_low;
 }
+// The light on the road lay in the plane of the car. A car that brakes looks down, and a few metres on that plane is under the road: a straight border across it, right before the bumper. So the road is asked how high it
+// is before the car, five lines for a car, each nearer than 60 m in turn, one a picture, and three more of which nothing is known yet
+struct Lie { float at[3], y[5]; uint32_t when; }; // middle of the car; height of the road 1, 10 and 28 m before it, from the height of the car; and 5.5 m to the left and right of the second place: a pavement lies higher, and the light ended on it with a straight line
+static const int LIES = 40;
+static Lie g_lie[LIES];
+static uint32_t g_no_lie; // cars nearer than 60 m that were drawn without it, since the start: these can have that border
+static const float LIE_AT[3] = {1, 10, 28};
+static const Lie *lie(const float *at, const float *ahead) // the car has driven on since, 25 m a second at the most: within 3 m of the old place only slow ones were found again
+{
+    const Lie *best = 0;
+    float least = 1e9f;
+    for (const Lie &l : g_lie)
+    {
+        const int32_t ms = (int32_t)(GetTickCount() - l.when);
+        if (!l.when || ms > 2500)
+            continue;
+        float along = 0, d = 0;
+        for (int j = 0; j < 3; ++j)
+            along += (at[j] - l.at[j]) * ahead[j], d += (at[j] - l.at[j]) * (at[j] - l.at[j]);
+        const float off = along < 0 ? -along : along;
+        if (off < least && d - along * along < 2 * 2 && along > -1.5f && along < 2 + 0.025f * (float)ms)
+            best = &l, least = off;
+    }
+    return best;
+}
+static void ask_road(uint32_t o);
+static void ask_road(uint32_t list, int cars)
+{
+    if (!world_solid())
+        return;
+    const uint32_t at_ = rd(list + 4);
+    uint32_t oldest = 0;
+    int32_t age = -9; // "when" may be a millisecond ahead
+    for (int i = 0, fresh = 0; i < cars; ++i)
+    {
+        const uint32_t o = at_ + 64 * (uint32_t)g_car[i][0];
+        if (g_car[i][1] > 60)
+            continue;
+        const float at[3] = {rf(o + 48), rf(o + 52), rf(o + 56)}, ahead[3] = {rf(o + 32), rf(o + 36), rf(o + 40)};
+        if (const Lie *const l = lie(at, ahead))
+        {
+            if (const int32_t ms = (int32_t)(GetTickCount() - l->when); ms > age)
+                age = ms, oldest = o;
+        }
+        else if (fresh < 3)
+            ++fresh, ask_road(o);
+    }
+    if (oldest)
+        ask_road(oldest);
+}
+static void ask_road(uint32_t o) // the lines of one car
+{
+    const uint32_t now = GetTickCount() | 1;
+    const float at[3] = {rf(o + 48), rf(o + 52), rf(o + 56)}, x = rf(o + 32), z = rf(o + 40), q = 1 / root(x * x + z * z > 0.01f ? x * x + z * z : 1);
+    const float ahead[3] = {rf(o + 32), rf(o + 36), rf(o + 40)};
+    Lie *const old = const_cast<Lie *>(lie(at, ahead)), was = old ? *old : Lie();
+    Lie l = {{at[0], at[1], at[2]}, {0, 0, 0, 0, 0}, now};
+    for (int i = 0; i < 5; ++i)
+    {
+        const float far_ = LIE_AT[i < 3 ? i : 1], beside = i < 3 ? 0 : i == 3 ? -5.5f : 5.5f, up = 1.2f + 0.05f * far_;
+        const float slope = i == 2 ? (l.y[1] - l.y[0]) / (LIE_AT[1] - LIE_AT[0]) : 0; // of the road: level, on a bridge that rises, the light went into it
+        l.y[i] = old ? was.y[i] : i > 2 ? l.y[1] : i ? l.y[i - 1] + slope * (LIE_AT[2] - LIE_AT[1]) : 0;
+        for (int more = 0; more < (i == 1 || i == 2 ? 3 : 1); ++more) // a car stands there: past it, right, then left; and else as it was
+        {
+            const float off = beside + (more == 1 ? 2.2f : more ? -2.2f : 0), px = at[0] + x * q * far_ + rf(o) * off, pz = at[2] + z * q * far_ + rf(o + 8) * off;
+            Segment s;
+            memset(&s, 0, sizeof(s));
+            s.a[0] = s.b[0] = px, s.a[2] = s.b[2] = pz, s.a[1] = at[1] + up, s.b[1] = at[1] - 1.5f - 0.1f * far_;
+            const bool hit = ((bool(__attribute__((thiscall)) *)(Segment *, uint32_t, uint32_t, uint32_t, int))0x7FA430)(&s, rd(0xF28A58), rd(0xF28A4C), 0, 0);
+            if (hit && s.done == 1 && s.collided && !s.ent && s.normal[1] > 0.8f)
+            {
+                l.y[i] = s.hit[1] - at[1];
+                break;
+            }
+            if (!hit || !s.ent)
+                break;
+        }
+    }
+    if (old)
+    {
+        const int32_t ms = (int32_t)(now - was.when);
+        const float k = city_event::near_by(ms > 0 ? (float)ms * 0.001f : 0, 0.15f);
+        for (int i = 0; i < 5; ++i)
+            l.y[i] = was.y[i] + (l.y[i] - was.y[i]) * k;
+        *old = l;
+        return;
+    }
+    Lie *to = g_lie;
+    for (Lie &e : g_lie)
+        if (!e.when || (to->when && (int32_t)(e.when - to->when) < 0))
+            to = &e;
+    *to = l;
+}
+static float lies(const Lie &l, float a) // along the car
+{
+    const float s = a < LIE_AT[1] ? (l.y[1] - l.y[0]) / (LIE_AT[1] - LIE_AT[0]) : (l.y[2] - l.y[1]) / (LIE_AT[2] - LIE_AT[1]);
+    return l.y[1] + (a - LIE_AT[1]) * s;
+}
+static const float OVER = 0.15f; // metres over a pavement: its pieces do not lie quite level, and what is under one gets no light, with a straight line
+static bool kerbs(const Lie &l) { return l.y[3] - l.y[1] > 0.005f || l.y[4] - l.y[1] > 0.005f; }
+static float kerb(const Lie &l, float w) // how much higher the light lies w metres beside the middle of the car. By the metres: by the share of its width it sank under the pavement further on, where the light is wider
+{
+    const float up = l.y[w < 0 ? 3 : 4] - l.y[1], x = ((w < 0 ? -w : w) - 1.2f) / 1.3f;
+    return up > 0.005f && up < 0.3f && x > 0 ? (up + OVER * (up < 0.1f ? up * 10 : 1)) * (x < 1 ? x : 1) : 0;
+}
+// A wall or a car in a beam is found by one line: from one picture to the next it is there, and half of the light on the road was gone at once. So each car keeps what it had, and it comes and goes within a third of a second
+struct Cast { float at[3], thing, stop, shade, wall; };
+static Cast g_cast[CARS];
+static int g_n_cast;
+static uint32_t g_cast_at;
+static void casts(int cars)
+{
+    static Cast was[CARS];
+    const uint32_t now = GetTickCount(), ms = now - g_cast_at;
+    const float dt = ms < 200 ? (float)ms * 0.001f : 0.2f, soft = city_event::near_by(dt, 0.12f), step = dt / 0.35f;
+    const int n = ms < 1000 ? g_n_cast : 0;
+    for (int i = 0; i < n; ++i)
+        was[i] = g_cast[i];
+    for (int i = 0; i < cars; ++i)
+    {
+        const Known &c = g_known[i];
+        Cast &to = g_cast[i];
+        const Cast *old = 0;
+        float least = 1.5f + 30 * dt;
+        least *= least;
+        for (int j = 0; j < n; ++j)
+        {
+            const float *a = was[j].at, q = (a[0] - c.at[0]) * (a[0] - c.at[0]) + (a[1] - c.at[1]) * (a[1] - c.at[1]) + (a[2] - c.at[2]) * (a[2] - c.at[2]);
+            if (q < least)
+                least = q, old = &was[j];
+        }
+        const bool thing = g_thing[i] < 1e8f, stop = g_stop[i] < 1e8f;
+        if (old)
+            to = *old;
+        else
+            to = {{0, 0, 0}, g_thing[i], g_stop[i], thing ? 1.f : 0.f, stop ? 1.f : 0.f};
+        for (int j = 0; j < 3; ++j)
+            to.at[j] = c.at[j];
+        const auto go = [&](bool there, float d, float &at, float &k) {
+            if (there)
+                at = k < 0.02f ? d : at + (d - at) * soft, k = k + step < 1 ? k + step : 1;
+            else
+                k = k > step ? k - step : 0;
+        };
+        go(thing, g_thing[i], to.thing, to.shade), go(stop, g_stop[i], to.stop, to.wall);
+    }
+    g_n_cast = cars, g_cast_at = now;
+}
+static bool g_bend_night; // for the pilot, off: in the ordinary night too the light lies on the road and not in the plane of the car, which goes under the road with a straight line across all lanes
+static bool g_share_night; // for the pilot, off: the same in the ordinary night. Two cars nose to nose burn a yellow patch with a light rim into the road, the light of each is a factor there
+static float shares(uint32_t list, int cars, int i, float LONG, float WIDE) // how much of its light a car keeps where others light the same road: the sum of four went to pure white
+{
+    const uint32_t m = rd(list + 4), o = m + 64 * (uint32_t)g_car[i][0];
+    static const float PLACES_AT[2] = {5, 16}; // metres
+    float most = 0;
+    for (const float a : PLACES_AT)
+    {
+        const float x = rf(o + 48) + rf(o + 32) * a, y = rf(o + 52) + rf(o + 36) * a, z = rf(o + 56) + rf(o + 40) * a;
+        float sum = 0;
+        for (int j = 0; j < cars; ++j)
+        {
+            const uint32_t e = m + 64 * (uint32_t)g_car[j][0];
+            const float dx = x - rf(e + 48), dy = y - rf(e + 52), dz = z - rf(e + 56), along = dx * rf(e + 32) + dy * rf(e + 36) + dz * rf(e + 40), t = along / LONG;
+            if (j == i || dy > 3 || dy < -3 || t <= 0 || t >= 1)
+                continue;
+            const float w = (dx * rf(e) + dy * rf(e + 4) + dz * rf(e + 8)) / (1.5f + WIDE * t), side = 1 - w * w;
+            if (side > 0)
+                sum += side * side * (1 - t) * (1 - t) * smooth(along, 0, 3) * g_car[j][2] * (1 - (g_n_cast ? 0.6f : 0.f) * g_cast[j].shade * smooth(along, g_cast[j].thing, g_cast[j].thing + SHADOW));
+        }
+        most = sum > most ? sum : most;
+    }
+    return 1 / (1 + 0.9f * most);
+}
 static int patches(uint32_t list, int cars, float dark, const float *eye) // vertices
 {
+    if (dark > 0)
+        casts(cars);
+    else
+        g_n_cast = 0;
     static const float AT[PARTS + 1] = {0, 0.06f, 0.14f, 0.26f, 0.42f, 0.66f, 1}; // the light is strongest near the car, there the pieces are short
-    const float LONG = dark > 0 ? 17 + (g_long - 17) * dark : 17, WIDE = dark > 0 ? 4 + 3.5f * dark : 4, low = dark > 0 && cars > 0 ? road_low(eye) : g_low;
-    int out = 0;
+    const float LONG = dark > 0 ? 17 + (g_long - 17) * dark : 17, WIDE = dark > 0 ? 4 + 3.5f * dark : 4, low = (dark > 0 || g_bend_night) && cars > 0 && !g_flat ? road_low(eye) : g_low, bend = g_bend_night ? 1 : dark;
+    int out = 0, wider = 0;
     for (int i = 0; i < cars; ++i)
     {
         const uint32_t o = rd(list + 4) + 64 * (uint32_t)g_car[i][0]; // rows: right, up, ahead, place
         if (g_car[i][2] < 0.01f)
             continue;
         const float lift = 0.06f + g_car[i][1] * 0.0015f, from = CARS_AT[g_kind[i]].front.ahead - 3 - 0.3f; // far away the depth is coarse; from under the bumper on
-        const bool shadow = dark > 0 && g_thing[i] < LONG; // of a car in the middle of it: soft, and no wider than that car. The light runs on beside and under it
-        for (int p = 0; p < PARTS * (shadow ? 4 : 1); ++p)
+        const float at_[3] = {rf(o + 48), rf(o + 52), rf(o + 56)}, ahead_[3] = {rf(o + 32), rf(o + 36), rf(o + 40)};
+        const Lie *const road_is = bend > 0 ? lie(at_, ahead_) : 0;
+        g_no_lie += bend > 0 && !road_is && g_car[i][1] < 60;
+        const Cast &cast = g_cast[i];
+        const float share = dark > 0 ? 1 - dark * (1 - shares(list, cars, i, LONG, WIDE)) : g_share_night ? shares(list, cars, i, LONG, WIDE) : 1;
+        const bool shadow = dark > 0 && cast.shade > 0.004f && cast.thing < LONG; // of a car in the middle of it: soft, and no wider than that car. The light runs on beside and under it
+        const bool four = (shadow || (road_is && kerbs(*road_is))) && wider < WIDER; // strips side by side, to bend at a kerb
+        wider += four;
+        for (int p = 0; p < PARTS * (four ? 4 : 1); ++p)
         {
             Vertex c[4];
             for (int j = 0; j < 4; ++j)
             {
-                float t = AT[p % PARTS + (j >> 1)], k = g_car[i][2];
-                if (dark > 0 && LONG * t > g_stop[i]) // a wall: it goes out behind its foot, where nobody sees it, or softly if there is none beside
-                    t = LONG * t > g_stop[i] + 4 ? (g_stop[i] + 4) / LONG : t, t = t > 1 ? 1 : t, k *= 1 - smooth(LONG * t, g_stop[i], g_stop[i] + 4);
-                const float a = from + LONG * t, side = shadow ? (float)(p / PARTS + (j & 1)) * 0.5f - 1 : (j & 1) ? 1.f : -1.f, w = side * (1.5f + WIDE * t);
-                if (shadow && side == 0)
-                    k *= 1 - 0.8f * smooth(LONG * t, g_thing[i], g_thing[i] + SHADOW);
+                float t = AT[p % PARTS + (j >> 1)], k = g_car[i][2] * share;
+                if (dark > 0 && cast.wall > 0.004f && LONG * t > cast.stop) // a wall: it goes out behind its foot, where nobody sees it, or softly if there is none beside
+                    t = cast.wall >= 1 && LONG * t > cast.stop + 4 ? (cast.stop + 4) / LONG : t, t = t > 1 ? 1 : t, k *= 1 - cast.wall * smooth(LONG * t, cast.stop, cast.stop + 4);
+                const float a = from + LONG * t, side = four ? (float)(p / PARTS + (j & 1)) * 0.5f - 1 : (j & 1) ? 1.f : -1.f, w = side * (1.5f + WIDE * t);
+                if (t == 0) // under the car: without this the light began on the pavement beside it with a straight line
+                    k *= 1 - dark;
+                if (shadow && four && side == 0)
+                    k *= 1 - 0.8f * cast.shade * smooth(LONG * t, cast.thing, cast.thing + SHADOW);
                 c[j] = {rf(o + 48) + rf(o) * w + rf(o + 32) * a, rf(o + 52) + rf(o + 4) * w + rf(o + 36) * a + lift, rf(o + 56) + rf(o + 8) * w + rf(o + 40) * a, side, t, k};
-                if (dark > 0) // what stands in it is painted over as high as it lies: as low as the depth allows at this place and not at the car
+                if (bend > 0) // what stands in it is painted over as high as it lies: as low as the depth allows at this place and not at the car
                 {
                     const float x = c[j].x - eye[0], y = c[j].y - eye[1], z = c[j].z - eye[2], own = low + 0.0015f * root(x * x + y * y + z * z);
-                    c[j].y += (own - lift) * dark;
+                    c[j].y += (own - lift + (road_is ? lies(*road_is, a) + kerb(*road_is, w) - rf(o + 4) * w - rf(o + 36) * a : 0)) * bend;
                 }
             }
             for (int j : ORDER)
@@ -868,30 +1945,82 @@ static int patches(uint32_t list, int cars, float dark, const float *eye) // ver
     }
     return out;
 }
-// A car that looks into the camera. The eye shuts for it (glare() of sm3cityevent.h), and around each lamp there is a wide light, veil(), as large from any distance
-static const int BLINDING = 3;
+// A car that looks into the camera, at any hour of the night. Its light goes to the eye (pupil of sm3cityevent.h), and from there comes what it does: the picture is darker, the stars around it go, and around each lamp there is a wide
+// light, veil(), as large from any distance. A lit city hardly notices what blinds in a dark one, by the numbers of the pupil and by no rule of ours
+static const int BLINDING = 3, GLOWS = 8; // the second: in the event, there each lamp in plain sight has its glow
 static float g_flare = 1; // how bright
-static const int CLOSE = 8; // so many may be on their way in or out, BLINDING of them blind
+static bool g_flat_night = true; // in the ordinary night too (chosen on 29.12.2026; the pilot can take it back): the wide light around lamps lies over the whole picture. By the depth of the world a road that rises and a pavement cut it off with a straight line at the wheels of the car
+static float flat_now() { return g_flat_night || city_event::g_round < 1 ? 1 : smooth(city_event::g_sky_gone, 0, 0.05f); } // how much of that light lies so: all of it where it is dark, and while the city goes out or comes back the one turns into the other, or that line drove along with each car
+#include "lamps_seen.h"
+static const int CLOSE = 12, CLOSE_NIGHT = 8; // so many may be on their way in or out, BLINDING of them blind; the second: outside of the event
 static struct Blinding // a car that blinds, or did a moment ago, or could if nothing stood between. It is known again by its place: in the list of the game its number changes
 {
     float at[3], lamp[2][3], mid[3], half; // its middle; its lamps, the point between them, metres from there to each
+    float open[2];                         // how much of each lamp is not behind another car, 0..1, soft
+    float bare, want;                      // k and to as they were if no car or hero stood before it: it is not forgotten there, and has its glow with the first of the lamp that is seen again
+    int slot;                              // its place in g_eyed, from 1 on, and that it is still its own
+    uint32_t owner;
+    float lean[2];                         // the glow lies on the part of the glass that is seen: from the middle of the lamp towards the second one, in halves of the glass, soft
+    float shapes[2], counted_part[2];      // how much of each lamp is seen by the shapes that we know, and by the card; -1 = no answer. For the pilot too
+    float wall[2], hid[2];                 // how much of each lamp the level does not hide, soft: a line to the other lamp came through, and the glow of both lay over a pipe; how much people and posts do, for the pilot too
+    bool may;                              // not hidden by cars and people: worth a line in each picture
+    bool shut_at[8], stop[8], doubt;       // of both lamps in turn, four places across the glass: two lines in turn were stopped; the last one was; one has been stopped for the first time, and the car is asked once more in the next picture
+    float gate, share;                     // in the event: 0..1, whether it is one of those that blind, soft; how much of its glow is light that blinds: a lamp seen from the side glows, but does hardly more
+    float full;                            // the same as if both lamps were in plain sight: lights()
     float k, to, d, shown;                 // what is seen of it, soft; where that goes; distance; how strong its light is drawn in this picture, veils()
     uint32_t asked, seen;                  // picture of the last check of the line, 0 = never; when a line has come through last
-    int point, shut;                       // the next line goes there: a lamp, the other, between them; so many have not come through since
+    int shut;                       // so many turns in a row nothing has come through
     bool clear, chosen, here;
+    bool plain, counted;                   // the same by the rule of the game, where the first thing on the line hides the lamp; whether it is one of those that dim the ordinary night
+    int shut_plain; uint32_t seen_plain;
+    float crowd;                           // so much of its glow is left in a stream of cars, soft; 0 = not asked yet
+    float felt;                            // `bare` of those: what the eye gets there. A lamp seen only by g_sight_night has a glow, and the street stays as bright as it was
+    int kind; uint32_t by; float off[3]; // for the pilot: line of CARS_AT; what stopped its last line that did not come through, 0 = the level, and where that was from the nearest car
 } g_blinding[CLOSE];
+static_assert(CLOSE == pupil::MOST_LAMPS, "each may be a light for the eye");
 static int g_n_blinding, g_lines; // lines checked in this picture
+static bool g_every = true; // the owner, 29.12.2026: as the eye sees it. In the ordinary night each lamp has its glow by itself. Else that depends on whether a lamp is there which only our rule sees, and with the first one all of them flared up
 static uint32_t g_blinding_at;
-static float blinds(const float *eye, const float *look, const Known &c) // 0..1: whole from 7 to 30 m, before the camera, and in the middle of the light. From the middle of the car: g_car has the distance of a point three metres before it, and near by that made 40 degrees beside the beam as good as in it
+static float blinds(const float *eye, const float *look, const Known &c, float *halo) // 0..1: whole from 7 to 30 m, before the camera, and in the middle of the light. From the middle of the car: g_car has the distance of a point three metres before it, and near by that made 40 degrees beside the beam as good as in it
 {
     float f = 0, a = 0, d = 0;
     for (int j = 0; j < 3; ++j)
         f += (eye[j] - c.at[j]) * c.ahead[j], a += (c.at[j] - eye[j]) * look[j], d += (eye[j] - c.at[j]) * (eye[j] - c.at[j]);
     d = root(d > 1 ? d : 1);
-    return smooth(f / d, 0.82f, 0.96f) * smooth(a / d, 0.70f, 0.88f) * (1 - smooth(d, 30, 60)) * smooth(d, 3, 7);
+    const float event = 1 - city_event::g_round; // light from the edge of the view comes into the eye as well, but not from far outside: a sky went out for lamps that nobody saw
+    const float beam = smooth(f / d, 0.82f + 0.05f * event, 0.96f + 0.01f * event), aside = 0.015f * event * smooth(f / d, 0, 0.5f); // 30 and 14 degrees in the event: a sky blinked with each car that drove across
+    // in the event a lamp seen from the side has a glow still, as long as it is in the picture, and near by too: it went out like a switch while the car drove past
+    *halo = (0.5f + 0.25f * (1 - smooth(d, 8, 25))) * event * smooth(f / d, 0, 0.4f) * smooth(a / d, 0.50f, 0.66f) * (1 - smooth(d, 60, 110)) * smooth(d, 1.5f, 4);
+    return (beam + (1 - beam) * aside) * smooth(a / d, 0.70f - 0.04f * event, 0.88f - 0.02f * event) * (1 - smooth(d, 30 + 30 * event, 60 + 50 * event)) * smooth(d, 3, 7); // and it is felt from 100 m on, a little more with every metre: from 60 m on all of the sky went within a second
 }
-static bool in_sight(const float *eye, const float *at) // the level and solid things, no people
+static float light_of(float d) { d = 12 / (d > 7 ? d : 7); return 4 * d * d; } // of both lamps, in pictures full of white: four of them at 12 m, and with the square of the distance less
+struct Body { float wide, front, rear, hood, roof, from, to; }; // half its width; its ends; how high the low part of it is and the high one, and where that begins and ends, ahead of the middle. Only for what stops the line of the game; what is seen goes by HEIGHTS
+static const Body BODY_OF[] = {{0, 0, 0, 0, 0, 0, 0}, {1.05f, 3.1f, -3.05f, 0.95f, 1.42f, 0.8f, -2.0f}, {1.35f, 2.75f, -4.85f, 1.35f, 3.4f, 1.0f, -4.85f}, {1.35f, 2.75f, -4.85f, 1.35f, 3.4f, 1.0f, -4.85f}, {1.3f, 2.9f, -5.3f, 1.2f, 2.4f, 1.2f, -0.6f},
+    {1.25f, 2.85f, -3.8f, 1.2f, 2.4f, 1.2f, -0.8f}, {1.25f, 2.8f, -3.65f, 1.3f, 2.45f, 1.4f, -3.65f}, {1.25f, 2.8f, -3.65f, 1.3f, 2.45f, 1.4f, -3.65f}, {1.35f, 2.9f, -3.9f, 1.4f, 2.8f, 1.4f, -3.9f}, {1.3f, 2.8f, -3.9f, 1.3f, 2.8f, 1.3f, -3.9f}};
+static float g_off_car[3]; // for the pilot: a thing that stopped a line, metres beside and ahead of the middle of the nearest car of the list, and the kind of that one
+static bool of_a_car(const float *at) // the body of a car whose place we know
 {
+    float least = 1e9f;
+    for (int i = 0; i < CARS && i < g_n_known; ++i)
+    {
+        const Known &c = g_known[i];
+        const Body &b = BODY_OF[g_kind[i] ? g_kind[i] : 8];
+        const float q = 1 / root(c.ahead[0] * c.ahead[0] + c.ahead[2] * c.ahead[2] + 1e-6f), x = at[0] - c.at[0], z = at[2] - c.at[2], side = (x * c.ahead[2] - z * c.ahead[0]) * q, along = (x * c.ahead[0] + z * c.ahead[2]) * q;
+        if (b.wide > 0 && side < b.wide + 1.2f && side > -b.wide - 1.2f && along < b.front + 2 && along > b.rear - 2) // the body for the game is larger, and a little behind. What a car really hides says covered()
+            return true;
+        if (x * x + z * z < least)
+            least = x * x + z * z, g_off_car[0] = side, g_off_car[1] = along, g_off_car[2] = (float)g_kind[i];
+    }
+    return false;
+}
+static uint32_t g_stopped;
+static float g_stopped_at[3];
+static bool g_sight_night = true; // the same rules in the ordinary night: there lamps beside a box, a rail or a car had no glow, and lost it as the city came back. Chosen on 29.12.2026: they glow, but do not dim the picture
+static float g_sight_glow = 0.5f, g_sight_part; // how strong the glow of a pair 27 m away that looks at him is at least where such lamps are in the picture, 0..1: the eye alone gives a single far one next to none. The other: 0..1, how much there is of them; without them no lamp of the ordinary night has another glow
+static bool in_sight(const float *eye, const float *at, bool *plain = 0) // the level and solid things, no people. plain: by the rule of the game, the first thing on the line hides it
+{
+    if (plain)
+        *plain = true;
     if (!world_solid())
         return true;
     Segment s;
@@ -902,82 +2031,675 @@ static bool in_sight(const float *eye, const float *at) // the level and solid t
     const float off = 1 / root(d > 1 ? d : 1); // to a metre before the lamps, or the car itself is in the way
     for (int j = 0; j < 3; ++j)
         s.a[j] = eye[j], s.b[j] = at[j] + (eye[j] - at[j]) * off;
-    const bool hit = ((bool(__attribute__((thiscall)) *)(Segment *, uint32_t, uint32_t, uint32_t, int))0x7FA430)(&s, rd(0xF28A58), rd(0xF28A4C), 0, 0);
-    return !(hit && s.done == 1 && s.collided);
+    bool stopped = false;
+    const bool all_over = city_event::g_round < 1 || g_sight_night;
+    for (int line = 0; line < 6; ++line)
+    {
+        const bool hit = ((bool(__attribute__((thiscall)) *)(Segment *, uint32_t, uint32_t, uint32_t, int))0x7FA430)(&s, rd(0xF28A58), rd(0xF28A4C), 0, 0);
+        stopped = hit && s.done == 1 && s.collided;
+        if (plain && stopped)
+            *plain = false;
+        if (stopped && all_over)
+        { // what is solid right before the eye and is not seen there hides nothing: a box on a pavement, larger for the game than it looks, took the glow of all lamps in the picture for half a minute (29.12.2026)
+            float near_ = 0, left = 0;
+            for (int j = 0; j < 3; ++j)
+                near_ += (s.hit[j] - eye[j]) * (s.hit[j] - eye[j]), left += (s.b[j] - s.hit[j]) * (s.b[j] - s.hit[j]);
+            if (!s.ent && near_ < 1.5f * 1.5f && left > 2 * 2 && line < 5) // what moves is there: a truck beside the camera did not hide a lamp (sight_3, 29.12.2026)
+            {
+                Segment next;
+                memset(&next, 0, sizeof(next));
+                for (int j = 0; j < 3; ++j)
+                    next.a[j] = s.hit[j] + (s.b[j] - s.hit[j]) * (0.3f / root(left)), next.b[j] = s.b[j]; // not further: what stands right behind that was jumped over, and a lamp shone through it
+                s = next, stopped = false;
+                continue;
+            }
+        }
+        if (stopped && !s.ent && all_over) // the rail of a bridge is solid and narrow, the lamps of near cars had no glow behind it. What is still there half a metre higher is a wall or a pillar
+        {
+            Segment over;
+            memset(&over, 0, sizeof(over));
+            for (int j = 0; j < 3; ++j)
+                over.a[j] = s.a[j] + (j == 1 ? 0.5f : 0), over.b[j] = s.b[j] + (j == 1 ? 0.5f : 0);
+            const bool more = ((bool(__attribute__((thiscall)) *)(Segment *, uint32_t, uint32_t, uint32_t, int))0x7FA430)(&over, rd(0xF28A58), rd(0xF28A4C), 0, 0);
+            stopped = more && over.done == 1 && over.collided && !(over.ent && of_a_car(over.hit));
+            break;
+        }
+        if (!stopped || !s.ent || !all_over || !of_a_car(s.hit))
+            break;
+        // The body of a car, his own or one beside the line, is larger for the game than it looks: lamps in plain sight had no glow for seconds. What cars hide says covered(); the line goes on behind
+        Segment next;
+        memset(&next, 0, sizeof(next));
+        float left = 0;
+        for (int j = 0; j < 3; ++j)
+            left += (s.b[j] - s.hit[j]) * (s.b[j] - s.hit[j]);
+        stopped = false, left = root(left);
+        if (left < 2)
+            break;
+        for (int j = 0; j < 3; ++j)
+            next.a[j] = s.hit[j] + (s.b[j] - s.hit[j]) * (1.5f / left), next.b[j] = s.b[j];
+        s = next;
+    }
+    if (stopped) // for the pilot: what it was and where
+        g_stopped = s.ent, memcpy(g_stopped_at, s.hit, 12);
+    return !stopped;
+}
+static float high_at(int kind, float side, float along) // how high the body of a car is over that place of its floor, metres
+{
+    const float x = (side < 0 ? -side : side) / BODY_SIDE, z = (along - BODY_FROM) / BODY_ROW;
+    const int i = (int)x, j = (int)z;
+    if (!(z >= 0) || i >= BODY_WIDE - 1 || j >= BODY_DEEP - 1)
+        return 0;
+    const uint8_t *const h = HEIGHTS[kind - 1][j];
+    const float a = x - (float)i, b = z - (float)j;
+    return 0.02f * (((float)h[i] * (1 - a) + (float)h[i + 1] * a) * (1 - b) + ((float)h[BODY_WIDE + i] * (1 - a) + (float)h[BODY_WIDE + i + 1] * a) * b);
+}
+// How much of a lamp the bodies of other cars hide, 0..1, by their meshes. The line of the game answers yes or no, and late. A roof 30 cm too low and a body 20 cm too wide left the glow of a hidden lamp on the roof of a taxi for half a minute, and
+// a lamp in plain sight without its own for a third of a second (29.12.2026)
+static const float PANES = 0.97f; // with 0.65 a soft ball without a lamp was left in the dark car (menc0_5 of 6_37: 140 on 68), the glass there is nearly black. the windows of a car leave nothing in the depth, so the card counts a lamp behind them as seen, and the glow lay on the dark glass without a lamp in it (menc0_7 of 6_36, 9.7 s)
+static float g_near; // metres from the eye to where the picture begins, for the pilot too
+static float begins(const float *eye, const float *at) // the part of the line from the eye to that point which lies before the picture: nothing is drawn there. By the matrix of the picture, z = 0
+{
+    const uint32_t scene = rd(0x11098AC);
+    g_near = 0;
+    if (!scene)
+        return 0;
+    float z = rf(scene + 0x190 + 56), way = 0, long_ = 0;
+    for (int j = 0; j < 3; ++j)
+    {
+        const float m = rf(scene + 0x190 + 16 * j + 8);
+        z += eye[j] * m, way += (at[j] - eye[j]) * m, long_ += m * m;
+    }
+    long_ = root(long_);
+    if (!(z < 0) || !(way > 0) || !(long_ > 0.5f) || !(-z < 3 * long_)) // 3 m: more is no picture of the street
+        return 0;
+    g_near = -z / long_;
+    return -z < 0.9f * way ? -z / way : 0;
+}
+// Where the windows of each kind are, by the pieces of glass of its mesh: half as wide, from and to ahead, from and to up. The whole body was taken for a window: behind the open crane of a tow truck and at the edge of a van the glow of a lamp in plain sight
+// went out and came back within a picture or two (t_rear of 6_44, 1.3 to 5.8 s)
+static const struct { float wide, rear, front, low, high; } GLASS[] = {{1.1f, -1.9f, 1.37f, 1.1f, 1.65f}, {1.1f, -1.9f, 1.37f, 1.1f, 1.65f}, {1.08f, 0.46f, 1.83f, 1.73f, 2.48f}, {1.08f, 0.45f, 1.83f, 1.73f, 2.48f}, {1.08f, 0.06f, 1.83f, 1.73f, 2.48f}, {1.08f, 0.06f, 1.83f, 1.73f, 2.48f},
+    {1.08f, -3.54f, 1.83f, 1.73f, 2.48f}, {1.08f, -3.54f, 1.83f, 1.73f, 2.48f}, {1.08f, 0.06f, 1.83f, 1.73f, 2.48f}, {1.08f, 0.06f, 1.83f, 1.73f, 2.48f}};
+// How much of the glow a lamp has past the body of its own car: whole while a seventh of its glass is seen, none with the last of it. The card is held 0.3 m before the glass, or its own glass would hide it, and saw over the fender: the glow went on over
+// the bonnet for a quarter of a second as the glass was gone, and would have stayed there on a car that stands (plate_n3 of 6_47, 42.6 s; researcher, No 95)
+static float past_own(int kind, float d, float out, float up, float ahead) // d: metres; the way from the lamp to the eye, of length 1: to its outer side, up, ahead. A truck is drawn simpler from afar, and more of its glass is seen from above. The table ended at 17 degrees behind the lamp: from the door of a car one looked over its bonnet at the full glow of a lamp whose glass looks away (hid_1 to hid_3 of 6_48)
+{
+    const float x = (ahead + 1) * 10, y = up * 5, f = x < 0 ? 0 : x > 16.999f ? 16.999f : x, u = y < 0 ? 0 : y > 3.999f ? 3.999f : y, inner = smooth(-out, -0.1f, 0.1f);
+    const int i = (int)f, j = (int)u;
+    const float a = f - (float)i, b = u - (float)j;
+    const float far_ = kind > 1 ? smooth(d, 25, 45) : 0;
+    float part[2] = {};
+    for (int k = 0; k < 4; ++k)
+    {
+        const uint8_t (*const t)[18] = GLASS_SEEN[kind < 2 ? 0 : k < 2 ? 1 : 2][k & 1];
+        const float seen = 0.01f * (((float)t[j][i] * (1 - a) + (float)t[j][i + 1] * a) * (1 - b) + ((float)t[j + 1][i] * (1 - a) + (float)t[j + 1][i + 1] * a) * b);
+        part[k >> 1] += seen * (k & 1 ? inner : 1 - inner);
+    }
+    const float near_ = smooth(part[0], 0, 0.14f), simple = smooth(part[1], 0, 0.14f);
+    return simple > near_ ? near_ + (simple - near_) * far_ : near_;
+}
+static float covered(const float *eye_, const float *at, int own, int cars, float *panes = 0) // panes: how much of the lamp is behind windows, for the card
+{
+    float most = 0, eye[3];
+    if (panes)
+        *panes = 0;
+    const float before = begins(eye_, at); // a wall that the near side of the picture has passed is not drawn any more, and the eye itself is a metre behind it: a truck drove through the camera, and the lamps behind it had no glow till the eye was in its body too (truck_2 of 6_41, 29.55 s)
+    for (int j = 0; j < 3; ++j)
+        eye[j] = eye_[j] + (at[j] - eye_[j]) * before;
+    for (int i = 0; i < cars && (most < 0.99f || (panes && *panes < 0.99f)); ++i)
+    {
+        if (i == own)
+            continue;
+        const Known &c = g_known[i];
+        float a[3], b[3], n[3] = {c.up[0], c.up[1], c.up[2]}, side[3];
+        if (n[0] == 0 && n[1] == 0 && n[2] == 0)
+            n[1] = 1;
+        for (int j = 0; j < 3; ++j)
+            side[j] = n[(j + 1) % 3] * c.ahead[(j + 2) % 3] - n[(j + 2) % 3] * c.ahead[(j + 1) % 3];
+        const auto of = [&](const float *p, float *to) { const float x = p[0] - c.at[0], y = p[1] - c.at[1], z = p[2] - c.at[2]; to[0] = x * side[0] + y * side[1] + z * side[2], to[1] = x * n[0] + y * n[1] + z * n[2], to[2] = x * c.ahead[0] + y * c.ahead[1] + z * c.ahead[2]; };
+        of(eye, a), of(at, b);
+        const int kind = g_kind[i] > 0 && g_kind[i] < 10 ? g_kind[i] : 1; // a car of which no glass has been seen is one all the same
+        static const float LEAST[3] = {-BODY_SIDE * (BODY_WIDE - 1) - 0.3f, -1, BODY_FROM}, MOST[3] = {BODY_SIDE * (BODY_WIDE - 1) + 0.3f, 4.5f, BODY_FROM + BODY_ROW * (BODY_DEEP - 1)};
+        // A truck drives through the camera: from within one looks out through all its sides, the lamps and the road were seen for eight pictures without a glow (move_red of 6_40, 13.75 s). In its body it hides nothing
+        if (a[0] > LEAST[0] && a[0] < MOST[0] && a[2] > LEAST[2] && a[2] < MOST[2] && a[1] > 0.3f && a[1] < high_at(kind, a[0], a[2]))
+            continue;
+        float from = 0, to = 1; // the part of the line that is beside or over the car
+        for (int j = 0; j < 3; ++j)
+        {
+            const float way = b[j] - a[j];
+            if (way < 1e-4f && way > -1e-4f)
+            {
+                if (a[j] < LEAST[j] || a[j] > MOST[j])
+                    to = -1;
+                continue;
+            }
+            const float t0 = (LEAST[j] - a[j]) / way, t1 = (MOST[j] - a[j]) / way, lo = t0 < t1 ? t0 : t1, hi = t0 < t1 ? t1 : t0;
+            from = lo > from ? lo : from, to = hi < to ? hi : to;
+        }
+        if (from >= to)
+            continue;
+        // across the glass, 0.5 m wide and 0.16 m high: from its middle and from both sides of it, each soft by its height
+        const float x = b[0] - a[0], z = b[2] - a[2], q = 1 / root(x * x + z * z + 1e-6f), ax = z * q, az = -x * q, step = (to - from) / 23;
+        const auto &w = GLASS[kind];
+        float k = 0, glass = 0;
+        for (int part = -1; part <= 1; ++part)
+        {
+            float in = -9, pane = -9; // how far under the body, in half heights of the glass as it is seen there: before a lamp 17 m away that is 2 cm at 4 m
+            for (int l = 0; l < 24; ++l)
+            {
+                const float t = from + step * (float)l, off = 0.17f * (float)part * t, over = a[1] + (b[1] - a[1]) * t, soft = 0.02f + 0.08f * t, m = (high_at(kind, a[0] + x * t + ax * off, a[2] + z * t + az * off) - over) / soft;
+                in = m > in ? m : in;
+                if (!panes)
+                    continue;
+                const float beside = a[0] + x * t + ax * off, along = a[2] + z * t + az * off, sides[4] = {(w.wide - (beside < 0 ? -beside : beside)) / 0.1f, (along - w.rear) / 0.2f, (w.front - along) / 0.2f, (over - w.low) / soft};
+                float g = (w.high - over) / soft;
+                for (const float side_ : sides)
+                    g = side_ < g ? side_ : g;
+                pane = g > pane ? g : pane;
+            }
+            k += smooth(in, -1, 1) / 3, glass += smooth(pane, -1, 1) / 3;
+        }
+        if (panes)
+            *panes = glass > *panes ? glass : *panes;
+        most = k > most ? k : most;
+    }
+    return most;
+}
+static float behind_bones(const float *eye, const float *at) // the same by his bones: from the middle of the glass and from both sides of it
+{
+    float way[3], q = 0, t = 0, off = 0;
+    for (int j = 0; j < 3; ++j)
+        way[j] = at[j] - eye[j], q += way[j] * way[j], t += (g_him[j] - eye[j]) * way[j];
+    if (!(q > 0.01f))
+        return 0;
+    t /= q;
+    for (int j = 0; j < 3; ++j)
+        off += (eye[j] + way[j] * t - g_him[j]) * (eye[j] + way[j] * t - g_him[j]);
+    if (off > 1.7f * 1.7f || !(t > -0.2f) || t > 1.2f) // nothing of him is near that line
+        return 0;
+    static struct Near { float a[3], b[3]; int steps; } near_[BONES]; // what can touch the line at all: hands and face alone have dozens of bones
+    int n = 0;
+    for (int i = 0; i < g_n_bones; ++i)
+    {
+        const float *a = g_bone[i], *b = g_bone[i + 1 < g_n_bones ? i + 1 : i], p[3] = {a[0] - eye[0], a[1] - eye[1], a[2] - eye[2]}, l[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]}, u = dot3(p, way) / q, d = dot3(p, p) - u * u * q, len = dot3(l, l); // the next one of the list is most often the next one of the limb
+        const bool limb = g_joined[i] && len < 0.6f * 0.6f;
+        if (d > (limb ? 0.9f * 0.9f : 0.35f * 0.35f) || (limb && d > 0.35f * 0.35f && d > (0.35f + root(len)) * (0.35f + root(len))))
+            continue;
+        near_[n++] = {{a[0], a[1], a[2]}, {l[0], l[1], l[2]}, limb && len > 0.09f * 0.09f ? (len > 0.25f * 0.25f ? 4 : 2) : 1};
+    }
+    if (!n)
+        return 0;
+    const float flat = 1 / root(way[0] * way[0] + way[2] * way[2] + 1e-6f);
+    float k = 0;
+    for (int part = -1; part <= 1; ++part)
+    {
+        const float to[3] = {way[0] + way[2] * flat * 0.17f * (float)part, way[1], way[2] - way[0] * flat * 0.17f * (float)part}, all = dot3(to, to);
+        float least = 9;
+        for (int i = 0; i < n; ++i)
+        {
+            const Near &c = near_[i];
+            for (int s = 0; s < c.steps; ++s)
+            {
+                const float f = (float)s / (float)c.steps, p[3] = {c.a[0] + c.b[0] * f - eye[0], c.a[1] + c.b[1] * f - eye[1], c.a[2] + c.b[2] * f - eye[2]}, u = dot3(p, to) / all;
+                if (!(u > 0) || u > 0.95f)
+                    continue;
+                const float d = dot3(p, p) - u * u * all;
+                least = d < least ? d : least;
+            }
+        }
+        k += (1 - smooth(root(least > 0 ? least + 1e-6f : 1e-6f), 0.07f, 0.15f)) / 3;
+    }
+    return k;
+}
+// The same with the limbs by their names: which bone is which is in his skeleton, 75 bones, the same for both suits. Bones alone have no width, and beside the spine there are none: a lamp behind the side of his chest was taken for seen
+// and lay on it as a pale spot (hero_black_2 of 6_34, 20 to 22 s)
+struct Limb { uint8_t a0, a1, b0, b1; float fa, fb, r; }; // from between bones a0 and a1 to between b0 and b1; half as thick as that
+static const Limb LIMBS[] = {
+    {0, 0, 3, 3, 0, 0, 0.14f}, {3, 3, 4, 4, 0, 0, 0.13f}, {64, 64, 36, 37, 0, 0.7f, 0.06f}, {65, 65, 8, 9, 0, 0.7f, 0.06f}, {36, 36, 37, 37, 0, 0, 0.08f}, {8, 8, 9, 9, 0, 0, 0.08f}, // the body, its sides, the shoulders
+    {4, 4, 5, 5, 0, 0, 0.07f}, {5, 5, 6, 7, 0, 0.5f, 0.11f}, // neck, head
+    {37, 37, 38, 38, 0, 0, 0.065f}, {38, 38, 39, 39, 0, 0, 0.05f}, {39, 39, 46, 46, 0, 0, 0.05f}, {46, 46, 48, 48, 0, 0, 0.035f}, {9, 9, 10, 10, 0, 0, 0.065f}, {10, 10, 11, 11, 0, 0, 0.05f}, {11, 11, 18, 18, 0, 0, 0.05f}, {18, 18, 20, 20, 0, 0, 0.035f},
+    {66, 66, 67, 67, 0, 0, 0.09f}, {67, 67, 68, 68, 0, 0, 0.06f}, {68, 68, 69, 69, 0, 0, 0.05f}, {71, 71, 72, 72, 0, 0, 0.09f}, {72, 72, 73, 73, 0, 0, 0.06f}, {73, 73, 74, 74, 0, 0, 0.05f}};
+static bool named_bones() // is that the list of his skeleton: arms and legs are as long as there
+{
+    static const struct { uint8_t a, b; float l; } IS[] = {{37, 38, 0.268f}, {38, 39, 0.301f}, {9, 10, 0.268f}, {10, 11, 0.301f}, {66, 67, 0.527f}, {71, 72, 0.527f}, {67, 68, 0.519f}, {72, 73, 0.519f}};
+    if (g_n_bones != 75)
+        return false;
+    for (const auto &i : IS)
+    {
+        float q = 0;
+        for (int j = 0; j < 3; ++j)
+            q += (g_bone[i.a][j] - g_bone[i.b][j]) * (g_bone[i.a][j] - g_bone[i.b][j]);
+        if (!(q > (i.l - 0.05f) * (i.l - 0.05f) && q < (i.l + 0.05f) * (i.l + 0.05f)))
+            return false;
+    }
+    return true;
+}
+static float behind_limbs(const float *eye, const float *at) // 0..1
+{
+    float way[3], flat = 0, k = 0, q = 0, t = 0, off = 0;
+    for (int j = 0; j < 3; ++j)
+        way[j] = at[j] - eye[j], q += way[j] * way[j], t += (g_him[j] - eye[j]) * way[j];
+    if (!(q > 0.01f))
+        return 0;
+    t /= q;
+    for (int j = 0; j < 3; ++j)
+        off += (eye[j] + way[j] * t - g_him[j]) * (eye[j] + way[j] * t - g_him[j]);
+    if (off > 1.9f * 1.9f)
+        return 0;
+    flat = 1 / root(way[0] * way[0] + way[2] * way[2] + 1e-6f);
+    for (int part = -1; part <= 1; ++part)
+    {
+        const float to[3] = {way[0] + way[2] * flat * 0.17f * (float)part, way[1], way[2] - way[0] * flat * 0.17f * (float)part}, all = dot3(to, to);
+        float most = 0;
+        for (const Limb &l : LIMBS)
+        {
+            float a[3], b[3];
+            for (int j = 0; j < 3; ++j)
+            {
+                a[j] = g_bone[l.a0][j] + (g_bone[l.a1][j] - g_bone[l.a0][j]) * l.fa - eye[j];
+                b[j] = g_bone[l.b0][j] + (g_bone[l.b1][j] - g_bone[l.b0][j]) * l.fb - eye[j] - a[j];
+            }
+            // where on the limb the line is nearest: both without their part along the line
+            const float ua = dot3(a, to) / all, ub = dot3(b, to) / all, bb = dot3(b, b) - ub * ub * all, ab = dot3(a, b) - ua * ub * all;
+            float v = bb > 1e-6f ? -ab / bb : 0;
+            v = v < 0 ? 0 : v > 1 ? 1 : v;
+            const float u = ua + ub * v;
+            if (!(u > 0) || u > 0.95f)
+                continue;
+            const float d = dot3(a, a) - ua * ua * all + v * (2 * ab + v * bb), one = 1 - smooth(root(d > 0 ? d + 1e-8f : 1e-8f), 0.75f * l.r, 1.15f * l.r);
+            most = one > most ? one : most;
+        }
+        k += most / 3;
+    }
+    return k;
+}
+static float behind_him(const float *eye, const float *at) // the hero before a lamp, 0..1: its light lay on his back as a pale spot. He is taken for a post from the feet to the head
+{
+    if (!g_him_at || GetTickCount() + 1 - g_him_at > 300)
+        return 0;
+    if (named_bones())
+        return behind_limbs(eye, at);
+    if (g_n_bones >= 12)
+        return behind_bones(eye, at);
+    const float x = at[0] - eye[0], z = at[2] - eye[2], q = x * x + z * z, t = q > 0.01f ? ((g_him[0] - eye[0]) * x + (g_him[2] - eye[2]) * z) / q : 0;
+    if (!(t > 0) || t > 0.95f)
+        return 0;
+    const float dx = eye[0] + x * t - g_him[0], dz = eye[2] + z * t - g_him[2], y = eye[1] + (at[1] - eye[1]) * t - g_him[1], over = y > 0.7f ? y - 0.7f : y < -0.9f ? -0.9f - y : 0;
+    return 1 - smooth(root(dx * dx + dz * dz + over * over + 1e-6f), 0.12f, 0.24f);
+}
+// The same for people and for posts on the pavement, whose glow lay over a fighter and over a pipe. The line of the game knows no people. They are what was drawn in the picture before: the classes for people, and of the others what stands
+// upright and is narrow. Only while a lamp has a glow, and only within 30 m
+struct Stand { float at[3], x, z, low, high, thick, tall; bool body, person; float on[2], path, time; bool point; }; // body: a person, or as wide as one with the arms out: the people of the streets are of the class for things
+static const int STANDS = 64;
+static Stand g_stand[2][STANDS];
+static int g_n_stands[2], g_stands_now, g_people_seen;
+static void stands(uint32_t node, bool person)
+{
+    const uint32_t obj = rd(node + 0xC), mesh = obj && g_n_blinding ? rd(obj + 0x80) : 0, world = rd(0x10D2F20);
+    if (!mesh || !world || g_n_stands[g_stands_now] >= STANDS)
+        return;
+    const float r = rf(obj + 0x8C) * rf(mesh + 0x2C); // from a dust bin on, 1 m high
+    if (!(r > (person ? 0.05f : 0.5f) && r < 2.6f))
+        return;
+    float at[3], half[3], q = 0;
+    for (int i = 0; i < 3; ++i)
+    {
+        at[i] = rf(obj + 0x30 + 4 * i), half[i] = 0;
+        for (int j = 0; j < 3; ++j)
+        {
+            const float e = rf(mesh + 0x30 + 4 * j) * rf(obj + 0x10 * j + 4 * i);
+            at[i] += rf(mesh + 0x20 + 4 * j) * rf(obj + 0x10 * j + 4 * i), half[i] += e < 0 ? -e : e;
+        }
+        q += (at[i] - rf(world + 0x110 + 4 * i)) * (at[i] - rf(world + 0x110 + 4 * i));
+    }
+    if (!(q < (person ? 60 * 60 : 30 * 30))) // somebody stood before the lamps of a car 45 m away, and their light lay over him (piped_c of 6_34, 3 s)
+        return;
+    const float wide = half[0] > half[2] ? half[0] : half[2], thin = half[0] < half[2] ? half[0] : half[2];
+    float thick = 0.2f;
+    bool point = false;
+    // s_steamfunnel, the striped pipe of a road repair: a square rail around its foot and a round pipe 4 m high, 0.257 m. The solid thing of the game is thinner than what is seen: a lamp that had gone behind it glowed on for 0.15 to 0.3 s,
+    // and that of a van that came straight along its edge a whole second (piped_a of 6_35, 19.6 s; the same delay is in piped_a and piped_b of 6_34)
+    const bool funnel = !person && half[1] > 1.95f && half[1] < 2.05f && wide > 0.7f && wide < 0.8f && thin > 0.68f;
+    const bool body = person || (wide >= 0.5f && !funnel);
+    if (funnel)
+        thick = 0.257f, at[1] = rf(obj + 0x34) + 2;
+    else if (!person)
+    {
+        if (!(half[1] > 0.45f && half[1] < 2.4f && (wide < 0.5f ? thin > 0.1f : wide < 1.1f && half[1] < 1.15f)) || of_car(obj, 3.6f))
+            return;
+        thick = wide < 0.5f ? thin : 0.2f;
+    }
+    else if (his_own(node))
+        return; // he is asked for apart
+    else
+    {
+        ++g_people_seen;
+        if (half[1] < 0.3f) // in the game the box of people in the streets is a point at the head, 1.62 or 1.82 m high (173 and 41 records of 6_31): nothing below it was hidden, and no lamp ever went out behind anybody
+            at[1] -= 0.75f, half[1] = 0.85f, point = true;
+        half[1] = half[1] < 1.1f ? half[1] : 1.1f;
+    }
+    int to = 0;
+    const int n = g_n_stands[g_stands_now];
+    for (; to < n; ++to) // the pieces of one body have one place
+    {
+        const Stand &s = g_stand[g_stands_now][to];
+        const float x = s.at[0] - rf(obj + 0x30), y = s.at[1] - rf(obj + 0x34), z = s.at[2] - rf(obj + 0x38);
+        if (x * x + y * y + z * z < 0.01f)
+            break;
+    }
+    Stand &s = g_stand[g_stands_now][to];
+    if (to == n)
+        ++g_n_stands[g_stands_now], s = {{rf(obj + 0x30), rf(obj + 0x34), rf(obj + 0x38)}, at[0], at[2], at[1] - half[1], at[1] + half[1], thick, half[1], body, person, {0, 0}, 0, 0, point};
+    else
+    {
+        s.body |= body, s.person |= person, s.point |= point;
+        if (half[1] > s.tall)
+            s.x = at[0], s.z = at[2], s.tall = half[1];
+        s.low = at[1] - half[1] < s.low ? at[1] - half[1] : s.low, s.high = at[1] + half[1] > s.high ? at[1] + half[1] : s.high, s.thick = thick > s.thick ? thick : s.thick;
+    }
+}
+static void next_stands() // a new picture. Where people will be in it: they are known from the one before, and somebody who ran past had left the lamp while its glow was still out
+{
+    static uint32_t before;
+    const uint32_t now = GetTickCount(), ms = now - before;
+    before = now;
+    const float keeps = 1 - city_event::near_by(ms < 200 ? (float)ms * 0.001f : 0.2f, 0.1f);
+    const int was = 1 - g_stands_now, n = g_n_stands[g_stands_now], m = g_n_stands[was];
+    for (int i = 0; i < n; ++i)
+    {
+        Stand &c = g_stand[g_stands_now][i];
+        float near_ = 0.6f * 0.6f;
+        for (int j = 0; j < m && c.person; ++j)
+        {
+            const Stand &o = g_stand[was][j];
+            const float x = c.x - o.x, z = c.z - o.z, q = x * x + z * z;
+            if (o.person && q < near_)
+                near_ = q, c.on[0] = x, c.on[1] = z, c.path = o.path * keeps + root(q + 1e-9f), c.time = o.time * keeps + (float)ms * 0.001f;
+        }
+        // Who runs leans forward, and the point stands as high as ever: a runner of 9 m/s went by under a lamp, whose glow went out over his back (piped_c of 6_34, 25.8 s)
+        if (c.point && c.time > 0.03f)
+            c.high -= 0.6f * smooth(c.path / c.time, 4, 7);
+    }
+    g_stands_now = was, g_n_stands[was] = 0, g_people_seen = 0;
+}
+// Low posts that are part of the city itself: they are drawn with the whole bridge, and for a line of the game they are one slab with the rail, over which in_sight() looks half a metre higher. So the glow of a lamp behind the stone post
+// of a rail lay on the stone (hero_red_2 of 6_35). Their places come from the packs, low_posts.py
+static const int N_POSTS = sizeof(POSTS) / sizeof(POSTS[0]), POSTS_NEAR = 96;
+static Stand g_post[POSTS_NEAR];
+static int g_n_posts;
+static bool g_posts = true; // for the pilot
+static void near_posts(const float *eye) // once a picture: those within 60 m
+{
+    g_n_posts = 0;
+    int a = 0, b = N_POSTS;
+    for (const float from = 100 * (eye[0] - 60); a < b;)
+    {
+        const int m = (a + b) / 2;
+        (float)POSTS[m].x < from ? (void)(a = m + 1) : (void)(b = m);
+    }
+    for (; g_posts && a < N_POSTS && (float)POSTS[a].x < 100 * (eye[0] + 60) && g_n_posts < POSTS_NEAR; ++a)
+    {
+        const Post &p = POSTS[a];
+        const float x = 0.01f * (float)p.x, z = 0.01f * (float)p.z, low = 0.01f * (float)p.low, high = low + 0.02f * (float)p.tall;
+        if ((x - eye[0]) * (x - eye[0]) + (z - eye[2]) * (z - eye[2]) < 60 * 60 && low < eye[1] + 10 && high > eye[1] - 10)
+            g_post[g_n_posts++] = {{x, low, z}, x, z, low, high, 0.01f * (float)p.half, 0.5f * (high - low), false, false, {0, 0}, 0, 0, false};
+    }
+}
+static float covers(float at, float half, float from, float to) // which part of the stretch at - half .. at + half is between the two
+{
+    const float a = at - half > from ? at - half : from, b = at + half < to ? at + half : to;
+    return b > a ? (b - a) / (2 * half) : 0;
+}
+static float behind_others(const float *eye, const float *at, float wide = 0.15f, float tall = 0.1f) // 0..1; the lamp is so many metres wide and high, half of it
+{
+    float most = 0;
+    const float x = at[0] - eye[0], z = at[2] - eye[2], q = x * x + z * z;
+    if (!(q > 0.01f))
+        return 0;
+    const int people = g_n_stands[1 - g_stands_now];
+    for (int i = 0; i < people + g_n_posts; ++i)
+    {
+        const Stand &s = i < people ? g_stand[1 - g_stands_now][i] : g_post[i - people];
+        const float sx = s.x + s.on[0], sz = s.z + s.on[1];
+        const float t = ((sx - eye[0]) * x + (sz - eye[2]) * z) / q;
+        if (!(t > 0) || t > 0.95f)
+            continue;
+        const float dx = eye[0] + x * t - sx, dz = eye[2] + z * t - sz, aside = root(dx * dx + dz * dz + 1e-9f), y = eye[1] + (at[1] - eye[1]) * t;
+        // as much of the lamp as is behind it, so that its glow gets less with what is seen of it: by the middle of the lamp alone it went out in one picture behind a runner
+        const float k = covers(aside, wide * t + 0.004f, -s.thick, s.thick) * covers(y, tall * t + 0.004f, s.low, s.high - (s.person ? 0.05f : 0));
+        most = k > most ? k : most;
+    }
+    return most;
+}
+static float beyond(const float *at) // how far outside of the picture that is, in heights of the picture; 0 = in it
+{
+    const uint32_t scene = rd(0x11098AC);
+    const auto clip = [&](int j) { return at[0] * rf(scene + 0x190 + 4 * j) + at[1] * rf(scene + 0x1A0 + 4 * j) + at[2] * rf(scene + 0x1B0 + 4 * j) + rf(scene + 0x1C0 + 4 * j); };
+    const float w = clip(3);
+    if (!(w > 0.5f))
+        return 9;
+    float x = clip(0) / w, y = clip(1) / w, wide = 0, high = 0;
+    for (int j = 0; j < 3; ++j)
+        wide += rf(scene + 0x190 + 16 * j) * rf(scene + 0x190 + 16 * j), high += rf(scene + 0x194 + 16 * j) * rf(scene + 0x194 + 16 * j);
+    x = ((x < 0 ? -x : x) - 1) * 0.5f * root(high) / root(wide > 0 ? wide : 1), y = ((y < 0 ? -y : y) - 1) * 0.5f;
+    return x > y ? (x > 0 ? x : 0) : y > 0 ? y : 0;
 }
 static void blinding(uint32_t list, int cars, const float *eye, const float *right, const float *up, float much) // after look(). The three nearest that he sees
 {
-    const uint32_t now = GetTickCount(), ms = now - g_blinding_at;
+    const bool dark = city_event::g_round < 1;
+    const uint32_t now = GetTickCount(), since = now - g_blinding_at, ms = since > 1000 && dark ? 16 : since; // while no car is about nothing comes here, and the first one had a fifth of a second of its light in one picture
     g_blinding_at = now, g_lines = 0;
-    if (!(much > 0.01f) || ms > 1000)
+    if (!(much > 0.01f) || since > 1000)
         g_n_blinding = 0;
     if (!(much > 0.01f))
         return;
-    const float soft = city_event::near_by(ms < 200 ? (float)ms * 0.001f : 0.2f, 0.1f), look[3] = {right[1] * up[2] - right[2] * up[1], right[2] * up[0] - right[0] * up[2], right[0] * up[1] - right[1] * up[0]};
+    const float soft = city_event::near_by(ms < 200 ? (float)ms * 0.001f : 0.2f, 0.1f - 0.088f * (1 - city_event::g_round)), rises = dark ? city_event::near_by(ms < 200 ? (float)ms * 0.001f : 0.2f, 0.015f) : soft, look[3] = {right[1] * up[2] - right[2] * up[1], right[2] * up[0] - right[0] * up[2], right[0] * up[1] - right[1] * up[0]};
+    const float walls_ = city_event::near_by(ms < 200 ? (float)ms * 0.001f : 0.2f, dark ? 0.04f : 0.055f), frees_ = city_event::near_by(ms < 200 ? (float)ms * 0.001f : 0.2f, 0.05f);
+    const float leans = city_event::near_by(ms < 200 ? (float)ms * 0.001f : 0.2f, 0.03f);
+    const float opens = city_event::near_by(ms < 200 ? (float)ms * 0.001f : 0.2f, 0.015f), shuts = city_event::near_by(ms < 200 ? (float)ms * 0.001f : 0.2f, 0.012f);
     for (int b = 0; b < g_n_blinding; ++b)
         g_blinding[b].here = false;
+    if (g_count_on)
+    {
+        static float eye_[3], look_[3];
+        float q = 0, same = 0;
+        for (int j = 0; j < 3; ++j)
+            q += (eye[j] - eye_[j]) * (eye[j] - eye_[j]), same += look[j] * look_[j], eye_[j] = eye[j], look_[j] = look[j];
+        if ((q > 4 * 4 && q > 0.12f * 0.12f * (float)ms * (float)ms) || (same < 0.8f && ms < 100)) // 120 m/s, 37 degrees in one picture: the hero and his camera are not as fast
+            look_elsewhere(now);
+        const uint64_t t = __builtin_ia32_rdtsc();
+        take_answers(now), g_count_ticks += __builtin_ia32_rdtsc() - t, ++g_count_turns;
+    }
+    // In the event the nearest first. The list goes by the number of the car: far lamps had taken all the places, none of them could be given away any more, and a taxi right before him had no glow till one was free
+    static int order[CARS];
     for (int i = 0; i < cars; ++i)
     {
+        int to = i;
+        for (; dark && to > 0 && g_car[order[to - 1]][1] > g_car[i][1]; --to)
+            order[to] = order[to - 1];
+        order[to] = i;
+    }
+    if (flat_now() > 0)
+        where_he_is(), near_posts(eye);
+    const int places = dark || g_sight_night ? CLOSE : CLOSE_NIGHT;
+    for (int turn = 0; turn < cars; ++turn)
+    {
+        const int i = order[turn];
         const Known &c = g_known[i];
         const Lamp &l = CARS_AT[g_kind[i]].front;
-        const float k = l.w > 0 && g_car[i][1] < 70 ? blinds(eye, look, c) * g_car[i][2] * much : 0;
+        float halo = 0;
+        const float blinds_ = l.w > 0 ? blinds(eye, look, c, &halo) : 0;
+        // The rule above goes by the middle of the car. A van drove in from the edge three metres before the camera with a lamp as large as a fist, and its middle was still far outside: the glow came as the glass was nearly out of
+        // sight again (side of 6_35, 37.1 s). So also by the lamps, and by the edge of the picture; it begins a little outside, and is there with the glass
+        for (int s = -1; dark && l.w > 0 && s <= 1; s += 2)
+        {
+            const uint32_t o_ = rd(list + 4) + 64 * (uint32_t)g_car[i][0];
+            float at[3], d_ = 0, f_ = 0;
+            for (int j = 0; j < 3; ++j)
+                at[j] = c.at[j] + rf(o_ + 4 * j) * l.side * (float)s + rf(o_ + 16 + 4 * j) * l.up + c.ahead[j] * l.ahead, d_ += (eye[j] - at[j]) * (eye[j] - at[j]), f_ += (eye[j] - at[j]) * c.ahead[j];
+            d_ = root(d_ > 0.01f ? d_ : 0.01f);
+            const float by_it = (0.5f + 0.25f * (1 - smooth(d_, 8, 25))) * (1 - city_event::g_round) * smooth(f_ / d_, 0, 0.4f) * (1 - smooth(d_, 60, 110)) * smooth(d_, 0.5f, 1.5f), sees_it = by_it > halo ? 1 - smooth(beyond(at), 0.02f, 0.3f) : 0;
+            halo = by_it * sees_it > halo ? by_it * sees_it : halo;
+        }
+        const float k = l.w > 0 && g_car[i][1] < 70 + 45 * (1 - city_event::g_round) ? blinds_ * g_car[i][2] * much : 0, glows = halo * g_car[i][2] * much > k ? halo * g_car[i][2] * much : k;
         int to = -1;
-        float near_ = k < 0.02f ? 1 : 3 * 3, q = 0; // one that does not blind takes only its own, or the light of the car beside it would go out
+        bool fresh = false;
+        float near_ = glows < 0.02f ? 1 : 3 * 3, q = 0; // one that does not blind takes only its own, or the light of the car beside it would go out
         for (int b = 0; b < g_n_blinding; ++b)
         {
             const float *a = g_blinding[b].at, m = (a[0] - c.at[0]) * (a[0] - c.at[0]) + (a[1] - c.at[1]) * (a[1] - c.at[1]) + (a[2] - c.at[2]) * (a[2] - c.at[2]);
             if (!g_blinding[b].here && m < near_)
                 near_ = m, to = b;
         }
-        if (to < 0 && k < 0.02f)
+        if (to < 0 && glows < 0.02f)
             continue;
         for (int j = 0; j < 3; ++j)
             q += (eye[j] - c.at[j]) * (eye[j] - c.at[j]);
         q = root(q);
+        const uint32_t o = rd(list + 4) + 64 * (uint32_t)g_car[i][0];
+        float mid[3], lamp[2][3], free_[2] = {1, 1}, hid_[2] = {0, 0}, car_[2] = {0, 0}, own_[2] = {1, 1};
+        for (int j = 0; j < 3; ++j)
+            mid[j] = c.at[j] + rf(o + 16 + 4 * j) * l.up + c.ahead[j] * l.ahead, lamp[0][j] = mid[j] - rf(o + 4 * j) * l.side, lamp[1][j] = mid[j] + rf(o + 4 * j) * l.side;
+        const float event = flat_now(); // the glow is drawn over everything there, so a lamp behind another car must not make one, and one half behind it a weaker one
+        for (int s = 0; s < 2 && event > 0; ++s)
+        {
+            const float him = glows < 0.02f ? 0 : behind_him(eye, lamp[s]), car = covered(eye, lamp[s], i, cars, &car_[s]);
+            const float other = glows < 0.02f ? 0 : behind_others(eye, lamp[s], l.w, l.h), hides_ = him > car ? him : car;
+            float way[3], far_ = 0, out = 0, up = 0, ahead = 0;
+            for (int j = 0; j < 3; ++j)
+                way[j] = eye[j] - lamp[s][j], far_ += way[j] * way[j];
+            far_ = root(far_ > 0.01f ? far_ : 0.01f);
+            for (int j = 0; j < 3; ++j)
+                out += way[j] / far_ * rf(o + 4 * j) * (s ? 1.f : -1.f), up += way[j] / far_ * rf(o + 16 + 4 * j), ahead += way[j] / far_ * c.ahead[j];
+            own_[s] = past_own(g_kind[i], far_, out, up, ahead);
+            hid_[s] = other, free_[s] = 1 - event * (hides_ > other ? hides_ : other);
+        }
+        if (to < 0 && free_[0] + free_[1] < 0.02f && g_n_blinding >= places - 3)
+            continue; // hidden: the last places are for those that are seen
         if (to < 0) // a new one: a free place, or that of the farthest of which nothing is seen
         {
-            for (int b = 0; b < g_n_blinding && g_n_blinding == CLOSE; ++b)
+            for (int b = 0; b < g_n_blinding && g_n_blinding >= places; ++b)
                 if (!g_blinding[b].here && g_blinding[b].k < 0.01f && g_blinding[b].d > q && (to < 0 || g_blinding[b].d > g_blinding[to].d))
                     to = b;
-            if (g_n_blinding < CLOSE)
+            if (g_n_blinding < places)
                 to = g_n_blinding++;
             if (to < 0)
                 continue;
-            g_blinding[to] = {};
+            g_blinding[to] = {}, fresh = true, g_blinding[to].wall[0] = g_blinding[to].wall[1] = 1;
         }
         Blinding &one = g_blinding[to];
-        const uint32_t o = rd(list + 4) + 64 * (uint32_t)g_car[i][0];
-        one.here = true, one.to = k < 1 ? k : 1, one.d = q, one.half = l.side;
+        if (const float want_ = glows < 1 ? glows : 1; !fresh && (want_ - one.want > 0.15f || one.want - want_ > 0.15f))
+            jump({now, 'w', 0, q, one.want, want_, 0, k, false, false, g_count_good, 0});
+        one.kind = g_kind[i], one.here = true, one.to = one.want = glows < 1 ? glows : 1, one.share = glows > 0 ? k / glows : 1, one.d = q, one.half = l.side;
         for (int j = 0; j < 3; ++j)
         {
-            one.at[j] = c.at[j], one.mid[j] = c.at[j] + rf(o + 16 + 4 * j) * l.up + c.ahead[j] * l.ahead;
-            one.lamp[0][j] = one.mid[j] - rf(o + 4 * j) * l.side, one.lamp[1][j] = one.mid[j] + rf(o + 4 * j) * l.side;
+            one.at[j] = c.at[j], one.mid[j] = mid[j], one.lamp[0][j] = lamp[0][j], one.lamp[1][j] = lamp[1][j];
         }
+        if (event > 0)
+        {
+            Eyed *const eyed = g_count_on && one.want >= 0.02f ? place_for(&one.slot, &one.owner, now) : 0;
+            for (int s = 0; s < 2; ++s)
+            {
+                const float seen_ = 1 - 0.25f * (float)(one.shut_at[s] + one.shut_at[s + 2] + one.shut_at[s + 4] + one.shut_at[s + 6]); // of the glass
+                one.wall[s] += (seen_ - one.wall[s]) * (seen_ < one.wall[s] ? walls_ : frees_), one.hid[s] = hid_[s];
+                bool by_card = false;
+                one.shapes[s] = free_[s] * one.wall[s];
+                const float counted = seen_part(eyed, s, now, one.shapes[s], &by_card), part = own_[s] * (by_card ? counted * (1 - PANES * car_[s]) : counted), open = part - one.open[s];
+                one.counted_part[s] = by_card ? counted : -1;
+                if (!fresh && open > 0.33f)
+                    jump({now, 'o', s, q, one.open[s], part, one.shapes[s], one.want, by_card, eyed && eyed->outside[s], g_count_good, eyed ? eyed->many[s] : -1});
+                one.lean[s] += ((by_card && part > 0 && eyed->many[s] ? eyed->lean[s] : by_card ? one.lean[s] : 0) - one.lean[s]) * (one.open[s] < 0.01f ? 1 : leans);
+                one.open[s] += open * (fresh ? 1 : open > 0 ? opens : shuts); // three such steps one after the other made a third of a second
+            }
+            const float a = one.open[0], b = one.open[1];
+            one.may = one.want * (free_[0] > free_[1] ? free_[0] : free_[1]) >= 0.02f;
+            one.to *= 0.5f * (a > b ? a : b) + 0.25f * (a + b);
+            one.gate = fresh ? 1 - (a > b ? a : b) : one.gate; // it is a car that hides it, and that is soft itself
+        }
+        else
+            one.open[0] = one.open[1] = 1, one.may = one.want >= 0.02f;
     }
-    for (; g_lines < BLINDING; ++g_lines) // three lines a picture as before, each time for those that have waited longest; then the nearest
+    // Three cars a picture, each with four lines across each of its lamps, 2 us a line: those that a line has just been stopped for, then the bright ones and those that have waited. One line to a lamp was "seen" or "hidden": a lamp
+    // came out from behind a pipe nearly whole without a glow, and then had all of it at once. With one line a turn, and one of them to the middle between the lamps, a car behind a kiosk went on glowing for a quarter of a second, and
+    // behind the pipe the whole car was taken for hidden and seen again ten times a second, with one of its lamps in plain sight (piped of 6_32, 14.6 s)
+    const auto waits = [](const Blinding &one) { return (one.doubt ? 1000.f : 0.f) + (float)(g_frame - one.asked) * (0.15f + one.shown); };
+    for (int turn = 0; turn < 3; ++turn)
     {
         int next = -1;
         for (int b = 0; b < g_n_blinding; ++b)
         {
             const Blinding &one = g_blinding[b];
-            if (one.here && one.to >= 0.02f && one.asked != g_frame && (next < 0 || one.asked < g_blinding[next].asked || (one.asked == g_blinding[next].asked && one.d < g_blinding[next].d)))
+            const float more = next < 0 ? 0 : waits(one) - waits(g_blinding[next]);
+            if (one.here && one.want >= 0.02f && one.asked != g_frame && (one.may || g_frame - one.asked > 12) && (next < 0 || more > 0 || (more == 0 && one.d < g_blinding[next].d)))
                 next = b;
         }
         if (next < 0)
             break;
-        // One line to the middle was stopped by a narrow thing with both lamps in plain sight, and the light went out. Now it takes all three and a quarter of a second: what hides the lamps hides their light by its depth anyway
         Blinding &one = g_blinding[next];
-        const bool through = in_sight(eye, one.point < 2 ? one.lamp[one.point] : one.mid);
-        one.asked = g_frame, one.point = (one.point + 1) % 3, one.shut = through ? 0 : one.shut + 1, one.seen = through ? now : one.seen;
-        one.clear = through || (one.clear && (one.shut < 3 || now - one.seen < 250));
+        bool any = false, any_plain = false, doubt = false;
+        const float half = CARS_AT[one.kind].front.w, wide = (half > 0.25f ? 0.25f : half < 0.06f ? 0.06f : half) / (one.half > 0.1f ? 2 * one.half : 1);
+        for (int i = 0; i < 8; ++i, ++g_lines)
+        {
+            float at[3];
+            for (int j = 0; j < 3; ++j)
+                at[j] = one.lamp[i & 1][j] + (one.lamp[1][j] - one.lamp[0][j]) * wide * (0.5f * (float)(i >> 1) - 0.75f);
+            bool plain = true;
+            const bool through = in_sight(eye, at, &plain);
+            if (!through)
+                one.by = g_stopped, memcpy(one.off, g_off_car, 12);
+            one.shut_at[i] = !through && one.stop[i], doubt = doubt || (!through && !one.stop[i]), one.stop[i] = !through;
+            any = any || through, any_plain = any_plain || plain;
+        }
+        one.doubt = doubt, one.asked = g_frame, one.shut = any ? 0 : one.shut + 1, one.seen = any ? now : one.seen;
+        one.clear = any || (one.clear && (one.shut < 2 || now - one.seen < 60u));
+        one.shut_plain = any_plain ? 0 : one.shut_plain + 1, one.seen_plain = any_plain ? now : one.seen_plain;
+        one.plain = any_plain || (one.plain && (one.shut_plain < 2 || now - one.seen_plain < 250u));
     }
+    for (int b = 0; b < g_n_blinding; ++b)
+        if (g_blinding[b].here && (g_blinding[b].counted_part[0] >= 0 || g_blinding[b].counted_part[1] >= 0))
+            g_blinding[b].clear = true; // the card has said how much is seen; a line of the game that a rail stops takes nothing from that
     bool was[CLOSE];
     for (int b = 0; b < g_n_blinding; ++b)
         was[b] = g_blinding[b].chosen, g_blinding[b].chosen = false;
-    for (int n = 0; n < BLINDING; ++n)
+    const bool every = g_every && !dark;
+    for (int kind = 0; kind < (!dark && g_sight_night && !every ? 2 : 1); ++kind) // those that dim the ordinary night, by its own rule and also while the city is dark, so that they are there as it comes back; then as many that only glow
+    {
+        bool had[CLOSE];
+        for (int b = 0; b < g_n_blinding; ++b)
+        {
+            had[b] = kind ? was[b] : g_blinding[b].counted;
+            if (!kind)
+                g_blinding[b].counted = false;
+        }
+        for (int n = 0; n < BLINDING; ++n)
+        {
+            int next = -1;
+            float least = 0;
+            for (int b = 0; b < g_n_blinding; ++b)
+            {
+                const Blinding &one = g_blinding[b];
+                const float far_ = one.d - (had[b] ? 3.f : 0.f) + 20 * (1 - one.share);
+                if (one.here && (kind ? one.clear && !one.plain && !one.chosen : one.plain && !one.counted) && one.to >= 0.02f && (next < 0 || far_ < least))
+                    next = b, least = far_;
+            }
+            if (next < 0)
+                break;
+            (kind ? g_blinding[next].chosen : g_blinding[next].counted) = true;
+            if (!dark)
+                g_blinding[next].chosen = true;
+        }
+    }
+    int has = 0;
+    for (int b = 0; every && b < g_n_blinding; ++b)
+        has += g_blinding[b].chosen;
+    for (int n = has; (dark || every) && n < GLOWS; ++n)
     {
         int next = -1;
-        const auto far_ = [&](int b) { return g_blinding[b].d - (was[b] ? 3.f : 0.f); }; // one that blinds stays, unless another is clearly nearer
+        const auto far_ = [&](int b) // those that send most light: a car beside the beam lost its own to six behind it
+        {
+            const Blinding &one = g_blinding[b];
+            const float sends = one.to * light_of(one.d);
+            return -sends / (sends + 0.5f) * (was[b] ? 1.2f : 1.f);
+        };
         for (int b = 0; b < g_n_blinding; ++b)
             if (g_blinding[b].here && g_blinding[b].clear && !g_blinding[b].chosen && g_blinding[b].to >= 0.02f && (next < 0 || far_(b) < far_(next)))
                 next = b;
@@ -985,17 +2707,49 @@ static void blinding(uint32_t list, int cars, const float *eye, const float *rig
             break;
         g_blinding[next].chosen = true;
     }
-    float none = 1;
-    int n = 0;
+    int n = 0, lit = 0;
+    float unfelt = 0, felt_all = 0; // light of those that only glow; of the others
+    const float slowly = city_event::near_by(ms < 200 ? (float)ms * 0.001f : 0.2f, 0.2f);
+    const float hides = city_event::near_by(ms < 200 ? (float)ms * 0.001f : 0.2f, 0.015f), lost = city_event::near_by(ms < 200 ? (float)ms * 0.001f : 0.2f, 0.1f + 0.25f * (1 - city_event::g_round)), comes = city_event::g_round < 1 ? city_event::near_by(ms < 200 ? (float)ms * 0.001f : 0.2f, 0.03f) : lost, creeps = city_event::near_by(ms < 200 ? (float)ms * 0.001f : 0.2f, 0.12f); // light in the eye is there at once; that of a lamp outside of the picture softly, there half of the sky went from one picture to the next and nobody saw why
     for (int b = 0; b < g_n_blinding; ++b)
     {
         Blinding one = g_blinding[b];
-        one.k += ((one.chosen ? one.to : 0) - one.k) * soft, none *= 1 - one.k;
-        if (one.k > 0.004f || (one.here && one.to >= 0.02f)) // the others are forgotten
+        const bool kept = one.chosen || (one.here && one.clear && one.to < 0.02f && one.want >= 0.02f); // hidden by a car or by him: ready to be seen again
+        one.gate += ((kept ? 1.f : 0.f) - one.gate) * (kept ? comes : dark && !one.clear ? hides : lost);
+        const float a_ = one.open[0], b_ = one.open[1], open = 0.5f * (a_ > b_ ? a_ : b_) + 0.25f * (a_ + b_), more = (dark ? one.want * one.gate : kept ? one.want : 0) - one.bare;
+        const float out_[2] = {dark ? beyond(one.lamp[0]) : 0, dark ? beyond(one.lamp[1]) : 0}, outside = out_[0] < out_[1] ? out_[0] : out_[1]; // by the middle a car came in with one lamp in the picture and its glow late
+        const bool counts = one.counted || (one.here && one.plain && one.to < 0.02f && one.want >= 0.02f);
+        one.felt += ((counts ? one.want : 0) - one.felt) * soft;
+        one.bare += more * (!dark && kept && !counts ? slowly : more > 0 ? outside > 0 ? creeps : rises : soft); // a car before it covers it as fast as it is seen to; but when no line comes through it is not known what is in the way, and all of the glow went within three pictures with the lamps still there
+        one.k = one.bare * open;
+        const float eye_gets = (one.felt + (one.bare - one.felt) * (1 - city_event::g_round)) * open; // in the event all that he sees
+        if (eye_gets > 0.004f)
+        {
+            pupil::Source &s = pupil::g_lamp[lit++];
+            float d = 0;
+            for (int j = 0; j < 3; ++j)
+                s.way[j] = one.mid[j] - eye[j], d += s.way[j] * s.way[j];
+            d = root(d > 0.01f ? d : 0.01f);
+            for (int j = 0; j < 3; ++j)
+                s.way[j] /= d;
+            // The glow around a lamp ends half a picture from it (RADIUS of veils()): one farther outside than that made the sky dark, and no light with it. A lamp adds light to what is seen; so the one goes as the other does
+            const float reach = 1 - smooth(outside, 0.1f, 0.5f);
+            s.light = eye_gets * one.share * light_of(d) * reach, s.part = eye_gets * one.share * reach;
+        }
+        if (one.bare > one.felt)
+            {
+            float d = 0;
+            for (int j = 0; j < 3; ++j)
+                d += (one.mid[j] - eye[j]) * (one.mid[j] - eye[j]);
+            unfelt += (one.bare - one.felt) * city_event::g_round * open * one.share * light_of(root(d > 0.01f ? d : 0.01f));
+        }
+        felt_all += one.felt * open * one.share * light_of(one.d);
+        if (one.k > 0.004f || (one.here && one.want >= 0.02f)) // the others are forgotten
             g_blinding[n++] = one;
     }
     g_n_blinding = n;
-    city_event::glare_seen(1 - none);
+    g_sight_part += ((g_every ? 1 : smooth(unfelt, 0, 0.25f * (unfelt + felt_all) + 0.02f)) - g_sight_part) * city_event::near_by(ms < 200 ? (float)ms * 0.001f : 0.2f, 0.1f);
+    pupil::g_unfelt = unfelt, pupil::g_n_lamps = lit, pupil::g_lamps_at = now, pupil::g_since_lamps = 0;
 }
 static int lights(uint32_t list, int cars, const float *eye, const float *right, const float *up) // the glow around the glass, towards us. k > 0 white, < 0 red
 {
@@ -1023,7 +2777,7 @@ static int lights(uint32_t list, int cars, const float *eye, const float *right,
         float less = 1; // the eye lifts the rim of this glow to an edge; where veil() is, that does the work
         for (int b = 0; b < g_n_blinding; ++b)
             if (front && g_blinding[b].here && g_blinding[b].at[0] == c.at[0] && g_blinding[b].at[1] == c.at[1] && g_blinding[b].at[2] == c.at[2])
-                less = 1 - 0.7f * g_blinding[b].shown;
+                less = 1 - ((city_event::g_veils_go && !g_no_veil ? 0.7f : 0.f) * g_blinding[b].full * city_event::g_round + smooth(g_blinding[b].full, 0, 0.25f) * (1 - city_event::g_round)); // in the event nothing is left of it: that eye made an oval with a rim of it
         const float pull = (d > 30 ? 0.9f : 0.15f + 0.025f * d) / d; // nearer to us than the glass, or the body would cut the glow in half
         for (int g = 0; g < 2; ++g)
         {
@@ -1056,18 +2810,31 @@ static void ours(void *dev) // the states of our triangles; g_block brings the o
 // The wide light around the lamps. It is made in the eye, so it is laid over the finished picture (city_event::g_veil, after the eye has changed it): drawn into the world it was lifted to a flat disc with an edge,
 // and glass drawn later cut holes into it. By the depth of the world it stays behind what stands before the car. Each has three parts: two stand just before the lamps, above them and down to the road, the third lies on the road
 // towards the camera, or the road would cut it off. It has to lie as low as that: half a metre high it went over the shins of the hero and over the lower half of a car before it. Where the light is in it, the shader knows by the point of the screen
-struct Veil { Vertex v[18]; float c[12]; };
-static Veil g_veil[CLOSE];
+struct Veil { Vertex v[18]; float c[12]; bool flat; }; // flat: in the event, once over the whole picture, 6 points
+struct Trace { float at[4], burnt, stood, first[2], last[2]; int lamps; bool left; }; // of a pair he has looked at: where it was on the screen, u, v of both; how much of it is left in the eye; how long it stood there, seconds, and where; how many of the two were seen, one: both places are its; the lamps went on without it
+static const int TRACES = 6;
+static Trace g_trace[TRACES];
+static bool g_trace_first; // for the pilot, to compare: three places, and the first of the list take them
+static uint32_t g_no_trace; // a lamp in plain sight for which there was no place, times
+static float g_no_trace_of[3]; // the last one: how much it sends, u, v
+static Veil g_veil[3 * CLOSE + TRACES]; // and a third, small and sharp; in the event of the city each has a second one, wide and grey: the haze
 static int g_n_veil;
 static uint32_t g_veils, g_veils_deep; // drawn since the start; with the depth of the world
 static float g_veil_m[16];
+static float g_him_on[4], g_him_far = 6, g_him_before; // the hero on the screen: u, v, 1 / half his size; metres to the sheet behind him; to one before him, 0 = none
+static bool he_is_not() { return g_stencil && !g_him_marked; } // not drawn in this picture: his place on it was a soft hole in the light on whoever stood before it (bridge_people_1 of 6_36, the first 0.25 s after a jump of the camera)
+static float g_him_dark = 0.55f; // so much less of that light lies on him
 static void *g_depth; // of this picture, taken when the lamps are drawn
 struct Desc { uint32_t format, type, usage, pool, sample, quality, w, h; };
 static bool desc(void *surface, Desc *d) { return reflect::method<int32_t(__attribute__((stdcall)) *)(void *, Desc *)>(surface, 0x30)(surface, d) >= 0; }
+static void picture_over() // also of one without such light: the marks of him gathered from picture to picture, and the first light had dark places where he had been
+{
+    g_marked = g_flat = 0, g_n_seas = 0, g_him_marked = g_sea_marked = false;
+}
 static void veil(void *dev)
 {
     const int n = g_n_veil;
-    g_n_veil = 0;
+    g_n_veil = city_event::g_veils_wait = 0;
     Desc a, d;
     void *rt = 0, *was = 0;
     typedef int32_t(__attribute__((stdcall)) * One)(void *);
@@ -1090,8 +2857,26 @@ static void veil(void *dev)
             float *const c = g_veil[i].c;
             for (int j = 0; j < 4; ++j)
                 c[j] *= (float)(j & 1 ? a.h : a.w);
-            c[4] /= (float)a.h, c[6] *= deep ? 1 : 0.25f; // over the hero too then: faint
+            c[4] /= (float)a.h, c[6] *= deep || g_veil[i].flat ? 1 : 0.25f, c[7] *= deep || g_veil[i].flat ? 1 : 0.25f; // over the hero too then: faint
             reflect::constants(dev, 0, c, 3);
+            if (g_veil[i].flat) // light in the eye knows no distance: it lies over the car, the truck before it and the road. Only the hero keeps to be a dark shape: a sheet behind him, as in blinded()
+            {
+                for (int near_ = 0; near_ < (deep ? 2 : 1); ++near_)
+                {
+                    if (deep && g_him_marked)
+                        only(dev, HIM, near_);
+                    else if (deep)
+                        state(dev, 23, near_ ? 5 : 4);
+                    const float him[4] = {g_him_on[0] * (float)a.w, g_him_on[1] * (float)a.h, g_him_on[2] / (float)a.w, g_him_on[3] / (float)a.h}, less[4] = {he_is_not() ? 0 : near_ || !deep ? g_him_dark : 0, 0, 0, 0};
+                    reflect::constants(dev, 5, him, 1), reflect::constants(dev, 6, less, 1);
+                    reflect::method<int32_t(__attribute__((stdcall)) *)(void *, int, uint32_t, const void *, uint32_t)>(dev, 0x14C)(dev, 4, 2, g_veil[i].v, sizeof(Vertex));
+                }
+                if (deep)
+                    state(dev, 23, 4), state(dev, 7, 1), state(dev, 52, 0);
+                continue;
+            }
+            static const float NOBODY[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+            reflect::constants(dev, 5, NOBODY, 2);
             reflect::method<int32_t(__attribute__((stdcall)) *)(void *, int, uint32_t, const void *, uint32_t)>(dev, 0x14C)(dev, 4, 6, g_veil[i].v, sizeof(Vertex));
         }
         if (deep)
@@ -1100,25 +2885,466 @@ static void veil(void *dev)
         ++g_veils;
     }
     reflect::release(rt), reflect::release(g_depth);
+    picture_over();
 }
+static reflect::Clock g_count_clock; // only while the pilot asks for it
+static bool g_count_measure;
+static void count_lamps(void *dev) // once a picture, when all that hides is drawn and nothing of ours lies over it; the target is the picture. Writes neither colour nor depth
+{
+    typedef int32_t(__attribute__((stdcall)) * One)(void *);
+    typedef int32_t(__attribute__((stdcall)) * Set)(void *, void *);
+    typedef int32_t(__attribute__((stdcall)) * Get)(void *, void **);
+    const int wait = city_event::g_count_wait;
+    city_event::g_count_wait = 0;
+    Desc a, d;
+    void *rt = 0, *was = 0;
+    const uint32_t world = rd(0x10D2F20); // the last picture of the city may have left a question, and a loading has no world
+    if (!wait || !world || !g_depth || g_no_count || !g_vs || !g_ps2 || !g_block || reflect::method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, void **)>(dev, 0x98)(dev, 0, &rt) < 0 || !rt)
+        return void(g_count_good = false);
+    const bool fits = desc(rt, &a) && desc(g_depth, &d) && d.w >= a.w && d.h >= a.h && d.sample == a.sample && d.quality == a.quality;
+    reflect::release(rt);
+    if (!fits)
+        return void(g_count_good = false);
+    const uint64_t t0 = __builtin_ia32_rdtsc();
+    struct One_ { Ask *ask; Vertex v[2][3][6]; };
+    static One_ all[CLOSE];
+    int n = 0;
+    const uint32_t now = GetTickCount();
+    const float *const m = g_veil_m, eye[3] = {rf(world + 0x110), rf(world + 0x114), rf(world + 0x118)};
+    for (int b = 0; b < g_n_blinding; ++b)
+    {
+        const Blinding &c = g_blinding[b];
+        if (!c.here || !c.slot || g_eyed[c.slot - 1].owner != c.owner)
+            continue;
+        Eyed &e = g_eyed[c.slot - 1];
+        Ask *to = 0;
+        for (Ask &i : e.ask)
+            to = i.asked ? to : &i;
+        if (!to)
+        {
+            ++g_count_full;
+            continue;
+        }
+        for (auto &lamp : to->q)
+            for (void *&q : lamp)
+                if (!q && (reflect::method<int32_t(__attribute__((stdcall)) *)(void *, int, void **)>(dev, 0x1D8)(dev, 9, &q) < 0 || !q))
+                    return g_no_count = true, forget_answers();
+        const Lamp &l = CARS_AT[c.kind].front;
+        for (int s = 0; s < 2; ++s)
+        {
+            float way[3], side[3], up[3] = {0, 1, 0}, q = 0, a_ = 0, b_ = 0, x = 0, y = 0;
+            for (int j = 0; j < 3; ++j)
+                way[j] = eye[j] - c.lamp[s][j], q += way[j] * way[j], side[j] = (c.lamp[1][j] - c.lamp[0][j]) / (c.half > 0.1f ? 2 * c.half : 1);
+            q = root(q > 0.01f ? q : 0.01f);
+            for (int j = 0; j < 3; ++j)
+                way[j] /= q, a_ += side[j] * way[j], b_ += up[j] * way[j];
+            for (int j = 0; j < 3; ++j) // both across the look
+                side[j] -= way[j] * a_, up[j] -= way[j] * b_, x += side[j] * side[j], y += up[j] * up[j];
+            x = root(x + 1e-6f), y = root(y + 1e-6f);
+            // The glass itself, a little smaller, and never under four points by three. 0.3 m nearer to us: its own glass and body are no more than that before it
+            const float w = 0.9f * l.w * (x > 0.4f ? x : 0.4f), h = 0.9f * l.h, least = 0.0024f * q, wide = (w > least ? w : least) / x, high = (h > 0.75f * least ? h : 0.75f * least) / y, near_ = q > 1 ? 0.3f : 0.3f * q;
+            for (int i = 0; i < 18; ++i)
+            {
+                const int t = i / 6, k = ORDER[i % 6];
+                const float u = (k & 1) ? (t == 0 ? 0 : wide) : t == 2 ? 0 : -wide, v = (k >> 1) ? high : -high;
+                float at[3];
+                for (int j = 0; j < 3; ++j)
+                    at[j] = c.lamp[s][j] + way[j] * near_ + side[j] * u + up[j] * v;
+                all[n].v[s][t][i % 6] = {at[0], at[1], at[2], 0, 0, 0};
+            }
+        }
+        to->turn = e.turn, to->at = now, all[n++].ask = to;
+    }
+    if (n)
+    {
+        if (g_count_measure)
+            g_count_clock.begin(dev);
+        reflect::method<One>(g_block, 0x10)(g_block);
+        ours(dev), state(dev, 27, 0), state(dev, 168, 0), state(dev, 175, 0), state(dev, 195, 0);
+        reflect::method<Get>(dev, 0xA0)(dev, &was), reflect::method<Set>(dev, 0x9C)(dev, g_depth);
+        reflect::method<Set>(dev, 0x1AC)(dev, g_ps2);
+        reflect::method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, const float *, uint32_t)>(dev, 0x178)(dev, 0, m, 4);
+        bool good = true;
+        for (int k = 0; k < 3; ++k) // the two by the depth first
+        {
+            const int t = k == 2 ? 1 : 2 * k;
+            if (k != 1)
+                state(dev, 23, k ? 8 : 4);
+            for (int i = 0; i < n; ++i)
+                for (int s = 0; s < 2; ++s)
+                {
+                    void *const q = all[i].ask->q[s][t];
+                    typedef int32_t(__attribute__((stdcall)) * Issue)(void *, uint32_t);
+                    good = good && reflect::method<Issue>(q, 0x18)(q, 2) >= 0;
+                    reflect::method<int32_t(__attribute__((stdcall)) *)(void *, int, uint32_t, const void *, uint32_t)>(dev, 0x14C)(dev, 4, 2, all[i].v[s][t], sizeof(Vertex));
+                    good = reflect::method<Issue>(q, 0x18)(q, 1) >= 0 && good, ++g_count_drawn;
+                }
+        }
+        reflect::method<Set>(dev, 0x9C)(dev, was), reflect::release(was);
+        reflect::method<One>(g_block, 0x14)(g_block);
+        if (g_count_measure)
+            g_count_clock.end();
+        for (int i = 0; i < n; ++i)
+            all[i].ask->asked = good;
+        if (!good)
+            g_no_count = true, forget_answers();
+    }
+    if (!g_n_veil && !g_stencil)
+        reflect::release(g_depth); // nobody else wants it in this picture
+    g_count_ticks += __builtin_ia32_rdtsc() - t0;
+}
+struct Way { float eye[3], right[3], up[3], ahead[3]; bool good; }; // right and up times the tangent of half the angle
+static Way g_way;
+static void way_of(const float *eye, const float *m)
+{
+    float a = 0, b = 0;
+    for (int i = 0; i < 3; ++i)
+        g_way.eye[i] = eye[i], g_way.right[i] = m[4 * i], g_way.up[i] = m[4 * i + 1], a += m[4 * i] * m[4 * i], b += m[4 * i + 1] * m[4 * i + 1];
+    g_way.good = a > 0.01f && b > 0.01f;
+    a = root(a > 0 ? a : 1), b = root(b > 0 ? b : 1);
+    const float was[3] = {g_way.ahead[0], g_way.ahead[1], g_way.ahead[2]};
+    for (int i = 0; i < 3; ++i)
+        g_way.ahead[i] = (g_way.right[(i + 1) % 3] * g_way.up[(i + 2) % 3] - g_way.right[(i + 2) % 3] * g_way.up[(i + 1) % 3]) / (a * b);
+    const float d[3] = {g_way.ahead[0] - was[0], g_way.ahead[1] - was[1], g_way.ahead[2] - was[2]};
+    city_event::g_turned = city_event::g_turned < 360 ? city_event::g_turned : 360; // in the ordinary night nobody takes it away
+    city_event::g_turned += 57.3f * root(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    for (int i = 0; i < 3; ++i)
+        g_way.right[i] /= a * a, g_way.up[i] /= b * b;
+    for (int i = 0; i < 16; ++i)
+        g_veil_m[i] = m[i];
+}
+static void him_on(const float *m) // for the two that draw a sheet behind him
+{
+    const auto clip = [&](const float *at, int j) { return at[0] * m[j] + at[1] * m[4 + j] + at[2] * m[8 + j] + m[12 + j]; };
+    const float w = g_him_at && (int32_t)(GetTickCount() - g_him_at) < 1000 ? /* signed: g_him_at may be a millisecond ahead, and in each such picture he was gone */ clip(g_him, 3) : 0;
+    float tall = 0, wide = 0;
+    for (int j = 0; j < 3; ++j)
+        tall += m[4 * j + 1] * m[4 * j + 1], wide += m[4 * j] * m[4 * j];
+    g_him_far = w > 0.5f && w < 12 ? w + 1 : 6, g_him_before = w > 2.2f ? w - 1.4f : 0;
+    if (w > 0.5f)
+        g_him_on[0] = 0.5f + 0.5f * clip(g_him, 0) / w, g_him_on[1] = 0.5f - 0.5f * clip(g_him, 1) / w, g_him_on[2] = 2 * w / (1.3f * root(wide)), g_him_on[3] = 2 * w / (1.7f * root(tall));
+    else
+        g_him_on[0] = g_him_on[1] = -100, g_him_on[2] = g_him_on[3] = 1;
+}
+static uint32_t g_blinds, g_blinds_deep; // drawn since the start; with the depth of the world
+static bool blinded(void *dev, float dim) // stage 0 has the copy of the picture. Two sheets across the look, a metre behind the hero: the nearer things leave him a part of what he is, the others nothing
+{
+    typedef int32_t(__attribute__((stdcall)) * One)(void *);
+    typedef int32_t(__attribute__((stdcall)) * Set)(void *, void *);
+    typedef int32_t(__attribute__((stdcall)) * Get)(void *, void **);
+    Desc a, d;
+    void *rt = 0, *was = 0;
+    if (!g_blind_ps || !g_vs || !g_block || !g_way.good || reflect::method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, void **)>(dev, 0x98)(dev, 0, &rt) < 0 || !rt)
+        return false;
+    const bool good = desc(rt, &a);
+    reflect::release(rt);
+    if (!good)
+        return false;
+    const bool deep = g_depth && desc(g_depth, &d) && d.w >= a.w && d.h >= a.h && d.sample == a.sample && d.quality == a.quality;
+    const float *const m = g_veil_m;
+    him_on(m);
+    const float far_ = g_him_far;
+    float c[36] = {1.f / (float)a.w, 1.f / (float)a.h, 0.5f / (float)a.w, 0.5f / (float)a.h};
+    for (int i = 0; i < 3; ++i)
+    {
+        const float flat = i == 1 ? 1 / 0.6f : 1;
+        c[4 + i] = (g_way.ahead[i] - g_way.right[i] + g_way.up[i]) * flat, c[8 + i] = 2 * g_way.right[i] * flat, c[12 + i] = -2 * g_way.up[i] * flat;
+    }
+    c[16] = city_event::g_veil_map ? city_event::BLIND_MOST : 0, c[17] = city_event::g_blind_now, c[18] = dim, c[19] = city_event::BLIND_MOST;
+    for (int i = 0; i < 4; ++i)
+        c[20 + i] = g_him_on[i];
+    float at_[2] = {0, 0}, sum = 0; // the middle of the lamps that blind
+    for (int b = 0; b < g_n_blinding; ++b)
+    {
+        const Blinding &one = g_blinding[b];
+        const float *const p = one.mid, w = p[0] * m[3] + p[1] * m[7] + p[2] * m[11] + m[15], k = one.k * one.share * light_of(one.d);
+        if (w > 0.5f)
+            at_[0] += k * (0.5f + 0.5f * (p[0] * m[0] + p[1] * m[4] + p[2] * m[8] + m[12]) / w), at_[1] += k * (0.5f - 0.5f * (p[0] * m[1] + p[1] * m[5] + p[2] * m[9] + m[13]) / w), sum += k;
+    }
+    c[26] = (float)a.w / (float)a.h, c[27] = city_event::g_stars_stay, c[28] = sum > 0 ? at_[0] / sum : 0.5f, c[29] = sum > 0 ? at_[1] / sum : 0.5f, c[30] = 1 / (0.45f * 0.45f), c[31] = sum > 0 ? city_event::g_world_near : 0, c[32] = city_event::g_town_waits;
+    Vertex v[6];
+    for (int i = 0; i < 6; ++i)
+    {
+        const float x = (ORDER[i] & 1) ? 1.02f : -1.02f, y = (ORDER[i] >> 1) ? 1.02f : -1.02f;
+        float at[3];
+        for (int j = 0; j < 3; ++j)
+            at[j] = g_way.eye[j] + (g_way.ahead[j] + g_way.right[j] * x + g_way.up[j] * y) * far_;
+        v[i] = {at[0], at[1], at[2], 0, 0, 0};
+    }
+    reflect::method<One>(g_block, 0x10)(g_block);
+    ours(dev);
+    state(dev, 27, 0); // no blending
+    if (deep)
+        reflect::method<Get>(dev, 0xA0)(dev, &was), reflect::method<Set>(dev, 0x9C)(dev, g_depth);
+    else
+        state(dev, 7, 0);
+    reflect::method<Set>(dev, 0x1AC)(dev, g_blind_ps);
+    static const uint32_t SMOOTH[][2] = {{5, 2}, {6, 2}, {7, 0}, {11, 0}, {1, 3}, {2, 3}};
+    for (const auto &s : SMOOTH)
+        reflect::method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, uint32_t, uint32_t)>(dev, 0x114)(dev, 13, s[0], s[1]);
+    reflect::method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, void *)>(dev, 0x104)(dev, 13, city_event::g_veil_map);
+    reflect::method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, const float *, uint32_t)>(dev, 0x178)(dev, 0, m, 4);
+    for (int near_ = 0; near_ < (deep ? 2 : 1); ++near_)
+    {
+        if (deep && g_him_marked)
+            only(dev, HIM, near_);
+        else if (deep)
+            state(dev, 23, near_ ? 5 : 4); // the sheet is behind what stands there; before it
+        c[24] = he_is_not() ? 0 : near_ ? 0.6f : deep ? 0 : 0.35f, c[25] = city_event::g_world_now;
+        reflect::constants(dev, 0, c, 9);
+        const int32_t r = reflect::method<int32_t(__attribute__((stdcall)) *)(void *, int, uint32_t, const void *, uint32_t)>(dev, 0x14C)(dev, 4, 2, v, sizeof(Vertex));
+        if (city_event::g_spied)
+            city_event::g_spied(dev, 2, r);
+    }
+    if (deep)
+        reflect::method<Set>(dev, 0x9C)(dev, was), reflect::release(was), ++g_blinds_deep;
+    reflect::method<One>(g_block, 0x14)(g_block);
+    return ++g_blinds, true;
+}
+static uint32_t g_marks; // drawn since the start
+static const uint32_t WATER_AT = 0xC6CA4C, WATER_WAS = 0x8D63E0; // nglFXShaderNode, which draws whatever has a shader file of its own. sm_water (0x4E6BC0) is there and nothing uses it
+static uint32_t g_waters_drawn; // for the pilot
+static void __attribute__((thiscall)) our_water(uint32_t node)
+{
+    const uint32_t mat = rd(node + 0x14), name = mat > 0x10000 ? rd(mat + 4) : 0;
+    if (name != 0x76598602 && name != 0xA20A9ECB) // s_nat_oceanocean_water, s_nat_oceancentpark_water_scum
+        return ((Draw)WATER_WAS)(node);
+    const uint32_t obj = rd(node + 0xC), mesh = obj ? rd(obj + 0x80) : 0;
+    if (mesh)
+    { // the top of its box
+        const float y = rf(mesh + 0x20) * rf(obj + 4) + rf(mesh + 0x24) * rf(obj + 0x14) + rf(mesh + 0x28) * rf(obj + 0x24) + rf(obj + 0x34) + rf(mesh + 0x34) * rf(obj + 0x14);
+        int i = 0;
+        while (i < g_n_seas && (g_seas[i] - y > 0.3f || y - g_seas[i] > 0.3f))
+            ++i;
+        if (i < 2)
+            g_seas[i] = y, g_n_seas = i == g_n_seas ? i + 1 : g_n_seas;
+    }
+    ++g_waters_drawn, draw_marked((Draw)WATER_WAS, node, -1);
+}
+static bool mark_sky(void *dev) // a sheet 20 km away, by the depth of the world: the dome writes none, houses do. Only the alpha, 89 of 255. Not by the alpha that the world has left: a wall at 534 m has the same,
+// so that goes first, all of it. The river counts as sky for the eye, it is as light as the sky that it mirrors: by its mark in the stencil
+{
+    typedef int32_t(__attribute__((stdcall)) * One)(void *);
+    typedef int32_t(__attribute__((stdcall)) * Set)(void *, void *);
+    Desc a, d;
+    void *rt = 0, *was = 0;
+    if (!g_depth || !g_ps2 || !g_vs || !g_block || reflect::method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, void **)>(dev, 0x98)(dev, 0, &rt) < 0 || !rt)
+        return false;
+    const bool good = desc(rt, &a) && desc(g_depth, &d) && d.w >= a.w && d.h >= a.h && d.sample == a.sample && d.quality == a.quality;
+    reflect::release(rt);
+    if (!good)
+        return false;
+    static const float SAME[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    Vertex v[6];
+    for (int i = 0; i < 6; ++i)
+        v[i] = {(ORDER[i] & 1) ? 1.02f : -1.02f, (ORDER[i] >> 1) ? 1.02f : -1.02f, 0.99999f, 0, 0, 1};
+    reflect::method<One>(g_block, 0x10)(g_block);
+    ours(dev);
+    // the shader gives alpha 1: times the constant, and nothing of what was there
+    static const uint32_t ALPHA[][2] = {{168, 8}, {206, 1}, {207, 14}, {208, 1}, {209, 1}, {193, 0x59595959}};
+    for (const auto &s : ALPHA)
+        state(dev, s[0], s[1]);
+    reflect::method<int32_t(__attribute__((stdcall)) *)(void *, void **)>(dev, 0xA0)(dev, &was), reflect::method<Set>(dev, 0x9C)(dev, g_depth);
+    reflect::method<Set>(dev, 0x1AC)(dev, g_ps2);
+    reflect::method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, const float *, uint32_t)>(dev, 0x178)(dev, 0, SAME, 4);
+    const auto sheet = [&] { reflect::method<int32_t(__attribute__((stdcall)) *)(void *, int, uint32_t, const void *, uint32_t)>(dev, 0x14C)(dev, 4, 2, v, sizeof(Vertex)); };
+    state(dev, 23, 8), state(dev, 193, 0), sheet();
+    state(dev, 23, 4), state(dev, 193, 0x59595959), sheet();
+    if (g_sea_marked && g_way.good)
+    { // and what is seen through a sheet a little above the water, or a pier before it would be sky
+        only(dev, SEA, true), state(dev, 7, 1), state(dev, 14, 0), state(dev, 23, 4);
+        reflect::method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, const float *, uint32_t)>(dev, 0x178)(dev, 0, g_veil_m, 4);
+        for (int s = 0; s < g_n_seas; ++s)
+        {
+            static const float WIDE = 9000;
+            const float over = g_seas[s] + 0.4f;
+            if (!(g_way.eye[1] > over + 0.3f))
+                continue;
+            for (int i = 0; i < 6; ++i)
+                v[i] = {g_way.eye[0] + ((ORDER[i] & 1) ? WIDE : -WIDE), over, g_way.eye[2] + ((ORDER[i] >> 1) ? WIDE : -WIDE), 0, 0, 1};
+            sheet();
+        }
+    }
+    him_on(g_veil_m);
+    if (g_him_marked && g_way.good && g_him_before > 0)
+    { // what stands before him takes his mark away, or he is seen through it: all that is nearer than a sheet before him
+        static const uint32_t CLEAR[][2] = {{168, 0}, {7, 1}, {14, 0}, {23, 5}, {53, 1}, {54, 1}, {55, 2}, {56, 8}, {57, 0}, {59, HIM}, {52, 1}};
+        for (const auto &s : CLEAR)
+            state(dev, s[0], s[1]);
+        reflect::method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, const float *, uint32_t)>(dev, 0x178)(dev, 0, g_veil_m, 4);
+        for (int i = 0; i < 6; ++i)
+        {
+            const float x = (ORDER[i] & 1) ? 1.02f : -1.02f, y = (ORDER[i] >> 1) ? 1.02f : -1.02f;
+            float at[3];
+            for (int j = 0; j < 3; ++j)
+                at[j] = g_way.eye[j] + (g_way.ahead[j] + g_way.right[j] * x + g_way.up[j] * y) * g_him_before;
+            v[i] = {at[0], at[1], at[2], 0, 0, 1};
+        }
+        sheet();
+    }
+    reflect::method<Set>(dev, 0x9C)(dev, was), reflect::release(was);
+    reflect::method<One>(g_block, 0x14)(g_block);
+    return ++g_marks, true;
+}
+template <class F> static void traces(const F &sheet) // what lamps leave in the eye: a pale spot for each, which goes with the look, not with the street. It grows while he looks at them and is gone some seconds after
+{
+    static uint32_t before;
+    const uint32_t now = GetTickCount(), ms = now - before;
+    before = now;
+    const float dt = ms < 200 ? (float)ms * 0.001f : 0.2f;
+    static const float SIZE = 0.06f, WIDE = 1.8f; // of the height of the screen; how much wider than high that is, near enough
+    bool fed[TRACES] = {};
+    // The strongest first, and a place for each that may have a glow or nearly. There were three, and the first of the list had them: lamps far down the street held all while a van stood right before him
+    const int places = g_trace_first ? 3 : TRACES;
+    static int order[CLOSE];
+    const auto much = [](const Blinding &c) { return c.k * (c.share > 0.3f || g_trace_first ? c.share : 0.3f) * light_of(c.d); }; // one seen from the side does not dim the picture, but its glass is white before him all the same: a car stood 6 m away for 50 s and nothing burnt in (box2 of 6_28)
+    for (int i = 0; i < g_n_blinding; ++i)
+    {
+        int to = i;
+        for (; !g_trace_first && to > 0 && much(g_blinding[order[to - 1]]) < much(g_blinding[i]); --to)
+            order[to] = order[to - 1];
+        order[to] = i;
+    }
+    for (int turn = 0; turn < g_n_blinding; ++turn)
+    {
+        const Blinding &c = g_blinding[order[turn]];
+        float at[4], sends = much(c);
+        const bool in = sends > 0.4f && c.here && c.clear; // only while the lamps are seen: after that the spot stays where it is in the picture, though the glow still fades
+        int seen = 0, one_ = 0;
+        for (int s = 0; s < 2 && in; ++s)
+        {
+            const float *const p = c.lamp[s], *const m = g_veil_m, w = p[0] * m[3] + p[1] * m[7] + p[2] * m[11] + m[15];
+            if (!(w > 0.5f) || !(c.open[s] > 0.5f))
+                continue;
+            at[2 * s] = 0.5f + 0.5f * (p[0] * m[0] + p[1] * m[4] + p[2] * m[8] + m[12]) / w, at[2 * s + 1] = 0.5f - 0.5f * (p[0] * m[1] + p[1] * m[5] + p[2] * m[9] + m[13]) / w;
+            if (at[2 * s] > 0 && at[2 * s] < 1 && at[2 * s + 1] > 0 && at[2 * s + 1] < 1)
+                ++seen, one_ = s;
+        }
+        if (!seen)
+            continue;
+        if (seen == 1) // the other is behind something or outside of the picture: a van stood before him for 19 s with one lamp in it and left nothing (box2, 29.12.2026)
+            at[2 - 2 * one_] = at[2 * one_], at[3 - 2 * one_] = at[2 * one_ + 1], sends *= 0.5f;
+        int to = -1, least = -1; // one that has only begun is his already: with "more than 0.02" no lamp got so far in one short picture, a new one began in each, and only a long picture by chance let one grow
+        for (int i = 0; i < places; ++i)
+        {
+            const float *const a = g_trace[i].at, x = a[0] - at[0], y = a[1] - at[1];
+            if (fed[i])
+                continue;
+            if (g_trace[i].burnt > 0 && !g_trace[i].left && g_trace[i].lamps == seen && x * x + y * y < 0.1f * 0.1f)
+                to = i;
+            if (least < 0 || g_trace[i].burnt < g_trace[least].burnt)
+                least = i;
+        }
+        if (to < 0 && least >= 0 && g_trace[least].burnt < 0.4f * sends / (sends + 1)) // that of a car that has gone gives way to a strong one before him, whose light hides it
+            to = least, g_trace[to] = {}, g_trace[to].lamps = seen, g_trace[to].first[0] = g_trace[to].last[0] = at[0], g_trace[to].first[1] = g_trace[to].last[1] = at[1];
+        if (to < 0)
+        {
+            ++g_no_trace, g_no_trace_of[0] = sends, g_no_trace_of[1] = at[0], g_no_trace_of[2] = at[1];
+            continue;
+        }
+        Trace &his = g_trace[to];
+        const float x = at[0] - his.first[0], y = at[1] - his.first[1];
+        if (x * x + y * y < 0.02f * 0.02f)
+            his.stood += dt;
+        else if (his.stood > 2) // it stood, and drives off or he turns away: what it left stays in its place, and the lamps begin another
+        {
+            his.left = true;
+            continue;
+        }
+        else
+            his.stood = 0, his.first[0] = at[0], his.first[1] = at[1];
+        // What has burnt in belongs to a place: of a lamp that goes on by a third of a spot half of it stays behind, too thin to see. A taxi drove up and left the strongest spot of all where it had been for a tenth of a second. One that has stood keeps it: that is left where it is a little farther down
+        const float gone_x = (at[0] - his.last[0]) * WIDE, gone_y = at[1] - his.last[1];
+        his.burnt *= city_event::power2(-root(gone_x * gone_x + gone_y * gone_y + 1e-12f) / (0.35f * SIZE) * (1 - smooth(his.stood, 0.5f, 2))), his.last[0] = at[0], his.last[1] = at[1];
+        fed[to] = true;
+        for (int j = 0; j < 4; ++j)
+            g_trace[to].at[j] = g_trace[to].burnt > 0 ? g_trace[to].at[j] + (at[j] - g_trace[to].at[j]) * city_event::near_by(dt, 0.06f) : at[j]; // the look goes along with a car that drives up: with a slow spot it left the place before anything had burnt in
+        g_trace[to].burnt += (sends / (sends + 1) - g_trace[to].burnt) * city_event::near_by(dt, 1.2f / (1 + 0.25f * sends)); // near lamps are strong and there for a second
+    }
+    for (int i = 0; i < TRACES; ++i)
+    {
+        Trace &t = g_trace[i];
+        if (!fed[i])
+            t.burnt = t.burnt > 0.01f ? t.burnt * city_event::power2(-dt / 2.2f) : 0;
+        const float k = city_event::g_traces * t.burnt * (1 - city_event::g_round) * g_flare;
+        if (!(k > 0.002f))
+            continue;
+        const float r[8] = {1 / SIZE, 1.5f, k, k, 0.86f, 0.78f, 1, 0};
+        Veil &one = g_veil[g_n_veil++];
+        for (int j = 0; j < 12; ++j)
+            one.c[j] = j < 4 ? t.at[j] : r[j - 4];
+        one.flat = true, sheet(one, SIZE);
+    }
+}
+static float g_crowd = 1; // of the glow in the ordinary night, with g_every: what the last car in the stream has left
+static bool g_crowd_far = true; // a limit for all glows together, at the cost of the far ones alone. Off: none
 static void veils(void *dev, const float *eye, const float *right, const float *up, const float *m) // after blinding()
 {
     static const float RADIUS = 0.5f, BEFORE = 0.5f; // of the height of the screen; metres before the lamps
     for (int i = 0; i < 16; ++i)
         g_veil_m[i] = m[i];
     const auto clip = [&](const float *at, int j) { return at[0] * m[j] + at[1] * m[4 + j] + at[2] * m[8 + j] + m[12 + j]; };
+    float all[2] = {0, 0};
+    for (int j = 0; j < 3; ++j)
+        all[0] += m[4 * j] * m[4 * j], all[1] += m[4 * j + 1] * m[4 * j + 1];
+    const float narrow = root(all[0]) / root(all[1]);
+    const float flat = flat_now();
+    if (flat > 0)
+        way_of(eye, m), him_on(m);
+    const auto sheet = [&](Veil &one, float radius) // around both lamps, or where they were, as far away as the sheet behind the hero
+    {
+        const float *const c = one.c, x0 = c[0] < c[2] ? c[0] : c[2], x1 = c[0] < c[2] ? c[2] : c[0], y0 = c[1] < c[3] ? c[1] : c[3], y1 = c[1] < c[3] ? c[3] : c[1];
+        for (int i = 0; i < 6; ++i)
+        {
+            const float x = 2 * ((ORDER[i] & 1) ? x1 + radius * narrow : x0 - radius * narrow) - 1, y = 1 - 2 * ((ORDER[i] >> 1) ? y0 - radius : y1 + radius);
+            float at[3];
+            for (int j = 0; j < 3; ++j)
+                at[j] = g_way.eye[j] + (g_way.ahead[j] + g_way.right[j] * x + g_way.up[j] * y) * g_him_far;
+            one.v[i] = {at[0], at[1], at[2], 0, 0, 1};
+        }
+    };
+    if (city_event::g_round < 1 && city_event::g_traces > 0)
+        traces(sheet);
+    else
+        for (Trace &t : g_trace)
+            t.burnt = 0;
+    float together = 0, takes[CLOSE] = {};
+    const auto size_of = [](float d) { return g_every && d > 16 ? 1 - city_event::g_round * (1 - (d < 80 ? 16 / d : 0.2f)) : 1; }; // in the ordinary night the glow is as much smaller as the car is: all had half of the picture for a radius, and between the lamps of a second row it was lighter than before the near car
+    for (int b = 0; b < g_n_blinding; ++b)
+    {
+        const Blinding &c = g_blinding[b];
+        const float blinds_ = c.k * light_of(c.d) * c.share, least = g_sight_glow * 1.63f * blinds_ / (blinds_ + 0.5f), k = pupil::g_shut > least ? pupil::g_shut : least;
+        together += c.k, takes[b] = (k < c.k ? k : c.k) * size_of(c.d) * size_of(c.d);
+    }
+    // A stream of cars, each with its glow, is not to turn the whole picture white. A lamp behind does not weaken the near one in the eye (researcher, the 14th round): what is over two and a half whole glows counts a third, and
+    // that is taken from the farther ones, by the room their glow has in the picture. It comes and goes in seconds, no lamp is seen to change it
+    static uint32_t before;
+    const uint32_t now = GetTickCount(), ms = now - before;
+    before = now, g_crowd = 1;
+    const auto many = [](float a) { return a > 2.5f ? 2.5f + (a - 2.5f) / 3 : a; };
     for (int b = 0; b < g_n_blinding; ++b)
     {
         Blinding &c = g_blinding[b];
-        c.shown = 0;
+        float nearer = 0; // the glow of those before it
+        for (int i = 0; g_crowd_far && i < g_n_blinding; ++i)
+            nearer += g_blinding[i].d < c.d || (g_blinding[i].d == c.d && i < b) ? takes[i] : 0;
+        const float part = !g_every || !g_crowd_far ? 1 : takes[b] > 0.001f ? (many(nearer + takes[b]) - many(nearer)) / takes[b] : nearer > 2.5f ? 1 / 3.f : 1;
+        c.crowd = ms > 1000 || !(c.crowd > 0) ? part : c.crowd + (part - c.crowd) * city_event::near_by((float)ms * 0.001f, 0.8f), g_crowd = c.crowd < g_crowd ? c.crowd : g_crowd;
+    }
+    for (int b = 0; b < g_n_blinding; ++b)
+    {
+        Blinding &c = g_blinding[b];
+        c.shown = c.full = 0;
         Veil &to = g_veil[g_n_veil];
         float mid[3], q = 0, tall = 0;
-        bool seen = true;
+        const bool before_[2] = {clip(c.lamp[0], 3) > 0.5f, clip(c.lamp[1], 3) > 0.5f}, seen = before_[0] || before_[1]; // one can be beside the camera already while the other shines into it
         for (int s = 0; s < 2; ++s)
         {
-            const float *at = c.lamp[s];
+            const int s_ = before_[s] ? s : 1 - s;
+            float at[3];
+            for (int j = 0; j < 3; ++j)
+                at[j] = c.lamp[s_][j] + (c.lamp[1][j] - c.lamp[0][j]) * c.lean[s_] * CARS_AT[c.kind].front.w / (c.half > 0.1f ? 2 * c.half : 1);
             const float w = clip(at, 3);
-            seen = seen && w > 0.5f;
             to.c[2 * s] = 0.5f + 0.5f * clip(at, 0) / w, to.c[2 * s + 1] = 0.5f - 0.5f * clip(at, 1) / w;
         }
         for (int j = 0; j < 3; ++j)
@@ -1126,32 +3352,81 @@ static void veils(void *dev, const float *eye, const float *right, const float *
         q = BEFORE / root(q > 9 ? q : 9);
         for (int j = 0; j < 3; ++j)
             mid[j] += (eye[j] - mid[j]) * q;
-        const float shut = city_event::g_glared, k = (shut < c.k ? shut : c.k) * g_flare * city_event::g_glares; // comes with the eye, not at once
-        const float high = 2 * RADIUS * clip(mid, 3) / root(tall), wide = high + 1.2f * c.half, over = c.at[1] + 0.05f + 0.0015f * c.d; // over the road, as patches() far from the event
+        const float shut = g_every ? pupil::g_shut : pupil::sees(), event = 1 - city_event::g_round, sends = c.bare * light_of(c.d), glow = root(c.bare > 0 ? c.bare : 0) * sends / (sends + 0.5f);
+        const float blinds_ = sends * c.share, least = g_sight_glow * g_sight_part * 1.63f * blinds_ / (blinds_ + 0.5f), by_eye = shut > least ? shut : least, night = by_eye < c.bare ? by_eye : c.bare; // 1.63: one at 27 m gives g_sight_glow
+        const float k = (night * c.crowd * (1 - event) + glow * event) * g_flare; // comes with the eye, not at once; in the event with the light itself, as does the dark: blind_step()
+        c.full = seen ? k : 0; // by `shown` that small one came back around a lamp that was half hidden, as a disc cut by the pipe
+        const float each[2] = {before_[0] ? k * c.open[0] : 0, before_[1] ? k * c.open[1] : 0}; // each lamp has its own, and it goes out and comes in its place: it was moved to the other lamp, and crept over the pipe between them
+        const float around = 2 * clip(mid, 3) / root(tall), over = c.at[1] + 0.05f + 0.0015f * c.d; // over the road, as patches() far from the event
         const bool above = eye[1] > over + 0.1f && mid[1] > over;
-        if (!seen || !(k > 0.004f))
+        if (!seen || !(each[0] > 0.004f || each[1] > 0.004f))
             continue;
-        c.shown = k;
-        for (int i = 0; i < 18; ++i)
+        c.shown = each[0] > each[1] ? each[0] : each[1];
+        const auto panes = [&](Veil &one, float radius, bool whole)
         {
-            const int j = ORDER[i % 6], row = i / 6 + 1 - (j >> 1); // the rows from above: 0 the top, 1 the lamps, 2 the road below them, 3 the lower edge on the screen
-            const float x = (j & 1) ? wide : -wide, y = row == 0 ? high : row == 3 || (row == 2 && !above) ? -high : 0;
-            float at[3], t = 1;
-            for (int e = 0; e < 3; ++e)
-                at[e] = mid[e] + right[e] * x + up[e] * y;
-            if (row == 2 && above)
-                at[1] = over;
-            if (row == 3 && above && at[1] < over)
-                t = (eye[1] - over) / (eye[1] - at[1]);
-            to.v[i] = {eye[0] + (at[0] - eye[0]) * t, eye[1] + (at[1] - eye[1]) * t, eye[2] + (at[2] - eye[2]) * t, 0, 0, k};
-        }
+            if ((one.flat = whole))
+                return sheet(one, radius);
+            const float high = radius * around, wide = high + 1.2f * c.half;
+            for (int i = 0; i < 18; ++i)
+            {
+                const int j = ORDER[i % 6], row = i / 6 + 1 - (j >> 1); // the rows from above: 0 the top, 1 the lamps, 2 the road below them, 3 the lower edge on the screen
+                const float x = (j & 1) ? wide : -wide, y = row == 0 ? high : row == 3 || (row == 2 && !above) ? -high : 0;
+                float at[3], t = 1;
+                for (int e = 0; e < 3; ++e)
+                    at[e] = mid[e] + right[e] * x + up[e] * y;
+                if (row == 2 && above)
+                    at[1] = over;
+                if (row == 3 && above && at[1] < over)
+                    t = (eye[1] - over) / (eye[1] - at[1]);
+                one.v[i] = {eye[0] + (at[0] - eye[0]) * t, eye[1] + (at[1] - eye[1]) * t, eye[2] + (at[2] - eye[2]) * t, 0, 0, k};
+            }
+        };
+        const float size = size_of(c.d), radius_ = RADIUS * size;
+        panes(to, radius_, flat >= 1);
         const float near_ = c.d < 12 ? 1 : c.d > 40 ? 0.3f : 12 / c.d; // the bright middle gets smaller with the lamps, or at 25 m it hid the whole car
-        const float rest[8] = {1 / RADIUS, 0.045f * near_ * near_, k, 0, 1, 0.95f, 0.84f, 0};
+        const float rest[8] = {1 / radius_, 0.045f * near_ * near_ / (size * size), each[0], each[1], 1, 0.95f, 0.84f, 0};
         for (int i = 0; i < 8; ++i)
             to.c[4 + i] = rest[i];
         ++g_n_veil;
+        if (flat > 0 && flat < 1 && g_n_veil < (int)(sizeof(g_veil) / sizeof(g_veil[0])))
+        {
+            Veil &other = g_veil[g_n_veil++];
+            memcpy(other.c, to.c, sizeof(other.c)), panes(other, radius_, true);
+            other.c[6] *= flat, other.c[7] *= flat, to.c[6] *= 1 - flat, to.c[7] *= 1 - flat;
+        }
+        // From afar the glow of a lamp is the small round one of lights(). That goes as this one comes, but this one is wide and still faint there: of three cars that drove up the lamps shrank to bare glass in a grey even mist (crossing of 6_35,
+        // 28 s). So the small one goes over into one of the same size that is drawn here, where the eye makes no rim of it, and stays till the wide one is as bright itself
+        if (const float core = 1.4f * event * smooth(c.full, 0, 0.15f) * smooth(c.d, 10, 22) * (c.want < 1 ? c.want : 1); core > 0.004f && flat >= 1 && g_n_veil < (int)(sizeof(g_veil) / sizeof(g_veil[0])))
+        {
+            Veil &small = g_veil[g_n_veil++];
+            const float radius = 2.2f * (0.8f * CARS_AT[c.kind].front.w + 0.003f * c.d) / around;
+            const float r[8] = {1 / radius, 0.2f, before_[0] ? core * c.open[0] : 0, before_[1] ? core * c.open[1] : 0, 1, 0.95f, 0.84f, 0};
+            memcpy(small.c, to.c, 16), memcpy(small.c + 4, r, sizeof(r));
+            panes(small, radius, true);
+        }
+        // light that the eye scatters does not leave the sky beside a lamp black: it is a little grey there, and what is faint drowns in it
+        if (const float eye_ = smooth(1 - city_event::g_round, 0, 0.5f), grey = city_event::g_haze * eye_ * k * 1.5f / (1.5f + together - c.k); grey > 0.002f) // three pairs do not make three times the grey
+        {
+            // eye_: it is there a little before the light around him has gone. By g_lamp_eye alone it grew for 0.3 s after everything had gone black (switch_1 of 6_35, 15.65 s)
+            static const float WIDE = 1.6f; // 27 degrees from the lamps a third of what is there at 8: with 1.1 it was a ninth
+            Veil &haze = g_veil[g_n_veil];
+            const float r[8] = {1 / WIDE, 0.4f, before_[0] ? grey * c.open[0] : 0, before_[1] ? grey * c.open[1] : 0, 1, 0.98f, 0.95f, 0};
+            for (int i = 0; i < 4; ++i)
+                haze.c[i] = to.c[i];
+            for (int i = 0; i < 8; ++i)
+                haze.c[4 + i] = r[i];
+            panes(haze, WIDE, flat >= 1), ++g_n_veil;
+        }
     }
-    if (g_n_veil && reflect::method<int32_t(__attribute__((stdcall)) *)(void *, void **)>(dev, 0xA0)(dev, &g_depth) < 0)
+    city_event::g_veils_wait = g_n_veil;
+    if (!city_event::g_count_wait)
+        g_count_missed = 0;
+    else if (++g_count_missed > 2)
+        g_count_good = false; // by the shapes, until somebody answers again
+    city_event::g_count_wait = 0;
+    for (int b = 0; g_count_on && !g_no_count && b < g_n_blinding; ++b)
+        city_event::g_count_wait += g_blinding[b].here && g_blinding[b].slot;
+    if ((g_n_veil || city_event::g_count_wait) && !g_depth && reflect::method<int32_t(__attribute__((stdcall)) *)(void *, void **)>(dev, 0xA0)(dev, &g_depth) < 0)
         g_depth = 0;
 }
 static void draw(void *dev, uint32_t list)
@@ -1160,16 +3435,43 @@ static void draw(void *dev, uint32_t list)
     const float h = reflect::hour_now();
     if (!scene || !world || h < 0 || rd(scene + 0x2FC) == (uint32_t)(uintptr_t)&reflect::g_cube_tex)
         return;
-    ++g_frame;
-    g_n_veil = 0, reflect::release(g_depth);
+    if (g_panes_on)
+        memcpy(g_pane[1], g_pane[0], sizeof(g_pane[1])), memset(g_pane[0], 0, sizeof(g_pane[0]));
+    ++g_frame, city_event::g_floor_asked = &floor_below, city_event::g_lit_asked = &lit_at;
+    next_stands();
+    g_n_veil = city_event::g_veils_wait = 0, reflect::release(g_depth);
     const float k = amount(h), eye[3] = {rf(world + 0x110), rf(world + 0x114), rf(world + 0x118)};
     const int cars = k > 0.01f ? nearest(list, eye) : 0;
-    g_cars = (uint32_t)cars;
+    if (city_event::g_sky_gone > 0 && k > 0.01f)
+        count(list, eye);
+    g_cars = (uint32_t)cars, g_way.good = false;
+    if ((city_event::g_blind_now > 0 || city_event::g_world_now > 0 || city_event::world_mix() > 0 || city_event::g_sky_mix > 0) && ready(dev))
+    {
+        float m_[16];
+        for (int i = 0; i < 16; ++i)
+            m_[i] = rf(scene + 0x190 + 4 * i);
+        way_of(eye, m_), city_event::g_blinded = &blinded, city_event::g_mark_sky = &mark_sky;
+        if (reflect::method<int32_t(__attribute__((stdcall)) *)(void *, void **)>(dev, 0xA0)(dev, &g_depth) < 0)
+            g_depth = 0;
+        Desc d;
+        g_mark_cars = city_event::g_lamp_eye > 0.01f || city_event::world_mix() > 0 || city_event::g_sky_mix > 0;
+        g_stencil = g_depth && g_event && g_mark_cars && desc(g_depth, &d) && (d.format == 75 || d.format == 83);
+    }
+    else
+        g_stencil = g_mark_cars = false;
+    // The ordinary night too as soon as a car is near: the light around its lamps leaves the hero dark, and without his mark it did so by a sheet a metre behind him, which cut the tube of a rail with a sharp arc (herofast_black_1 of 6_35, 9.98 s)
+    if (void *deep = 0; !g_stencil && cars > 0 && g_event && ready(dev) && reflect::method<int32_t(__attribute__((stdcall)) *)(void *, void **)>(dev, 0xA0)(dev, &deep) >= 0 && deep)
+    {
+        Desc d;
+        g_stencil = desc(deep, &d) && (d.format == 75 || d.format == 83), reflect::release(deep);
+    }
     if (!cars || !ready(dev))
-        return (void)(g_n_known = g_n_seen = g_n_beam = 0);
-    look(list, cars);
+        return (void)(g_n_known = g_n_seen = g_n_beam = city_event::g_count_wait = 0);
+    make_ahead(dev), look(list, cars);
     const float dark = g_event ? city_event::g_lamp_eye : 0;
     beams(cars, k > 1 ? 1 : k, dark);
+    if (dark > 0.01f || g_bend_night)
+        ask_road(list, cars);
     typedef int32_t(__attribute__((stdcall)) * One)(void *);
     g_clock.begin(dev);
     const float road = dark > 0.01f && road_copy(dev) ? dark : 0, flat = 1 - road; // road: how much of the light goes the new way
@@ -1185,10 +3487,29 @@ static void draw(void *dev, uint32_t list)
         right[i] = m[4 * i], up[i] = m[4 * i + 1], a += right[i] * right[i], b += up[i] * up[i];
     for (int i = 0; i < 3; ++i)
         right[i] /= root(a > 0 ? a : 1), up[i] /= root(b > 0 ? b : 1);
-    blinding(list, cars, eye, right, up, dark * (k > 1 ? 1 : k));
-    veils(dev, eye, right, up, m), city_event::g_veil = &veil;
+    blinding(list, cars, eye, right, up, k > 1 ? 1 : k);
+    veils(dev, eye, right, up, m), city_event::g_veil = &veil, city_event::g_picture_over = &picture_over, city_event::g_count_lamps = &count_lamps;
     const int n = patches(list, cars, dark, eye), glow = lights(list, cars, eye, right, up), n2 = dark > 0.01f ? in_the_air(glow, list, eye) : glow;
     reflect::method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, const float *, uint32_t)>(dev, 0x178)(dev, 0, m, 4);
+    if (g_marked) // not on the wheels
+    {
+        const uint32_t OFF_CARS[][2] = {{53, 1}, {54, 1}, {55, 1}, {56, g_flat ? 3u : 6u}, {57, g_flat ? 0 : MARK}, {58, g_flat ? MARK | FLAT : MARK}, {59, 0}, {52, 1}};
+        for (const auto &s : OFF_CARS)
+            state(dev, s[0], s[1]);
+    }
+    float high[16];
+    for (int i = 0; i < 16; ++i)
+        high[i] = m[i] + (i > 11 ? RISE * m[i - 8] : 0);
+    const auto lay = [&] { // on the road, and the same on what lies on it: one shader, one set of corners and numbers
+        typedef int32_t(__attribute__((stdcall)) * Up)(void *, int, uint32_t, const void *, uint32_t);
+        typedef int32_t(__attribute__((stdcall)) * Rows)(void *, uint32_t, const float *, uint32_t);
+        reflect::method<Up>(dev, 0x14C)(dev, 4, (uint32_t)n / 3, g_v, sizeof(Vertex));
+        if (!g_flat)
+            return;
+        state(dev, 57, FLAT), reflect::method<Rows>(dev, 0x178)(dev, 0, high, 4);
+        reflect::method<Up>(dev, 0x14C)(dev, 4, (uint32_t)n / 3, g_v, sizeof(Vertex));
+        state(dev, 57, 0), reflect::method<Rows>(dev, 0x178)(dev, 0, m, 4);
+    };
     for (int p = 0; p < 3 && n; ++p) // twice "the road, lit": picture * (1 + light); once a little light of its own, a black road would stay black; more of it in the event, when the road is black. The colour is that of the lamp
     {
         const float a_ = (p < 2 ? (dark > 0 ? 1.5f + (g_grow - 1.5f) * dark : 1.5f) : dark > 0 ? 0.22f + (road > 0 ? 0 : g_on_road * dark) : 0.22f) * k * flat, c[4] = {a_, 0.92f * a_, 0.76f * a_, 0};
@@ -1196,11 +3517,12 @@ static void draw(void *dev, uint32_t list)
             break;
         state(dev, 19, p < 2 ? 9 : dark > 0.5f ? 10 : 2), state(dev, 20, 2); // 10: times what is missing to white, many lamps at one place do not burn it out
         reflect::constants(dev, 0, c, 1);
-        reflect::method<int32_t(__attribute__((stdcall)) *)(void *, int, uint32_t, const void *, uint32_t)>(dev, 0x14C)(dev, 4, (uint32_t)n / 3, g_v, sizeof(Vertex));
+        lay();
     }
     if (road > 0 && n)
-    {
-        const float px = 1 / (float)g_before_is[0], py = 1 / (float)g_before_is[1], c[24] = {TINT[0] * k * road, TINT[1] * k * road, TINT[2] * k * road, 0, 0, 0, 0, 0, 0, 0, 0, 0, px, py, px * 0.5f, py * 0.5f, g_paint, 0.045f, g_plain, 0, px * 0.75f, py * 0.75f, px * 0.75f, py * -0.75f};
+    { // the light on it is made of its own colour in the dark: as his lamps came on that was lit already, and the road flashed for a tenth of a second
+        const float bright = 0.85f * k * road * (0.55f + 0.45f * city_event::world_mix()); // made for the eye that is used to the dark. When the city has light again that one is gone, and the road burnt out
+        const float px = 1 / (float)g_before_is[0], py = 1 / (float)g_before_is[1], c[24] = {TINT[0] * bright, TINT[1] * bright, TINT[2] * bright, 0, 0, 0, 0, 0, 0, 0, 0, 0, px, py, px * 0.5f, py * 0.5f, g_paint * city_event::road_gives(), 20, g_plain, 0, px * 0.75f, py * 0.75f, px * 0.75f, py * -0.75f};
         static const uint32_t LOOK[][2] = {{1, 3}, {2, 3}, {5, 2}, {6, 2}, {7, 0}, {11, 0}}; // the edge once more, smooth, one level, as the numbers are
         for (const auto &s : LOOK)
             reflect::method<int32_t(__attribute__((stdcall)) *)(void *, uint32_t, uint32_t, uint32_t)>(dev, 0x114)(dev, 0, s[0], s[1]);
@@ -1208,10 +3530,12 @@ static void draw(void *dev, uint32_t list)
         state(dev, 19, 10), state(dev, 20, 2);
         reflect::constants(dev, 0, c, 6);
         reflect::method<int32_t(__attribute__((stdcall)) *)(void *, void *)>(dev, 0x1AC)(dev, g_road_ps);
-        reflect::method<int32_t(__attribute__((stdcall)) *)(void *, int, uint32_t, const void *, uint32_t)>(dev, 0x14C)(dev, 4, (uint32_t)n / 3, g_v, sizeof(Vertex));
+        lay();
     }
     const float c[4] = {k, k, k, 0};
     state(dev, 19, 2);
+    if (g_marked)
+        state(dev, 52, 0);
     reflect::constants(dev, 0, c, 1);
     reflect::method<int32_t(__attribute__((stdcall)) *)(void *, void *)>(dev, 0x1AC)(dev, g_ps2);
     if (n2)
@@ -1224,15 +3548,15 @@ static void __cdecl our_node(uint32_t list)
 {
     LAMPS_HERE;
     void *dev = (void *)(uintptr_t)rd(0x10FFA24);
-    if (dev && list && g_strength > 0)
+    if (dev && list && (g_strength > 0 || city_event::g_wanted))
         draw(dev, list);
 }
 static void lost()
 {
-    reflect::release(g_block), reflect::release(g_vs), reflect::release(g_ps), reflect::release(g_ps2), reflect::release(g_road_ps), reflect::release(g_veil_ps), reflect::release(g_depth), reflect::release(g_before); // the state block first: it holds the shaders
+    reflect::release(g_block), reflect::release(g_vs), reflect::release(g_ps), reflect::release(g_ps2), reflect::release(g_road_ps), reflect::release(g_veil_ps), reflect::release(g_blind_ps), reflect::release(g_depth), reflect::release(g_before); // the state block first: it holds the shaders
     reflect::release(g_picture);
-    g_clock.lost();
-    g_no_way = g_no_picture = g_no_road = g_no_veil = false, g_n_veil = 0, g_n_known = g_n_seen = g_n_beam = 0;
+    g_clock.lost(), g_count_clock.lost(), forget_answers(), g_no_count = false, city_event::g_count_wait = 0;
+    g_stencil = g_mark_cars = g_him_marked = g_sea_marked = false, g_marked = g_flat = 0, g_no_way = g_no_picture = g_no_road = g_no_veil = g_no_blind = g_way.good = false, g_n_veil = city_event::g_veils_wait = 0, g_n_known = g_n_seen = g_n_beam = 0;
 }
 static const uint32_t NODE_AT = 0x8BF16B, NODE_WAS = 0x7873D0, SUBMIT_AT = 0xA5283C, SUBMIT_WAS = 0x4E74C0, CAR_AT = 0x61387C, CAR_WAS = 0x8BF120, DRAW_AT = 0xA534C8, DRAW_WAS = 0x4F9510, LIGHTS_AT = 0x828258, LIGHTS_WAS = 0x827F20;
 static_assert(MOVES_AT + 5 == 0x4EA6F5, "the call before the piece is drawn");

@@ -37,6 +37,8 @@ static bool init()
     for (const uint32_t at : CLEAR_AT)
         if (!mod::call(at, CLEAR, (const void *)&our_clear))
             return mod::say("other bytes where the pictures are taken off", at), false;
+    if (g_strength)
+        begin_real_sky();
     signs::g_each = &every_frame, signs::g_look = &eye_look, signs::g_look_lost = &eye_lost;
     return true;
 }

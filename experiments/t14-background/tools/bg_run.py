@@ -527,7 +527,9 @@ def guard(token, starter):
     signal.signal(signal.SIGTERM, lambda *_: st.update(term=True)); signal.signal(signal.SIGHUP, signal.SIG_IGN)
     def watch():
         old = G + '/sm3hook.log'
-        if os.path.exists(old): shutil.move(old, P('sm3hook.prev.log'))    # an old log must not pass for a new start
+        if os.path.exists(old):                                            # an old log must not pass for a new start; a copy stays with the other logs of the pilot (logging/pilot/pilot_log.h)
+            safe(shutil.copy2, old, G + time.strftime('/pilot_sm3hook.%Y-%m-%d_%H-%M-%S.log', time.localtime(os.path.getmtime(old))))
+            shutil.move(old, P('sm3hook.prev.log'))
         out = open(P('game.log'), 'wb')
         umu = subprocess.Popen(command(), cwd=G, env=game_env(token), stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True)
         spy = subprocess.Popen(['xprop', '-root', '-spy', '_NET_ACTIVE_WINDOW'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, env=CENV)

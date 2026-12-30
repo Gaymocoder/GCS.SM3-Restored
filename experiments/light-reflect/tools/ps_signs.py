@@ -93,10 +93,46 @@ add r1.w, r1.w, r27.z'''
 # r24.x = the light before c217.y, r24.w = the alpha as the game makes it
 # What is blended over the picture gets no mark, there the alpha is how much of it is seen: c?.z = 1 with SRCALPHA INVSRCALPHA and 0 without blending (0x4EB0D4..0x4EB139). The field of the
 # radar and the filling of the emblem in the HUD are of this class too, and with a mark for alpha (2 to 14 of 255) they were gone whenever their pulsing light was between 0.03 and 0.98
-BDEF='''def c205, 0.98, 0, 0, 0
+# GLASS: c217.w < 0, only for the glass of cars (our_draw() of sm3lamps.h; for this class c217.w means nothing else). All lamps of a car are one material cut out of one picture (v_sedanlights_dif), and a factor for the
+# whole of it made the amber light under a headlight lemon yellow and the red bar on the roof of a tow truck white (researcher, 29.12.2026). So here only the clear glass of the headlights, by its place in that
+# picture: u < 1/2, v < 1/4 the big one, u < 0.262, v < 1/2 the small one. By the meshes nothing at the back, at the side or on the roof has a point there. Its light is at least -c217.w; it gets no mark
+BDEF='''def c205, 0.98, 0.262, 0.5, 0
+def c206, -50, 1, 0.01, 0
 def c207, 0.25, 15.9375, 0.062745, 0.015686
 def c208, -0.25, 0, 0.5, 0
 dcl_pos vP0.xy'''
+# ROOM: c217.y = 50 + k, only inside (in_rooms() of sm3signs.h). There the light stays as the game has it, or k = 5 through the curve of the exposure, 1 - 2^(-2x), made the pink letters of the Bugle white.
+# Instead the brightest channel m of the finished colour goes where k times the light would bring it, 1 - (1 - m)^k, the others by the same factor: the hue stays. By as much as the point has light of its own. Else + 0
+ROOM_K='mov r25.z, c217.y\nadd r25.x, r25.z, c206.x\ncmp r25.y, r25.x, c206.y, r25.z'
+GLASS='''frc r26.xy, %s
+add r26.z, -r26.y, c207.x
+cmp r26.z, r26.z, c205.z, c205.y
+add r26.z, r26.z, -r26.x
+add r26.w, -r26.y, c208.z
+min r26.z, r26.z, r26.w
+mov r26.w, -c217.w
+max r26.w, r26.w, c208.y
+cmp r26.z, r26.z, r26.w, c208.y
+mov_sat r26.x, r26.z
+max r24.x, r24.x, r26.x
+max %s, %s, r26.z'''
+ROOM='''add r26.xyz, %sr0, %s
+max r26.w, r26.x, r26.y
+max r26.w, r26.w, r26.z
+max r26.w, r26.w, c206.z
+min r26.w, r26.w, c205.x
+add r25.y, -r26.w, c206.y
+add r25.z, r25.x, -c206.y
+mov_sat r25.w, r24.y
+mad r25.z, r25.z, r25.w, c206.y
+mov r25.w, r26.w
+pow r26.w, r25.y, r25.z
+add r25.y, -r26.w, c206.y
+rcp r25.z, r25.w
+mad r25.y, r25.y, r25.z, -c206.y
+cmp r25.y, r25.x, r25.y, c206.w
+mul r26.xyz, r26, r25.y
+add r0.xyz, r0, %sr26'''
 BOARD='''mad r24.w, %s, r0.w, %s
 mul r27.xy, vP0, c207.x
 frc r27.xy, r27
@@ -128,8 +164,9 @@ def table():
             end=[x for x in l if not x.startswith(('def','dcl'))]; i=end.index(line); m=re.fullmatch(r'add oC0\.xyz, (-?)r0, (c\d+\.\w)',end[-1]); alpha=re.fullmatch(r'mad oC0\.w, (c\d+\.\w), r0\.w, r1\.w',end[-2]); assert m and alpha and l.count(end[-3])==1 and not end[-3].startswith('mad r0.w')
             assert (d,k)==('r6','x') and not any(re.match(r'\S+ (sat )?r6(\.[yzw]*x\w*)?,',x) for x in end[i+1:]) and max(int(x) for x in re.findall(r'\br(\d+)',' '.join(end)))<27
             first=next(x for x in l if x.startswith('dcl')); out.append(dict(va=va,push=at,I=[(first,KDEF),(line,LIGHT),(end[-3],COVER%alpha[1]),(end[-2],KEEP%(m[1],m[2],'-' if m[1] else ''))])); continue
-        end=[x for x in l if not x.startswith(('def','dcl'))]; alpha=re.fullmatch(r'mad oC0\.w, (c\d+\.z), r0\.w, (r[13]\.w)',end[-2]); assert alpha and l.count(end[-3])==1 and max(int(x) for x in re.findall(r'\br(\d+)',' '.join(end)))<24,hex(va)
-        out.append(dict(va=va,push=at,I=[(next(x for x in l if x.startswith('dcl')),BDEF),(line,'mov r24.x, %s.%s\nmul %s.%s, %s.%s, c217.y'%(d,k,d,k,d,k)),(end[-3],BOARD%(alpha[1],alpha[2],alpha[1],alpha[2],alpha[2]))]))
+        end=[x for x in l if not x.startswith(('def','dcl'))]; alpha=re.fullmatch(r'mad oC0\.w, (c\d+\.z), r0\.w, (r[13]\.w)',end[-2]); m=re.fullmatch(r'add oC0\.xyz, (-?)r0, (c\d+\.\w)',end[-1]); assert alpha and m and l.count(end[-3])==1 and max(int(x) for x in re.findall(r'\br(\d+)',' '.join(end)))<24,hex(va)
+        uv=re.fullmatch(r'texld r\d+, (v\d+(?:\.xy)?), '+s,next(x for x in end if x.startswith('texld') and x.endswith(', '+s))); assert uv,hex(va)
+        out.append(dict(va=va,push=at,I=[(next(x for x in l if x.startswith('dcl')),BDEF),(line,ROOM_K+'\nmov r24.xy, %s.%s\nmul %s.%s, %s.%s, r25.y\n'%(d,k,d,k,d,k)+GLASS%(uv[1],d+'.'+k,d+'.'+k)),(end[-3],BOARD%(alpha[1],alpha[2],alpha[1],alpha[2],alpha[2])),(end[-2],ROOM%(m[1],m[2],'-' if m[1] else ''))]))
     return out
 def find(va):
     import struct
@@ -225,12 +262,57 @@ mov r1.w, c8.x
 mov oC0, r1'''
 # The tight halo, one chain for signs and windows. TMASK: scene -> quarter. A square with two marks is a window (WINDOWS above): its colour squared over its brightest channel, times c1.z.
 # All else shines from 0.55 on, whole at 0.8: only its hue counts, squared, white a third weaker, times c1.w. c0, c1.xy, c2 as in WINDOWS
-# A marked sign (COVER, BOARD) shines by the same rule. Alpha = how much of glow and halo is kept off: nine tenths where the whole square is a sign.
+# What has no mark shines from c2.z, c2.w on, 0.84 and whole at 0.92: from 0.55 on the housings of traffic lights, poles, white boxes and flags had a halo, and they are only lit. A white flag is as bright as a lamp:
+# our_draw() of sm3lamps.h leaves it 0 for alpha, and white with alpha 0 does not shine (nearer than 6 m all else has 0 as well)
+# A lens of a traffic light has 107 of 255 for alpha, our_lens() of sm3lamps.h, and no distance has that: two points of four, and it shines by the rule of before.
+# Without it a red lens and the hand for people had no halo from a street's width away (researcher, 29.12.2026). Signs and windows never come here
+# A marked sign (COVER, BOARD) shines by the rule of before. Alpha = how much of glow and halo is kept off: nine tenths where the whole square is a sign.
+# What is dark here and farther than 150 m (0.1 of alpha, the mean of four) leaves 2 of 255: for the glow of light-real, LAMPS5 of ps3.py
 # A window leaves 1 to 6 of 255 there, nothing to see, but TAIL knows it by that. A sign without any of it would stand as a dark hole in its own light
-TMASK=WINDOWS.replace('mov r4, c13.y\n','mov r4, c13.y\nmov r5, c13.y\n').replace('mad r4.xyz, r2, r3.y, r4\n','mad r4.xyz, r2, r3.y, r4\nadd r5.xyz, r5, r2\nadd r5.w, r5.w, r6.x\n')
+TMASK=WINDOWS.replace('mov r4, c13.y\n','mov r4, c13.y\nmov r5, c13.y\nmov r7, c13.y\n').replace('mad r4.xyz, r2, r3.y, r4\n','mad r4.xyz, r2, r3.y, r4\nadd r5.xyz, r5, r2\nadd r5.w, r5.w, r6.x\nadd r7.x, r7.x, r2.w\nadd r6.y, r2.w, -c7.z\nmul r6.y, r6.y, r6.y\nadd r6.y, -r6.y, c7.w\ncmp r6.y, r6.y, c13.w, c13.y\nadd r7.w, r7.w, r6.y\n')
 TMASK=TMASK.replace('mul r3.x, r3.x, r3.x\n','add r6.x, r3.x, c15.x\nmul r6.x, r6.x, r6.x\nadd r6.x, -r6.x, c8.w\ncmp r6.x, r6.x, c13.x, c13.y\nmul r3.x, r3.x, r3.x\n')
+# Such a lens is six points wide across a street, two squares, and so small a thing had hardly any halo (light and cross of 6_38: 3 to 9 of 255 on the wall). So the squares beside it shine as well, c16.w of a lamp. If the fourth square that way is
+# a lens as well it is a big one, and has halo enough. One point of each is asked, at x = 1 of its square: the marks there are 4 to 7, and 107 ends in 11
+BESIDE='mov r9, c13.y\nmov r8.z, c13.y\n'+''.join('''def c%d, %g, %g, 0, 0
+add r1.xy, r0, c%d
+mul r1.xy, r1, c0.zwzw
+texld r2, r1, s0
+add r6.x, r2.w, -c7.z
+mul r6.x, r6.x, r6.x
+add r6.x, -r6.x, c7.w
+cmp r2.w, r6.x, c13.x, c13.y
+mul r2.xyz, r2, r2.w
+add r9, r9, r2
+def c%d, %g, %g, 0, 0
+add r1.xy, r0, c%d
+mul r1.xy, r1, c0.zwzw
+texld r2, r1, s0
+add r6.x, r2.w, -c7.z
+mul r6.x, r6.x, r6.x
+add r6.x, -r6.x, c7.w
+cmp r6.x, r6.x, c13.x, c13.y
+add r8.z, r8.z, r6.x
+'''%(17+i,1.5+4*x,2.5+4*y,17+i,21+i,1.5+16*x,2.5+16*y,21+i) for i,(x,y) in enumerate(((1,0),(-1,0),(0,1),(0,-1))))+'''max r6.y, r9.x, r9.y
+max r6.y, r6.y, r9.z
+max r6.y, r6.y, c14.w
+rcp r6.z, r6.y
+mul r9.xyz, r9, r6.z
+mul r9.xyz, r9, r9
+max r6.z, r9.w, c13.x
+rcp r6.z, r6.z
+mul r6.y, r6.y, r6.z
+mad_sat r6.y, r6.y, c14.x, c14.y
+mul r6.y, r6.y, c1.w
+mul r6.y, r6.y, c16.w
+add_sat r6.z, r9.w, -r8.z
+mul r6.y, r6.y, r6.z
+cmp r6.y, -r5.w, r6.y, c13.y
+mul r9.xyz, r9, r6.y
+'''
 TMASK=TMASK[:TMASK.index('mul r4.xyz, r4, c13.w')]+'''def c14, 4, -2.2, -0.35, 0.01
 def c15, -0.125, -0.35, 1, 0.9
+def c7, 0.0078, 0.36, 0.41961, 0.000004
+def c16, -0.4, 0.008, 0, 0.6
 mul r4.xyz, r4, c13.w
 mul r5, r5, c13.w
 add r6.x, r5.w, -c13.w
@@ -248,17 +330,33 @@ max r6.y, r6.y, c14.w
 rcp r6.z, r6.y
 mul r5.xyz, r5, r6.z
 mul r5.xyz, r5, r5
+mad_sat r7.y, r6.y, c2.z, c2.w
 mad_sat r6.y, r6.y, c14.x, c14.y
 min r6.z, r5.x, r5.y
 min r6.z, r6.z, r5.z
+add r7.z, r7.x, -c7.x
+add r8.x, r7.x, c16.x
+cmp r8.x, r8.x, c16.y, c16.z
+cmp r7.x, r7.z, r7.y, c13.y
+add r7.z, r6.z, -c7.y
+cmp r7.y, r7.z, r7.x, r7.y
+add r7.w, r7.w, -c13.w
+cmp r7.y, -r7.w, r7.y, r6.y
+cmp r6.y, -r5.w, r7.y, r6.y
 mad r6.z, r6.z, c15.y, c15.z
 mul r6.y, r6.y, r6.z
 mul r6.y, r6.y, c1.w
 mul r5.xyz, r5, r6.y
+BESIDE
+max r5.xyz, r5, r9
 cmp r0.xyz, r4.w, r4, r5
 mul r7.w, r4.w, c14.w
 mad r0.w, r5.w, c15.w, r7.w
-mov oC0, r0'''
+max r8.y, r0.x, r0.y
+max r8.y, r8.y, r0.z
+cmp r8.x, -r8.y, r8.x, c13.y
+max r0.w, r0.w, r8.x
+mov oC0, r0'''.replace('BESIDE\n',BESIDE); assert 'BESIDE' not in TMASK
 # TAIL: what TMASK has written -> small, for the wide part of the halo. What has a little alpha is a window: c1.y of it, all else c1.x. The rest as in BRIGHT
 TAIL=BRIGHT.replace('.xyz, r2, r3\n',', r2, r3\n').replace('mul r2.xyz, r2, c8.x\nmax r3.x, r2.x, r2.y\nmax r3.x, r3.x, r2.z\nmad_sat r3.x, r3.x, c1.x, c1.y\n','add r3.x, -r2.w, c8.x\nmul r3.x, r3.x, r2.w\nmul r2.xyz, r2, c8.x\ncmp r3.x, -r3.x, c1.x, c1.y\n'); assert TAIL.count('add r2, r2, r3')==3 and 'cmp' in TAIL
 # TMIX: quarter (s0, blurred: the edge) + small (s1, eight taps: the tail) -> quarter. Inside a big sign the sum is near 1 and would lie over its own picture: from a half on the halo goes back,

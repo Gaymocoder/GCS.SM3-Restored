@@ -6,7 +6,7 @@
 # The tests stand on toys of the pilot, which are not in this repository yet: PILOT_TREE = a folder "experiments" with them. V6 = the sm3fix.ini of v6. LOGS_PREFIX = a prefix of Wine for the check of the log folder; without it one is made in OUTDIR, 650 MB
 HERE=$(cd "$(dirname "$0")" && pwd); X=$HERE/..; C=$HOME/.cache/claude-tools; [ -d "$1" ] || { echo "test.sh OUTDIR [long]"; exit 1; }
 O=$(cd "$1" && pwd); PILOT_TREE=${PILOT_TREE:-$C/sm3-exp/res/player-dll/base/experiments}; V6=${V6:-$C/sm3-exp/res/player-dll/build_v6/sm3fix.ini}; export GAME_EXE=${GAME_EXE:-$C/sm3-vm/installed/game.exe}
-export PYTHONPATH=$C/kurs-py:$C/sm3-vm/pylib PYTHONDONTWRITEBYTECODE=1; W=$(mktemp -d); trap 'rm -rf "$W"' EXIT; mkdir -p "$O/logs"; if [ "$2" = logs ]; then touch "$O/logs/SUMMARY.txt"; sed -i "/^logs: /d" "$O/logs/SUMMARY.txt"; else : > "$O/logs/SUMMARY.txt"; fi
+export PYTHONPATH=$C/kurs-py:$C/sm3-vm/pylib PYTHONDONTWRITEBYTECODE=1; W=$(mktemp -d); trap 'rm -rf "$W"' EXIT; mkdir -p "$O/logs"; if [ "$2" = logs ]; then touch "$O/logs/SUMMARY.txt"; sed -i "/^logs: /d; /^log_windows: /d" "$O/logs/SUMMARY.txt"; else : > "$O/logs/SUMMARY.txt"; fi
 B=$W/experiments; mkdir -p "$B"; cp -r "$PILOT_TREE"/. "$B/"; bash "$HERE/assemble.sh" "$W/ours"; cp -r "$W/ours"/. "$B/" # our files win
 cp "$X/photo-hero/dll/wallcam_test.cpp" "$X"/goblin/dll/test/*_test.cpp "$X"/city-events/dll/test/events_test.cpp "$X"/day-clock/dll/test/*_test.cpp "$B/fps-fix/tools/test/"; T=$B/fps-fix/tools; F=$T/test/run_fix_tests.sh; P=$B/t13-pilot/tools/pilot
 run() { n=$1; shift; mkdir -p "$W/s/$n"; "$@" > "$O/logs/$n.log" 2>&1; echo "$n: rc $? | $(grep -a 'checks,' "$O/logs/$n.log" | tail -2 | tr '\n' ' ')| $(tail -n 1 "$O/logs/$n.log" | cut -c1-120)" >> "$O/logs/SUMMARY.txt"; }
@@ -28,7 +28,8 @@ steady() { cc steady_test && "$W/steady_test" "$GAME_EXE"; }
 retry() { cc retry_test && "$W/retry_test" "$GAME_EXE"; }
 wall() { (ulimit -v 3000000; python3 "$X/mech-hidden/dll/test/check_wall.py" "$GAME_EXE"); }
 S=$W/s
-logs() { run logs env WINEPREFIX="${LOGS_PREFIX:-$O/wineprefix}" bash "$F" $S/logs logs; }
+log_lines() { (ulimit -v 3000000; python3 "$X/logging/tools/gen_known.py" --check "$GAME_EXE") && bash "$X/logging/test/run_log_test.sh" "$B" $S/log_lines && (ulimit -v 3000000; python3 "$X/logging/test/causes_test.py" $S/log_lines/world); }
+logs() { run logs env WINEPREFIX="${LOGS_PREFIX:-$O/wineprefix}" bash "$F" $S/logs logs; run log_windows env WINEPREFIX="${LOGS_PREFIX:-$O/wineprefix}" bash "$X/logging/test/run_win_test.sh" $S/log_windows; }
 if [ "$2" = logs ]; then logs
 elif [ "$2" = long ]; then
 ( run mon bash "$F" $S/mon mon; run pace bash "$F" $S/pace mon pace; run rate bash "$P/test/run_rate_tests.sh" $S/rate ) &
@@ -37,10 +38,12 @@ elif [ "$2" = long ]; then
 ( run screen bash "$F" $S/screen screen; run heap_check bash "$P/test/run_heap_tests.sh" $S/heap_check check; run return bash "$F" $S/return mon return ) &
 wait
 else
-( run dll bash "$F" $S/dll dll; run diary bash "$F" $S/diary diary; logs; run wall_combat wall; run alttab bash "$F" $S/alttab mon alttab; run question bash "$F" $S/question mon question; run even bash "$F" $S/even even; run card bash "$F" $S/card card ) & # four at a time; addresses reads the log of parts, glass_and_windows the output of light
+( run dll bash "$F" $S/dll dll; run diary bash "$F" $S/diary diary; run log_lines log_lines; logs; run wall_combat wall; run alttab bash "$F" $S/alttab mon alttab; run question bash "$F" $S/question mon question; run even bash "$F" $S/even even; run card bash "$F" $S/card card ) & # four at a time; addresses reads the log of parts, glass_and_windows the output of light
 ( run menu env BASE="$B" bash "$X/menu-smoke/tools/test/run_menu_test.sh" $S/menu "$T/sm3fix.ini"; run choice bash "$F" $S/choice choice; run interp bash "$P/test/run_interp_tests.sh" $S/interp; run interp_check env CHECK=1 bash "$P/test/run_interp_tests.sh" $S/interp_check ) &
 ( run parts parts; run addresses addresses; run wall_camera wallcam; run reset_retry retry; run steady_houses steady; run map_places places; run mission_tokens tokens; run goblin goblin; run city_events city_events; run ready ready; run histories bash "$X/city-events/dll/test/run_director_test.sh"; run goblin_camera goblin_cam; run day_speed day; run combo env BASE="$B" bash "$X/combat-extras/tools/test/run_combo_test.sh" $S/combo
+  run soft_shadows bash "$X/soft-shadows/tools/test/run_soft_test.sh" "$B" $S/soft; run soft_shaders bash "$X/soft-shadows/tools/test/soft_check.sh" $S/soft
   run shaders env LIGHT="$X/light-real" bash "$X/light-reflect/tools/test/run_shader_test.sh" "$B" $S/shaders
+  run trees bash "$X/light-reflect/tools/test/run_trees_test.sh" "$B" $S/trees
   run light_modules env LIGHT="$X/light-real" bash "$X/light-reflect/tools/test/run_module_test.sh" "$B" $S/light_modules ) &
 ( run light bash "$X/light-real/tools/test/run_light_tests.sh" "$B" $S/light
   run glass_and_windows env PYTHONPATH="$X/light-real/tools:$PYTHONPATH" python3 "$X/light-reflect/tools/test/both_check.py" $S/light/windows.bin "$X/light-real/tools" ) &

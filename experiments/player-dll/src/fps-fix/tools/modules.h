@@ -12,11 +12,13 @@
 #include "mod_goblin_cam.h"
 #include "mod_day.h"
 #include "mod_light_all.h"
+#include "mod_soft.h"
 #include "mod_light.h"
 #include "mod_windows.h"
 #include "mod_reflect.h"
 #include "mod_signs.h"
 #include "mod_lamps.h"
+#include "mod_trees.h"
 #include "mod_stars.h"
 #include "mod_light_news.h"
 #include "mod_city_events.h"
@@ -41,11 +43,13 @@ static const Module *const LIST[] = {
     &goblin::MODULE,
     &goblin_cam::MODULE,
     &day::MODULE,
+    &soft_shadows::MODULE, // its word in the table of the device sees the shaders of all the others, whatever the order
     &light::MODULE,
     &reflect::MODULE,
     &windows::MODULE, // after reflect: takes its calls on top of those of reflect, and has to let go of them before it (the last part goes first)
     &signs::MODULE, // after light and reflect
     &lamps::MODULE,
+    &trees::MODULE,
     &stars::MODULE, // after light and signs
     &city::MODULE, // asks the parts of the light only in its steps (events_wire.h)
     &wallmod::MODULE,

@@ -20,5 +20,5 @@ if 'mod_light_all.h' not in m:
 nl='\r\n' if '\r\n' in i else '\n'
 open(T+'modules.h','w').write(m); open(T+'sm3fix.ini','w',encoding='utf-8',newline='').write(i.rstrip('\r\n')+nl+add.replace('\n',nl))
 shutil.copy(H+'/../../light-real/tools/refused.h',T)
-for n in ['mod_light_all.h','stars_map.inc','stars_sky.inc','sm3reflect.h','reflect_ps.inc','reflect_proofs.inc','sm3signs.h','signs_ps.inc','signs_proofs.inc']+[f%p for p in PARTS for f in ('mod_%s.h','sm3%s.h','%s_ps.inc','%s_proofs.inc') if os.path.exists(H+'/'+f%p)]: shutil.copy(H+'/'+n,T)
+for n in ['mod_light_all.h','stars_map.inc','real_sky.h','real_stars.inc','gaia_sky.inc','sm3reflect.h','reflect_ps.inc','reflect_proofs.inc','sm3signs.h','signs_ps.inc','signs_proofs.inc']+[f%p for p in PARTS for f in ('mod_%s.h','sm3%s.h','%s_ps.inc','%s_proofs.inc') if os.path.exists(H+'/'+f%p)]: shutil.copy(H+'/'+n,T)
 print('connected')

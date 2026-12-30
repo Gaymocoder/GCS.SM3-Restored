@@ -3,9 +3,11 @@
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd); X=$HERE/..; [ -n "$1" ] && [ ! -e "$1/fps-fix" ] || { echo "assemble.sh NEW_FOLDER"; exit 1; }
 mkdir -p "$1"; cp -r "$HERE"/src/. "$1/"; T=$1/fps-fix/tools
+cp "$X"/logging/dll/{game_read.h,world_watch.h,crash_more.h,crash_known.inc,log_world.h,log_names.h,log_parts.h,log_host.h,log_set.h} "$T/"
 cp "$X"/light-real/tools/{refused.h,sm3light.h,light_tune.h,light_ps.inc,light_proofs.inc,mod_light.h,sm3windows.h,windows_ps.inc,mod_windows.h} "$T/"
-cp "$X"/light-real/tools/{sm3cityevent.h,cityevent_ps.inc} "$X"/light-reflect/tools/night_sky2.inc "$T/" # the event of the city
+cp "$X"/light-real/tools/{sm3cityevent.h,cityevent_ps.inc} "$T/" # the event of the city
 cp "$X"/light-reflect/tools/{mod_light_all.h,sm3reflect.h,reflect_ps.inc,reflect_proofs.inc,mod_reflect.h,sm3signs.h,signs_ps.inc,signs_proofs.inc,mod_signs.h} "$T/"
-cp "$X"/light-reflect/tools/{sm3lamps.h,lamps_ps.inc,lamps_proofs.inc,lamps_cars.inc,road_plates.inc,mod_lamps.h,sm3stars.h,stars_ps.inc,stars_glow.h,stars_eye.inc,stars_map.inc,stars_sky.inc,mod_stars.h} "$T/"
+cp "$X"/light-reflect/tools/{sm3trees.h,trees_vs.inc,tree_lamps.inc,mod_trees.h,sm3lamps.h,lamps_ps.inc,lamps_proofs.inc,lamps_cars.inc,lamps_own.inc,low_posts.inc,lamps_seen.h,road_plates.inc,mod_lamps.h,sm3stars.h,stars_ps.inc,stars_glow.h,stars_eye.inc,stars_map.inc,real_sky.h,real_stars.inc,gaia_sky.inc,mod_stars.h} "$T/"
 cp "$X"/mech-hidden/dll/{wall_combat.h,mod_wall.h} "$X"/photo-hero/dll/mod_wallcam.h "$X"/combat-extras/tools/mod_combo.h "$X"/goblin/dll/{mod_goblin.h,mod_goblin_cam.h,goblin_math.h} "$X"/city-events/dll/{events_link.h,story_list.inc,story_way.inc,director.h,events_wire.h,mod_city_events.h,events_disk.h} "$X"/day-clock/dll/mod_day.h "$T/"
+cp "$X"/soft-shadows/tools/{soft_core.h,mod_soft.h,grass_ps.inc} "$T/"
 cp "$X"/menu-smoke/tools/{mod_menu.h,menu_flag.h,menu_fps.h,menu_halo.h,menu_goblin.h,halo_link.h,mod_haze.h,mod_blur.h,ini_edit.h} "$T/"

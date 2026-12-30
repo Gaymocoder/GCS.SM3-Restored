@@ -9,6 +9,7 @@
 #define __SM3REFLECT_H__
 #include <windows.h>
 #include <stdint.h>
+#include "light_tune.h"
 #include "sm3cityevent.h"
 #include "framerate.h"
 #include "refused.h"
@@ -238,6 +239,7 @@ static void glass(float h, float out, float *c) // seven constants, c210..c216
 {
     const float live = out + (1 - out) * (float)g_sky * 0.01f; // with out = 0 the cube is the picture of the game: c215 then says "all of it is sky"
     static const float TOP[3] = {0.050f, 0.048f, 0.056f}, SIDE[3] = {0.130f, 0.108f, 0.095f}; // the sky of the night, as light
+    const float late = light::late(h, light::LATE_SKY);
     const float day = day_at(h), low = low_sun(h), sun = (float)g_sun * 0.01f * (day * (0.35f + 0.65f * low));
     const float *top = (const float *)0xDE87E0, *side = (const float *)0xDE8280; // what the release lets the glass reflect by day; light-real has changed them already
     // The live city is one picture over the whole wall, so there the rooms lean less and differ less, or it would fall to pieces. By day they differ half as much as at night: at noon the wall was a chessboard
@@ -247,7 +249,7 @@ static void glass(float h, float out, float *c) // seven constants, c210..c216
     for (int i = 0; i < 28; ++i)
         c[i] = v[i];
     for (int i = 0; i < 3; ++i)
-        c[4 + i] = SIDE[i] + (side[i] * 1.4f - SIDE[i]) * day, c[16 + i] = TOP[i] + (top[i] * 1.1f - TOP[i]) * day;
+        c[4 + i] = SIDE[i] * late + (side[i] * 1.4f - SIDE[i] * late) * day, c[16 + i] = TOP[i] * late + (top[i] * 1.1f - TOP[i] * late) * day;
     static const float MOST[2] = {1.5f, 1.1f}; // at noon the game's numbers are several times those of the evening and every pane became white: the colour stays, the brightest channel does not pass this
     for (int k = 0; k < 2; ++k)
     {

@@ -26,6 +26,7 @@ static int g_windows;    // the halo of the lit windows, percent
 static int g_wide = 35;  // its wide part and how far away windows have one, percent of what it was up to beta 1. In flight a street of windows was one bright mush. The light close to a window stays
 static bool g_limit = true; // the halo has a ceiling: a big white screen may not burn the picture around it (SOFT of ps3.py)
 static bool g_keep;     // the light of the city's signs does not burn their pictures away (KEEP of ps_signs.py)
+static bool g_dull = true; // what has no mark and is only lit has no halo: from 0.84 on instead of 0.55
 static bool g_tight;    // the halo close to the edge and in the colour of the sign, signs and windows in one chain
 static int g_dark;      // walls without light darker at night, percent; 100 = 30 of 100
 // To find what spoils a picture, one at a time: the things (c217.y), the two glows of the game; view: what TMASK has written instead of the picture, red = marked as a sign, green = its light
@@ -96,6 +97,18 @@ static void amounts(float h, float out, float *c, float *halo) // light of the s
     *halo = (float)g_halo * 0.01f * out * (0.7f * t.dusk + 0.8f * t.night);
 }
 static float g_halo_now, g_window_now;
+// In a room the release cuts the light of a thing at 1, so the letters in the hall of the Bugle are dull; on PS3 and Xbox they burn. g_rooms: percent of what brings them there (measured on shots of all three: the light
+// of the letters times 5, with a halo). 0 = the release. c217.y = 50 + the factor: the shader then keeps the hue (ROOM of ps_signs.py)
+static int g_rooms = 50;
+static float g_rooms_now;
+static void in_rooms(float out, float *c, float *halo) // on top of amounts(), which leaves a room as it is, and of the event of the city: in the dark nothing burns here either. The halo is that of signs_halo.
+// The event leaves less and less of c[1]: the factor counts as one of ROOM only above 1, where both ways give the same, or 50 itself would have become the light of a letter
+{
+    g_rooms_now = g_bright > 0 ? (float)g_rooms * 0.01f * (1 - out) * city_event::g_lights : 0;
+    const float all = c[1] + 4 * g_rooms_now;
+    if (g_rooms_now > 0)
+        c[1] = all > 1 ? 50 + all : all, *halo += 0.006f * (float)g_halo * (g_rooms_now < 1 ? g_rooms_now : 1);
+}
 static float g_lit[4]; // g_now without the event of the city, for what has a light of its own (sm3lamps.h)
 static void (*g_each)(void *dev, float hour); // more work for every picture: the stars
 static void (*g_look)(void *dev);             // the same when the world is drawn, before any glow: how much light is in the picture
@@ -124,6 +137,7 @@ static void __cdecl our_world() // instead of the call of 0x8CD420 at 0x80BD26, 
     memcpy(g_lit, g_now, 16);
     if (const float left = city_event::g_lights; left < 0.999f)
         g_now[0] = left > 0.0001f ? left : 0.0001f, g_now[1] *= city_event::to(city_event::g_glass), g_now[3] *= left, g_halo_now *= left;
+    in_rooms(world ? g_out : 1, g_now, &g_halo_now);
     const Hours t = hours(h < 0 ? 12 : h);
     g_window_now = 1.3f * (float)g_windows * 0.01f * g_out * (t.night + 0.6f * t.dusk) * (city_event::g_phase == city_event::FULL ? 0.f : 1.f);
     g_now[2] = g_window_now > 0.004f || (g_tight && g_halo_now > 0.004f) ? (g_tight ? (g_whole ? 8.f : 0.2f) : 1.f) : 0.f; // the mark
@@ -252,7 +266,7 @@ static void tight_halo(void *dev)
     const uint32_t ours = (uint32_t)(uintptr_t)&g_cover_tex;
     const float px = reflect::rf(0xE92B28), py = reflect::rf(0xE92BA4), w = 0.5f / 160, h = 0.5f / 120, s = 1.375f * g_halo_now, k = s > g_window_now ? s : g_window_now;
     const float wide = wide_now();
-    float mask[12] = {0.25f / px, 0.25f / py, px, py, 0, 0, g_window_now / k, s / k, px * 2, py * 2, 0, 0};
+    float mask[12] = {0.25f / px, 0.25f / py, px, py, 0, 0, g_window_now / k, s / k, px * 2, py * 2, g_dull ? 12.5f : 4, g_dull ? -10.5f : -2.2f};
     reach(wide, mask + 4);
     const float across[12] = {px * 6, 0, 0, 0, 0, 0, 0, 0, px * 2, py * 2, 0, 0}, down[12] = {0, py * 6, 0, 0, 0, 0, 0, 0, px * 2, py * 2, 0, 0};
     const float small[12] = {w, h, w, -h, 1, wide, 0, 0, w, h, 0, 0}, mix[12] = {px * 2, py * 2, 1.f / 160, 1.33f / 120, k, 0.36f / 8, 0, 0, 0, 0, 0, 0};
@@ -265,7 +279,7 @@ static void tight_halo(void *dev)
     pass(dev, t.quarter, t.quarter2, g_ps[TMIX], mix, 2, 3, t.small, ours);
     onto(dev, t.quarter2, t.scene, 1, 2);
     g_clock.end();
-    light::g_cover = ours;
+    light::g_cover = ours, light::g_cover_much = !g_dull ? 0 : k < 0.3f ? k / 0.3f : 1;
     ++g_halos;
 }
 static void __cdecl our_before() // in place of 0x79A150 at 0x798585, the last thing before the glow of the game
@@ -319,6 +333,9 @@ static void __cdecl our_glow(uint32_t a) // in place of 0x798150, which draws th
         halo(dev);
     if (dev && g_view && g_tight)
         view(dev);
+    static const float AS_MADE[4] = {1, 1, 0, 0};
+    if (dev && g_rooms_now > 0)
+        reflect::constants(dev, 217, AS_MADE, 1); // the interface has things of the same class
 }
 static void lost()
 {

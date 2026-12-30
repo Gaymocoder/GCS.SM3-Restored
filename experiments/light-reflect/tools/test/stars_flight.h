@@ -9,8 +9,8 @@ static const Point ROUTE[] = {{0, 464, 136, -121}, {10, 403, 154, -118}, {20, 26
 static int c10(float x) { return (int)(x * 10 + (x < 0 ? -0.5f : 0.5f)); }
 static int c1000(float x) { return (int)(x * 1000 + (x < 0 ? -0.5f : 0.5f)); }
 static const float COMES_AT[2] = {200, 300}, GOES_AT[2] = {235, 335}, FLIGHT = 375, FREEZE = 184;
-static const int N_WAYS = 6, N_LIGHTS = 26;
-struct Seen { float v[N_WAYS][N_LIGHTS][2], full; uint32_t age; }; // [2]: a real star, a faint one of the second sky
+static const int N_WAYS = 6, N_LIGHTS = 26, BAND = N_LIGHTS; // BAND: the brightest place of the band of stars
+struct Seen { float v[N_WAYS][N_LIGHTS + 1][2], full; uint32_t age; }; // [2]: a real star, a faint one of the second sky
 static void see(Seen *s)
 {
     static const float WAYS[N_WAYS][3] = {{0, 1, 0}, {.94f, .34f, 0}, {-.94f, .34f, 0}, {0, .34f, .94f}, {0, .34f, -.94f}, {.5f, .707f, .5f}};
@@ -21,17 +21,35 @@ static void see(Seen *s)
     some = second && city_event::night_sky() > 0 ? 1.f : 0.f;
     s->full = 1.25f + 0.75f * city_event::night_sky();
 #else
-    if (c[2] < 0) { const float w = g_c[205][3] + 1024.5f, f = w - (float)(int)w; gx = (w - f) / 2048 - .5f, gz = f - .5f; }
+    gx = gz = 0;
     some = second ? g_c[205][2] * 1.6667f : 0, some = some < 1 ? some : 1;
-    s->full = 1.25f + 0.75f * city_event::g_sky_in;
+    const float fine = g_c[68][2]; s->full = (1.25f + 0.75f * city_event::g_sky_in) * (1 + 0.5f * fine); // half as bright again: the brightest stars of an event
 #endif
     for (int i = 0; i < N_WAYS; ++i)
+    {
+#ifdef STARS_BEFORE
+        const float least = c[1];
+#else
+        const float n = 1 / stars::root(WAYS[i][0] * WAYS[i][0] + WAYS[i][1] * WAYS[i][1] + WAYS[i][2] * WAYS[i][2]), least = map_way(WAYS[i][0] * n, WAYS[i][1] * n, WAYS[i][2] * n);
+#endif
+#ifdef STARS_BEFORE
+        const float all_of = 1;
+#else
+        const float *const e = g_c[66], b = city_event::power2(least * 5.08928f) - 1, all_of = 1 - e[3] * (1 - map_there(WAYS[i][0] * n, WAYS[i][1] * n, WAYS[i][2] * n)), left = e[1] > 0 ? e[1] / (e[1] + b * b * b * b) / (1 + e[2] * b * b) : 0;
+        const float in_ = left * all_of; s->v[i][BAND][0] = stars::g_shown && left > 0 ? in_ / (1 + e[2] * in_) * (1 + e[2]) * e[0] / city_event::g_band * s->full : 0, // of the most it can have
+         s->v[i][BAND][1] = 0;
+#endif
         for (int j = 0; j < N_LIGHTS; ++j)
         {
             float h = 1 - WAYS[i][1]; h *= h, h *= h;
-            float x = 1.955f * ((float)j / (N_LIGHTS - 1) - (h * .3916f + c[1] + WAYS[i][0] * gx + WAYS[i][2] * gz)); x = x < 0 ? 0 : x > 1 ? 1 : x;
-            s->v[i][j][0] = stars::g_shown ? x * (2 - x) * c[0] : 0, s->v[i][j][1] = j < 18 ? s->v[i][j][0] * some : 0;
+            float x = 1.955f * ((float)j / (N_LIGHTS - 1) - (h * .3916f + least + WAYS[i][0] * gx + WAYS[i][2] * gz)); x = x < 0 ? 0 : x > 1 ? 1 : x;
+            x *= 2 - x;
+#ifndef STARS_BEFORE
+            if (fine > 0) { const float up = 7.66f * ((float)j / (N_LIGHTS - 1) - h * .3916f - least) + .8f, k = up * 1.6667f, l = .09775f * city_event::power2(up > -9 ? .926f * up : -9); x += fine * ((l < 1.5f ? l : 1.5f) * (k < 0 ? 0 : k > 1 ? 1 : k) - x); }
+#endif
+            x *= all_of; s->v[i][j][0] = stars::g_shown ? x * c[0] : 0, s->v[i][j][1] = j < 18 ? s->v[i][j][0] * some : 0;
         }
+    }
 }
 static float flight(int rate, bool tell) // the most any star has changed in a tenth of a second, share of its full light
 {
@@ -47,7 +65,7 @@ static float flight(int rate, bool tell) // the most any star has changed in a t
         const float in = t - 7 * (float)(int)(t / 7), turn = (float)(int)(t / 7) * 2.4f + (in < .2f ? in / .2f * 2.4f : 2.4f); // every seven seconds round by 140 degrees in 0.2 s
         long double s_, c_; __asm__("fsincos" : "=t"(c_), "=u"(s_) : "0"((long double)turn));
         stand(a.x + (b.x - a.x) * q, a.y + (b.y - a.y) * q, a.z + (b.z - a.z) * q, (float)c_, 0, (float)s_);
-        const float board = t - 9 * (float)(int)(t / 9); g_bright = board > 5 && board < 7 ? 90 : 4;
+        const float board = t - 9 * (float)(int)(t / 9); g_bright = board > 5 && board < 7 ? 255 : 4;
         if (events < 4 && t >= (events & 1 ? GOES_AT : COMES_AT)[events / 2]) city_event::start(!(events & 1), events & 1 ? 10.f : 6.f), ++events;
         g_now += ms, city_event::step(ms), g_now -= ms, picture(ms);
         Seen &s = was[i & 63]; see(&s), s.age = ms < 100 ? ms : 100, n = n < 63 ? n + 1 : 63, light::suit_constants(g_devo);
@@ -56,7 +74,7 @@ static float flight(int rate, bool tell) // the most any star has changed in a t
         const Seen &o = was[(i - back) & 63]; sky = city_event::night_sky() > sky ? city_event::night_sky() : sky;
         if (n > back && back)
             for (int d = 0; d < N_WAYS; ++d)
-                for (int j = 0; j < N_LIGHTS; ++j)
+                for (int j = 0; j <= N_LIGHTS; ++j)
                     for (int f = 0; f < 2; ++f)
                     {
                         const float x = s.v[d][j][f] - o.v[d][j][f], v = (x < 0 ? -x : x) / (s.full < o.full ? s.full : o.full) * 100 / (float)age;

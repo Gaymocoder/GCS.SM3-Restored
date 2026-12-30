@@ -11,6 +11,7 @@ namespace diary
 static int g_mark_key; // log_mark: F1..F12, 0 = none
 static volatile LONG g_leaving;
 static LPTOP_LEVEL_EXCEPTION_FILTER g_next_filter;
+static void (*g_turn)(uint32_t n, uint32_t still); // log_host.h: more work for the thread, every 50 ms
 
 static FARPROC ask_for(const char *dll, const char *name)
 {
@@ -63,6 +64,8 @@ static DWORD WINAPI writer(LPVOID)
             silent = 1, write(T().s("no picture for 5 s: it loads, hangs, or its window is not in front"));
         else if (silent && still < 1000)
             silent = 0, write(T().s("pictures come again"));
+        if (g_turn && g_more)
+            g_turn(n, g_any && still < 0x80000000u ? still : 0);
         if (n % 10 == 0 && in_front() != front)
             front = !front, write(T().s(front ? "the window is in front again" : "the window is not in front any more"));
         if (n % 1200 == 20) // once a minute: it goes through all the memory of the game
@@ -188,13 +191,18 @@ static uint32_t of_thread(uint32_t at) // the block of the thread: 4 = the upper
     return a;
 }
 static volatile LONG g_crashed;
+static void to_file() // in a crash. Who holds the file for 300 ms has died with it: then it is taken, and nobody is waited for any more
+{
+    if (!flush(300))
+        __sync_lock_release(&g_busy), flush(0);
+}
 static void crashed(const char *what, EXCEPTION_POINTERS *e)
 {
     if (__sync_lock_test_and_set(&g_crashed, 1)) // one block, whoever comes again
         return;
-    g_save = [] { flush(300); };
+    g_save = &to_file;
     crash_block(what, e, of_thread(8), of_thread(4));
-    flush(300);
+    to_file();
     FlushFileBuffers(g_file);
 }
 static __attribute__((noinline)) void stack_full(const char *what, const EXCEPTION_POINTERS *e) // there is about a page of the stack left: one line, nothing big on the stack, no block

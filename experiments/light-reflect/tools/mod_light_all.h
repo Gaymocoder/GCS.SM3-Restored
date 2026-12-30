@@ -5,7 +5,7 @@
 #include "module.h"
 namespace light_all
 {
-static const char *const KEYS[] = {"light", "light_black", "windows", "reflect_houses", "reflect_sun", "reflect_sky", "signs", "signs_halo", "windows_halo", "night_dark", "headlights", "stars", "moon"};
+static const char *const KEYS[] = {"light", "light_black", "windows", "reflect_houses", "reflect_sun", "reflect_sky", "signs", "signs_halo", "signs_rooms", "windows_halo", "night_dark", "night_late", "night_water", "headlights", "trees_lamps", "stars", "moon", "soft_shadows"};
 static mod::number_t g_was;
 static bool same(const char *a, const char *b)
 {

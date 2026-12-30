@@ -47,7 +47,7 @@ static float look(const float *rgba, const float *c) // PS_LOOK on a picture of 
             if (a[0] >> (16 + i) & 1) to[i] = a[0] >> 20 & 1 ? (y[i] < 0 ? 0 : y[i] > 1 ? 1 : y[i]) : y[i];
     }
     const float red = (float)(int)(255 * (out[0] < 1 ? out[0] : 1) + 0.5f) / 255; // 8 bits, as the target has
-    g_look_lit = (float)ev::lit_of((uint32_t)(red * 255 + 0.5f), (uint32_t)(255 * (out[2] < 1 ? out[2] : 1) + 0.5f)) / 1020;
+    g_look_lit = out[2] < 1 ? out[2] : 1; // the bright light alone
     return 0.25f * red * red;
 }
 struct View { float sky, band, ground, lamps, lamp; }; // shares of the picture that are sky and band (the rest is what is built), light of that, share and light of lamps
@@ -81,8 +81,8 @@ static float g_on_way, g_lit_on_way;
 static void picture(int fps, const View &v)
 {
     g_clock_rest += 1000; const uint32_t ms = g_clock_rest / (uint32_t)fps; g_clock_rest -= ms * (uint32_t)fps; g_now += ms;
-    ev::step(ms);
-    if (g_order && ++g_order >= 4 + g_late) ev::light_seen(g_on_way, g_lit_on_way), g_order = 0;
+    pupil::g_used_to = pupil::DARK_CITY + (1 - ev::g_sky_gone) * (pupil::LIT_CITY + 0.4f * pupil::SIGNS), pupil::step((float)(ms > 100 ? 100 : ms) * 0.001f), ev::step(ms);
+    if (g_order && ++g_order >= 4 + g_late) ev::light_seen(g_on_way), pupil::g_picture = g_lit_on_way, g_order = 0;
     if (!g_order) g_on_way = measured(v), g_lit_on_way = g_lit_way, g_order = 1;
 }
 // a second-long rise from a to b takes "rise" seconds; then still for "still" seconds, of which the first "settle" are not looked at for the range
@@ -136,6 +136,45 @@ static void sky_series(int fps, float seconds, float lit, float k, const View &a
     if (falls) check(!again, "the sky on the screen turns once at the most while the light goes");
     check(one_way, "the light of the sky goes one way, without a flare"); if (!falls) check(back <= 0.005f, "the sky on the screen never sinks while the light comes back or he gets used to the dark");
 }
+// The stars as every_frame() of sm3stars.h makes them, on a roof at 23:00 (from the video of 28.12.2026: the faintest star is 5.08 in the lit city and 6.17 without it), and as they stand on the screen after the eye
+static const int N_STARS = 25; // of each kind; the real ones up to the brightest, the faint ones of the second sky up to 17
+struct Whole { float sky, milky, star[2][N_STARS]; };
+static void stars_after(float ms)
+{
+    const float k = ev::night_sky(), here = 5.08f + (6.17f - 5.08f) * ev::g_sky_gone, open = 1.25f; stars::Show want = {open, k};
+    want.strength += (2 - want.strength) * k; static float rest; rest += ms; const uint32_t n = (uint32_t)rest; rest -= (float)n;
+    const bool first = !stars::g_eye.open; const stars::Pace p = stars::pace(n); stars::adapt(stars::g_eye, want, p); stars::Terms t = {}; { const float q = (6.2f - here) / 1.50515f, w = ev::power2(q) - 1; t.rest = w * w; } stars::dome(t, 0, p, n, first, -9), ev::g_sky_in = stars::g_eye.now.second;
+}
+static float on_screen(float light) // the curve of the game, then EYE of ps_cityevent.py
+{
+    const float x = 1 - ev::power2(-2 * light), rod = x / (x + ev::g_half_sky) * 0.3f; return x + (rod - x) * ev::g_sky_mix;
+}
+static Whole whole_now()
+{
+    Whole w; const stars::Show &e = stars::g_eye.now; const float bright = stars::shown_at(32 * 64 + 32); const float sky = 0.08f * ev::sky_to(0.117f), some = ev::g_band * ev::g_sky_in, haze = 0.03f * some;
+    w.sky = on_screen(sky + haze), w.milky = on_screen(sky + 0.35f * some);
+    for (int i = 0; i < N_STARS; ++i)
+    {
+        float x = 1.955f * ((float)(i + 1) / N_STARS - bright); x = x < 0 ? 0 : x > 1 ? 1 : x; const float one = x * (2 - x) * e.strength, faint = some * 1.6667f < 1 ? some * 1.6667f : 1;
+        w.star[0][i] = on_screen(sky + haze + one) - w.sky, w.star[1][i] = i < 17 ? on_screen(sky + haze + one * faint) - w.sky : 0;
+    }
+    return w;
+}
+static void whole_sky(int fps, float seconds, const View &a, const View &b, bool must)
+{
+    static Whole all[24 * 144 + 1]; const int n = (int)(seconds * (float)fps), tenth = fps / 10 > 1 ? fps / 10 : 1; float sky = 0, milky = 0, mean = 0, worst = 0; int at[4] = {}, m = 0;
+    for (int i = 0; i < n; ++i) picture(fps, mix(a, b, ev::g_phase == ev::NONE ? 0 : ev::g_p)), stars_after(1000.f / (float)fps), all[i] = whole_now();
+    float top[2][N_STARS] = {}; for (int i = 0; i < n; ++i) for (int k = 0; k < 2; ++k) for (int j = 0; j < N_STARS; ++j) top[k][j] = all[i].star[k][j] > top[k][j] ? all[i].star[k][j] : top[k][j];
+    const auto most = [&](float d, float &to, int which, int i) { d = d < 0 ? -d : d; if (d > to) to = d, at[which] = i * 10 / fps; };
+    for (int i = tenth; i < n; ++i)
+    {
+        const Whole &x = all[i], &y = all[i - tenth]; most(x.sky / y.sky - 1, sky, 0, i), most(x.milky / y.milky - 1, milky, 1, i); float sum = 0; m = 0;
+        for (int k = 0; k < 2; ++k) for (int j = 0; j < N_STARS; ++j) if (top[k][j] > 0.02f) { const float d = (x.star[k][j] - y.star[k][j]) / top[k][j]; most(d, worst, 3, i), sum += d < 0 ? -d : d, ++m; }
+        most(m ? sum / (float)m : 0, mean, 2, i);
+    }
+    say("  the light comes back%s, %d FPS, thousandths in a tenth of a second (at which tenth): the sky %d (%d), the band of stars %d (%d), the mean of %d stars %d (%d), the worst %d (%d)\n", must ? "" : " in 6 s", fps, (int)(sky * 1000), at[0], (int)(milky * 1000), at[1], m, (int)(mean * 1000), at[2], (int)(worst * 1000), at[3]);
+    if (must) check(sky < 0.04f && milky < 0.04f && mean < 0.04f && m > 20, "the light comes back: neither the sky nor the mean star changes by more than 4 % in 0.1 s");
+}
 extern "C" __attribute__((used)) void real_main(long *sp)
 {
     g_exe = ((char **)(sp + 1))[1];
@@ -149,6 +188,56 @@ extern "C" __attribute__((used)) void real_main(long *sp)
         wfl(him + 0x114, 370); View v = ROOF, l = ROOF; v.sky = l.sky = 0.8f, l.ground = 0.33f, l.lamps = 0.05f, l.lamp = 0.8f;
         ev::start(false, 0), ev::g_light_at = 0, g_order = 0, g_clock_rest = 0; for (int i = 0; i < 2 * fps; ++i) picture(fps, l);
         ev::start(true, 6), sky_series(fps, 6.5f, lit_[0], lit_[1], l, v, true, "the light goes"), sky_series(fps, 20, lit_[0], lit_[1], l, v, false, "he gets used to it"), ev::start(false, 10), sky_series(fps, 16, lit_[0], lit_[1], l, v, false, "it comes back");
+    }
+    // No 79: he looks up at the dark pillar of a bridge, so his eye was open already as the city went out (stars_lamps of 6_41, 5.1 to 6.2 s: 13 18 31 -> 25 32 45). The sky is never lighter than in the lit city until he has got used to the dark
+    static const float UP_[3] = {0.05f, 0.08f, 0.12f}, PILLAR_[3] = {0.01f, 0.03f, 0.08f};
+    const auto blue = [](float lit) { const float x = lit * ev::sky_to(0.117f), rod = 1.3f * x / (1.3f * x + ev::g_half_sky) * 0.3f; return x + (rod - x) * ev::g_sky_mix; }; // the rods see the blue of the night sky 1.3 times as bright: 14 18 32 of 255 by c0 of EYE
+    for (const float up_ : UP_) for (const float ground_ : PILLAR_) for (int fps : RATES)
+    {
+        wfl(him + 0x114, 45); View l = ROOF; l.sky = 0.7f, l.ground = ground_, l.lamps = 0.004f, l.lamp = 0.5f; View v = l; v.lamps = 0, v.ground = 0.4f * ground_;
+        ev::start(false, 0), ev::g_light_at = 0, g_order = 0, g_clock_rest = 0; for (int i = 0; i < 4 * fps; ++i) picture(fps, l);
+        ev::start(true, 6); const float before = blue(up_); float top = before, last = before, up = 0, step_ = 0; int at = 0;
+        for (int i = 0; i < 6 * fps; ++i) { picture(fps, mix(l, v, ev::g_phase == ev::FULL ? 1 : ev::g_p)); const float x = blue(up_); if (x > top) top = x, at = i * 1000 / fps; const float d = x / last - 1; if (ev::g_sky_gone < 0.8f) up = d > 0 ? up + d : up; step_ = d < 0 && -d > step_ ? -d : step_; last = x; }
+        if (fps == 60 || top > 1.01f * before || up * before * 255 >= 0.5f) say("  he looks up as it goes out, sky %d, pillar %d, %d FPS: from %d to %d of 2550 at the most, at %d ms; rises by %d thousandths on the way, falls by %d in a picture\n", (int)(up_ * 1000), (int)(ground_ * 1000), fps, (int)(before * 2550), (int)(top * 2550), at, (int)(up * 1000), (int)(step_ * 1000));
+        check(top <= 1.01f * before && up * before * 255 < 0.5f, "the city goes out: the sky only gets darker"); // half a step of 255 is not seen
+    }
+    // No 79 again: with what the light of the town leaves in the eye (BLIND of ps_cityevent.py) the sky went down, up, down and up once more (roof of 6_41: blue 30, 9 at 8 s, 17 at 10 s, 11 at 11 s, 23 at 16 s). One way down, one way up
+    for (const float up_ : UP_) for (int way = 0; way < 3; ++way) for (int fps : RATES)
+    {
+        wfl(him + 0x114, way ? 45.f : 370.f); View l = ROOF; l.sky = 0.8f, l.ground = way == 2 ? 0.03f : 0.33f, l.lamps = way == 2 ? 0.004f : 0.05f, l.lamp = 0.8f; View v = l; v.lamps = 0, v.ground = way == 2 ? 0.012f : ROOF.ground;
+        ev::start(false, 0), ev::g_light_at = 0, g_order = 0, g_clock_rest = 0; for (int i = 0; i < 4 * fps; ++i) picture(fps, l);
+        ev::start(true, 6); const auto seen_ = [&]() { const float x = blue(up_), y = x / (1 + 3 * x), t = ev::g_blind_now > 0.0001f ? ev::g_blind_now : 0.0001f; float f = 0.5f * y / t - 0.25f; f = f < 0 ? 0 : f > 1 ? 1 : f, f *= f * (3 - 2 * f); return x * f + (1 - f) * 0.012f * (50 * (t + ev::g_town_waits) < 1 ? 50 * (t + ev::g_town_waits) : 1); };
+        float low = seen_(), top = 0, down = 0, most = 0, last = low; int at = 0; bool turned = false;
+        if (fps == 60) say("  the sky as the city goes out, sky %d, way %d:", (int)(up_ * 1000), way);
+        for (int i = 0; i < 20 * fps; ++i)
+        {
+            picture(fps, mix(l, v, ev::g_phase == ev::FULL ? 1 : ev::g_p)); const float x = seen_(), d = x > last ? x - last : last - x; most = d > most ? d : most, last = x;
+            if (!turned && x < low) low = x, at = i * 1000 / fps;
+            if (!turned && x > low + 1 / 255.f) turned = true, top = x;
+            if (turned) top = x > top ? x : top, down = top - x > down ? top - x : down;
+            if (fps == 60 && i % 24 == 0) say(" %d", (int)(x * 2550));
+        }
+        if (fps == 60) say(" of 2550; lowest at %d ms, then sinks by %d, in a picture %d\n", at, (int)(down * 2550), (int)(most * 2550));
+        check(down * 255 < 0.5f, "the city goes out: the sky goes down once and comes up once"); if (!way) check(most * 255 < 60.f / (float)fps, "and from a roof without a step"); // in a street his own lamps go out at once
+    }
+    // the whole sky while the light comes back, from a roof: the dome with the band of stars, and a real and a faint star of each brightness on it
+    for (int fps : RATES) for (int back = 0; back < 2; ++back)
+    {
+        wfl(him + 0x114, 370); View v = ROOF, l = ROOF; v.sky = l.sky = 0.8f, l.ground = 0.33f, l.lamps = 0.05f, l.lamp = 0.8f;
+        ev::start(false, 0), ev::g_light_at = 0, g_order = 0, g_clock_rest = 0, stars::g_eye.open = false; for (int i = 0; i < 2 * fps; ++i) picture(fps, l);
+        ev::start(true, 6); for (int i = 0; i < 36 * fps; ++i) picture(fps, mix(l, v, ev::g_phase == ev::FULL ? 1 : ev::g_p)), stars_after(1000.f / (float)fps);
+        ev::start(false, back ? 10.f : 6.f); whole_sky(fps, 24, l, v, back != 0);
+    }
+    // turned round on the way, from a roof and in a street
+    for (int high = 1; high >= 0; --high) for (int tenth = 5; tenth <= 85; tenth += 5) for (int back = 10; back > 0; back -= 7)
+    {
+        wfl(him + 0x114, high ? 370.f : 5.f); View v = high ? ROOF : STREET; if (high) v.sky = 0.8f; View l = v; l.ground = 0.33f, l.lamps = 0.05f, l.lamp = 0.8f;
+        const auto now = [&]() { return mix(l, v, ev::g_phase == ev::FULL ? 1 : ev::g_phase == ev::NONE ? 0 : ev::g_p); };
+        ev::start(false, 0), ev::g_light_at = 0, g_order = 0, g_clock_rest = 0; for (int i = 0; i < 120; ++i) picture(60, l);
+        ev::start(true, 6); for (int i = 0; i < tenth * 6; ++i) picture(60, now());
+        ev::start(false, (float)back); Sky_ was = sky_now(0.15f, 0.117f); float most = 0, second = ev::night_sky(), fell = 0; int when = 0; bool one = true;
+        for (int i = 0; i < 900; ++i) { picture(60, now()); const Sky_ s = sky_now(0.15f, 0.117f); const float d_ = s.screen > was.screen ? s.screen - was.screen : was.screen - s.screen, least_ = s.screen < was.screen ? s.screen : was.screen, d = d_ / (least_ > 12 / 255.f ? least_ : 12 / 255.f); /* in what is as good as black half a step of 255 is not seen */ if (d > most) most = d, when = i; one &= s.dome >= was.dome * 0.99999f; was = s; const float n = ev::night_sky(); fell = second - n > fell ? second - n : fell, one &= n <= second + 1e-6f, second = n; }
+        const bool good = one && most < (back == 10 ? 0.0165f : 0.035f) && ev::g_sky_mix < 0.001f && second == 0 && fell < (back == 10 ? 0.006f : 0.02f); if (!good || tenth == 50) say("  turned after %d00 ms, back in %d s, %s: %d thousandths in a picture at the most, at picture %d, the second sky %d\n", tenth, back, high ? "roof" : "street", (int)(most * 1000), when, (int)(fell * 1000)); check(good, "turned round on the way: the sky goes on from where it is");
     }
     for (int high = 1; high >= 0; --high)
         for (int late = 0; late < 5; late += 4)

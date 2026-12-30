@@ -153,15 +153,20 @@ static bool look(int i, uint8_t *was, uint8_t *ours)
     return false;
 }
 // Every room has a place of its own in the order in which they are lit; the shaders make it of where the room is, so nothing flickers. on = the share that has been lit since
-// the end of the sunset (1% at 19:00, 15% at 19:30, 35% at 20:00, 54% at 20:30, 62% from 21:00; a street has a quarter more or less: 47 to 77%), off = the share of these whose people sleep (8% at 0:30, 31% at 1:30, 84% at 3:30,
-// 96% at 5:00). A lamp that is on is as bright at 19:30 as at 23:00: what makes the evening is the dark around it and how many there are.
-static float slope(float x, float a, float b) { x = (x - a) / (b - a), x = x < 0 ? 0 : x > 1 ? 1 : x; return x * x * (3 - 2 * x); }
+// the end of the sunset (from 18:30: 5% at 19:00, 35% at 20:00, 50% from 21:00; a street has a quarter more or less: 37 to 63%), off = the share of these whose people sleep: of all rooms 40% burn at 23:00,
+// 30% at 0:00, 20% at 1:00, 10% at 2:00 and 3:00, 5% from 4:00 to 6:00, none at 7:00. A lamp that is on is as bright at 19:30 as at 23:00: what makes the evening is the dark around it and how many there are.
 // part: below 100 the windows are darker in their own colours; only under 40 they go over to the light of the release
 static void share(float h, float *on, float *off)
 {
     const float late = h < 12 ? h + 24 : h;
-    *on = 0.62f * slope(late, 18.8f, 21) * (1 - slope(late, 29.5f, 31));
-    *off = 0.96f * slope(late, 23.6f, 28.8f);
+    *on = city_windows::lit(late), *off = city_windows::asleep(late); // sm3cityevent.h
+    if (*on > 0.8f) // the pilot only. The share of a street is this times 0.75 to 1.25 and ends at 1: so much that the mean of all streets is what was asked for. At 1 it is 4 / 3, all of them everywhere
+    {
+        const float x = 2.5f - *on, q = x * x - 2.25f;
+        float r = q > 0 ? q : 0;
+        __asm__("sqrtss %1, %0" : "=x"(r) : "x"(r));
+        *on = *on < 1 ? (x - r) / 1.125f : 1.34f;
+    }
     if (*on < 0.001f) // by day not even the room whose number is 0
         *on = -1;
 }

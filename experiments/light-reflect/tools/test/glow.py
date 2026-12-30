@@ -7,13 +7,20 @@ C={k:float(v) for k,v in re.findall(r'\b([A-Z][A-Z_]+) = (-?[\d.]+)f?\b',t+m)}; 
 MAP={n:np.array([int(x) for x in re.findall(r'\d+',m[m.index('char '+n+'[] = {')+len(n)+11:].split('}')[0])],float).reshape(I('MAP_H'),I('MAP_W')) for n in ('STEADY','WINDOWS')}
 X=C['MAP_X']+C['MAP_STEP']*np.arange(I('MAP_W')); Z=C['MAP_Z']+C['MAP_STEP']*np.arange(I('MAP_H'))
 def slope(x,a,b): x=min(max((x-a)/(b-a),0),1); return x*x*(3-2*x)
-def windows(h): h=h+24 if h<12 else h; return slope(h,18.8,21)*(1-slope(h,29.5,31))*(1-.96*slope(h,23.6,28.8))
+def windows(h): h=h+24 if h<12 else h; return np.interp(h,[18.5,19,20,21,22,23,24,25,26,28,30,31],[0,5,35,50,50,40,30,20,10,5,5,0])/62
 def magnitude(b): return C['DARK']-5*np.log10(1+np.sqrt(b))
-def terms(x,y,z,hour=23.,light=0.,moon=0.): # overhead, the slope to +x and +z, in magnitudes
+def terms(x,y,z,hour=23.,moon=0.): # the faintest star overhead; the light of the city, all other; towards x, z it is more
     L=MAP['STEADY']*C['STEADY_ONE']+MAP['WINDOWS']*C['WINDOWS_ONE']*windows(hour); dx=X-x; dz=(Z-z)[:,None]; d2=dx*dx+dz*dz; v=L*(1+d2/160000)**-1.25; r=v/np.sqrt(d2+90000); f=v.sum()
     sx,sz=(r*dx).sum()/f,(r*dz).sum()/f; up=max(y-8,0); city=C['OF_PLACE']*(L/(d2+3600)).sum()/C['NEAR_FULL']*np.exp(-up/C['LOW'])+C['OF_FAR']*f/C['FAR_FULL']*np.exp(-up/C['HIGH'])
-    rest=C['NIGHT_AIR']+C['OF_SCREEN']*light**1.5+C['OF_MOON']*moon*moon; s=np.hypot(sx,sz); a=min(.9*np.sqrt(s),.85); g=.5*(magnitude(city*(1-a)+rest)-magnitude(city*(1+1.5*a)+rest))/max(s,1e-3)
-    return magnitude(city+rest),g*sx,g*sz
-def c223(limit,gx=0.,gz=0.,dark=1.): # as every_frame sends it
-    o=.4 if limit<=0 else .4+.2*limit if limit<3 else min(1+.125*(limit-3),1.25); b=max(.02,(C['TOP']-(limit-4*(1-dark)**2))/C['SPAN']); s=np.hypot(gx,gz)/C['SPAN']; k=min(1,(b-.02)/s) if s>0 else 1
-    return [o*min(1,dark*5),b,1+gx/C['SPAN']*k,gz/C['SPAN']*k]
+    rest=C['NIGHT_AIR']+C['OF_MOON']*moon*moon; s=np.hypot(sx,sz); a=min(.9*np.sqrt(s),.85)/max(s,1e-3); return magnitude(city+rest),city,rest,a*sx,a*sz
+N=I('SKY_N'); _a=((np.arange(N)+.5)/N-.5)*C['SKY_WIDE']; _x,_z=np.meshgrid(_a,_a); _r=_x*_x+_z*_z; WAY=np.stack([2*_x,.6*(1-_r),2*_z],-1); WAY/=np.linalg.norm(WAY,axis=-1,keepdims=True) # dome() of stars_glow.h
+def sky(city,rest,tx=0.,tz=0.,lights=()): # the picture for stage 13; lights: (x, y, z, light)
+    s=WAY[...,0]*tx+WAY[...,2]*tz; b=city*(1+np.where(s>0,1.5*s,s))+rest
+    for x,y,z,l in lights: a=2-2*(WAY@(np.array([x,y,z])/np.linalg.norm([x,y,z]))); b=b+l/((a+C['CORE'])*(1+a/C['WIDE'])) # l: with OF_VEIL or OF_LAMPS
+    return packed((C['TOP']-magnitude(b))/C['SPAN'])
+def packed(v): u=(np.clip(v,.004,1)*65280).astype(int); T=np.zeros(v.shape+(4,)); T[...,0]=u>>8; T[...,1]=u&255; return T/255
+def smooth(T,u,v): # the card between the points of the picture
+    n=T.shape[0]; x=np.clip(u*n-.5,0,n-1); y=np.clip(v*n-.5,0,n-1); i=np.minimum(x.astype(int),n-2); j=np.minimum(y.astype(int),n-2); a=(x-i)[...,None]; b=(y-j)[...,None]
+    return (T[j,i]*(1-a)+T[j,i+1]*a)*(1-b)+(T[j+1,i]*(1-a)+T[j+1,i+1]*a)*b
+def c223(limit,dark=1.): # as every_frame sends it, but with the faintest star in the second number: the same everywhere
+    o=.4 if limit<=0 else .4+.2*limit if limit<3 else min(1+.125*(limit-3),1.25); return [o*min(1,dark*5),max(.004,(C['TOP']-(limit-4*(1-dark)**2))/C['SPAN']),1,0]

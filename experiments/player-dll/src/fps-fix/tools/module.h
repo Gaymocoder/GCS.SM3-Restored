@@ -12,6 +12,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include "framerate.h"
+#include "log_clock.h"
 
 namespace mod
 {
@@ -42,7 +43,7 @@ static line_t g_line;
 static bool (*g_behind)(); // true: the processor could not make 45 pictures a second now, whatever the monitor and the video card do. 0 = nobody measures
 
 static bool g_again; // a Reset that has failed is being tried again: device.h says nothing about each of the tries
-static const int MAX = 32, PATCHES = 192, PATCH_LEN = 64;
+static const int MAX = 32, PATCHES = 256, PATCH_LEN = 64;
 struct Patch
 {
     const Module *who;
@@ -177,6 +178,13 @@ static void start(const Module *const *list, int n, bool known_exe)
     }
     g_now = 0;
 }
+static bool is_on(const Module *m)
+{
+    for (int i = 0; i < g_n; ++i)
+        if (g_on[i] == m)
+            return true;
+    return false;
+}
 static bool wants_steps() { return g_n > 0; } // with a step(), or without: quit() takes effect there
 static void leavers()
 {
@@ -188,7 +196,10 @@ static void step(float dt)
 {
     for (int i = 0; i < g_n; ++i)
         if (g_on[i]->step && !g_quit[i])
-            g_now = g_on[i], g_now->step(dt);
+        {
+            const uint32_t t0 = log_clock::low();
+            g_now = g_on[i], g_now->step(dt), log_clock::add(i, g_on[i]->name, t0);
+        }
     g_now = 0;
     leavers();
 }
@@ -196,7 +207,10 @@ static void frame(void *dev, bool extra)
 {
     for (int i = 0; i < g_n; ++i)
         if (g_on[i]->frame && !g_quit[i])
-            g_now = g_on[i], g_now->frame(dev, extra);
+        {
+            const uint32_t t0 = log_clock::low();
+            g_now = g_on[i], g_now->frame(dev, extra), log_clock::add(i, g_on[i]->name, t0);
+        }
     g_now = 0;
     leavers();
 }

@@ -32,6 +32,8 @@ static void light_start() // with strength 0 every hook passes through and the e
         uint8_t code[6];
         light::make_ours(i, code), fr::poke(light::make_site(i), code, 6);
     }
+    light::g_late_most = light::g_water_most = 1; // as in the mod
+    city_event::g_night_water = true; // "light water=" at any time
     logf("pilot: calls for shaders of things: %d", city_event::things(true, &fr::poke));
     int put = 0;
     for (const light::Site &s : light::CALLS)
@@ -51,16 +53,16 @@ static void light_look() // the module for players finds rooms itself: the same 
 static void light_lost() { light::lost(); } // before a Reset
 static void light_command(const Args &a)
 {
-    static const char *const HOW = "light [0..3 | off] [grey=0..1] [black=0|1] [cheap=0|1|2] [glow=0|1]   strength; glow=0: without our glow, to compare; grey: how much colour the black suit takes away; black=1: as if he wore it; cheap: 1 no passes, 2 decides by their cost";
+    static const char *const HOW = "light [0..3 | off] [grey=0..1] [black=0|1] [cheap=0|1|2] [glow=0|1] [late=0..100] [water=0..100]   strength; late: percent, how much darker the night gets toward 3:00; water: percent, how far the water goes down to the night sky; glow=0: without our glow, to compare; grey: how much colour the black suit takes away; black=1: as if he wore it; cheap: 1 no passes, 2 decides by their cost";
     const char *id = a.w[0], *w = a.pos_ >= 3 ? a.w[2] : "";
     if (!g_light_ok)
         return result(id, "light", "error", g_light_why);
-    float n = (float)g_light_n, most = light::g_grey_most, black = light::g_force_black, cheap = (float)light::g_mode, glow = light::g_glows_on;
+    float n = (float)g_light_n, most = light::g_grey_most, black = light::g_force_black, cheap = (float)light::g_mode, late = light::g_late_most * 100, water = light::g_water_most * 100, glow = light::g_glows_on;
     if (ieq(w, "off"))
         n = 0;
     else if (*w && !parse_num(w, &n))
         n = -1;
-    if (a.pos_ > 3 || !known_opts(a, "grey black cheap glow") || !opt_num(a, "glow", 0, 1, &glow) || !opt_num(a, "grey", 0, 1, &most) || !opt_num(a, "black", 0, 1, &black) || !opt_num(a, "cheap", 0, 2, &cheap) || !(n >= 0 && n <= 3) || n != (float)(int)n)
+    if (a.pos_ > 3 || !known_opts(a, "grey black cheap glow late water") || !opt_num(a, "late", 0, 100, &late) || !opt_num(a, "water", 0, 100, &water) || !opt_num(a, "glow", 0, 1, &glow) || !opt_num(a, "grey", 0, 1, &most) || !opt_num(a, "black", 0, 1, &black) || !opt_num(a, "cheap", 0, 2, &cheap) || !(n >= 0 && n <= 3) || n != (float)(int)n)
         return result(id, "light", "refused", HOW);
     if (!g_light_used)
         light::g_no_clock = !g_grade_reset; // outside of the background mode nobody tells us about a Reset
@@ -70,6 +72,7 @@ static void light_command(const Args &a)
     g_light_n = (int)n;
     light::strength(g_light_n);
     light::g_grey_most = most;
+    light::g_late_most = late * 0.01f, light::g_water_most = water * 0.01f;
     light::g_force_black = black > 0.5f;
     light::g_glows_on = glow > 0.5f;
     if (a.opt("cheap"))
@@ -77,7 +80,7 @@ static void light_command(const Args &a)
     if (*w || a.n > a.pos_) // a command acts at once; without grey the light keeps its colour too
         light::g_cost_us = light::g_cost_n = light::g_period_ms = 0, light::g_grey_want = most > 0 ? 1.f : 0.f, light::g_grey = light::g_black || light::g_force_black ? light::g_grey_want : 0;
     Str s;
-    s.i(g_light_n).s(" grey=").f(most).s(" now=").f(light::g_grey).s(" black=").i(light::g_black).s(" forced=").i(light::g_force_black);
+    s.i(g_light_n).s(" grey=").f(most).s(" now=").f(light::g_grey).s(" black=").i(light::g_black).s(" forced=").i(light::g_force_black).s(" late=").i((int)(light::g_late_most * 100 + 0.5f)).s(" water=").i((int)(light::g_water_most * 100 + 0.5f)).s(" waters=").i(city_event::g_waters);
     s.s(" room=").i(light::g_room).s(" place=").s(!g_pl.known ? "unknown" : g_pl.room ? "room" : "city").s(" out=").f(light::g_out);
     s.s(" lit=").u(light::g_lit).s(" fogged=").u(light::g_fogged).s(" glows=").u(light::g_glows).s(" greys=").u(light::g_greys).s(" pictures=").u(light::g_pictures);
     s.s(" gpu_us=").i(light::g_cost_n ? (int)(light::g_cost_us / light::g_cost_n) : light::g_last_cost ? (int)light::g_last_cost : -1).s(" show=").f(light::g_show).s(" autoexp=").i(*(volatile uint8_t *)0xDE30E8);
@@ -89,18 +92,18 @@ static void light_command(const Args &a)
 static void haze_command(const Args &a)
 {
     const char *id = a.w[0], *w = a.pos_ >= 3 ? a.w[2] : "";
-    float n = -1, gold = light::g_haze[0] * 100, night = light::g_haze[1] * 100, high = light::g_haze_high * 100, sheets = light::g_sheets * 100;
+    float n = -1, gold = light::g_haze[0] * 100, night = light::g_haze[1] * 100, high = light::g_haze_high * 100, sheets = light::g_sheets * 100, edge = light::g_soft_mist;
     if (*w && parse_num(w, &n))
         gold = night = n;
-    if (a.pos_ > 3 || (*w && !(n >= 0 && n <= 150)) || !known_opts(a, "sunset night flight sheets") || !opt_num(a, "sheets", 0, 100, &sheets) || !opt_num(a, "flight", 0, 100, &high) || !opt_num(a, "sunset", 0, 150, &gold) || !opt_num(a, "night", 0, 150, &night))
-        return result(id, "haze", "refused", "haze [0..150] [sunset=0..150] [night=0..150] [flight=0..100] [sheets=0..100]   percent: how much of the far houses the haze may take, 100 = as up to beta 1, in the mod 80 60 50; flight: what is left of it high above the streets or fast; sheets: what is left at night and in flight of the mist that flies with the camera (50). Works with light 1..3");
-    light::g_haze[0] = gold * 0.01f, light::g_haze[1] = night * 0.01f, light::g_haze_high = high * 0.01f, light::g_sheets = sheets * 0.01f;
+    if (a.pos_ > 3 || (*w && !(n >= 0 && n <= 150)) || !known_opts(a, "sunset night flight sheets edge") || !opt_num(a, "edge", 0, 1, &edge) || !opt_num(a, "sheets", 0, 100, &sheets) || !opt_num(a, "flight", 0, 100, &high) || !opt_num(a, "sunset", 0, 150, &gold) || !opt_num(a, "night", 0, 150, &night))
+        return result(id, "haze", "refused", "haze [0..150] [sunset=0..150] [night=0..150] [flight=0..100] [sheets=0..100] [edge=0|1]   edge: the mist ends softly at the road; percent: how much of the far houses the haze may take, 100 = as up to beta 1, in the mod 80 60 50; flight: what is left of it high above the streets or fast; sheets: what is left at night and in flight of the mist that flies with the camera (50). Works with light 1..3");
+    light::g_haze[0] = gold * 0.01f, light::g_haze[1] = night * 0.01f, light::g_haze_high = high * 0.01f, light::g_sheets = sheets * 0.01f, light::g_soft_mist = edge > 0.5f;
     Str s;
-    s.s("sunset=").i((int)(gold + 0.5f)).s(" night=").i((int)(night + 0.5f)).s(" flight=").i((int)(high + 0.5f)).s(" sheets=").i((int)(sheets + 0.5f)).s(" fly=").f(light::g_fly).s(" sheets_now=").f(light::sheets_now()).s(" thinned=").u(light::g_thinned).s(light::g_on ? "" : " light is off: no change").s(" fogged=").u(light::g_fogged);
+    s.s("sunset=").i((int)(gold + 0.5f)).s(" night=").i((int)(night + 0.5f)).s(" flight=").i((int)(high + 0.5f)).s(" sheets=").i((int)(sheets + 0.5f)).s(" fly=").f(light::g_fly).s(" sheets_now=").f(light::sheets_now()).s(" thinned=").u(light::g_thinned).s(light::g_on ? "" : " light is off: no change").s(" edge=").u(light::g_soft_mist).s(light::g_no_mist ? " REFUSED" : "").s(" soft=").u(light::g_mists).s("/").u(light::g_nodes).s("/").u(light::g_node_drawn).s(" floor=").f(light::g_floor).s("/").f(light::g_floor_sure).s(" fogged=").u(light::g_fogged);
     result(id, "haze", "done", s.b);
 }
 // ---- "fx" and "draws": what flies before the camera, and who draws it. For the search only, the players' DLL has none of it
-struct Fx { char name[28]; uint32_t n, parts; float at[3]; };
+struct Fx { char name[28]; uint32_t n, parts; float at[3], age; int many; struct One { uint32_t parts, draws, blend; float alpha; } one[12]; };
 static Fx g_fx[24];
 static int g_fx_n;
 static char g_fx_hide[28];
@@ -121,10 +124,15 @@ static bool fx_asked(uint32_t effect, const char *name)
         ++f.n, f.parts = 0;
         for (int j = 0; j < 3; ++j)
             f.at[j] = *(volatile float *)(uintptr_t)(effect + 0x30 + 4 * j);
+        f.age = light::age(effect), f.many = 0;
         const uint32_t groups = light::rd(effect + 0x50), n = light::rd(effect + 0x54) >> 16;
         for (uint32_t j = 0; groups && n < 64 && j < n; ++j)
             if (const uint32_t g = light::rd(groups + 4 * j))
+            {
                 f.parts += light::rd(g + 0xE4);
+                if (const uint32_t p = light::rd(g + 0xF0); p && f.many < 12)
+                    f.one[f.many++] = {light::rd(g + 0xE4), light::rd(light::rd(p) + 4), light::rd(p + 0x34), *(volatile float *)(uintptr_t)(p + 0x2C)};
+            }
     }
     for (k = 0; g_fx_hide[k] && g_fx_hide[k] == name[k];)
         ++k;
@@ -138,12 +146,12 @@ static void __attribute__((thiscall)) fx_clouds(uint32_t node) // sm_clouds: the
 }
 static void fx_command(const Args &a)
 {
-    const char *id = a.w[0], *hide = a.opt("hide");
+    const char *id = a.w[0], *hide = a.opt("hide"), *of = a.opt("of");
     float clouds = !g_no_clouds;
     if (!g_light_ok)
         return result(id, "fx", "error", g_light_why);
-    if (a.pos_ > 2 || !known_opts(a, "hide clouds") || !opt_num(a, "clouds", 0, 1, &clouds))
-        return result(id, "fx", "refused", "fx [hide=start of a name | * | none] [clouds=0|1]   effects drawn since the last \"fx\": name xtimes particles at x,y,z");
+    if (a.pos_ > 2 || !known_opts(a, "hide clouds of") || !opt_num(a, "clouds", 0, 1, &clouds))
+        return result(id, "fx", "refused", "fx [hide=start of a name | * | none] [clouds=0|1] [of=part of a name, small letters]   with of: age, then particles/drawn by/blend/alpha of each of its parts; effects drawn since the last \"fx\": name xtimes particles at x,y,z");
     if (!light::g_effect_asked)
     {
         const uint32_t was = 0x4E6C80, ours = (uint32_t)(uintptr_t)&fx_clouds;
@@ -161,7 +169,15 @@ static void fx_command(const Args &a)
     g_no_clouds = clouds < 0.5f;
     Str s;
     s.s("hide=").s(g_fx_hide).s(" clouds=").i(!g_no_clouds);
-    for (int i = 0; i < g_fx_n; ++i)
+    for (int i = 0; i < g_fx_n && of; ++i)
+        if (light::has_word(g_fx[i].name, &of, 1))
+        {
+            s.s(" ").s(g_fx[i].name).s(" age=").f(g_fx[i].age);
+            for (int j = 0; j < g_fx[i].many; ++j)
+                s.s(" ").u(g_fx[i].one[j].parts).s("/").x(g_fx[i].one[j].draws).s("/").u(g_fx[i].one[j].blend).s("/").f(g_fx[i].one[j].alpha);
+            s.s(";");
+        }
+    for (int i = 0; i < g_fx_n && !of; ++i)
         s.s(" ").s(g_fx[i].name).s(" x").u(g_fx[i].n).s(" ").u(g_fx[i].parts).s(" at ").i((int)g_fx[i].at[0]).s(",").i((int)g_fx[i].at[1]).s(",").i((int)g_fx[i].at[2]).s(";");
     g_fx_n = 0;
     result(id, "fx", "done", s.b);

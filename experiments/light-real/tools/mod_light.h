@@ -23,10 +23,14 @@ static bool init()
     const auto number = [](const char *key, uint32_t otherwise) { const uint32_t v = mod::number(key, otherwise); return (int32_t)v < 0 ? 0u : v; };
     const uint32_t n = number("light", 2), black = number("light_black", 30), cheap = number("light_cheap", 2), sunset = number("haze_sunset", 80), dark = number("haze_night", 60), high = number("haze_flight", 50), sheets = number("haze_sheets", 50);
     g_haze[0] = (float)(sunset > 150 ? 150 : sunset) * 0.01f, g_haze[1] = (float)(dark > 150 ? 150 : dark) * 0.01f, g_haze_high = (float)(high > 100 ? 100 : high) * 0.01f, g_sheets = (float)(sheets > 100 ? 100 : sheets) * 0.01f;
+    const uint32_t late = number("night_late", 100);
+    g_late_most = (float)(late > 100 ? 100 : late) * 0.01f;
+    const uint32_t water = number("night_water", 100);
+    g_water_most = (float)(water > 100 ? 100 : water) * 0.01f;
     if (!n && !black)
-        return mod::say("off in sm3fix.ini"), false;
+        return city_event::g_wanted = false, mod::say("off in sm3fix.ini"), false; // no event without this part, and the others need nothing for it
     if (!bytes_ok())
-        return false;
+        return city_event::g_wanted = false;
     for (const Site &s : CALLS)
         if (!mod::call(s.at, s.from, s.to))
             return false;
@@ -47,10 +51,14 @@ static bool init()
         if (!suit_code(i) || !mod::patch(make_site(i), make_was(i), b, 6))
             mod::say("suit or sky stay as they are: another shader than expected", SUITS[i].code), g_suit_code[i][0] = 0;
     }
-    if (city_event::g_wanted)
+    city_event::g_night_water = n && water; // at 0 the shader of the water has no word of it
+    if (city_event::g_wanted || city_event::g_night_water)
     {
         city_event::g_refused = [](uint32_t code, int32_t answer) { refused::note("thing, second", code, answer); };
-        mod::say("calls for shaders of things", (uint32_t)city_event::things(true, &fr::poke));
+        if (city_event::g_wanted)
+            mod::say("calls for shaders of things", (uint32_t)city_event::things(true, &fr::poke));
+        else
+            mod::say("calls for the shader of the water", (uint32_t)city_event::waters(true, &fr::poke));
     }
     return true;
 }
@@ -58,6 +66,8 @@ static void off()
 {
     if (city_event::g_thing_sites)
         city_event::things(false, &fr::poke);
+    else if (city_event::g_night_water)
+        city_event::waters(false, &fr::poke);
     lost();
 }
 static void step_dt(float) { step(); }

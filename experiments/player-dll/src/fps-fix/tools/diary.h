@@ -12,6 +12,8 @@
 #define __GCS_DIARY_H__
 #include "framerate.h"
 #include "interp.h"
+#include "crash_more.h"
+#include "log_clock.h"
 
 namespace diary
 {
@@ -272,6 +274,7 @@ static void read_hero()
     if (vt && g_ok[G_MOVE] && p(vt + 0x118) == 0x641120)
         g.move = (int)p(me + 0x1D8), g.ground = ground && body && f(ground + 0x14) > 0.7f && (p(body + 0x2C) >> 1 & 1) && g.move != 7;
 }
+static uint32_t g_here; // the region of the camera
 static void look_region() // from tick() only
 {
     const uint32_t world = p(fr::VA_WORLD), terrain = world ? p(world + 0x210) : 0;
@@ -279,9 +282,12 @@ static void look_region() // from tick() only
         return;
     const uint32_t r = ((uint32_t(__attribute__((thiscall)) *)(uint32_t, const void *, uint32_t))0x809840)(terrain, (const void *)(uintptr_t)(world + 0x110), 0);
     char now[24] = {};
+    if (!r)
+        g_here = 0; // no region is there: in a shaft, behind a loading screen. The name stays
     if (!r || !ok(r + 0x94, 0x2C) || !name_of(p(r + 0xBC), p(r + 0xB8), now, sizeof(now)))
         return;
     const bool room = p(r + 0x94) >> 7 & 1;
+    g_here = r;
     int i = 0;
     while (now[i] && now[i] == g.region[i])
         ++i;
@@ -561,7 +567,8 @@ static void events()
     {
         T t;
         uint32_t m;
-        t.s(g.name[0] ? "mission " : "mission").s(g.name).s(": ").s(status_name(w.status)).s(" -> ").s(status_name(g.status)).s(" (").i(w.status).s(" -> ").i(g.status).c(')');
+        const bool named = g.name[0] && (run || w.status >= 4); // before it runs the name is still that of the last one
+        t.s(named ? "mission " : "mission").s(named ? g.name : "").s(": ").s(status_name(w.status)).s(" -> ").s(status_name(g.status)).s(" (").i(w.status).s(" -> ").i(g.status).c(')');
         if (run && !ran)
             g_mission_at = g_now, g_goals = 0, g_goal_text[0] = 0;
         else if (ran)
@@ -626,6 +633,10 @@ static void events()
         }
     }
 }
+static void (*g_save)(); // to the file at once
+static bool (*g_module)(uint32_t at, T &name); // "game.exe+1234" for code of a loaded file, false for anything else
+static void save() { g_save ? g_save() : (void)0; }
+#include "log_world.h"
 static uint32_t g_poll_most;          // the longest look at the game since the last summary, us
 static volatile uint32_t g_look_most; // and the longest look at the memory, by the other thread, ms
 static void poll(bool in_step)
@@ -641,7 +652,7 @@ static void poll(bool in_step)
     events();
     if (g.screen != LOADING && g.screen != NO_CITY)
         scan(), fight(who == g.handle && g.screen == PLAY && g.hp < hp ? hp - g.hp : 0), goals();
-    read_words();
+    read_words(), world_look();
     const uint32_t took = fr::clock_us() - t0;
     g_poll_most = took > g_poll_most ? took : g_poll_most;
 }
@@ -736,6 +747,7 @@ static void stumble(uint32_t gap, const uint32_t *v)
     mission(where(t.s("; ")).s(", ")).s(", entities ").i(g.entities);
     if (g.screen != PLAY)
         t.s(", ").s(SCREEN_NAME[g.screen]);
+    stumble_more(t, gap, v[P_OURS]);
     write(t, false);
 }
 static const char *pace()
@@ -785,7 +797,7 @@ static void summary()
             t = T(), t.s("stumbles: ").u(s.stumbles).s(", together ").u(s.stumble_us / 1000).s(" ms: ");
             pieces(t, s.stumble, 1000), write(t, false);
         }
-        state_line("state: ");
+        state_line("state: "), summary_more(s.pics);
         if (rate10(s) < 350 && interp::g.on && most != P_WAIT && most != P_LOAD && g.screen == PLAY)
             write(T().s("verdict: slow, most of a picture is ").s(PIECE[most]).s(", ").u(s.piece[most] / (s.us / 100)).s("%"), false);
         if (!g_wait_after)
@@ -890,7 +902,7 @@ static void shown(uint32_t now) // after every flip (fps=30: before every step),
         g_sum.diary += g_diary_us;
     }
     g_any = true, g_last_shown = now;
-    g_step_us = g_ours_us = g_frame_us = g_steps = g_diary_us = g_raw_us = 0;
+    g_step_us = g_ours_us = g_frame_us = g_steps = g_diary_us = g_raw_us = 0, log_clock::picture();
     if (__sync_lock_test_and_set(&g_mark, 0))
         mark();
     if (g_now - g_sum_at >= 10000)
@@ -916,12 +928,12 @@ static void start() // known exe, before the first step
     prove([](const ReadProof &q) { write(T().s("diary: left out: ").s(GROUP_IS[q.group]).s(", the exe differs at ").x(q.va).s(", ").s(q.what), false); });
     if (g_ok[G_OPTIONS])
         read_options(g_option);
+    if (!(g_exe = gr::proven()))
+        write(T().s("diary: left out: regions, groups, lights, the exe differs"), false);
 }
 
 // ---- a crash. Any thread, maybe with little stack: the text is static, the lock is never waited for long
-static bool (*g_module)(uint32_t at, T &name); // "game.exe+1234" for code of a loaded file, false for anything else
-static void (*g_save)(); // to the file at once: a second fault may end the block at any line, so the surest comes first
-static void save() { g_save ? g_save() : (void)0; }
+// a second fault may end the block at any line, so every line is saved and the surest comes first
 static void crash_block(const char *what, const EXCEPTION_POINTERS *e, uint32_t stack_begin, uint32_t stack_end)
 {
     g_lock = 0; // if it has fallen with it
@@ -930,11 +942,13 @@ static void crash_block(const char *what, const EXCEPTION_POINTERS *e, uint32_t 
     static T t, m;
     const uint32_t at = (uint32_t)(uintptr_t)r->ExceptionAddress;
     t = T(), m = T();
-    t.s("=== CRASH ").s(what).s(" code ").x((uint32_t)r->ExceptionCode).s(" at ").s(g_module && g_module(at, m) ? m.b : "no module").s(" (").x(at).c(')');
+    t.s("=== CRASH ").s(what).s(" code ").x((uint32_t)r->ExceptionCode).s(" at ");
+    const bool code = g_module && g_module(at, m); // else it may have run into a text
+    t.s(code ? m.b : "no module").s(" (").s(crash_more::at(crash_more::t.clear(), at, code).b).c(')');
     if ((uint32_t)r->ExceptionCode == 0xC0000005u && r->NumberParameters >= 2)
-        t.s(r->ExceptionInformation[0] == 0 ? " reads " : r->ExceptionInformation[0] == 1 ? " writes " : " runs ").x((uint32_t)r->ExceptionInformation[1]);
+        t.s(r->ExceptionInformation[0] == 0 ? " reads " : r->ExceptionInformation[0] == 1 ? " writes " : " runs "), t.s(crash_more::reg(crash_more::t.clear(), (uint32_t)r->ExceptionInformation[1]).b);
     write(t, false), save();
-    t = T(), t.s("crash: eax ").x(c->Eax).s(" ebx ").x(c->Ebx).s(" ecx ").x(c->Ecx).s(" edx ").x(c->Edx).s(" esi ").x(c->Esi).s(" edi ").x(c->Edi).s(" ebp ").x(c->Ebp).s(" esp ").x(c->Esp).s(" eip ").x(c->Eip);
+    t = T(), registers(t.s("crash:"), c).s(" esp ").x(c->Esp).s(" eip ").s(crash_more::at(crash_more::t.clear(), (uint32_t)c->Eip, code && (uint32_t)c->Eip == at).b);
     write(t, false), save();
     for (uint32_t i = g_last_n > LAST ? g_last_n - LAST : 0; i < g_last_n; ++i)
         t = T(), write(t.s("crash: before it ").s(g_last[i % LAST]), false);
@@ -945,14 +959,15 @@ static void crash_block(const char *what, const EXCEPTION_POINTERS *e, uint32_t 
     {
         const uint32_t v = *(volatile uint32_t *)(uintptr_t)a;
         m = T();
-        if (v < 0x401008 || !g_module(v, m) || !g_module(v - 7, m))
+        if (v < 0x401008 || (crash_more::g_name && crash_more::g_name(v)) || !g_module(v, m) || !g_module(v - 7, m))
             continue;
         const uint8_t *k = (const uint8_t *)(uintptr_t)v;
         if (k[-5] != 0xE8 && !(k[-2] == 0xFF && (k[-1] & 0x38) == 0x10) && !(k[-3] == 0xFF && (k[-2] & 0x38) == 0x10) && !(k[-6] == 0xFF && (k[-5] & 0x38) == 0x10) && !(k[-7] == 0xFF && (k[-6] & 0x38) == 0x10))
             continue; // nothing before it is a call
         m = T(), g_module(v, m), t.c(' ').s(m.b), ++n;
     }
-    write(t, false);
+    write(t, false), save();
+    crash_more_block(c, at, stack_begin, stack_end);
     write(T().s("=== END OF THE CRASH ==="), false);
 }
 

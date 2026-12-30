@@ -31,6 +31,8 @@ extern "C" void *memcpy(void *d, const void *s, size_t n)
 #include "diary_win.h"
 #include "log_files.h"
 #include "stall_watch.h"
+#include "log_host.h"
+#include "log_parts.h"
 
 static size_t cstrlen(const char *s)
 {
@@ -139,6 +141,7 @@ static void start()
     device::g_card = [](void *d3d, UINT ad) { diary::card(d3d, ad, g_real_d3d9); };
     const uint32_t level = number("log", 1), mark = number("log_mark", 8);
     logs::tidy_later((int)number("log_keep", 50));
+    diary::g_more = log_clock::g_on = level && number("log_more", 1) == 1, diary::g_parts = &log_parts::look, log_host::connect(stall::g_dll);
     diary::begin(known, level > 2 ? 1 : (int)level, (int)mark);
     if (known && level && number("stalls", 0))
     {

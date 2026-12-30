@@ -27,14 +27,27 @@ for lean in (-1e-3,1e-3):
     none=max(chain(pic(np.full((h,w),v/255),lit&False),lean)[...,:3].max() for v in range(256)); check(none==0,'a wall of any one alpha never glows')
     g=np.random.default_rng(7); slope=chain(pic(x/w*.9*.3+y/h*.05,lit&False),lean)[...,:3].max(-1); noise=chain(pic(g.random((h,w))*.2,lit&False),lean)[...,:3].max(-1); print('     street running away: %.1f %% of the squares wrong, noise %.1f %%'%(100*(slope>0).mean(),100*(noise>0).mean())); check((slope>0).mean()<.05,'a street running away stays dark')
 # the tight halo: the whole chain on a dark picture with a big turquoise sign, a small one and a lit window
-def tight(im,win,sign,k):
-    q=C.run(S['TMASK'],(h//4,w//4),[im],{0:(w/4,h/4,1/w,1/h),1:(1.571,7.14,win,sign),2:(2/w,2/h,0,0)},(1,1),1e-3); hq={2:(2/w,2/h,0,0)}
+OWN=(12.5,-10.5); WAS=(4,-2.2) # from where on a thing without a mark shines: sm3signs.h
+def tight(im,win,sign,k,own=OWN):
+    q=C.run(S['TMASK'],(h//4,w//4),[im],{0:(w/4,h/4,1/w,1/h),1:(1.571,7.14,win,sign),2:(2/w,2/h,*own)},(1,1),1e-3); hq={2:(2/w,2/h,0,0)}
     b=C.run(S['BLUR'],(h//4,w//4),[C.run(S['BLUR'],(h//4,w//4),[q],{0:(6/w,0,0,0),**hq})],{0:(0,6/h,0,0),**hq}); s=C.run(S['BRIGHT'],(12,21),[b],{0:(.5/21,.5/12,.5/21,-.5/12),1:(0,1,0,0),2:(.5/21,.5/12,0,0)}) # small as 160 x 120 is to 1920
     t=C.run(S['TMIX'],(h//4,w//4),[b,s,q],{0:(2/w,2/h,1/160,1.33/120),1:(k,.36/8,0,0)},(2,2,2)); return C.run(S['ADD'],(h,w),[t],{0:(1,1,1,0),2:(.5/w,.5/h,0,0)})[...,:3]
-im=pic(np.full((h,w),.06),np.zeros((h,w),bool)); im[...,:3]=.05; im[30:110,40:140,:3]=(.2,.85,.85); r=tight(im,0,1,1.); own=im[...,:3]; out=r[70,144]; mid=r[70,90]; far=r[70,215]
+im=pic(np.full((h,w),.06),np.zeros((h,w),bool)); im[...,:3]=.05; im[30:110,40:140,:3]=(.2,.85,.85); r=tight(im,0,1,1.,WAS); own=im[...,:3]; out=r[70,144]; mid=r[70,90]; far=r[70,215]
 print('     beside the sign',out.round(2),'inside',mid.round(2),'75 points away',far.round(2)); check(out[1]>.3 and out[0]<out[1]*.12 and mid.max()<.05 and far.max()<.06,'tight: strong at the edge in the colour of the sign, nothing over its picture, little far away')
-im[...,:3]=.05; im[60:72,100:112,:3]=(.7,.5,.2); L2=np.zeros((h,w),bool); L2[60:72,100:112]=1; im[...,3]=pic(np.full((h,w),.06),L2)[...,3]; a=tight(im,1,0,1.); b=tight(im,0,1,1.); check(a[66,115].max()>.08 and b.max()<.01,'a window glows with its own strength only: %.2f, as a sign %.2f'%(a[66,115].max(),b.max()))
+im[...,:3]=.05; im[60:72,100:112,:3]=(.7,.5,.2); L2=np.zeros((h,w),bool); L2[60:72,100:112]=1; im[...,3]=pic(np.full((h,w),.06),L2)[...,3]; a=tight(im,1,0,1.); b=tight(im,0,1,1.,WAS); check(a[66,115].max()>.08 and b.max()<.01,'a window glows with its own strength only: %.2f, as a sign %.2f'%(a[66,115].max(),b.max()))
 # the same sign marked by its shader: glow and halo stay off its dark letters
-letters=np.zeros((h,w),bool); letters[60:80,60:64]=letters[60:80,76:80]=letters[60:80,92:96]=1; sg=np.zeros((h,w),bool); sg[30:110,40:140]=1; im[...,:3]=.05; im[sg,:3]=(.7,.7,.7); im[letters,:3]=.4; im[...,3]=np.where(sg,16+(4*(x%4)+(y+2*(x%4)+2)%4),20)/255; r=tight(im,0,1,1.1); bare=im.copy(); bare[...,3]=20/255; o=tight(bare,0,1,1.1)
+letters=np.zeros((h,w),bool); letters[60:80,60:64]=letters[60:80,76:80]=letters[60:80,92:96]=1; sg=np.zeros((h,w),bool); sg[30:110,40:140]=1; im[...,:3]=.05; im[sg,:3]=(.7,.7,.7); im[letters,:3]=.4; im[...,3]=np.where(sg,16+(4*(x%4)+(y+2*(x%4)+2)%4),20)/255; r=tight(im,0,1,1.1); bare=im.copy(); bare[...,3]=20/255; o=tight(bare,0,1,1.1,WAS)
 print('     over the letters %.3f, unmarked %.3f; beside the sign %.2f'%(r[letters].max(),o[letters].max(),r[70,146].max())); check(r[letters].max()<.08 and abs(r[70,146].max()-o[70,146].max())<.02,'a marked sign keeps its letters and has its halo')
+# without a mark: what is only lit has no halo, a lamp has, a white thing with alpha 0 (a flag) has none
+def ring(c,alpha,own=OWN,mark=False):
+    im=np.full((h,w,4),.05); z=np.zeros((h,w),bool); z[60:84,100:124]=1; im[z,:3]=c; im[...,3]=20/255; im[z,3]=(pic(np.full((h,w),.06),z)[...,3]+2/255)[z] if mark else alpha/255; return tight(im,0,1,1.,own)[72,130].max()
+V=dict(housing=(202,170,60),pole=(197,190,170),box=(215,212,205),lens=(236,60,40),hand=(238,120,30),walker=(246,246,240),flag=(245,245,245),red=(209,30,40)); R={n:[ring(np.array(c)/255,0 if n in('flag','red') else 6,o) for o in (WAS,OWN)] for n,c in V.items()}
+print('     halo before and now: '+', '.join('%s %.3f %.3f'%(n,*v) for n,v in R.items())); check(all(R[n][1]<.01 for n in('housing','pole','box','flag','red')) and all(R[n][1]>.6*R[n][0]>.03 for n in('lens','hand','walker')),'poles, housings, boxes and flags have no halo, lamps have')
+check(all(abs(ring(c,0,OWN,True)-ring(c,0,WAS,True))<1e-9 for c in((.6,.5,.2),(.7,.7,.7),(.9,.2,.2),(1,1,1))) and ring((.7,.7,.7),0,OWN,True)>.05,'a marked sign has the very halo of before')
+# a small lens in its housing, as far away as across a street (l71_cross of 6_37: 14 x 16 points): our_lens() writes 107 for alpha
+def lens(c,alpha,near=0):
+    im=np.full((h,w,4),.05); im[40:104,96:128,:3]=(.75,.6,.18); im[...,3]=20/255; im[40:104,96:128,3]=0; z=((x-111.5-near)/7)**2+((y-60)/8)**2<1; im[z,:3]=np.array(c)/255; im[z,3]=alpha/255; return tight(im,0,1,1.)
+for n,c in dict(red=(230,75,65),green=(100,218,49),hand=(224,148,46)).items():
+    q=[lens(c,107,d) for d in range(4)]; o=[v[60,int(111.5+d+14)].max() for d,v in enumerate(q)]; e=[v[60,int(111.5+d+32):].max() for d,v in enumerate(q)]; b=lens(c,6)[60,125].max(); print('     lens %s: half a width off its edge %.3f to %.3f, two widths %.3f, as it was %.3f'%(n,min(o),max(o),max(e),b)); check(min(o)>.1 and max(o)<1.6*min(o) and max(e)<.02 and b<.6*min(o),'a small coloured lens has a halo of its own, one or two widths of it, wherever its points fall')
+check(lens((191,153,46),102).max()<.01,'what is lit and 600 m away has none by its alpha')
 sys.exit(bad>0)

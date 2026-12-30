@@ -5,13 +5,23 @@
 #include "sm3lamps.h"
 namespace lamps
 {
+static bool people()
+{
+    for (int i = 0; i < N_PEOPLE; ++i)
+    {
+        const uint32_t to = (uint32_t)(uintptr_t)OUR_PEOPLE[i];
+        if (!mod::patch(PEOPLE[i].at, &PEOPLE[i].was, &to, 4))
+            return false;
+    }
+    return true;
+}
 static bool init()
 {
     g_whose = mod::g_now, g_event = false, city_event::g_picture = 0;
     const int32_t v = (int32_t)mod::number("headlights", 100);
     g_strength = v < 0 ? 0 : v > 200 ? 200 : v;
     g_clock.none = true; // only the pilot reads it
-    if (!g_strength)
+    if (!g_strength && !city_event::g_wanted)
         return mod::say("off in sm3fix.ini"), false;
     for (const Want &w : WANTS)
     {
@@ -19,6 +29,9 @@ static bool init()
         if (!mod::proven(&p, 1))
             return false;
     }
+    const uint32_t ours = (uint32_t)(uintptr_t)&our_node, submit = (uint32_t)(uintptr_t)&our_submit, piece = (uint32_t)(uintptr_t)&our_draw, tyre = (uint32_t)(uintptr_t)&our_tyre, far_ = (uint32_t)(uintptr_t)&our_far, him = (uint32_t)(uintptr_t)&our_him, sea = (uint32_t)(uintptr_t)&our_water, lens = (uint32_t)(uintptr_t)&our_lens, road = (uint32_t)(uintptr_t)&our_road;
+    if (!g_strength) // no light of ours at any car. Our place in the picture is kept: the eye asks there where the sky is, see mark_sky
+        return mod::say("0 in sm3fix.ini, none are drawn"), mod::patch(NODE_AT, &NODE_WAS, &ours, 4);
     bool more = city_event::g_wanted; // what only the event needs: if one of its places differs, the headlights stay as they are without it
     for (uint32_t i = 0; i < sizeof(WANTS_EVENT) / sizeof(WANTS_EVENT[0]) && more; ++i)
     {
@@ -26,9 +39,8 @@ static bool init()
         more = mod::proven(&p, 1);
     }
     g_event = more, city_event::g_picture = more ? &his_picture : 0;
-    const uint32_t ours = (uint32_t)(uintptr_t)&our_node, submit = (uint32_t)(uintptr_t)&our_submit, piece = (uint32_t)(uintptr_t)&our_draw;
     return mod::patch(NODE_AT, &NODE_WAS, &ours, 4) && mod::call(CAR_AT, CAR_WAS, (const void *)&our_car) && mod::patch(SUBMIT_AT, &SUBMIT_WAS, &submit, 4) &&
-           (!more || (mod::patch(DRAW_AT, &DRAW_WAS, &piece, 4) && mod::call(MOVES_AT, MOVES_WAS, (const void *)&our_moves) && mod::call(LIGHTS_AT, LIGHTS_WAS, (const void *)&our_lights)));
+           (!more || (mod::patch(DRAW_AT, &DRAW_WAS, &piece, 4) && mod::patch(TYRE_AT, &TYRE_WAS, &tyre, 4) && mod::patch(FAR_AT, &FAR_WAS, &far_, 4) && mod::patch(LENS_AT, &LENS_WAS, &lens, 4) && mod::patch(ROAD_AT, &ROAD_WAS, &road, 4) && mod::patch(HIM_AT, &HIM_WAS, &him, 4) && people() && mod::patch(WATER_AT, &WATER_WAS, &sea, 4) && mod::call(MOVES_AT, MOVES_WAS, (const void *)&our_moves) && mod::call(LIGHTS_AT, LIGHTS_WAS, (const void *)&our_lights) && mod::call(CROWD_AT, CROWD_WAS, (const void *)&our_crowd)));
 }
 static void off() { city_event::g_picture = 0, g_event = false, lost(); }
 static const mod::Module MODULE = {"lamps", false, &init, 0, 0, &lost, &off};

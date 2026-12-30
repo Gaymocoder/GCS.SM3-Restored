@@ -33,11 +33,13 @@ mul r1.xyz, r0.x, c0
 mov r1.w, c1.z
 mov oC0, r1'''
 # The same light in the event (event), where the road is nearly black: what the road itself gives back, so marks and asphalt stay. s0 = the picture before any lamp, so the light of many cars adds and
-# does not multiply. c3 = one point of the screen, half of it; c4 = how much brighter, of what brightness at the most (feet and tyres have light already: the lighter a thing is above that, the less it gets, c9.z), a little light for the black of the road;
+# does not multiply. c3 = one point of the screen, half of it; c4 = how much brighter, 1 / the brightness from which on it gets less (his own lamps light it already), a little light for the black of the road;
+# It gets less by (1 + (L c4.y)^2)^-0.4: the lighter spot always has more light than the dark one. min(L, 0.045, 0.0018 / L) turned them round, and the mean of the points around (6_42) drew lines beside the hero (researcher, No 78 and 80):
+# nothing is read here further than a point away
 # c5 = the taps, less than a point away: they take the steps of 255 out, but where they are far from the point itself (c8.z, c8.w, c9) it counts alone, or the road beside the hero would take his light and make a rim around him.
 # What is red (green less than 0.45 to 0.65 of it) is no road and no paint on it but the soles of the hero, and gets nothing of this: they stood in it glowing. He has the light of the lamps already
 # Colours count from 0.01 on and wholly from 0.035 (c8.x, c8.y): below they are one or two steps, brown and green stains
-ROAD=LAMP[:LAMP.index('mul r1.xyz')].replace('dcl_uv v0.xyz','dcl_uv v0.xyz\ndcl_pos vP0.xy\ndcl_2d s0\ndef c10, 5, -2.25, 0.004, 0\ndef c6, 0.25, 0.002, 1, 0\ndef c7, 0.3, 0.59, 0.11, 1.3\ndef c8, 40, -0.4, 1.1, 0.006\ndef c9, 0.9, -0.006, 0.0018, 0')+'''mad r2.xy, vP0, c3, c3.zwzw
+ROAD=LAMP[:LAMP.index('mul r1.xyz')].replace('dcl_uv v0.xyz','dcl_uv v0.xyz\ndcl_pos vP0.xy\ndcl_2d s0\ndef c10, 5, -2.25, 0.004, 0\ndef c6, 0.25, 0.002, 1, 0\ndef c7, 0.3, 0.59, 0.11, 1.3\ndef c8, 40, -0.4, 1.1, 0.006\ndef c9, 0.9, -0.006, 0, 0\ndef c11, -0.4, 0, 0, 0')+'''mad r2.xy, vP0, c3, c3.zwzw
 add r3.xy, r2, c5
 texld r4, r3, s0
 add r3.xy, r2, -c5
@@ -60,9 +62,10 @@ cmp r4.xyz, r9, r4, r8
 dp3 r4.w, r4, c7
 add r6.x, r4.w, c6.y
 rcp r6.x, r6.x
-min r5.w, r4.w, c4.y
-mul r6.y, r6.x, c9.z
-min r5.w, r5.w, r6.y
+mul r12.y, r4.w, c4.y
+mad r12.y, r12.y, r12.y, c6.z
+pow r12.z, r12.y, c11.x
+mul r5.w, r4.w, r12.z
 mul r5.w, r5.w, c4.x
 mul r6.xyz, r4, r6.x
 mad_sat r6.w, r4.w, c8.x, c8.y
@@ -97,7 +100,7 @@ mul r1.xyz, r1, r0.x
 mul r1.xyz, r1, c0
 mov oC0, r1'''
 # The light a lamp makes in the eye that looks into it: bright at the lamp, wide and faint around, and nothing at the radius, without an edge: (1 - r r)^2 a / (a + r r). c0 = both lamps, points of the
-# screen; c1 = 1 / radius, a, strength; one over the other like two panes, or from afar, where both are one place, it burnt; c2 = colour. Half a step of 255 more or less from point to point, or in the dark its rings are seen
+# screen; c1 = 1 / radius, a, strength of the one, of the other; one over the other like two panes, or from afar, where both are one place, it burnt; c2 = colour. Half a step of 255 more or less from point to point, or in the dark its rings are seen
 VEIL='''dcl_pos vP0.xy
 def c3, 1, 0.5, 52.98292, 0.00392
 def c4, 0.06711, 0.00584, 0, 0
@@ -113,7 +116,7 @@ rcp r3.z, r3.x
 rcp r3.w, r3.y
 mul r2.xy, r2, r3.zwzw
 mul r2.xy, r2, c1.y
-mul_sat r2.xy, r2, c1.z
+mul_sat r2.xy, r2, c1.zwzw
 mul r2.z, r2.x, r2.y
 add r2.x, r2.x, r2.y
 add r2.x, r2.x, -r2.z
@@ -125,6 +128,14 @@ frc r4.x, r4.x
 add r4.x, r4.x, -c3.y
 mul r4.x, r4.x, c3.w
 cmp r4.x, -r2.x, c4.z, r4.x
+add r5.xy, vP0, -c5
+mul r5.xy, r5, c5.zwzw
+mul r5.xy, r5, r5
+add r5.x, r5.x, r5.y
+add_sat r5.x, c3.x, -r5.x
+mul r5.x, r5.x, c6.x
+add r5.x, c3.x, -r5.x
+mul r2.x, r2.x, r5.x
 mul r1.xyz, r2.x, c2
 add_sat r1.xyz, r1, r4.x
 mov r1.w, c4.z

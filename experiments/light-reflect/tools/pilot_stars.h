@@ -24,20 +24,24 @@ static void stars_start()
         if (!fr::same(at, from, 5) || !fr::poke(at, to, 5))
             return (void)(g_stars_why = "other bytes where the pictures are taken off"), logf("pilot: MISMATCH at 0x%X: \"stars\" is off", (unsigned)at);
     }
+    stars::begin_real_sky();
     signs::g_each = &stars::every_frame, signs::g_look = &stars::eye_look, signs::g_look_lost = &stars::eye_lost, g_stars_why = "";
     logf("pilot: stars: ready");
 }
 static void glow_command(const Args &a) // stars glow: what lets the faint stars vanish, stars_glow.h
 {
     const char *id = a.w[0];
-    float screen = stars::g_screen_part * 100, lit = stars::g_moon_lit * 100;
-    if (a.pos_ > 3 || !known_opts(a, "screen lit") || !opt_num(a, "screen", 0, 500, &screen) || !opt_num(a, "lit", 0, 100, &lit))
-        return result(id, "stars", "refused", "stars glow [screen=0..500] [lit=0..100]   screen: how much the light in the picture counts, percent; lit: how much of a full moon shines (a moon that is drawn sets it itself)");
-    stars::g_screen_part = screen * 0.01f, stars::g_moon_lit = lit * 0.01f;
+    float veil = stars::g_veil_part * 100, lit = stars::g_moon_lit * 100, dims = pupil::g_dims, from = pupil::g_from, full = pupil::g_full, recover = pupil::g_recover, used = pupil::g_gets_used * 100;
+    float opens = stars::g_opens, leaves = stars::g_leaves, tail = stars::g_tail_from, tail2 = stars::g_tail_more, band = stars::g_band_from * 100, half = stars::g_band_half, end = stars::g_band_edge, air = stars::g_air, cars = stars::g_air_cars, most = stars::g_air_most;
+    if (a.pos_ > 3 || !known_opts(a, "veil lit dims from full recover used opens leaves tail long band half end air cars most") || !opt_num(a, "opens", 0.05f, 10, &opens) || !opt_num(a, "leaves", 0.05f, 10, &leaves) || !opt_num(a, "tail", 0.05f, 10, &tail) || !opt_num(a, "long", 0, 10, &tail2) || !opt_num(a, "band", 0, 95, &band) || !opt_num(a, "half", 0.005f, 5, &half) || !opt_num(a, "end", 0, 5, &end) || !opt_num(a, "air", 0, 2, &air) || !opt_num(a, "cars", 0, 3, &cars) || !opt_num(a, "most", 0, 3, &most) || !opt_num(a, "veil", 0, 500, &veil) || !opt_num(a, "lit", 0, 100, &lit) || !opt_num(a, "dims", 0, 4, &dims) || !opt_num(a, "from", 0, 10, &from) || !opt_num(a, "full", 0.1f, 14, &full) || !opt_num(a, "recover", 0.05f, 10, &recover) || !opt_num(a, "used", 0, 100, &used) || !(full > from))
+        return result(id, "stars", "refused", "stars glow [veil=0..500] [lit=0..100] [dims=0..4] [from=0..10] [full=0..14] [recover=0.05..10] [used=0..100] | only in the event: [opens= leaves= tail= long=] [band= half= end=] [air= cars= most=]   opens: seconds of the filters towards more stars; leaves: until 1/e is left of a light he has turned away from; tail, long: of the shut eye after a moment of light, and more after a long look; band: percent of the faint stars at which the band of stars begins; half: light that takes half of it; end: how much earlier its pale parts go; air, cars, most: light in the air everywhere, of twenty cars within 150 m, the most of that; veil: how much light in view hides the stars around it, percent; dims: a light in his face makes the picture of an ordinary night so many steps (halves) darker; from, full: so many times twice the light he is used to do nothing yet, shut the eye wholly; recover: seconds until 1/e is left; used: percent of it that goes while he looks; lit: how much of a full moon shines (a moon that is drawn sets it itself)");
+    stars::g_veil_part = veil * 0.01f, pupil::g_dims = dims, pupil::g_from = from, pupil::g_full = full, pupil::g_recover = recover, pupil::g_gets_used = used * 0.01f, stars::g_moon_lit = lit * 0.01f;
+    stars::g_opens = opens, stars::g_leaves = leaves, stars::g_tail_from = tail, stars::g_tail_more = tail2, stars::g_band_from = band * 0.01f, stars::g_band_half = half, stars::g_band_edge = end, stars::g_air = air, stars::g_air_cars = cars, stars::g_air_most = most;
     const stars::Terms &t = stars::g_terms; // what each adds to the background, 1 = 80 nanolamberts
     Str s;
-    s.s("limit=").f(stars::g_limit).s(" wanted=").f(t.zenith).s(" place=").f(t.place).s(" far=").f(t.wide).s(" side=").f(t.side).s(" to=").f(t.gx).s(",").f(t.gz).s(" screen=").f(t.screen).s(" moon=").f(t.moon).s(" sum=").f(t.sum);
-    s.s(" picture=").f(stars::g_seen_light * 100).s("% answers=").i(stars::g_eye_answers).s(" late=").i(stars::g_eye_late).s(" drawn=").i(stars::g_shown);
+    s.s("limit=").f(stars::g_limit).s(" wanted=").f(t.zenith).s(" place=").f(t.place).s(" far=").f(t.wide).s(" side=").f(t.side).s(" to=").f(t.x).s(",").f(t.z).s(" moon=").f(t.moon).s(" sum=").f(t.sum);
+    s.s(" picture=").f(stars::g_seen_light * 100).s("% lights=").i(stars::g_n_from).s(" lamps=").i(pupil::g_n_lamps).s(" light=").f(pupil::g_light * 100).s("% used_to=").f(pupil::g_used_to * 100).s("% shut=").f(pupil::g_shut).s(" tired=").f(pupil::g_tired).s(" used=").f(pupil::g_used).s(" dim=").f(light::g_dim_now).s(" answers=").i(stars::g_eye_answers).s(" late=").i(stars::g_eye_late).s(" drawn=").i(stars::g_shown);
+    s.s(" own=").i(stars::g_own).s(" there=").f(stars::g_there[stars::GROUPS / 2][0]).s(" band=").f(stars::g_band_in * 100).s("% cars=").f(stars::g_cars).s(" near=").i(city_event::g_cars_near).s(" air=").f(t.rest).s(" tail=").f(stars::g_tail);
     if (stars::g_error)
         s.s(" ERROR ").s(stars::g_error);
     result(id, "stars", "done", s.b);

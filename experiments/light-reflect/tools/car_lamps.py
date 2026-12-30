@@ -21,6 +21,22 @@ def pieces(r,names):
         for t in T: G[top(ix[t[0]])].update(t)
         for g in G.values():
             g=sorted(g); u,v=(V[g,4:6]/1024).mean(0)%1; yield P[g].min(0),P[g].max(0),u,v
+DEEP,WIDE,STEP,FROM=71,32,(.05,.125),-5.5
+def heights(r): # how high the car is over each place of its floor: metres from its middle to the side (both sides are taken alike), metres ahead
+    b=r.pieces[0]; d=bytes(r.pieces[1]); own={x.off:x.toff for x in r.relocs if x.kind=='self'}; mid=np.array(struct.unpack_from('<3f',b,0x20))
+    xs=np.arange(WIDE)*STEP[0]; zs=FROM+np.arange(DEEP)*STEP[1]; gx,gz=np.meshgrid(xs,zs); H=np.zeros(gx.shape)
+    for o in sorted(x.off for x in r.relocs if x.kind=='res'):
+        if o+28 not in own or o+12 not in own: continue
+        vo,io=own[o+12],own[o+28]; nv,ni=struct.unpack_from('<I',b,o+20)[0],struct.unpack_from('<I',b,o+36)[0]; V=np.frombuffer(d,'<i2',nv*18,vo).reshape(nv,18); I=np.frombuffer(d,'<u2',ni,io); P=V[:,:3]/1000+mid
+        for t in zip(I,I[1:],I[2:]):
+            if len(set(t))<3: continue
+            p=P[list(t)]
+            for side in (1,-1):
+                a,b_,c=p[:,[0,2]]*(side,1); D=(b_[1]-c[1])*(a[0]-c[0])+(c[0]-b_[0])*(a[1]-c[1])
+                if abs(D)<1e-9: continue
+                u=((b_[1]-c[1])*(gx-c[0])+(c[0]-b_[0])*(gz-c[1]))/D; v=((c[1]-a[1])*(gx-c[0])+(a[0]-c[0])*(gz-c[1]))/D; w=1-u-v
+                H=np.where((u>=-1e-6)&(v>=-1e-6)&(w>=-1e-6),np.maximum(H,u*p[0,1]+v*p[1,1]+w*p[2,1]),H)
+    return H
 def main():
     R=records(A[0]+'/MEGACITY.PCPACK')[2]; q=[W.parse(R[k]) for k in R if k[0]==54][0]; mats={}
     for m in q.res:
@@ -44,5 +60,12 @@ def main():
     o+=['    {{0, 0, 2.8f, 0, 0}, {0, 0, 0, 0, 0}}, // armoured truck, forklift: lamps of another kind','    {%s, {0, 0, 0, 0, 0}}, // ambulance: the front of the vans'%g(f[1],f[2]),'};']
     o.append('static const uint32_t BODIES[] = {%s}; // which mesh the game draws from afar, cars 2 to 7'%', '.join('0x%08X'%sh(n) for _,n in CARS[1:]))
     o.append('static const uint32_t SEDAN = 0x%08X, AMBULANCE = 0xC6A51485;'%sh(CARS[0][1]))
+    mesh=lambda n: next(r for r in q.res if r.kind=='MESH' and str(r.name)==n); all_=[heights(mesh(n+'002')) for _,n in CARS] # the nearer ones of the sedan have the light of the police and the sign of a taxi on one roof
+    z=FROM+np.arange(DEEP)*STEP[1]; x=np.arange(WIDE)*STEP[0]; box=np.where((x[None]<1.36)&(z[:,None]>-3.95)&(z[:,None]<.6),2.8,all_[5]) # the armoured truck and the ambulance: the front of a van, a box behind it
+    all_+=[box]*(9-len(all_))
+    o+=['// How high each car is, by its mesh: 2 cm a step; rows from %.2f m behind its middle, %.3f m apart; in a row from the middle to the side, %.2f m apart. Cars 1 to 9'%(-FROM,STEP[1],STEP[0]),'static const int BODY_DEEP = %d, BODY_WIDE = %d;'%(DEEP,WIDE),'static const float BODY_FROM = %.2ff, BODY_ROW = %.3ff, BODY_SIDE = %.2ff;'%(FROM,STEP[1],STEP[0]),'static const uint8_t HEIGHTS[%d][BODY_DEEP][BODY_WIDE] = {'%len(all_)]
+    for i,h in enumerate(all_):
+        assert h.max()<5.1; o.append('    { // %d'%(i+1)); o+=['        {%s},'%', '.join(str(int(round(v*50))) for v in row) for row in h]; o.append('    },')
+    o.append('};')
     open(A[1],'w').write('\n'.join(o)+'\n')
 main()

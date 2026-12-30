@@ -12,8 +12,8 @@ def look():
     return t.replace(a,a+'mul r3.z, r3.x, r3.x\nmin r3.z, r3.z, c10.y\n').replace(k,k+'cmp r3.z, r3.y, r3.z, c1.x\nadd r4.y, r4.y, r3.z\n').replace(b,'mul r4.y, r4.y, c10.z\nmax r4.y, r4.y, c10.w\nrsq r4.y, r4.y\nrcp r4.y, r4.y\nmov r5, r4.x\nmov r5.x, r4.y\nmov oC0, r5')
 # The eye in the dark. c0 = what the rods see of red, green, blue (red is black, blue-green is light), grain; c1 = their colour times the most they can see; c1.w = the light seen half as bright as
 # that; c2 = how much of all this, how much of its own colour a place without light keeps, how much a lamp nearby takes from the eye (s1 = the small picture of the glow), points of the screen for one of the grain; c4 = where the grain is now, brightness
-# from which on colours are seen: steepness, beginning; c3.z = the most the cones can see. What stands in a light has its own colours, by the light of that place alone; what no light reaches is the picture of the
-# rods with most of its colour left (c2.y), a little bluer (c1). A red board has little light by 0.3, 0.59, 0.11 and came out as if it burnt: at least 0.6 (c15.w) of the strongest colour counts. The sky (0.35 in the alpha) keeps what it had: white from 0.45 on, stars and band as the rods see them. c1.w is for what lies in the dark, c3.w the same for what stands in a light, c6.x for the sky: a lamp in view and the dark after it take nothing from the last two's colours. c5 = the taps of the softness; blinded: how much more of the glow around lamps, how much brighter they are themselves
+# from which on colours are seen: steepness, beginning; What stands in a light has its own colours, by the light of that place alone; what no light reaches is the picture of the
+# rods with most of its colour left (c2.y), a little bluer (c1). A red board has little light by 0.3, 0.59, 0.11 and came out as if it burnt: at least 0.6 (c15.w) of the strongest colour counts. The sky (0.35 in the alpha) keeps what it had: white from 0.45 on, stars and band as the rods see them. What stands in a light is the picture itself, by a soft step from the rods to that: it had a curve of its own that ended at 0.28 for all from 0.24 to 0.3, and in a middling light a road was one flat colour, 70 to 76 of 255 (researcher, No 78). c1.w is for what lies in the dark, c6.x for the sky: a lamp in view and the dark after it take nothing from the sky. c5 = the taps of the softness; blinded: how much more of the glow around lamps, how much brighter they are themselves
 EYE='''dcl_uv v0.xy
 dcl_pos vP0.xy
 dcl_2d s0
@@ -41,7 +41,10 @@ texld r2, r7, s0
 add r1.xyz, r1, r2
 add r1.xyz, r1, r0
 mul r1.xyz, r1, c10.x
-max r1.xyz, r1, r0
+max r2.xyz, r1, r0
+add r2.w, r0.w, c13.w
+mad r2.w, r2.w, -r2.w, c14.z
+cmp r1.xyz, r2.w, r2, r1
 max r2.x, r0.x, r0.y
 max r2.x, r2.x, r0.z
 mad_sat r2.y, r2.x, c14.x, c14.y
@@ -49,6 +52,10 @@ mul r2.x, r2.x, c15.w
 dp3 r9.y, r0, c13
 max r2.x, r2.x, r9.y
 mad_sat r2.x, r2.x, c4.z, c4.w
+mad r2.w, r2.x, -c12.w, c12.z
+mul r2.x, r2.x, r2.x
+mul r2.x, r2.x, r2.w
+mul r2.y, r2.y, r2.y
 add r9.x, r0.w, c13.w
 mad r9.x, r9.x, -r9.x, c14.z
 cmp r2.x, r9.x, r2.y, r2.x
@@ -56,13 +63,11 @@ mov r10.w, c2.y
 cmp r10.w, r9.x, c14.w, r10.w
 mov r11.xyz, c15
 cmp r11.xyz, r9.x, r11, c1
-mul r2.x, r2.x, r2.x
 texld r8, r5, s1
 max r4.x, r8.x, r8.y
 max r4.x, r4.x, r8.z
 mul r4.x, r4.x, c2.z
 add r4.x, r4.x, c10.y
-mul r4.y, r4.x, c3.w
 mov r4.z, c1.w
 cmp r4.z, r9.x, c6.x, r4.z
 mov r4.w, c2.x
@@ -78,8 +83,6 @@ max r9.z, r1.x, r1.y
 max r9.z, r9.z, r1.z
 mul r9.z, r9.z, c15.w
 max r9.w, r9.w, r9.z
-add r11.w, r9.w, r4.y
-rcp r11.w, r11.w
 add r9.w, r9.w, r4.x
 rcp r9.w, r9.w
 mul r9.xyz, r1, r9.w
@@ -106,15 +109,118 @@ add r10.xyz, r9, -r5.z
 mul r10.xyz, r10, r11
 mul r3.xyz, r3.x, r11
 mad r3.xyz, r10.w, r10, r3
-mul r9.xyz, r1, r11.w
-mul r9.xyz, r9, c3.z
-max r9.xyz, r9, r0
-add r2.yzw, r9.xxyz, -r3.xxyz
+add r2.yzw, r0.xxyz, -r3.xxyz
 mad r3.xyz, r2.x, r2.yzww, r3
 add r3.xyz, r3, -r0
 mad r0.xyz, r3, r4.w, r0
 mad r1.xyz, r0, c5.w, r0
 mad r0.xyz, r8, c5.z, r1
+mul r7.x, r7.x, r2.x
+mul r7.x, r7.x, r4.w
+mad r0.xyz, r7.x, c13.x, r0
+mov oC0, r0'''
+# The pupil shuts for a light in his face, in any night: the whole picture times c2.x. What is white already is a light, and there is more of it than white: it stays. c3.xy = half a point
+DIM='''dcl_uv v0.xy
+dcl_2d s0
+def c10, 4, -3, 1, 0
+add r5.xy, v0, c3
+texld r0, r5, s0
+max r1.x, r0.x, r0.y
+max r1.x, r1.x, r0.z
+mad_sat r1.y, r1.x, c10.x, c10.y
+mul r1.y, r1.y, r1.y
+mov r1.z, c10.z
+add r1.z, r1.z, -c2.x
+mad r1.w, r1.z, r1.y, c2.x
+mul r0.xyz, r0, r1.w
+mov oC0, r0'''
+# What is seen after a strong light, or beside one, while the city is dark: the picture after EYE and DIM against one threshold, c4 and stage 13. Below it nothing differs from the dark around it, near it the contrast comes
+# back; what burns or stands in the light of lamps is far above it. It is drawn over the world as two sheets with the depth of the world, before and behind the hero. c0 = 1 / size of the screen, half a point of the copy; c1 + c2 u + c3 v =
+# the way of the look, its y / 0.6 as the dome has it; c4 = the threshold that the picture of stage 13 (alpha, its root) stands for, the same for all ways, the factor of DIM, the most; c5 = the hero on the screen and 1 / his size; c6.x = how
+# much of him is seen in any case. Stars (0.35 in the alpha: the sky) are small, so a bright one counts as less than it is; what is bright and no star as more. c6.y = the threshold on top for all but the sky; c8.x = what of it the sky does not have yet: the dark that takes the place of what is hidden is whole all the same; c7.xy = the middle of the lamps on the screen, c7.w = so much of it goes with the way from there, 1 / (1 + c7.z * r * r), c6.z = width / height; c6.w = how much of a star is seen in any case
+BLIND='''dcl_pos vP0.xy
+dcl_2d s0
+dcl_2d s13
+def c10, 4, -3, 1, 0
+def c11, -0.35, 0.00002, 3, 0.05
+def c12, 0.357143, 0.5, 50, 0.0001
+def c13, 0.5, -0.25, -2, 3
+def c14, 0.008, 0.009, 0.012, 0
+def c15, -0.09, 8, 0, 0
+mul r5.xy, vP0, c0
+add r5.xy, r5, c0.zwzw
+texld r0, r5, s0
+max r1.x, r0.x, r0.y
+max r1.x, r1.x, r0.z
+mad_sat r1.y, r1.x, c10.x, c10.y
+mul r1.y, r1.y, r1.y
+mov r1.z, c10.z
+add r1.z, r1.z, -c4.z
+mad r1.w, r1.z, r1.y, c4.z
+mul r0.xyz, r0, r1.w
+mul r2.x, r1.x, r1.w
+mov r3.xyz, c1
+mad r3.xyz, r5.x, c2, r3
+mad r3.xyz, r5.y, c3, r3
+dp3 r3.w, r3, r3
+rsq r3.w, r3.w
+mul r3.xyz, r3, r3.w
+add r3.y, r3.y, c10.z
+max r3.y, r3.y, c11.w
+rcp r3.y, r3.y
+mul r4.x, r3.x, r3.y
+mul r4.y, r3.z, r3.y
+mad r4.xy, r4, c12.x, c12.y
+texld r4, r4, s13
+mul r4.w, r4.w, r4.w
+mul r4.w, r4.w, c4.x
+add r4.w, r4.w, c4.y
+min r4.w, r4.w, c4.w
+add r6.xy, r5, -c5
+mul r6.xy, r6, c5.zwzw
+mul r6.xy, r6, r6
+add r6.x, r6.x, r6.y
+add_sat r6.x, c10.z, -r6.x
+mul r6.x, r6.x, c6.x
+mul r2.y, r2.x, c11.z
+add r2.y, r2.y, c10.z
+rcp r2.y, r2.y
+mul r2.y, r2.x, r2.y
+mad r2.x, r2.x, r2.x, r2.x
+add r6.y, r0.w, c11.x
+mad r6.y, r6.y, -r6.y, c11.y
+cmp r2.x, r6.y, r2.y, r2.x
+add r7.xy, r5, -c7
+mul r7.x, r7.x, c6.z
+mul r7.xy, r7, r7
+add r7.x, r7.x, r7.y
+mul r7.x, r7.x, c7.z
+add r7.x, r7.x, c10.z
+rcp r7.x, r7.x
+add r7.x, r7.x, -c10.z
+mul r7.x, r7.x, c7.w
+add r6.w, r7.x, c6.y
+cmp r6.w, r6.y, c10.w, r6.w
+add r4.w, r4.w, r6.w
+min r4.w, r4.w, c4.w
+max r6.z, r4.w, c12.w
+rcp r6.z, r6.z
+mul r2.x, r2.x, r6.z
+mad_sat r2.x, r2.x, c13.x, c13.y
+add r7.y, r1.x, c15.x
+mul_sat r7.y, r7.y, c15.y
+mul r7.y, r7.y, c6.w
+cmp r7.y, r6.y, r7.y, c10.w
+max r2.x, r2.x, r7.y
+mul r2.y, r2.x, r2.x
+mad r2.x, r2.x, c13.z, c13.w
+mul r2.x, r2.x, r2.y
+max r2.x, r2.x, r6.x
+add r2.y, r4.w, c8.x
+mul_sat r2.y, r2.y, c12.z
+mul r1.xyz, c14, r2.y
+add r0.xyz, r0, -r1
+mad r0.xyz, r0, r2.x, r1
 mov oC0, r0'''
 # The city is cut into squares of 120 m. Far ones change before near ones, at the start and at the end: rank = 0.88 * 25 / (25 + d * d) + 0.12 * a fixed number of the square, d in squares from the hero. A room is
 # dark when its rank < the share (at the start) or 1 - rank < the share (at the end, when the share goes down). Vertex shaders: c251 = share, his square, 0 or 1 at the end; c252 = 1 / side, offset, two
@@ -153,17 +259,66 @@ FAR=[('def c223, 11, -10.12, 0, 0',''),('def c210, 1.25, 0, 0.35, 1.28','def c21
   ('cmp r23.y, r23.y, c211.y, c211.z','cmp r23.y, r23.y, c211.y, c211.z\n'+quarter('r22','r23','r24',1))]
 # 0 < c217.x < 1: the light of a sign itself goes down
 SIGN=[('max r30.x, r30.x, c205.x','cmp r30.x, -r30.x, c205.x, r30.x')]
+P.OPS.setdefault('exp',(14,2))
 # the sky: a second picture on stage 14, how much of it: c205.z. Read beside the first one: the moon takes r21 for itself afterwards
-DOME=[('def c215, -0.28, 0.3916, 1.955, 0','def c215, -0.28, 0.3916, 1.955, 0\ndef c216, 0.95, 0.97, 1, 1024.5\ndef c197, 127.5, 1.6667, 0.00048828125, -0.5\ndcl_2d s14'),('texld r24, r21.zwzw, s15','texld r24, r21.zwzw, s15\ntexld r19, r21.zwzw, s14'),
-  # faint stars of the second sky (alpha odd) by c205.z, and the lighter side from c205.w, both only in an event (c223.z below 0): neither comes or goes at once. c205.w = 0, as after a Reset, is no side
-  ('cmp r25.xy, r25.z, r25, c213.w','''mov r25.w, c205.w
-add r25.w, r25.w, c216.w
-frc r19.y, r25.w
-add r19.z, r25.w, -r19.y
-mad r19.z, r19.z, c197.z, c197.w
-add r19.y, r19.y, c197.w
-cmp r25.xy, r25.z, r25, r19.zyyy'''),
+DOME=[('def c215, -0.28, 0.3916, 1.955, 0','def c215, -0.28, 0.3916, 1.955, 0\ndef c216, 0.95, 0.97, 1, 0\ndef c197, 127.5, 1.6667, 5.08928, 0\ndef c176, -0.02, -0.01, 0.03, 0\ndef c177, 0.03, -0.01, -0.11, 0\ndef c178, 0.926, 0.09775, 1.5, 1.6667\ndef c179, 1.29, -0.615, 7.66, 0.8\ndcl_2d s14'),# the real sky of an event (real_sky.h): 512 cells a side, stars down to 7.0. c67.x, y = the finer cells; c67.z, w = a star may stand up to a cell beside this one; c68.x, y = its brightness from another scale. All 0 in an
+  # ordinary night, and then every line is what it was. c68.z = how much of the event there is in the look of a star: 1.9 times as bright for each magnitude over the faintest that is seen, no step at the lower end,
+  # a larger point down to magnitude 5 (or it trembles when he turns), stronger colours
+  ('mad r25.xy, r21, c198.x, c198.y',''),('mul r21.xy, r21, c210.x','mul r21.xy, r21, c210.x\nmad r25.xy, r21, c198.x, c198.y\nmad r21.xy, r21, c67.x, r21'),
+  ('texld r24, r21.zwzw, s15','''mad r21.zw, r21.xxxy, c67.y, r21
+texld r24, r21.zwzw, s15
+texld r19, r21.zwzw, s14
+mad r22.xy, r24, c67.z, c67.w
+add r24.xy, r24, r22
+mad r22.z, r24.z, c68.x, c68.y
+add r24.z, r24.z, r22.z'''),
+  ('min r22.y, r22.y, c215.x','''min r22.y, r22.y, c215.x
+mad r25.w, r24.z, c179.x, c179.y
+max r25.w, r25.w, c214.z
+min r25.w, r25.w, c215.x
+add r25.w, r25.w, -r22.y
+mad r22.y, r25.w, c68.z, r22.y'''),
+  ('mul_sat r23.w, r23.w, c215.z','mad r19.y, r23.w, c179.z, c179.w\nmul_sat r23.w, r23.w, c215.z'),
+  ('mul r23.w, r23.w, r22.w','''mul r23.w, r23.w, r22.w
+mul r19.z, r19.y, c178.x
+exp r19.z, r19.z
+mul r19.z, r19.z, c178.y
+min r19.z, r19.z, c178.z
+mul_sat r19.w, r19.y, c178.w
+mul r19.z, r19.z, r19.w
+add r19.z, r19.z, -r23.w
+mad r23.w, r19.z, c68.z, r23.w'''),
+  ('add r20.xyz, r20, c213','''add r20.xyz, r20, c213
+mul r24.xyz, r24.w, c177
+add r24.xyz, r24, c176
+mad r20.xyz, r24, c68.z, r20'''),
+  # the light between the stars goes by the same background as the stars: B = (2^(r25.x * SPAN / 1.50515) - 1)^2, from the faintest star there. What is left of its own light v is v * v / (v + edge * B) * half^2 / (half^2 + B^2),
+  # c66.y = half^2, c66.z = edge: it grows pale as a whole and its edges first, but no part is cut off: that left single grey patches of it. At last v / (1 + edge * v): its brightest clouds burnt out. c66.x = how much of it is there, c66.w = 1: all stars times the blue of stage 13 (g_there of stars_glow.h). All 0 outside of an event. Faint stars of the second sky (alpha odd) by c205.z, only in an event (c223.z below 0): they do not come or go at once
   ('mul r22.x, r22.x, r23.w','''mul r22.x, r22.x, r23.w
+mul r25.w, r25.z, c66.w
+add r25.w, r25.w, c210.w
+add r25.w, r25.w, -c66.w
+mul r22.x, r22.x, r25.w
+mul r19.x, r19.x, r25.w
+mul r25.y, r25.x, c197.z
+exp r25.y, r25.y
+add r25.y, r25.y, -c210.w
+mul r25.y, r25.y, r25.y
+mad r25.w, r25.y, c66.z, r19.x
+max r25.w, r25.w, c210.y
+rcp r25.w, r25.w
+mul r25.w, r25.w, r19.x
+mul r19.x, r19.x, r25.w
+mad r25.w, r25.y, r25.y, c66.y
+max r25.w, r25.w, c210.y
+rcp r25.w, r25.w
+mul r25.w, r25.w, c66.y
+mul r19.x, r19.x, r25.w
+mov r25.z, c210.w
+mad r25.w, r19.x, c66.z, r25.z
+rcp r25.w, r25.w
+mul r19.x, r19.x, r25.w
+mov r25.z, c223.z
 mul r25.x, r24.w, c197.x
 add r25.x, r25.x, c212.x
 frc r25.x, r25.x
@@ -175,7 +330,7 @@ cmp r25.y, r25.x, r25.y, c210.w
 mul r22.x, r22.x, r25.y'''),
   ('mad r1.xyz, r20, r22.x, r1','''mad r1.xyz, r20, r22.x, r1
 mul r19.x, r19.x, r22.z
-mul r19.x, r19.x, c205.z
+mul r19.x, r19.x, c66.x
 mad r1.xyz, r19.x, c216, r1''')]
 # What shines by itself without a map for it: lamp balls, posters, strips, boxes. In 315 shaders of the game one saturated instruction makes "own light" = gloss.w * effects_mul.w + effects_add.w. It is
 # multiplied by 1 + c61.x: 0 (what a device has at first) = the release, -1 = no light of its own. A little below -1 it even takes some of the light around: what was a screen is dark glass, not a white sheet.
@@ -214,13 +369,19 @@ def mirrors(): # signs and boards that mirror the picture of the surroundings, w
         w=own[at[0]:at[0]+4]; out.append((s['va'],w,w+tuple(P.asm('mad %s.xyz, %s, c61.w, %s'%((m[1],)*3)))))
     return out
 FARWALL=[('mul r8.xyz, r7, v1.w','mov_sat r20.x, v1.w\nadd r20.x, r20.x, -v1.w\nmad r20.x, r20.x, c61.z, v1.w\nmul r8.xyz, r7, r20.x'),('max_sat r7.xyz, r9, c30.x','max_sat r7.xyz, r9, c30.x\nmad r7.x, r7.x, c61.x, r7.x')]
-WATER=[('mad r0.xyz, r0, c55.y, c55.z','mad r0.xyz, r0, c55.y, c55.z\nmad r0.xyz, r0, c61.w, r0')]
+WATER=[('mov oC0.w, c54.w','mov r1.w, c65.w\nadd oC0.w, r1.w, c54.w')] # in the event c65.xyz makes of its mirror the sky at the horizon, c65.w was the mark of the sky, now 0: mark_sky() of sm3lamps.h sets it by the height
+# Key night_water, without the event too: what that water mirrors, .25 + .5 * picture at any hour, goes down to the colour of the night sky. c65.xyz = factor - 1, 0 = the release. The event uses it too.
+# c62..c64 belong to the shadows on grass
+# The picture it mirrors is of a lit shore, and in the event that left two bright paths on the river without a lamp: c61.w (0 without the event) makes it one even colour, light at the horizon and darker below him, 1 / (1 + 3 * r4.y), r4 = the way to the eye. x * 0 + x is x to the bit. How much darker below him goes with the sky (c61.y): the sky of the city was back seconds before his lamps, and the water near him fell from 29 to 19 meanwhile
+NIGHT_WATER=[('mad r0.xyz, r0, c55.y, c55.z','mov r0.w, c61.w\nmad r0.xyz, r0, r0.w, r0\nmad r0.xyz, r0, c55.y, c55.z\nmax r3.w, r4.y, c55.w\nmul r3.w, r3.w, c53.z\nadd r3.w, r3.w, c52.y\nrcp r3.w, r3.w\nadd r3.w, -r3.w, c52.y\nmul r3.w, r3.w, -c61.y\nmul r0.w, r0.w, r3.w\nmad r0.xyz, r0, r0.w, r0\nmad r0.xyz, r0, c65, r0')]
 CLOUD=[('mul oC0.w, r0.w, r1.w','mul r0.w, r0.w, r1.w\nmad oC0.w, r0.w, c61.y, r0.w')]
 def text_of(va): return '\n'.join(x.replace(' sat ','_sat ') for x in G.D.dis(G.D.v2f(va))[1])
-SETS=[('NEAR_A',near('r0'),W.VDEF+W.NEAR.replace('r1.w','r0.w')),('NEAR_B',near('r1'),W.VDEF+W.NEAR),('DISTANT',FAR,W.PDEF+'\n'+W.LDEF+'\n'+W.lod()),('SIGN',SIGN,G.LIGHT),('DOME',DOME,S.DEFS+'\n'+S.STAR),('FARWALL',FARWALL,text_of(0xb0b8e0)),('CLOUD',CLOUD,text_of(0xac8460)),('WATER',WATER,WATER[0][0])]
+SETS=[('NEAR_A',near('r0'),W.VDEF+W.NEAR.replace('r1.w','r0.w')),('NEAR_B',near('r1'),W.VDEF+W.NEAR),('DISTANT',FAR,W.PDEF+'\n'+W.LDEF+'\n'+W.lod()),('SIGN',SIGN,G.LIGHT),('DOME',DOME,S.DEFS+'\n'+S.STAR),('FARWALL',FARWALL,text_of(0xb0b8e0)),('CLOUD',CLOUD,text_of(0xac8460)),('NIGHT_WATER',NIGHT_WATER,NIGHT_WATER[0][0]),('WATER',WATER,WATER[0][0])]
 if __name__=='__main__':
     o=['// Generated by Claude (Opus 5.6), 27.12.2026, by ps_cityevent.py. Do not edit. Our words only']
     o.append('static const uint32_t PS_EYE[] = {%s};'%P.arr(P.asm(EYE,True)))
+    o.append('static const uint32_t PS_DIM[] = {%s};'%P.arr(P.asm(DIM,True)))
+    o.append('static const uint32_t PS_BLIND[] = {%s};'%P.arr(P.asm(BLIND,True)))
     if Y: o.append('#define CITY_LOOK\n#define CITY_LOOK_SKY\nstatic const uint32_t PS_LOOK[] = {%s};'%P.arr(P.asm(look(),True)))
     for name,E,text in SETS:
         L=[l.strip() for l in text.split('\n')]

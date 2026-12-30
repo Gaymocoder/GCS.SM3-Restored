@@ -3,7 +3,7 @@
 # Self-check of a built sm3hook DLL with llvm-objdump: imports, exports, entry point, and (for the binkw32 proxy)
 # that every export of the original binkw32.dll is forwarded under exactly the same decorated name.
 # usage: check_build.py <dll> [original_binkw32.dll]      (llvm-mingw bin must be in PATH)
-import subprocess, re, sys
+import os, subprocess, re, sys
 def objdump(dll):
     return subprocess.run(['i686-w64-mingw32-objdump', '-p', dll], capture_output=True, text=True, check=True).stdout
 def exports(txt):
@@ -36,4 +36,7 @@ if b'F8: instant_kill' in open(dll, 'rb').read():      # builds from 24.12.2026 
     dis = subprocess.run(['i686-w64-mingw32-objdump', '-d', '--no-show-raw-insn', dll], capture_output=True, text=True, check=True).stdout.lower()
     wr = [l for l in dis.split('\n') if re.search(r'\s(movb|set\w+)\s+(\S+, )?0xe8cb2d\s*$', l)]
     chk(len(wr) == 2, 'instant kill byte 0xE8CB2D is written at 2 places (F8, at_start): %d' % len(wr))
+if b'pilot_crash.txt' in open(dll, 'rb').read() and not os.environ.get('NOLOG'):   # 28.12 (Claude (Opus 5.6)): a run without the log of experiments/logging tells nothing of its crash. NOLOG=1 = it is meant
+    b = open(dll, 'rb').read()
+    chk(b'crash: way: ' in b and b'files: amalga.toc' in b, 'the log of the pilot is connected' if b'crash: way: ' in b else 'THIS PILOT HAS NO LOG: python3 experiments/logging/pilot/connect_pilot.py TREE before the build')
 sys.exit(1 if bad else 0)

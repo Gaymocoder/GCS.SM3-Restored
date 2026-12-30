@@ -28,16 +28,16 @@ static void windows_look() // every picture
 }
 static void windows_command(const Args &a)
 {
-    static const char *const HOW = "windows [on | off | 0..200] [amount=0..200] [halo=0..300] [wide=0..100] [life=0..60]   light of the lit windows in percent, on = 150 halo=100 as in the mod, off = the light of the release; amount: the same number; halo: light around them, 45 weak, 100 strong, 0 none; wide: its wide part and how far away, 100 = as up to beta 1, in the mod 35; life: how fast single windows go on and off, 1 = as in the mod, 0 = never";
+    static const char *const HOW = "windows [on | off | 0..200] [amount=0..200] [halo=0..300] [wide=0..100] [life=0..60] [lit=0..100]   light of the lit windows in percent, on = 150 halo=100 as in the mod, off = the light of the release; amount: the same number; halo: light around them, 45 weak, 100 strong, 0 none; wide: its wide part and how far away, 100 = as up to beta 1, in the mod 35; life: how fast single windows go on and off, 1 = as in the mod, 0 = never; lit: this share of all windows at any hour, -1 = by the hour again";
     const char *id = a.w[0], *w = a.pos_ >= 3 ? a.w[2] : "";
     if (!g_windows_ok)
         return result(id, "windows", "error", g_windows_why);
-    float n = (float)g_windows_part, amount = -1, halo = (float)signs::g_windows, wide = (float)signs::g_wide, life = windows::g_life;
+    float n = (float)g_windows_part, amount = -1, halo = (float)signs::g_windows, wide = (float)signs::g_wide, life = windows::g_life, all = city_windows::g_all < 0 ? -1 : city_windows::g_all * 100;
     if (ieq(w, "on") || ieq(w, "off"))
         n = ieq(w, "on") ? 150.f : 0.f, halo = ieq(w, "on") ? 100.f : 0.f;
     else if (*w && !parse_num(w, &n))
         n = -1;
-    if (a.pos_ > 3 || !known_opts(a, "amount halo wide life") || !opt_num(a, "wide", 0, 100, &wide) || !opt_num(a, "life", 0, 60, &life) || !opt_num(a, "amount", 0, 200, &amount) || !opt_num(a, "halo", 0, 300, &halo) || !(n >= 0 && n <= 200))
+    if (a.pos_ > 3 || !known_opts(a, "amount halo wide life lit") || !opt_num(a, "lit", -1, 100, &all) || !opt_num(a, "wide", 0, 100, &wide) || !opt_num(a, "life", 0, 60, &life) || !opt_num(a, "amount", 0, 200, &amount) || !opt_num(a, "halo", 0, 300, &halo) || !(n >= 0 && n <= 200))
         return result(id, "windows", "refused", HOW);
     if (ieq(w, "off") && !a.opt("halo"))
         halo = 0;
@@ -50,9 +50,10 @@ static void windows_command(const Args &a)
         signs::g_window_clock.us = signs::g_window_clock.n = 0;
     if (!grade_hook(true))
         return result(id, "windows", "error", "somebody else has changed the call at 0x80BEFA");
-    g_windows_used = true, g_windows_part = (int)n, signs::g_windows = (int)halo, signs::g_wide = (int)wide, windows::g_life = life;
+    g_windows_used = true, g_windows_part = (int)n, signs::g_windows = (int)halo, signs::g_wide = (int)wide, windows::g_life = life, city_windows::g_all = all < 0 ? -1 : all * 0.01f;
+    const float hour = reflect::hour_now(), late_ = hour < 12 ? hour + 24 : hour, lit = city_windows::now(late_);
     Str s;
-    s.i(g_windows_part).s(" taken=").i(windows::g_taken).s(" refused=").i(windows::g_refused).s(" amount=").f(windows::g_c[3]).s(" light=").f(windows::g_c[0]).s(" halo=").i(signs::g_windows).s(" wide=").i(signs::g_wide).s(" wide_now=").f(signs::wide_now()).s(" life=").f(windows::g_life).s(" slot=").f(windows::g_slot).s(" now=").f(signs::g_window_now).s(" drawn=").i(signs::g_window_halos).s(" gpu_us=").i(signs::g_window_clock.mean());
+    s.i(g_windows_part).s(" taken=").i(windows::g_taken).s(" refused=").i(windows::g_refused).s(" amount=").f(windows::g_c[3]).s(" light=").f(windows::g_c[0]).s(" halo=").i(signs::g_windows).s(" wide=").i(signs::g_wide).s(" wide_now=").f(signs::wide_now()).s(" life=").f(windows::g_life).s(" lit=").i((int)(lit * 100 + 0.5f)).s(" slot=").f(windows::g_slot).s(" now=").f(signs::g_window_now).s(" drawn=").i(signs::g_window_halos).s(" gpu_us=").i(signs::g_window_clock.mean());
     if (windows::g_error)
         s.s(" ERROR ").s(windows::g_error);
     result(id, "windows", "done", s.b);

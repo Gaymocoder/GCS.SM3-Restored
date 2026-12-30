@@ -6,49 +6,98 @@ static uint32_t ini8(const char *k, uint32_t o) { return same_text(k, "light") ?
 static uint32_t g_cells;
 static uint32_t W toy_cell(const float *, uint32_t) { return g_cells; }
 static void __cdecl toy_none() {}
-static uint32_t g_t_vt[24], g_s_vt[20], g_px[262144], g_bright, g_wait, g_locks, g_copies, g_open, g_no_copy, g_last_target; // g_bright: what each point of the measure says, 0..255
-static int32_t W o_lock_sky(void *, uint32_t, uint32_t *r, void *, uint32_t) { r[0] = 1024, r[1] = (uint32_t)g_px; return 0; }
+static uint32_t g_t_vt[24], g_s_vt[20], g_px[1048576], g_tex_pitch = 1024, g_map_px[256 * 64], g_bright, g_wait, g_locks, g_copies, g_open, g_no_copy, g_last_target; // g_bright: what each point of the measure says, 0..255
+static int32_t W o_lock_sky(void *o, uint32_t, uint32_t *r, void *, uint32_t) { const bool map = o == (void *)stars::g_map && stars::g_map; r[0] = map ? 1024 : g_tex_pitch, r[1] = (uint32_t)(map ? g_map_px : g_px); return 0; }
 static int32_t W o_unlock_sky(void *, uint32_t) { return 0; }
 static uint32_t surface() { const uint32_t o = thing(2); memcpy(g_s_vt, g_obj_vt, sizeof(g_obj_vt)); ((Obj *)o)->vt = g_s_vt; return o; }
 static Obj g_topmost; static uint32_t g_topmost_vt[4]; static int g_topmost_refs; // the surface of a target: the game asks for it at every pass and gives it back
 static uint32_t W o_top_release(void *) { return (uint32_t)--g_topmost_refs; }
 static int32_t W o_level(void *, uint32_t, uint32_t *o) { g_topmost_vt[2] = (uint32_t)&o_top_release, g_topmost.vt = g_topmost_vt, ++g_topmost_refs, *o = (uint32_t)&g_topmost; return 0; }
-static int32_t W d_tex_make(void *, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t *o, void *) { *o = thing(1); memcpy(g_t_vt, g_obj_vt, sizeof(g_obj_vt)); g_t_vt[0x48 / 4] = (uint32_t)&o_level, g_t_vt[0x4C / 4] = (uint32_t)&o_lock_sky, g_t_vt[0x50 / 4] = (uint32_t)&o_unlock_sky; ((Obj *)*o)->vt = g_t_vt; return 0; }
+static int32_t W d_tex_make(void *, uint32_t w, uint32_t, uint32_t, uint32_t, uint32_t format, uint32_t, uint32_t *o, void *) { if (w != 64) g_tex_pitch = w * (format == 50 ? 1 : 4); *o = thing(1); memcpy(g_t_vt, g_obj_vt, sizeof(g_obj_vt)); g_t_vt[0x48 / 4] = (uint32_t)&o_level, g_t_vt[0x4C / 4] = (uint32_t)&o_lock_sky, g_t_vt[0x50 / 4] = (uint32_t)&o_unlock_sky; ((Obj *)*o)->vt = g_t_vt; return 0; }
 static int32_t W d_plain(void *, uint32_t w, uint32_t h, uint32_t f, uint32_t pool, uint32_t *o, void *) { if (g_no_copy || w != 64 || h != 36 || f != 21 || pool != 2) return *o = 0, -1; *o = surface(); return 0; }
-static uint32_t g_ordered;
-static int32_t W d_copy(void *, uint32_t, uint32_t) { ++g_copies, g_ordered = g_bright; return 0; }
+static uint8_t g_shot[64 * 36]; // what was measured
+struct Spot { float way[3]; int size; uint8_t v; }; static Spot g_spot[4]; static int g_spots; // lights that stand in the world, so many points of the measure wide
+static uintptr_t g_view;
+static bool on_shot(const float *way, float *x, float *y)
+{
+    float r = 0, u = 0, f = 0; const float *const m = (const float *)(g_view + 0x190); float R[3], U[3];
+    for (int i = 0; i < 3; ++i) R[i] = m[4 * i], U[i] = m[4 * i + 1], r += R[i] * way[i], u += U[i] * way[i];
+    for (int i = 0; i < 3; ++i) f += (R[(i + 1) % 3] * U[(i + 2) % 3] - R[(i + 2) % 3] * U[(i + 1) % 3]) * way[i] * .77f * .433f;
+    *x = 32 + 32 * r / f, *y = 18 - 18 * u / f; return f > 0.01f;
+}
+static void shoot()
+{
+    for (int i = 0; i < 64 * 36; ++i) g_shot[i] = (uint8_t)g_bright;
+    for (int k = 0; k < g_spots; ++k)
+    {
+        float x, y; if (!on_shot(g_spot[k].way, &x, &y)) continue;
+        for (int j = 0; j < 36; ++j) for (int i = 0; i < 64; ++i) { const float a = (float)i + .5f - x, b = (float)j + .5f - y, h = .5f * (float)g_spot[k].size; if (a <= h && a > -h && b <= h && b > -h) g_shot[j * 64 + i] = g_spot[k].v; }
+    }
+}
+static int32_t W d_copy(void *, uint32_t, uint32_t) { ++g_copies, shoot(); return 0; }
 static int32_t W o_lock(void *, uint32_t *r, void *, uint32_t how)
 {
     ++g_locks;
     if (!(how & 0x4000)) check(false, "the copy is asked for without waiting");
     if (g_wait) return -1;
     if (g_open++) check(false, "locked twice");
-    for (int i = 0; i < 64 * 36; ++i) g_px[i] = g_ordered * 0x010101;
+    for (int i = 0; i < 64 * 36; ++i) g_px[i] = g_shot[i] * 0x010101u;
     r[0] = 256, r[1] = (uint32_t)g_px;
     return 0;
 }
 static int32_t W o_unlock(void *) { --g_open; return 0; }
 static uintptr_t g_place, g_clock;
 static float g_hour = 23;
-static void stand(float x, float y, float z, float fx = 1, float fy = 0, float fz = 0) { wfl(g_place + 0x110, x), wfl(g_place + 0x114, y), wfl(g_place + 0x118, z), wfl(g_place + 0x100, fx), wfl(g_place + 0x104, fy), wfl(g_place + 0x108, fz); }
+static void stand(float x, float y, float z, float fx = 1, float fy = 0, float fz = 0) { wfl(g_place + 0x110, x), wfl(g_place + 0x114, y), wfl(g_place + 0x118, z), wfl(g_place + 0x100, fx), wfl(g_place + 0x104, fy), wfl(g_place + 0x108, fz);
+    const bool flat = fy * fy < .98f; const float n = flat ? 1 / stars::root(fx * fx + fz * fz) : 1, R[3] = {flat ? fz * n : 1.f, 0, flat ? -fx * n : 0.f}, F[3] = {fx, fy, fz}; // right x up = where he looks
+    for (int i = 0; i < 3; ++i) wfl(g_view + 0x190 + 16 * i, R[i] / .77f), wfl(g_view + 0x194 + 16 * i, (F[(i + 1) % 3] * R[(i + 2) % 3] - F[(i + 2) % 3] * R[(i + 1) % 3]) / .433f); }
 static void picture(uint32_t ms) // one picture of the game: the world begins, then it is drawn
 {
     g_now += ms, w32(g_clock + 0xDC, (uint32_t)(g_hour * 3600)), g_rn = 0;
     ((void(__cdecl *)())target_of(0x80BD26))(), ((void(__cdecl *)())target_of(0x798585))();
 }
+static float map_at(int x, int y) { const uint32_t v = g_map_px[y * 256 + x]; return ((float)(v >> 16 & 255) + (float)(v >> 8 & 255) / 256) / 255; }
+static float map_there(float x, float y, float z)
+{
+    const int i = (int)((x / (y + 1) / 2.8f + .5f) * 64), j = (int)((z / (y + 1) / 2.8f + .5f) * 64); return (float)(g_map_px[j * 256 + i] & 255) / 255;
+}
+static float map_way(float x, float y, float z) // what the shader reads for this v0, smooth between the points
+{
+    const float u = (x / (y + 1) / 2.8f + .5f) * 64 - .5f, v = (z / (y + 1) / 2.8f + .5f) * 64 - .5f; const int i = (int)u, j = (int)v; const float a = u - (float)i, b = v - (float)j;
+    return (map_at(i, j) * (1 - a) + map_at(i + 1, j) * a) * (1 - b) + (map_at(i, j + 1) * (1 - a) + map_at(i + 1, j + 1) * a) * b;
+}
 static void rest() { for (int i = 0; i < 1900; ++i) picture(16); }
 static bool near(float a, float b, float d) { return a - b < d && b - a < d; }
 static int c100(float x) { return (int)(x * 100 + (x < 0 ? -0.5f : 0.5f)); }
 static int c10000(float x) { return (int)(x * 10000 + (x < 0 ? -0.5f : 0.5f)); }
-static float seconds_until(int rate, bool up, float part) // of the way from where the eye is to where it will be
+static float seconds_until(int rate, bool up, float part, float to) // of the way from where the eye is to where it will be
 {
-    const float from = stars::g_limit; float to = 0, t = 0;
+    const float from = stars::g_limit; float t = 0;
     for (int i = 1; i < rate * 28; ++i)
     {
-        picture((uint32_t)(i * 1000 / rate - (i - 1) * 1000 / rate)), t += 1.f / (float)rate, to = stars::g_terms.zenith;
-        if (stars::g_eye_answers && (up ? to > from + 0.3f && stars::g_limit >= from + part * (to - from) : to < from - 0.3f && stars::g_limit <= from + part * (to - from))) return t;
+        picture((uint32_t)(i * 1000 / rate - (i - 1) * 1000 / rate)), t += 1.f / (float)rate;
+        if (up ? stars::g_limit >= from + part * (to - from) : stars::g_limit <= from + part * (to - from)) return t;
     }
     return 99;
+}
+static float g_yaw; // where he looks, radians; 0 = +x
+static void look_to(float x, float y, float z, float yaw, float pitch) { long double s, c, s2, c2; __asm__("fsincos" : "=t"(c), "=u"(s) : "0"((long double)yaw)); __asm__("fsincos" : "=t"(c2), "=u"(s2) : "0"((long double)pitch)); stand(x, y, z, (float)(c * c2), (float)s2, (float)(s * c2)); }
+static void way_of(float yaw, float pitch, float *to) { long double s, c, s2, c2; __asm__("fsincos" : "=t"(c), "=u"(s) : "0"((long double)yaw)); __asm__("fsincos" : "=t"(c2), "=u"(s2) : "0"((long double)pitch)); to[0] = (float)(c * c2), to[1] = (float)s2, to[2] = (float)(s * c2); }
+static void g_eye_reset() { stars::g_eye.open = false; }
+static float faint_at(float yaw, float pitch) // the faintest star seen in this real direction, magnitudes, without the 3 of the horizon
+{
+    float w[3]; way_of(yaw, pitch, w); w[1] /= .6f; const float n = 1 / stars::root(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]);
+    return 6.2f - 7.66f * map_way(w[0] * n, w[1] * n, w[2] * n);
+}
+static float g_lamp_light; static float g_lamp_yaw, g_lamp_pitch; // headlights, as sm3lamps.h says them
+static void lamp_picture(uint32_t ms) { if (g_lamp_light > 0) way_of(g_lamp_yaw, g_lamp_pitch, pupil::g_lamp[0].way), pupil::g_lamp[0].light = g_lamp_light, pupil::g_lamp[0].part = 1, pupil::g_n_lamps = 1, pupil::g_lamps_at = g_now + ms, pupil::g_since_lamps = 0; else if (pupil::g_lamps_at) pupil::g_n_lamps = 0, pupil::g_lamps_at = 0; picture(ms); }
+static float light_of(float d) { d = 12 / (d > 7 ? d : 7); return 4 * d * d; } // sm3lamps.h
+static const float DEG = 0.01745329f;
+static float closed_by(float picture_, float used_to) // the darkest factor of the picture while this light is before him for 6 s and gone for 4
+{
+    const float at = pupil::g_picture, used = pupil::g_used_to; pupil::g_in = pupil::g_shut = pupil::g_tired = pupil::g_used = 0, pupil::g_n_lamps = 0; float most = 0;
+    for (int i = 0; i < 600; ++i) { pupil::g_picture = i < 360 ? picture_ : 0, pupil::g_used_to = used_to, pupil::step(1.f / 60); most = pupil::closed() > most ? pupil::closed() : most; }
+    pupil::g_picture = at, pupil::g_used_to = used; return city_event::power2(-pupil::g_dims * most);
 }
 #include "stars_flight.h"
 extern "C" __attribute__((used)) void real_main(long *sp)
@@ -68,41 +117,45 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     }
     check(near(stars::fall(1), 0.36788f, 0.0005f) && stars::fall(0) == 1 && stars::fall(1e9f) == 0 && stars::fall(__builtin_nanf("")) == 0, "fall is e^-x");
     check(near(stars::magnitude(0), 6.2f, 0.001f) && near(stars::magnitude(1), 6.2f - 1.505f, 0.001f) && near(stars::magnitude(81), 1.2f, 0.001f), "one more unit of light, 5 log10(1 + sqrt B) magnitudes less");
-    for (float h = 0; h < 24; h += 0.1f)
+    for (int i = 0; i < 240; ++i)
     {
-        float on, off, on23, off23; windows::share(h, &on, &off), windows::share(23, &on23, &off23);
-        if (!near(on > 0 ? on * (1 - off) / (on23 * (1 - off23)) : 0, windows_at(h), 0.02f)) check(false, "the windows by the hour are those of sm3windows.h");
+        const float h = 0.1f * (float)i;
+        float on, off; windows::share(h, &on, &off);
+        if (!near(on > 0 ? on * (1 - off) / 0.62f : 0, windows_at(h), 0.001f)) check(false, "the windows by the hour are those of sm3windows.h");
     }
     // the places. PLACE name x y z hour light moon | hundredths: overhead, towards the light, away | ten thousandths of c223
-    const struct { const char *n; float x, y, z, h, light, moon; } PLACES[] = {
-        {"times_square", 440, 10, -150, 23, 0, 0}, {"street", 1881, 10, 11, 23, 0, 0}, {"street2", 580, 10, 225, 23, 0, 0}, {"water", 1500, 10, 1300, 23, 0, 0}, {"battery", 3692, 10, 0, 23, 0, 0}, {"roof60", 580, 60, 225, 23, 0, 0},
-        {"roof120", 580, 120, 225, 23, 0, 0}, {"roof222", 158, 222, -64, 23, 0, 0}, {"esb_23", 657, 370, 75, 23, 0, 0}, {"esb_late", 657, 370, 75, 3.5f, 0, 0}, {"esb_down", 657, 370, 75, 3.5f, 0.09f, 0},
-        {"esb_moon", 657, 370, 75, 3.5f, 0, 1}, {"esb_half", 657, 370, 75, 3.5f, 0, 0.5f}, {"high1000", 657, 1000, 75, 3.5f, 0, 0}, {"high2000", 657, 2000, 75, 3.5f, 0, 0}};
+    const struct { const char *n; float x, y, z, h, moon; } PLACES[] = {
+        {"times_square", 440, 10, -150, 23, 0}, {"street", 1881, 10, 11, 23, 0}, {"street2", 580, 10, 225, 23, 0}, {"water", 1500, 10, 1300, 23, 0}, {"battery", 3692, 10, 0, 23, 0}, {"roof60", 580, 60, 225, 23, 0},
+        {"roof120", 580, 120, 225, 23, 0}, {"roof222", 158, 222, -64, 23, 0}, {"esb_23", 657, 370, 75, 23, 0}, {"esb_late", 657, 370, 75, 3.5f, 0}, 
+        {"esb_moon", 657, 370, 75, 3.5f, 1}, {"esb_half", 657, 370, 75, 3.5f, 0.5f}, {"high1000", 657, 1000, 75, 3.5f, 0}, {"high2000", 657, 2000, 75, 3.5f, 0}};
     float v[15] = {}; int n = 0;
     for (const auto &p : PLACES)
     {
-        const stars::Terms t = terms(city_light(p.x, p.z, windows_at(p.h)), p.y, p.light, p.moon);
-        const float g = stars::root(t.gx * t.gx + t.gz * t.gz);
-        say("PLACE %s %d %d %d %d %d %d | %d %d %d | %d %d", p.n, (int)p.x, (int)p.y, (int)p.z, c100(p.h), c10000(p.light), c100(p.moon), c100(t.zenith), c100(t.zenith - g), c100(t.zenith + g), c10000(t.gx), c10000(t.gz));
-        say(" | B x100: place %d far %d side %d screen %d moon %d sum %d\n", c100(t.place), c100(t.wide), c100(t.side), c100(t.screen), c100(t.moon), c100(t.sum)), v[n++] = t.zenith;
+        const stars::Terms t = terms(city_light(p.x, p.z, windows_at(p.h)), p.y, p.moon);
+        const float s = stars::root(t.x * t.x + t.z * t.z), u = s > 0 ? 1 / s : 0, to = stars::magnitude(stars::light_at(t, t.x * u, t.z * u)), off = stars::magnitude(stars::light_at(t, -t.x * u, -t.z * u));
+        say("PLACE %s %d %d %d %d %d | %d %d %d | %d %d", p.n, (int)p.x, (int)p.y, (int)p.z, c100(p.h), c100(p.moon), c100(t.zenith), c100(to), c100(off), c10000(t.x), c10000(t.z));
+        say(" | B x100: place %d far %d side %d moon %d sum %d\n", c100(t.place), c100(t.wide), c100(t.side), c100(t.moon), c100(t.sum)), v[n++] = t.zenith;
     }
     check(v[0] < 0 && v[1] < 1.2f && v[2] < 1 && v[3] > v[1] + 0.5f && v[3] < 2.7f, "Times Square hardly any, a street a few, by the water more");
-    check(v[2] < v[5] && v[5] < v[6] && v[6] < v[7] && v[7] < v[8] && v[8] < v[9] && v[9] < v[13] && v[13] < v[14], "the higher the more, and still a kilometre up; late at night more than at 23:00");
-    check(v[9] > 4.9f && v[9] < 5.5f && v[13] < 5.9f && v[10] > 1 && v[10] < 2.3f && v[11] < v[12] - 0.4f && v[12] < v[9] && v[11] > 3.4f, "Empire State Building: many, hardly ten with the city in the picture, a full moon takes more than a half one");
-    const stars::Light c = city_light(158, -64, 1); const stars::Terms base = terms(c, 222, 0, 0);
-    check(terms(c, 222, 0.02f, 0).sum > base.sum && terms(c, 222, 0, 0.3f).sum > base.sum && terms(c, 300, 0, 0).sum < base.sum && near(terms(c, 222, 0.02f, 0.3f).sum, base.sum + terms(c, 222, 0.02f, 0).screen + terms(c, 222, 0, 0.3f).moon, 0.01f), "each source adds its light, nothing else");
+    check(v[2] < v[5] && v[5] < v[6] && v[6] < v[7] && v[7] < v[8] && v[8] < v[9] && v[9] < v[12] && v[12] < v[13], "the higher the more, and still a kilometre up; late at night more than at 23:00");
+    check(v[9] > 4.9f && v[9] < 5.5f && v[12] < 5.9f && v[10] < v[11] - 0.4f && v[11] < v[9] && v[10] > 3.4f, "Empire State Building: many, a full moon takes more than a half one");
+    const stars::Light c = city_light(158, -64, 1); const stars::Terms base = terms(c, 222, 0);
+    check(terms(c, 222, 0.3f).sum > base.sum && terms(c, 300, 0).sum < base.sum && near(terms(c, 222, 0.3f).sum, base.sum + terms(c, 222, 0.3f).moon, 0.01f), "each source adds its light, nothing else");
     const float bad = __builtin_nanf("");
-    const stars::Terms b = terms(city_light(bad, bad, 1), bad, bad, bad);
-    check(b.zenith > -3 && b.zenith < 6.2f && windows_at(bad) == 1 && terms(city_light(1e30f, -1e30f, 1), 1e30f, 9, 9).zenith < 6.2f, "nonsense gives a number");
+    const stars::Terms b = terms(city_light(bad, bad, 1), bad, bad);
+    check(b.zenith > -3 && b.zenith < 6.2f && windows_at(bad) == 1 && terms(city_light(1e30f, -1e30f, 1), 1e30f, 9).zenith < 6.2f, "nonsense gives a number");
     for (float x = -2800, last = 0; x < 5000; x += 3) { const float m = stars::faintest(x, 10, 40); if (x > -2800 && !near(m, last, 0.12f)) check(false, "walking three metres changes little"); last = m; }
     // a world and the pictures of the game
-    const uintptr_t terrain = alloc(16), view = alloc(0x400), scene = texture(0x100), opt = alloc(0x80), flags = alloc(0x9000);
+    const uintptr_t terrain = alloc(16), view = g_view = alloc(0x400), scene = texture(0x100), opt = alloc(0x80), flags = alloc(0x9000);
     g_place = alloc(0x400), g_clock = alloc(0x100), g_cells = (uint32_t)alloc(0x100);
     jump_to(0x809840, (uintptr_t)&toy_cell), jump_to(0x79A150, (uintptr_t)&toy_none), jump_to(0x8CD420, (uintptr_t)&toy_none);
     w32(0x10D2F20, g_place), w32(g_place + 0x210, terrain), w32(terrain + 4, 1), w32(0xDEAD88, g_clock), w32(g_cells + 0x94, 8), w32(0x11098AC, view), w32(view + 0x2FC, scene), w32(0xE8A9DC, opt), w32(opt + 0x60, flags);
     wfl(0xE92B28, 1 / 1280.f), wfl(0xE92BA4, 1 / 720.f), w32(0x10FEF58, 0x51), *(uint8_t *)0xDE30E8 = 1;
     const uintptr_t vb = alloc(16), vbo = alloc(16);
     w32(0xE92BA0, vb), w32(vb, vbo), w32(vbo, 0x99);
+#ifdef SAME_NIGHT
+#include "same_night.h"
+#else
 #ifdef STARS_BEFORE
     flight(60, true), flight(20, false), flight(30, false), flight(144, false), sys(1, 0);
 #endif
@@ -110,19 +163,35 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     g_hour = 3.5f, rest();
     check(near(stars::g_limit, v[9], 0.03f) && g_copies > 200 && g_copies < 340 && stars::g_eye_answers + 1 >= (int)g_copies && !stars::g_error, "ten measures a second, all answered");
     say("Empire State Building at 3:30: %d; copies %d, looks %d\n", c100(stars::g_limit), g_copies, g_locks);
-    check(near(g_c[223][1], (6.2f - stars::g_limit) / 7.66f, 0.001f) && near(g_c[223][2], 1 + stars::g_eye.now.gx, 0.001f) && g_c[223][0] > 1.2f, "the shader is told");
+    check(!g_c[223][1] && g_c[223][2] == 1 && !g_c[223][3] && g_c[223][0] > 1.2f && near(map_at(31, 31), (6.2f - stars::g_limit) / 7.66f, 0.002f), "the shader is told");
     do picture(16); while (!g_rn);
     check(g_rn == 1 && g_r[0].tex0 == 0x100 && g_r[0].mag0 == 1 && !g_r[0].blend && g_r[0].target != 0x1100 && g_tgt == 0x1100, "one rectangle, the points as they are, and the game has its target back");
     // the same eye at any rate
     float down[3], up[3]; const int RATE[3] = {30, 60, 144};
     for (int i = 0; i < 3; ++i)
     {
-        rest(), g_bright = 40, down[i] = seconds_until(RATE[i], false, 0.9f); rest(); g_bright = 0, up[i] = seconds_until(RATE[i], true, 0.95f);
+        rest(); const float high = stars::g_limit; g_bright = 40, rest(); const float low = stars::g_limit; g_bright = 0, rest(), g_bright = 40, down[i] = seconds_until(RATE[i], false, 0.9f, low); rest(); g_bright = 0, up[i] = seconds_until(RATE[i], true, 0.95f, high);
         say("%d pictures a second: to the light in %d ms (nine tenths), to the dark in %d ms\n", RATE[i], (int)(down[i] * 1000), (int)(up[i] * 1000));
         check(down[i] > 6 && down[i] < 11 && up[i] > 9 && up[i] < 14, "both ways slowly, to the dark the longer way");
     }
-    check(near(down[0], down[2], 0.15f) && near(up[0], up[2], 0.15f) && near(up[1], up[2], 0.15f), "the same at 30, 60 and 144");
+    check(near(down[0], down[2], 0.4f) && near(up[0], up[2], 0.4f) && near(up[1], up[2], 0.4f), "the same at 30, 60 and 144"); // within a turn over the dome and a look at the picture
     rest();
+    { // put somewhere else: the light of the place before stays there
+        g_bright = 40, rest(); const int before = stars::g_n_from; bool gone = true;
+        g_bright = 0, stand(158, 222, -64); for (int i = 0; i < 40; ++i) picture(16), gone = gone && !stars::g_n_from && !stars::g_cells_full;
+        check(before > 0 && gone, "after a jump no light of the place before, not from the measure on its way either"), stand(657, 370, 75), rest();
+        // headlights before him and one picture of 0.4 s: the eye does not open; three more without a word of them: they are gone
+        g_lamp_light = light_of(10), g_lamp_yaw = 0, g_lamp_pitch = 0; for (int i = 0; i < 60; ++i) lamp_picture(16);
+        const float shut = pupil::g_shut; picture(400); const float then = pupil::g_shut; for (int i = 0; i < 4; ++i) picture(400);
+        check(shut > 0.9f && then > shut - 0.01f && pupil::g_shut < 0.1f && !pupil::g_n_lamps, "a long picture does not open the eye");
+        // the spider sense has the targets and nothing of ours is drawn, but the pupil goes on: shut when it began before the lamps, still shut when it ends, and open if they went meanwhile
+        const auto sense = [&](bool on) { *(uint8_t *)(flags + 0x8840) = on; }; pupil::g_shut = pupil::g_in = pupil::g_tired = pupil::g_used = 0; const uint32_t full_ = g32(0xE92B80); w32(0xE92B80, texture(0x200));
+        sense(true); for (int i = 0; i < 60; ++i) lamp_picture(16);
+        const float in_it = pupil::g_shut; const float here_ = city_event::g_here; city_event::g_round = city_event::g_here = 0; sense(false), light::g_out = 1, lamp_picture(16), light::g_seen = true, ((void(__cdecl *)())target_of(0x79858A))(); const float after = light::g_dim_now;
+        sense(true), g_lamp_light = 0; for (int i = 0; i < 400; ++i) lamp_picture(16);
+        sense(false), light::g_out = 1, lamp_picture(16), light::g_seen = true, ((void(__cdecl *)())target_of(0x79858A))(), say("spider sense: shut %d hundredths in it, the first picture after it at %d percent; lamps gone meanwhile: %d\n", c100(in_it), c100(after), c100(light::g_dim_now));
+        check(in_it > 0.9f && after < 0.7f && light::g_dim_now > 0.97f, "the eye goes on while the spider sense lasts"), city_event::g_round = city_event::g_here = here_, w32(0xE92B80, full_), rest();
+    }
     // turning over a bright wall and back: down once, then slowly up, no flicker
     int turns = 0; float last = stars::g_limit; bool rising = false;
     for (int i = 0; i < 400; ++i)
@@ -136,29 +205,79 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     }
     check(turns <= 2, "the camera turns over a wall of light: down and up again, no flicker"), stand(657, 370, 75), rest();
     // cuts
-    g_bright = 0, stand(440, 10, -150); picture(16); check(near(stars::g_limit, stars::terms(stars::g_city, 10, 0, 0).zenith, 0.05f) && stars::g_limit < 0, "put somewhere else: at once");
+    g_bright = 0, stand(440, 10, -150); picture(16); check(near(stars::g_limit, stars::terms(stars::g_city, 10, 0).zenith, 0.05f) && stars::g_limit < 0, "put somewhere else: at once");
     for (int i = 0; i < 12; ++i) picture(16);
     stand(657, 370, 75); for (int i = 0; i < 12; ++i) picture(16);
     check(near(stars::g_limit, v[9], 0.05f), "and back in the dark: at once");
     { // turned round to a bright picture: not at once
         g_bright = 60, stand(657, 370, 75, 0, -1, 0); const float before = stars::g_limit; for (int i = 0; i < 6; ++i) picture(16);
         check(near(stars::g_limit, before, 0.05f), "another way to look is no other place"); for (int i = 0; i < 400; ++i) picture(16);
-        check(stars::g_limit < before - 1.5f, "it comes all the same"), g_bright = 0, stand(657, 370, 75), rest();
+        check(stars::g_limit < before - 0.6f, "it comes all the same"), g_bright = 0, stand(657, 370, 75), rest();
         picture(1500), check(near(stars::g_limit, before, 0.05f), "a picture that takes a second and a half"), stand(657, 370, 255), picture(1500), check(stars::g_eye.open && near(stars::g_limit, before, 0.1f), "and he flew on in it");
         stand(657, 370, 75), rest();
     }
     // the hour
-    rest(); const float late = stars::g_limit; g_hour = 23, rest(); check(stars::g_limit < late - 0.1f, "more windows, fewer stars"), g_hour = 3.5f, rest();
+    rest(); const float late = stars::g_limit; g_hour = 23, rest(); check(stars::g_limit < late - 0.05f, "more windows, fewer stars"), g_hour = 3.5f, rest();
     // the moon
     stars::g_city_light = 0, rest(), check(stars::g_limit > 5.6f && stars::g_limit < 5.9f, "an event: no light in the city"), stars::g_city_light = 1, rest(), check(near(stars::g_limit, late, 0.03f), "and all of it again");
     stars::g_moon = 0, rest(), stars::g_moon_lit = 1, rest(), check(stars::g_limit < late - 0.8f, "a full moon"), stars::g_moon_lit = 0, rest(), check(near(stars::g_limit, late, 0.03f), "and none");
     // a card that is late, one that never answers, effects switched off
     g_wait = 1, g_locks = 0; for (int i = 0; i < 100; ++i) picture(16);
-    check(g_locks > 80 && near(stars::g_limit, late, 0.03f), "no answer yet: asked again in the next picture, nothing moves"), g_wait = 0, g_bright = 60, rest(), check(stars::g_limit < late - 2, "then it goes on");
-    *(uint8_t *)0xDE30E8 = 0, rest(), check(near(stars::g_limit, late, 0.03f), "without the full screen effects the picture does not count"), *(uint8_t *)0xDE30E8 = 1, rest(), check(stars::g_limit < late - 2, "with them it does");
-    *(uint16_t *)(flags + 0x8840) = 1; const int copies = (int)g_copies; for (int i = 0; i < 200; ++i) picture(16); check((int)g_copies <= copies + 1 && stars::g_limit < late - 2, "spider sense: the last answer stays"), *(uint16_t *)(flags + 0x8840) = 0;
+    check(g_locks > 80 && near(stars::g_limit, late, 0.03f), "no answer yet: asked again in the next picture, nothing moves"), g_wait = 0, g_bright = 60, rest(), check(stars::g_limit < late - 1.2f, "then it goes on");
+    *(uint8_t *)0xDE30E8 = 0, rest(), check(near(stars::g_limit, late, 0.03f), "without the full screen effects the picture does not count"), *(uint8_t *)0xDE30E8 = 1, rest(), check(stars::g_limit < late - 1.2f, "with them it does");
+    *(uint16_t *)(flags + 0x8840) = 1; const int copies = (int)g_copies; for (int i = 0; i < 200; ++i) picture(16); check((int)g_copies <= copies + 1 && stars::g_limit < late - 1.2f, "spider sense: the last answer stays"), *(uint16_t *)(flags + 0x8840) = 0;
     // no star ever jumps
     { g_bright = 0; const int RATES[4] = {20, 30, 60, 144}; for (const int rate : RATES) check(flight(rate, rate == 60) < 0.041f, "a flight and two events: no star changes by more than 4 percent of its full light in a tenth of a second"); stand(657, 370, 75), g_hour = 3.5f, g_bright = 60, rest(); }
+#include "event_order.h"
+    // ---- the veil and the pupil
+    g_bright = 0, g_hour = 3.5f, look_to(657, 370, 75, 0, 20 * DEG), rest();
+    {
+        const float none = faint_at(35 * DEG, 25 * DEG), none2 = faint_at(-35 * DEG, 25 * DEG); // a lamp thirty metres away, from a roof with a dark sky: seen by the card only as two white points
+        g_lamp_yaw = 33 * DEG, g_lamp_pitch = 8 * DEG, g_lamp_light = .5f * light_of(35); way_of(g_lamp_yaw, g_lamp_pitch, g_spot[0].way), g_spot[0].size = 1, g_spot[0].v = 255, g_spots = 1;
+        for (int i = 0; i < 600; ++i) lamp_picture(16);
+        const float beside = faint_at(33 * DEG, 15 * DEG), middle = faint_at(0, 25 * DEG), edge = faint_at(-35 * DEG, 25 * DEG);
+        say("a lamp at 35 m, 33 degrees to the side: faintest star beside it %d (before %d), in the middle %d, at the other edge of the picture %d (before %d), hundredths\n", c100(beside), c100(none), c100(middle), c100(edge), c100(none2));
+        check(beside < 1 && middle > beside + 2 && edge > middle && edge > 4, "stars beside a lamp are out, those at the other edge are there");
+        // he turns, the veil stays where the lamp is
+        const float was = faint_at(33 * DEG, 15 * DEG); float far_off = 0; for (int i = 0; i <= 60; ++i) { look_to(657, 370, 75, (float)i * .5f * DEG, 20 * DEG), lamp_picture(16); const float d = stars::size(faint_at(33 * DEG, 15 * DEG) - was); far_off = d > far_off ? d : far_off; }
+        check(far_off < 0.35f, "the veil goes with its lamp when he turns"), say("  he turns by 30 degrees: %d hundredths of a magnitude at the most beside the lamp\n", c100(far_off));
+        g_lamp_light = 0, g_spots = 0, look_to(657, 370, 75, 0, 20 * DEG), rest();
+    }
+    static const int FPS[4] = {20, 30, 60, 144}; for (const int rate : FPS) // headlights in his face, for five seconds, in a night without lamps and in a street
+    {
+        for (int lit = 0; lit < 2; ++lit)
+        {
+            stars::g_city_light = 0; const float dt = 1.f / (float)rate; uint32_t rest_ = 0; look_to(657, 2, 75, 0, 10 * DEG);
+            const auto run = [&](float s, auto each) { for (int i = 0; i < (int)(s * (float)rate + .5f); ++i) { rest_ += 1000; const uint32_t ms = rest_ / (uint32_t)rate; rest_ -= ms * (uint32_t)rate; lamp_picture(ms), each((float)(i + 1) * dt); } };
+            const auto nothing = [](float) {}; g_lamp_light = 0, run(40, nothing); if (lit) stars::g_city_light = 1, g_eye_reset(), run(5, nothing);
+            const float still = faint_at(-20 * DEG, 40 * DEG); float dark_at = 0, back_at = 0, turns = 0, least = 9, last = 1, peak = 0; g_lamp_yaw = 0, g_lamp_pitch = 0, g_lamp_light = light_of(10);
+            const auto factor = [] { return city_event::power2(-pupil::g_dims * pupil::closed()); };
+            run(5, [&](float s) { const float f = factor(); least = f < least ? f : least; if (!dark_at && pupil::g_shut > .85f * (lit ? .8f : 1.f)) dark_at = s; peak = f > peak && s > .5f ? f : peak; if (f < peak - .002f) ++turns, peak = f; last = f; });
+            const float out = faint_at(-20 * DEG, 40 * DEG), held = factor(); g_lamp_light = 0; float jump = 0, before = faint_at(-20 * DEG, 40 * DEG);
+            run(14, [&](float s) { const float n = faint_at(-20 * DEG, 40 * DEG), f = factor(); if (!back_at && n > still - .3f) back_at = s; jump = (n - before) * dt < 0 ? 9 : n - before > jump ? n - before : jump; before = n; peak = f > peak ? f : peak; if (f < peak - .002f) ++turns, peak = f; last = f; });
+            say("  headlights in the face, %s, %d FPS: shut after %d ms, the picture at %d %%, after 5 s %d; a star 45 degrees off: faintest %d -> %d, back after %d ms, at most %d in a picture\n", lit ? "lit street" : "no lamps", rate, (int)(dark_at * 1000), (int)(least * 100), (int)(held * 100), c100(still), c100(out), (int)(back_at * 1000), c100(jump));
+            check(!turns, "the eye goes one way and back, it does not swing");
+            if (!lit) check(dark_at > .1f && dark_at < .45f && least < .65f && out < .2f && back_at > 1.5f && back_at < 9 && jump * (float)rate < 4, "dark within a third of a second or so, all stars out, back in seconds");
+        }
+        stars::g_city_light = 1;
+    }
+    { // what he is used to. The most a picture has: a wall of boards that fills a third of it
+        const float square = pupil::LIT_CITY + pupil::DARK_CITY + pupil::SIGNS, street = pupil::LIT_CITY + pupil::DARK_CITY + pupil::SIGNS * city_light(1881, 11, 1).close, roof = pupil::LIT_CITY + pupil::DARK_CITY + pupil::SIGNS * city_light(580, 225, 1).close;
+        say("the picture of an ordinary night, by its bright light (share of white): factor in the square, in a street, on a roof\n"); for (int i = 0; i <= 40; i += 4) { const float e = .01f * (float)i; say("  %d %%: %d %d %d\n", i, (int)(1000 * closed_by(e, square)), (int)(1000 * closed_by(e, street)), (int)(1000 * closed_by(e, roof))); }
+        say("  headlights at 8, 12, 20, 30 m: square %d %d %d %d, street %d %d %d %d, no lamps %d %d %d %d\n", (int)(1000 * closed_by(light_of(8), square)), (int)(1000 * closed_by(light_of(12), square)), (int)(1000 * closed_by(light_of(20), square)), (int)(1000 * closed_by(light_of(30), square)), (int)(1000 * closed_by(light_of(8), street)), (int)(1000 * closed_by(light_of(12), street)), (int)(1000 * closed_by(light_of(20), street)), (int)(1000 * closed_by(light_of(30), street)), (int)(1000 * closed_by(light_of(8), .006f)), (int)(1000 * closed_by(light_of(12), .006f)), (int)(1000 * closed_by(light_of(20), .006f)), (int)(1000 * closed_by(light_of(30), .006f)));
+    }
+    { // 24 % is the most of 150 pictures of the game at night, taken in the streets, on roofs and in the square, standing, turning and flying: windows and boards do not shut the eye anywhere in a lit city
+        bool open = true; for (int i = 0; i < 64 * 40; ++i) { const float used = pupil::LIT_CITY + pupil::DARK_CITY + pupil::SIGNS * city_light(-2800 + 120.f * (float)(i % 64), -2500 + 120.f * (float)(i / 64), .1f).close; if (i % 16 == 0) open &= closed_by(.24f, used) == 1; }
+        check(open, "in an ordinary night the lights of the city leave the picture as light as it was, to the last bit");
+    }
+    { // the price: every direction with light in it, and three headlights
+        g_bright = 30, look_to(657, 370, 75, 0, 20 * DEG); for (int i = 0; i < 400; ++i) look_to(657, 370, 75, (float)i * .1f, 20 * DEG), lamp_picture(16);
+        const auto clock = [] { uint32_t a, d; __asm__ volatile("rdtsc" : "=a"(a), "=d"(d)); return (uint64_t)d << 32 | a; }; for (int k = 0; k < 3; ++k) way_of((float)k, .1f, pupil::g_lamp[k].way), pupil::g_lamp[k].light = 1;
+        pupil::g_n_lamps = 3; const stars::Pace p = stars::pace(16); uint64_t a = clock(); for (int i = 0; i < 60; ++i) stars::veil_turn(16, false); uint64_t b = clock(); for (int i = 0; i < 60; ++i) stars::dome(stars::g_terms, 0, p, 16, false, -9); uint64_t c = clock();
+        for (int i = 0; i < 60; ++i) stars::map_sent(); const uint64_t d = clock(); say("the price in thousands of cycles a picture at 60 FPS: the turn over %d lights %d, the dome with three headlights %d, the picture for the shader %d\n", stars::g_n_from, (int)((uint32_t)(b - a) / 60000), (int)((uint32_t)(c - b) / 60000), (int)((uint32_t)(d - c) / 60000));
+        pupil::g_n_lamps = 0;
+    }
+    stand(657, 370, 75), g_hour = 3.5f, g_bright = 60, rest();
     // the device
     rest(); const int alive = g_alive; const float limit = stars::g_limit;
     mod::lost(), check(!g_twice && !stars::g_eye_tex && !stars::g_eye_top && !stars::g_eye_copy && !stars::g_eye_ps && !stars::g_sky && alive - g_alive >= 4 && !g_topmost_refs, "lost: everything is given back once"), mod::lost(), check(!g_twice, "and not twice");
@@ -168,6 +287,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     const int objects = g_objs; rest(), check(g_objs == objects, "and it is not asked for again in every picture"), mod::lost(), g_no_copy = 0;
     mod::stop(), check(!signs::g_look && !signs::g_each && !g_twice && *(uint8_t *)stars::site(0) == 0xFF, "off: nothing of it is left");
     // stars=0: not a call
+#endif
     say("%d checks, %d failed\n", g_checks, g_failed);
     sys(1, g_failed ? 1 : 0);
 }

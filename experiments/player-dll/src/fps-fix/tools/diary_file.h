@@ -61,17 +61,18 @@ static void append(const char *t, uint32_t n)
     if (g_size + n <= CAP && write_at(g_size, t, n))
         g_size += n;
 }
-static void flush(int wait_ms) // what is in the ring goes to the file
+static bool flush(int wait_ms) // what is in the ring goes to the file. false: somebody else has it all the time
 {
     static char out[4096];
     for (; __sync_lock_test_and_set(&g_busy, 1); --wait_ms)
         if (wait_ms <= 0)
-            return;
+            return false;
         else
             Sleep(1);
     while (const uint32_t n = take(out, sizeof(out)))
         append(out, n);
     __sync_lock_release(&g_busy);
+    return true;
 }
 
 } // namespace diary

@@ -11,20 +11,29 @@ R={}; off=0
 for l in open(A[0],errors='replace'):
     m=re.match(r'PLACE (\w+) ([-\d ]+)\|([-\d ]+)\|([-\d ]+)',l)
     if not m: continue
-    x,y,z,h,light,moon=map(int,m[2].split()); lim=int(m[3].split()[0])/100; gx,gz=[int(q)/1e4 for q in m[4].split()]; R[m[1]]=(lim,gx,gz,y); g=glow.terms(x,y,z,h/100,light/1e4,moon/100); off=max(off,abs(g[0]-lim),abs(g[1]-gx),abs(g[2]-gz))
-check(len(R)==15 and off<.02,'%d places, the DLL and glow.py differ by %.3f magnitudes at most'%(len(R),off))
+    x,y,z,h,moon=map(int,m[2].split()); lim=int(m[3].split()[0])/100; tx,tz=[int(q)/1e4 for q in m[4].split()]; g=glow.terms(x,y,z,h/100,moon/100); R[m[1]]=(lim,)+g[1:]+(y,); off=max(off,abs(g[0]-lim),abs(g[3]-tx),abs(g[4]-tz))
+check(len(R)==14 and off<.02,'%d places, the DLL and glow.py differ by %.3f magnitudes at most'%(len(R),off))
 VIEWS=[('Times Square, street','times_square',30,0),('street by the water','water',30,0),('roof 60 m','roof60',30,0),('roof 222 m, to the centre','roof222',18,1),('roof 222 m, to the water','roof222',18,-1),('Empire State Building 3:30, up, away from the centre','esb_late',45,-1),
-       ('the same with the city in the picture (what is left overhead)','esb_down',45,-1),('the same, full moon','esb_moon',45,-1),('1000 m','high1000',45,-1),('Empire State Building 23:00, to the south','esb_23',30,0)]
+       ('the same, a wall of boards low before him','esb_late',45,2),('the same, full moon','esb_moon',45,-1),('1000 m','high1000',45,-1),('Empire State Building 23:00, to the south','esb_23',30,0)]
+strong_of=lambda lim:[glow.c223(lim)[0],0,1,0]
 N={}; out=[]
 for what,n,pitch,side in VIEWS:
-    lim,gx,gz,_=R[n]; yaw=np.degrees(np.arctan2(gz,gx))+(180 if side<0 else 0) if side else 0; P=K.dome(K.screen(yaw,pitch),glow.c223(lim,gx,gz)); v=K.shown(P)-K.SKYC; q=K.spots(P); s=np.array([v.max(-1)]); c=s[0]; strong=int((K.spots(np.repeat((c/255)[...,None],3,2))>45/255).sum()) if len(q) else 0
+    lim,city,rest,gx,gz,_=R[n]; yaw=np.degrees(np.arctan2(gz,gx))+(180 if side<0 or side==2 else 0) if side else 0; f=np.radians(yaw); P=K.dome(K.screen(yaw,pitch),strong_of(lim),sky=glow.sky(city,rest,gx,gz,[(np.cos(f),.35,np.sin(f),.10*glow.C['OF_VEIL']*.5**.5)] if side==2 else ())); v=K.shown(P)-K.SKYC; q=K.spots(P); s=np.array([v.max(-1)]); c=s[0]; strong=int((K.spots(np.repeat((c/255)[...,None],3,2))>45/255).sum()) if len(q) else 0
     N[what]=(len(q),strong); print('     %-62s faintest %4.1f, slope %.2f: %3d stars on the screen, %3d of them add 45 levels or more'%(what,lim,np.hypot(gx,gz),len(q),strong)); out.append((what,lim,P))
 n=lambda i:N[VIEWS[i][0]][0]; s=lambda i:N[VIEWS[i][0]][1]
 # the same stars to both sides, or the constellations would decide: the whole sky between 15 and 40 degrees, and the slope turned round
-lim,gx,gz,_=R['roof222']; ring=lambda sg:sum(1 for (x,z,a,b,m,c),mag in zip(K.SKY,K.MAG) for d in [((x+a/255-128)/110,(z+b/255-128)/110)] for r in [d[0]**2+d[1]**2] for D in [np.array([2*d[0],1-r,2*d[1]])/(1+r)] if .26<D[1]<.64 and (D[0]*gx+D[2]*gz)*sg>0 and mag<lim-3*(1-D[1])**4-abs(D[0]*gx+D[2]*gz)*sg)
-print('     roof 222 m, between 15 and 40 degrees: %d stars on the side of the centre, %d on the other'%(ring(1),ring(-1))); flat=np.hypot(gx,gz); check(flat>.15,'more towards the water: %.2f magnitudes from side to side at the horizon'%(2*flat))
+lim,city,rest,gx,gz,_=R['roof222']; W=lambda D: np.array([D[0],.6*D[1],D[2]])/np.linalg.norm([D[0],.6*D[1],D[2]]); at=lambda D: (lambda s: glow.magnitude(city*(1+(1.5*s if s>0 else s))+rest))(W(D)[0]*gx+W(D)[2]*gz)-3*(1-D[1])**4
+ring=lambda sg:sum(1 for (x,z,a,b,m,c),mag in zip(K.SKY,K.MAG) for d in [((x+a/255-128)/110,(z+b/255-128)/110)] for r in [d[0]**2+d[1]**2] for D in [np.array([2*d[0],1-r,2*d[1]])/(1+r)] for q in [np.array([-D[0],D[1],-D[2]]) if (D[0]*gx+D[2]*gz)*sg<0 else D] if .26<D[1]<.64 and mag<at(np.array([abs(sg)*q[0],q[1],abs(sg)*q[2]])))
+h=np.hypot(gx,gz); flat=glow.magnitude(city*(1-h)+rest)-glow.magnitude(city*(1+1.5*h)+rest); print('     roof 222 m, between 15 and 40 degrees: %d stars, were all of the sky the side of the centre, %d were it the other'%(ring(1),ring(-1))); check(flat>.3 and ring(1)<ring(-1),'more towards the water: %.2f magnitudes from side to side at the horizon'%flat)
 check(n(0)<=2 and n(1)<=14 and n(0)<n(1)<n(3)+n(4),'Times Square hardly any, by the water a few'); check(n(5)>60 and s(5)>25,'Empire State Building late at night: %d, %d bright ones'%(n(5),s(5))); check(n(6)<=12,'with the city in the picture %d'%n(6)); check(n(7)<n(5)*.7,'full moon: %d'%n(7)); check(n(8)>n(5),'1000 m: %d'%n(8))
-E=K.dome(K.screen(200,20),[1.25,.02,1.05,.05]); T=K.T.copy(); K.T[:]=0; check(K.dome(K.screen(200,20),glow.c223(6.2,.5,.5)).max()==0,'no star where the picture has none, whatever the slope'); K.T[:]=T
+T=K.T.copy(); K.T[:]=0; check(K.dome(K.screen(200,20),[1.25,0,1,0],sky=glow.sky(1,1,.5,.5)).max()==0,'no star where the picture has none, whatever the light'); K.T[:]=T
+# headlights at 35 m, low at one edge of the picture and then at the other, in a night without lamps, the south before him, which has fewer bright stars in summer than Orion gave it: the shader itself, with the picture of the sky as the DLL makes it
+Dv=K.screen(0,30); clear=K.dome(Dv,[1.25,0,1,0],sky=glow.sky(0,.05)).max(-1); u=Dv*np.array([1,.6,1]); u=u/np.linalg.norm(u,axis=-1,keepdims=True); left,all_=np.zeros(3),np.zeros(3)
+for side in (-32,32):
+    f=np.radians(side); L=(np.cos(f),.12,np.sin(f),.47*glow.C['OF_LAMPS']); w=np.array(L[:3])/np.linalg.norm(L[:3]); lit=K.dome(Dv,[1.25,0,1,0],sky=glow.sky(0,.05,0,0,[L])).max(-1); a=np.degrees(np.arccos(np.clip(u@w,-1,1)))
+    for k,m in enumerate((a<14,a<26,(a>32)&(a<50))): left[k]+=(m&(lit>.1)).sum(); all_[k]+=(m&(clear>.1)).sum() # points with a star, not their light: that would be one star or two
+near,mid,edge=left/np.maximum(all_,1e-6); check(all_.min()>100 and near==0 and 2*mid<edge and edge>.03,'a lamp: of the stars %.3f are left within 14 degrees, %.3f within 26, %.3f at 32 to 50'%(near,mid,edge))
+v=glow.smooth(glow.packed(np.linspace(.1,.9,64)[None,:].repeat(64,0)),np.linspace(.05,.95,4000),np.full(4000,.5)); v=v[:,0]+v[:,1]/256; check(np.diff(v).min()>0 and np.abs(np.diff(v,2)).max()<1e-4,'two bytes for a number: no step between the points')
 if len(A)>1:
     from PIL import Image,ImageDraw
     os.makedirs(A[1],exist_ok=True); W,HH=960,540; S=Image.new('RGB',(2*W,(HH+22)*((len(out)+1)//2)))

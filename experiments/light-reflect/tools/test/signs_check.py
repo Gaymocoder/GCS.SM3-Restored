@@ -4,7 +4,7 @@ import sys,os,re,random,types
 H=os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0,H+'/..')
 import ps_signs as S; from ps_reflect import P,D
 src=open(H+'/reflect_check.py').read(); src=src[src.index('def L2'):src.index('random.seed(5)')]; import math; I='xyzw'; src=src.replace("neg=s[0]=='-'; s=s.lstrip('-');","neg=s[0]=='-'; s=s.lstrip('-'); ab='|' in s; s=s.replace('|','');").replace("return [(-1 if neg else 1)*v[I.index(c)] for c in w]","return [(-1 if neg else 1)*(abs(v[I.index(c)]) if ab else v[I.index(c)]) for c in w]"); exec(src) # |x| too
-random.seed(2); marks=wrong=gone=0; seen={}; bad=0; hue=high=0; low=deep=9
+random.seed(2); panes=glassy=0; marks=wrong=gone=rooms=off=0; roomy=0; seen={}; bad=0; hue=high=0; low=deep=9
 for s in S.table():
     _,l,_=D.dis(D.v2f(s['va'])); E=[(f,x) for f,t in s['I'] for x in t.split('\n')]
     if any(x.startswith(('if','loop','rep')) for x in l): print(hex(s['va']),'has branches, not run'); continue
@@ -29,9 +29,17 @@ for s in S.table():
                 wrong+=not good or (Z==1 or not lit) and max(abs(x-y) for x,y in zip(a[:3],k[:3]))>1e-9
         else: # a board: the alpha is the mark alone, nothing of it is left for the glow of the game; without light, and for a lamp that is wholly white, the alpha of the release
             C[int(N['effects_mul'][0][1:])]=[1.]*4; C[int(N['effects_add'][0][1:])]=[0.]*4; e=N['emissiveness_sampler'][0]
+            uv=int(next(re.search(r', v(\d+)',x)[1] for x in l if x.startswith('texld') and x.endswith(e))) # the clear glass of a headlight, c217.w < 0: white there, all else in that picture to the bit as without
+            for u,v_,glass in ((.02,.02,1),(.25,.12,1),(.48,.24,1),(1.3,.1,1),(.1,.4,1),(.25,.49,1),(.3,.4,0),(.75,.45,0),(.8,.2,0),(.2,.8,0),(.7,.9,0),(.2,.6,0),(.52,.1,0),(-.3,.8,0),(1.63,.3,0)):
+                for light in (0.,.2,1.):
+                    tex=lambda st,co:[light]*4 if 's%d'%st==e else T[st]; V[uv]=[u,v_,0,0]; V[15]=[random.randrange(1920),random.randrange(1080),0,0]; C[217]=[1,2.2,8,0]; a=run(new,C,V,tex); C[217]=[1,2.2,8,-30]; k=run(new,C,V,tex); panes+=1
+                    glassy+=not(min(k[:3])>=min(a[:3])-1e-9 and (max(k[:3])>.85 or 'exposure' in N and max(k[:3])>max(a[:3]))) if glass else max(abs(x-y) for x,y in zip(a,k))>0
+            for light in (0.,.3,1.): # a room, c217.y = 50 + k: brighter by its own light, the hue stays, nothing over white, the alpha that of the release; without light the picture of the release
+                tex=lambda st,co:[light]*4 if 's%d'%st==e else T[st]; C[217]=[1,1,0,0]; a=run(new,C,V,tex); C[217]=[1,55,0,0]; k=run(new,C,V,tex); m=max(a[:3]); g=max(k[:3])/max(m,1e-9)
+                rooms+=1; roomy=max(roomy,g); off+=max(abs(x*g-y) for x,y in zip(a[:3],k[:3]))>1e-6 or max(k[:3])>max(1,m)+1e-6 or abs(k[3]-a[3])>1e-6 or g<1-1e-6 and m<.98 or light==0 and abs(g-1)>1e-6
             for Z,light,mixed in [(z,x,m) for m in (0.,1.) for z,x in ((8,.05),(8,.4),(8,.95),(1,.4),(1,.1),(8,0.),(8,1.),(0,.4))]: # mixed: blended over the picture, as the field of the radar and the filling of the emblem: the alpha of the release
                 o=int(N['opacity_mad'][0][1:]); C[o]=C[o][:2]+[mixed]+C[o][3:]; lit=light*Z>=.25 and light<.98 and not mixed; tex=lambda st,co:[light]*4 if 's%d'%st==e else T[st]; V[15]=[random.randrange(1920),random.randrange(1080),0,0]; C[217]=[-1,2.8,0,0]; a=run(new,C,V,tex); C[217]=[-1,2.8,Z,0]; k=run(new,C,V,tex)
                 x,y=[int(j)%4 for j in V[15][:2]]; marks+=lit; w=(abs(k[3]*255-(4*x+(y+2*x+2)%4))>1e-3 if lit else abs(k[3]-a[3])>1e-9) or max(abs(x-y) for x,y in zip(a[:3],k[:3]))>1e-9; wrong+=w; gone+=bool(w and mixed)
     D and seen.setdefault((worst<1e-9,up>0,dn,al),[]).append(hex(s['va']))
 for k,v in seen.items(): print('factor 1 = release: %s, brighter with 4: %s, darker %d, alpha changed %d of 6'%k,len(v),'shaders',v[:42])
-ok=hue<1e-6 and high<=1 and low>.97 and deep<.999 and .7-1e-9<=deep<1 and not bad and marks and not wrong and all(k[0] and not k[2] for k in seen); print('marks: %d, wrong %d, of them in what is blended (HUD) %d'%(marks,wrong,gone)); print('keep: hue off by %.0e, brightest %.3f, smallest gain %.3f; dark: at least %.2f stays'%(hue,high,low,deep)); print('ALL OK' if ok else 'WRONG'); sys.exit(not ok)
+print('the glass of cars: %d, wrong %d'%(panes,glassy)); print('rooms: %d, wrong %d, most gain %.2f'%(rooms,off,roomy)); ok=panes and not glassy and rooms and not off and roomy>1.2 and hue<1e-6 and high<=1 and low>.97 and deep<.999 and .7-1e-9<=deep<1 and not bad and marks and not wrong and all(k[0] and not k[2] for k in seen); print('marks: %d, wrong %d, of them in what is blended (HUD) %d'%(marks,wrong,gone)); print('keep: hue off by %.0e, brightest %.3f, smallest gain %.3f; dark: at least %.2f stays'%(hue,high,low,deep)); print('ALL OK' if ok else 'WRONG'); sys.exit(not ok)

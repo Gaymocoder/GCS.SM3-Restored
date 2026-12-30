@@ -13,7 +13,7 @@ im[...,:3]=np.round(np.clip(im[...,:3]+rng.normal(0,.0015,im[...,:3].shape),0,1)
 px,py=1/w,1/h; v=np.zeros((h,w,4)); v[...,0],v[...,1]=np.meshgrid(np.arange(w),np.arange(h))
 def light(picture,copy,across,ahead,strength=1.,text=L.ROAD):
     u=np.zeros((h,w,4)); u[...,0],u[...,1],u[...,2]=across,ahead,strength
-    C={'c0':[1,.92,.76,0],'c3':[px,py,px/2,py/2],'c4':[30,.045,.2,0],'c5':[px*.75,py*.75,px*.75,-py*.75]}
+    C={'c0':[1,.92,.76,0],'c3':[px,py,px/2,py/2],'c4':[30,20,.2,0],'c5':[px*.75,py*.75,px*.75,-py*.75]}
     if text is L.LAMP: C['c0']=[.5,.46,.38,0]
     o=np.clip(run(text,(h,w),{'v0':u,'vP0':v},{k:np.array(x,float) for k,x in C.items()},{0:(copy,True)})['oC0'][...,:3],0,1); return picture+o*(1-picture)
 part=lambda a:{n:a[10:-10,x+4:x+16].mean((0,1)) for n,x in (('asphalt',20),('white',40),('yellow',80),('foot',120))}
@@ -23,11 +23,50 @@ check(a['asphalt'].mean()>.08,'the asphalt is lit too')
 check(a['yellow'][0]>2*a['yellow'][2],'a yellow mark is yellow')
 check(np.allclose(1-two[10,48],(1-one[10,48])*(1-one[10,48])/(1-p[10,48]),atol=.03),'a second car gives as much as the first')
 check(b['foot'].max()<.95 and a['foot'][0]>1.3*a['foot'][1],'a red foot does not burn out in one beam or two')
-s=(one[10:-10,8:32].mean(-1)); check(s.std()<.12*s.mean(),'no steps in the asphalt: %.0f%%'%(100*s.std()/s.mean()))
+shown=[p,one,light(p,im,.3,.2,text=L.LAMP)]; s=(one[10:-10,8:32].mean(-1)); check(s.std()<.12*s.mean(),'no steps in the asphalt: %.0f%%'%(100*s.std()/s.mean()))
 check(abs(light(p,im,.3,.2,0)-p).max()==0,'no light, no change')
 e=light(p,im,.3,.2)[10:-10].mean((0,2)); check(e[119]<1.1*e[104:116].mean() and e[140]<1.1*e[144:156].mean(),'no rim on the road beside the foot: %s, further away %s'%(np.round(e[[119,140]]*255),np.round(e[104:116].mean()*255)))
 q=one[10:-10,8:32]; check((q[...,0]/.99-q[...,1]/.92).std()<.02,'no coloured stains in the asphalt')
+# No 78: a car comes over a road with spots and a seam, his own lamps light it more and more too. The share of the pattern (light spots to dark ones) stays, and the road goes on getting lighter; by the rule before (each point by itself, 0.0018 / L)
+# the spots went out at 75 of 255 and came back the other way round. Then the hero beside it: a black one before a lit road, a lit one on a black road
+def spots(cell):
+    a=rng.normal(size=(H_//cell+2,W_//cell+2)); y,x=np.mgrid[:H_,:W_]/cell; j,i=y.astype(int),x.astype(int); f,g=x-i,y-j; f,g=f*f*(3-2*f),g*g*(3-2*g); return (a[j,i]*(1-f)+a[j,i+1]*f)*(1-g)+(a[j+1,i]*(1-f)+a[j+1,i+1]*f)*g
+H_,W_=150,240; h,w=H_,W_; px,py=1/w,1/h; v=np.zeros((h,w,4)); v[...,0],v[...,1]=np.meshgrid(np.arange(w),np.arange(h))
+pattern=np.exp(.10*spots(4)+.09*spots(14)+.07*spots(40)); pattern[:,110:113]*=.45; cut=(slice(36,-36),slice(36,-36)); hi,lo=(pattern[cut]>np.quantile(pattern[cut],.85)),(pattern[cut]<np.quantile(pattern[cut],.15)); real=pattern[cut][hi].mean()/pattern[cut][lo].mean()
+def lit(base): p=np.round(np.clip(base[...,None]*np.array([1,.97,.9]),0,1)*255)/255; return np.append(p,p[...,:1],2)
+for name,base in (('asphalt',.0086),('plate',.016)):
+    for much in (20,60):
+        got=[]
+        for s in np.geomspace(.01,1,24):
+            c=lit(base*(1+min(much*s,25))*pattern); a=light(c[...,:3],c,.3,.2,s)[cut].mean(-1); got.append((a.mean()*255,a[hi].mean()/a[lo].mean(),c[cut][...,:3].mean()*255))
+        got=np.array(got); use=got[:,2]>4 # below that the steps of 255 are the pattern
+        print('  %s, his lamps %d: brightness %s'%(name,much,got[:,0].astype(int))); print('     light spots to dark ones %s, of the road itself %.2f'%(np.round(got[:,1],2),real))
+        rise=np.diff(np.log(got[:,0]))/np.diff(np.log(np.geomspace(.01,1,24))); check((rise>.12).all(),'%s, %d: lighter with each step, it never stands still (least %.2f)'%(name,much,rise.min()))
+        check((got[use&(got[:,0]<150)][:,1]>1.1).all(),'%s, %d: the spots stay up to 150 of 255'%(name,much)) # nearer to white all contrast ends. In the game nothing lights the road of the copy; this is the way there, while the city still has light
+for what,road,he in (('black hero before a lit road',.15,.006),('lit hero on a black road',.0086,.06),('lit hero on a lit road',.1,.3)):
+    b=np.full((h,w),road); b[:,:60]=he; c=lit(b); e=light(c[...,:3],c,.3,.2,.3)[40:-40].mean((0,2))[60:]*255; print('  %s: %s'%(what,np.round(e[[0,2,5,10,20,30,60]]))); check(e.max()<1.12*e[60:].mean() and e.min()>.7*e[60:].mean() and abs(np.diff(e)).max()<.12*e[60:].mean(),what+': no rim beside him')
+# No 78 again, as the game has it: the road of the event is only 1 to 6 steps of 255 in the copy, and after the light the picture goes through the eye (EYE of ps_cityevent.py). The shader of the road alone was clean, and in the game the
+# road was one flat colour at 70 to 76 of 255: that was the curve of the eye. So both, one after the other: neighbouring steps have to differ at any light, and all grow with it
+import re
+import ps_cityevent as Q
+_h=open(H+'/../../../light-real/tools/sm3cityevent.h').read(); FROM,FULL=(float(re.search(n_+r' = ([\d.]+)f',_h)[1]) for n_ in ('g_tone_from','g_tone_full')); _t=re.search(r'g_rest = ([\d.]+)f, g_blue = ([\d.]+)f',_h); REST,BLUE=float(_t[1]),float(_t[2])
+def eye(a,half=.55,clear=.055):
+    m=.34; im=np.append(np.round(np.clip(a,0,1)*255)/255,np.zeros((h,w,1)),2); u=np.zeros((h,w,4)); u[...,0],u[...,1]=v[...,0]/w,v[...,1]/h
+    C={'c0':[.05,.53,.42,0],'c1':[(.858+(x-.858)*BLUE)*m for x in (.72,.88,1.12)]+[half],'c2':[1,REST,0,1],'c3':[.5/w,.5/h,m,clear],'c4':[0,0,1/(FULL-FROM),-FROM/(FULL-FROM)],'c5':[0]*4,'c6':[clear,1,0,0]}
+    return np.clip(run(Q.EYE,(h,w),{'v0':u,'vP0':v},{k:np.array(x,float) for k,x in C.items()},{0:(im,True),1:(np.zeros((h,w,4)),True)})['oC0'][...,:3],0,1)
+h,w=40,96; px,py=1/w,1/h; v=np.zeros((h,w,4)); v[...,0],v[...,1]=np.meshgrid(np.arange(w),np.arange(h)); STEPS=np.arange(1,7)
+c=np.zeros((h,w,4)); c[...,:3]=np.repeat(STEPS,16)[None,:,None]/255; SWEEP=np.geomspace(.02,1.6,40)
+for name,half,clear in (('at rest',.55,.055),('his eye used to lamps',.9,.11),('used to the dark',.4,.025)):
+    out=np.array([[eye(light(c[...,:3],c,.3,.2,s),half,clear)[8:-8,16*k+4:16*k+12].mean()*255 for k in range(6)] for s in SWEEP]); print('  %s: the third step %s'%(name,out[:,2].round().astype(int)))
+    use=out[:,:-1]>8; ratio=out[:,1:]/out[:,:-1]; free=out[:,1:]<200; print('     each step to the one below it, least and most: %s'%' '.join('%.2f-%.2f'%(ratio[use[:,k]&free[:,k],k].min(),ratio[use[:,k]&free[:,k],k].max()) for k in range(5)))
+    check((ratio[use&free]>1.07).all(),name+': the road and the eye: what is lighter stays lighter, no flat colour (least %.3f)'%ratio[use&free].min())
+    grow=np.diff(np.log(out),axis=0)/np.diff(np.log(SWEEP))[:,None]; check((grow[(out[1:]>8)&(out[1:]<200)]>.3).all(),name+': and it goes on getting lighter (least %.2f)'%grow[(out[1:]>8)&(out[1:]<200)].min())
+# No 80: grey lines beside the hero on a lit road, along his outline (feet_1 of 6_42). Nothing of him may be in the light of the road two points away from him: the same road with him and without
+h,w=90,120; px,py=1/w,1/h; v=np.zeros((h,w,4)); v[...,0],v[...,1]=np.meshgrid(np.arange(w),np.arange(h)); road=np.round(np.clip(2.6*np.exp(.25*rng.normal(size=(h,w))),1,6))/255
+for what,he in (('black',.002),('as dark as the road',.006),('lit',.05),('bright',.3)):
+    a,b=(np.repeat(x[...,None],4,2) for x in (road,road.copy())); b[20:70,40:60,:]=he*(1+.4*np.sin(np.arange(20)))[None,:,None]; far=np.ones((h,w),bool); far[17:73,37:63]=False
+    d=abs(light(a[...,:3],a,.3,.2)-light(b[...,:3],b,.3,.2)).max(-1)[far].max()*255; check(d<.01,'the road two points from a hero who is %s does not know of him (%.1f of 255)'%(what,d))
 if len(sys.argv)>1:
     from PIL import Image
-    Image.fromarray((np.clip(np.concatenate([p,one,light(p,im,.3,.2,text=L.LAMP)]),0,1)*255).astype(np.uint8)).resize((640,1080)).save(sys.argv[1])
+    Image.fromarray((np.clip(np.concatenate(shown),0,1)*255).astype(np.uint8)).resize((640,1080)).save(sys.argv[1])
 print('%d failed'%bad); sys.exit(bad>0)

@@ -13,7 +13,7 @@ static int percent(const char *key, uint32_t usual)
 static bool init()
 {
     g_whose = mod::g_now;
-    g_bright = percent("signs", 150), g_halo = percent("signs_halo", 100);
+    g_bright = percent("signs", 150), g_halo = percent("signs_halo", 100), g_rooms = percent("signs_rooms", 50);
     const int32_t windows = (int32_t)mod::number("windows_halo", 100);
     g_windows = windows < 0 ? 0 : windows > 300 ? 300 : windows;
     const uint32_t wide = mod::number("windows_halo_wide", 35);

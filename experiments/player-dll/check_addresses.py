@@ -10,7 +10,7 @@ for i,(o,a,n,w,u) in enumerate(P):
 by=collections.OrderedDict()
 for o,a,n,w,u in P: by.setdefault(o,[]).append((a,n))
 OWN={'core':['sm3fix.h','sm3fix.cpp','device.h'],'light':['sm3light.h','light_tune.h','mod_light.h'],'windows':['sm3windows.h','mod_windows.h'],'reflect':['sm3reflect.h','mod_reflect.h'],'signs':['sm3signs.h','mod_signs.h'],
- 'lamps':['sm3lamps.h','mod_lamps.h'],'stars':['sm3stars.h','mod_stars.h'],'wall_combat':['wall_combat.h','mod_wall.h'],'wall_camera':['mod_wallcam.h'],'combo_special':['mod_combo.h'],'steady':['mod_steady.h']}
+ 'lamps':['sm3lamps.h','mod_lamps.h'],'stars':['sm3stars.h','mod_stars.h'],'wall_combat':['wall_combat.h','mod_wall.h'],'wall_camera':['mod_wallcam.h'],'combo_special':['mod_combo.h'],'steady':['mod_steady.h'],'soft_shadows':['mod_soft.h']}
 G=collections.defaultdict(set)
 for o,fs in OWN.items():
     for f in fs:

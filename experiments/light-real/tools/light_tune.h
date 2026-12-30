@@ -44,6 +44,19 @@ static Hours hours(float h)
     r.dawn = h < 12 ? r.gold : 0;
     return r;
 }
+// The release has one light from 20:00 to 5:00, only our windows go out. Key night_late, 0..1: how much darker the night gets toward its end, a tenth of the way at 22:00, two thirds at 1:00, all of it from
+// 3:00 until the dawn. At 1 the moon and the sky's light on things keep 0.35, the dome, the haze and the sky in the glass 0.6, the light of the streets on walls and pavement 0.65. Windows, signs, the lamps
+// themselves, their halos and headlights are not asked. The dome gets its part in sm3light.h, so that the stars see the sky they were tuned for. The suit follows by a fifth and a third, for_suit(). 0 = to the last bit as before
+static float g_late, g_late_street; // the second for LATE_STREET
+static float late_by(float much, float h, float least) { return 1 - (1 - least) * much * ramp(h < 12 ? h + 24 : h, 20.5f, 27) * hours(h).night; }
+static float late(float h, float least) { return late_by(g_late, h, least); }
+static const float LATE_LIGHT = 0.35f, LATE_SKY = 0.6f, LATE_STREET = 0.65f;
+// The black suit takes the light as it is, so without this it would lose with night_late as much as a wall. to = factor - 1 for sun and fill: a fifth and a third of the way, as for_suit() has it for the other one
+static void suit_late(float h, float *to)
+{
+    const float left = late(h, LATE_LIGHT);
+    to[0] = (1 - 0.2f * (1 - left)) / left - 1, to[1] = (1 - 0.35f * (1 - left)) / left - 1;
+}
 static void toward(float *c, float r, float g, float b, float k)
 {
     c[0] += (r - c[0]) * k, c[1] += (g - c[1]) * k, c[2] += (b - c[2]) * k;
@@ -74,6 +87,7 @@ static void outdoors(float *o, const Power &p, float h, float grey, float *glass
     if (p.mix > 0)
     {
         times(sun, (1 + (p.sun - 1) * t.day) * night * (1 + (g_moonlight - 1) * t.night)); // the moon with the other lights, or its shadows drown in them
+        times(sun, late(h, LATE_LIGHT)), times(fill, late(h, LATE_LIGHT));
         // the sun of the release gets more orange from noon on, hours before its sky, and ours made that stronger: walls were orange from 13:12 to 19:07, a quarter of the day. Now it keeps the colour of noon
         toward(sun, 0.210f, 0.185f, 0.142f, (p.mix < 0.8f ? 1.2f * p.mix : 0.96f) * t.day * ramp(h, 12, 14));
         const float warm = p.mix * t.day; // by day the lit walls of 2006 are of warm cream and the shade is cool, a little blue
@@ -90,7 +104,7 @@ static void outdoors(float *o, const Power &p, float h, float grey, float *glass
         // a morning is not a sunset: a rose sun, the shade blue
         toward(sun, 0.300f, 0.190f, 0.135f, t.dawn * p.mix), toward(fill, 0.060f, 0.078f, 0.120f, t.dawn * p.mix), toward(horizon, 1.20f, 0.84f, 0.72f, t.dawn * p.mix);
         toward(sky, 0.121f, 0.188f, 0.312f, p.mix * t.dusk); // the release has a red sky at 19:00 to 20:30, and all glass showed it
-        times(street, night);
+        times(street, night * late_by(g_late_street, h, LATE_STREET)), times(sky, late(h, LATE_SKY)), times(horizon, late(h, LATE_SKY));
         // at night the disc keeps its size: in the streets only the upper part of a wide moon looks over the houses, a narrow one is hidden and nobody has a shadow
         const float width = p.width + (o[0x32] - p.width) * t.night;
         if (o[0x32] > width)
@@ -149,6 +163,16 @@ static float sky_light(float h)
     heaven(POWER[2], h, 0, UP, &s, &glow, &cut);
     return lum(s.top) + 0.3f * lum(s.rise);
 }
+// What the water of the rivers mirrors is .25 + .5 * a picture of a lit city in the release, at any hour: low over it at night 0.345 of light, (97, 97, 97), under a sky of (41, 48, 67). Key night_water, share 0..1: with
+// the night it goes down to the colour the dome has at the horizon, a third of its blue taken out; at 1 a little darker than the sky above it, whose clouds have light of their own. to = factor - 1, 0 by day; waves and lights keep their contrast
+static void water(float share, float h, const Sky &s, float *to)
+{
+    float c[3] = {s.top[0] + s.rise[0], s.top[1] + s.rise[1], s.top[2] + s.rise[2]};
+    pale(c, 0.3f);
+    const float k = share * hours(h).night;
+    for (int i = 0; i < 3; ++i)
+        to[i] = c[i] < 0.345f ? k * (c[i] / 0.345f - 1) : 0;
+}
 // 0 while the sky is brighter than a blue evening, 1 when nothing of the day is left
 static float sky_dark(float h)
 {
@@ -173,7 +197,10 @@ static void fog(float *e, const Power &p, float h, float grey)
             toward(c, 0.68f, 0.57f, 0.63f, p.mix * t.dawn);
             toward(c, 0.070f, 0.095f, 0.170f, (p.mix < 0.8f ? 1.25f * p.mix : 1) * t.night); // the haze must not be lighter than the sky behind it
             c[0] += 0.090f * p.mix * t.dusk, c[1] += 0.070f * p.mix * t.dusk, c[2] += 0.110f * p.mix * t.dusk;
+            times(c, late(h, LATE_SKY)); // with the dome behind it
         }
+        for (int i = 0; i < 0x40; i += 4) // the light of the streets by height
+            times(e + i, late_by(g_late_street, h, LATE_STREET));
         // haze[3]: how much of a far house the haze may hide, .6 to .7 in the release. e[0xA3] is not a strength: it chooses between the two fogs
         haze[3] *= 1 + (p.thin * 0.85f - 1) * t.day + (p.gold - 1) * t.gold;
         haze[3] *= 1 + (g_haze[0] - 1) * t.gold + (g_haze[1] - 1) * t.night;

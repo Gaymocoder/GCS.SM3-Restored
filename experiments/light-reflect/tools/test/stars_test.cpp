@@ -107,7 +107,8 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     }
     int drawn = 0;
     for (const uint32_t p : g_sky_px) drawn += (p & 255) != 0;
-    check(drawn == (int)(sizeof(stars::SKY) / sizeof(stars::SKY[0])), "each star has its point");
+    int night = 0; for (int i = 0; i < stars::REAL_STARS; ++i) night += stars::night_magnitude(stars::real_star(i).b) <= stars::NIGHT_FAINT;
+    say("stars of an ordinary night: %d of %d drawn, one to a cell\n", drawn, night), check(drawn > 1400 && drawn <= night && night - drawn < 60, "each cell has its brightest star");
     say("faintest star: street %d, Times Square %d, roof of 222 m %d, Empire State %d (hundredths of a magnitude)\n", (int)(stars::faintest(1881, 2, 11) * 100), (int)(stars::faintest(440, 2, -150) * 100), (int)(stars::faintest(158, 222, -64) * 100), (int)(stars::faintest(657, 370, 75) * 100));
     check(stars::faintest(1881, 2, 11) < 1 && stars::faintest(440, 2, -150) < 0 && stars::faintest(657, 370, 75) > 4.5f && stars::faintest(657, 370, 75) > stars::faintest(158, 222, -64) + 0.8f && stars::faintest(0, 1e30f, 0) < 6 && stars::faintest(__builtin_nanf(""), 0, 0) < 6, "the higher the more stars, most from the Empire State Building");
     check(hour(12) == 0 && hour(23) > 0.39f && hour(-1) == 0 && hour(19.2f) == 0 && hour(19.9f) > 0 && hour(21.3f) == hour(23) && hour(18) == 0, "none by day and in an orange sky, slowly in the blue evening");
@@ -166,6 +167,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     at(3, 21), at(3, 12), check(g_c[218][3] == 0 && g_c[219][3] == 0, "at noon it is taken back"), g_c[218][3] = -7, hour(13), hour(-1), check(g_c[218][3] == -7, "and nothing more is sent by day");
     say("moon in percent at 19:30 %d, 19:45 %d, 20:00 %d, 5:15 %d, 5:30 %d, 5:45 %d\n", (int)(at(3, 19.5f) * 100), (int)(at(3, 19.75f) * 100), (int)(at(3, 20) * 100), (int)(at(3, 5.25f) * 100), (int)(at(3, 5.5f) * 100), (int)(at(3, 5.75f) * 100));
     check(at(3, 19.5f) == 0 && at(3, 20) > .99f && at(3, 5.75f) == 0, "it comes with the dark and goes with it");
+    hour(20); check(g_c[219][3] == 0 && !stars::g_venus[0], "no Venus on this evening"), stars::g_has_venus = true;
     const auto venus = [&](float h) { hour(h); const float v = g_c[219][3]; say("Venus %d:%02d: brightness %d, sine of the height %d of 1000\n", (int)h, (int)(h * 60) % 60, (int)v, (int)((v - (float)(int)v) * 1000)); return v; };
     check(venus(18.5f) == 0 && venus(19.5f) >= 99 && venus(20.5f) >= 99 && venus(20.5f) - (float)(int)venus(20.5f) < venus(19.5f) - (float)(int)venus(19.5f) && venus(21.9f) == 0 && venus(23) == 0 && venus(4) == 0, "Venus: after sunset, going down, gone before late evening");
     stars::g_by_hand = .25f, at(3, 0), check(near(g_c[206][3], 1) && near(g_c[207][3], 0), "the phase by hand: half, the right side"), stars::g_by_hand = -1;

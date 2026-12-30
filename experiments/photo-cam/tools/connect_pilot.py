@@ -12,3 +12,6 @@ for a, b in EDITS:
 open(F, 'w', encoding='utf-8').write(s)
 for n in ('sm3photo.h', 'pilot_photo.h'): shutil.copy(os.path.join(H, n), P)
 print('connected')
+# every pilot is built with this part, so the log comes with it: nobody has to think of it (check_build.py says when a pilot has none)
+import subprocess
+subprocess.run([sys.executable, os.path.join(H, '../../logging/pilot/connect_pilot.py'), sys.argv[1]], check=True)

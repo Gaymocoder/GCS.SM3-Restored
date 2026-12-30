@@ -3,7 +3,7 @@
 #include "light_part.cpp"
 #undef real_main
 static uint32_t g_nb = 100, g_nh = 100;
-static uint32_t ini2(const char *k, uint32_t o) { return same_text(k, "city_events") ? 0 : same_text(k, "signs") ? g_nb : same_text(k, "signs_halo") ? g_nh : same_text(k, "signs_keep") || same_text(k, "signs_tight") || same_text(k, "night_dark") || same_text(k, "windows_halo") || same_text(k, "reflect") ? 0 : same_text(k, "reflect_sun") ? 100 : ini(k, o); }
+static uint32_t ini2(const char *k, uint32_t o) { return same_text(k, "city_events") || same_text(k, "signs_rooms") ? 0 : same_text(k, "signs") ? g_nb : same_text(k, "signs_halo") ? g_nh : same_text(k, "signs_keep") || same_text(k, "signs_tight") || same_text(k, "night_dark") || same_text(k, "windows_halo") || same_text(k, "reflect") ? 0 : same_text(k, "reflect_sun") ? 100 : ini(k, o); }
 static uint32_t g_cell_flags = 8, g_cells;
 static uint32_t __attribute__((stdcall)) toy_cell(const float *, uint32_t) { return g_cells; }
 static void __cdecl toy_glow(uint32_t) {}
@@ -74,7 +74,26 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     *(uint8_t *)(flags + 0x8840) = 1, turn(23, 2);
     check(g_rn == 0, "spider sense: no halo"), *(uint8_t *)(flags + 0x8840) = 0;
     w32(g_cells + 0x94, 0x88), turn(23, 20);
-    check(g_rn == 0 && g_c[217][0] == 1 && g_c[217][1] == 1, "in a room: the release"), w32(g_cells + 0x94, 8);
+    check(g_rn == 0 && g_c[217][0] == 1 && g_c[217][1] == 1, "in a room: the release");
+    { // signs_rooms: the light of things alone, the picture gets its halo, and the interface the release again
+        static const float AS[4] = {1, 1, 0, 0}; const auto same = [&] { return g_c[217][0] == AS[0] && g_c[217][1] == AS[1] && g_c[217][2] == AS[2] && g_c[217][3] == AS[3]; };
+        signs::g_rooms = 100, signs::our_world(); const float x = g_c[217][1], h = signs::g_halo_now, y = g_c[217][0]; signs::our_glow(0);
+        check(x > 54.9f && x < 55.1f && y == 1 && h > 0.59f && h < 0.61f && same(), "signs_rooms=100: things in a room shine as on the consoles, the interface does not");
+        const int halo = signs::g_halo, bright = signs::g_bright;
+        signs::g_halo = 0, signs::our_world(); check(signs::g_halo_now == 0 && g_c[217][1] > 54.9f, "signs_halo=0: no halo in a room either"), signs::g_halo = halo;
+        signs::g_bright = 0, signs::our_world(); check(signs::g_halo_now == 0 && g_c[217][1] == 1, "signs=0: a room as in the release"), signs::g_bright = bright;
+        for (int n = 0; n <= 300; n += 100) { signs::g_rooms = n, city_event::g_lights = 0, signs::our_world(); check(__builtin_fabsf(g_c[217][1] - city_event::g_glass) < 1e-5f && signs::g_halo_now == 0, "the event in a room: dark glass, whatever signs_rooms says"); }
+        for (int n = 1; n <= 300; n += 23) // the light goes: what the shader makes of the number, ROOM from 50 on or a factor, falls from 1 + 4n to dark glass without a jump
+        {
+            float was = 1 + 0.04f * n; bool good = true;
+            for (int i = 1000; i >= 0; --i) { signs::g_rooms = n, city_event::g_lights = i * 0.001f, signs::our_world(); const float y = g_c[217][1], f = y >= 50 ? y - 50 : y; good = good && (y < 1.0001f || y >= 51) && f <= was + 1e-4f && f > was - 0.03f; was = f; }
+            check(good, "the event in a room: no letter flares up on the way");
+        }
+        city_event::g_lights = 1, signs::our_world(), signs::our_glow(0);
+        signs::g_rooms = 0, g_c[217][1] = 7, signs::our_world(); const bool one = same(); g_c[217][1] = 7, signs::our_glow(0); check(one && g_c[217][1] == 7 && signs::g_halo_now == 0, "0: nothing is sent after the glow");
+        signs::g_rooms = 100, w32(g_cells + 0x94, 8), turn(23, 20), signs::our_world(); check(signs::g_rooms_now == 0 && g_c[217][1] > 2.1f && g_c[217][1] < 2.3f, "and in the city it changes nothing"), signs::g_rooms = 0; g_rn = 0;
+    }
+    w32(g_cells + 0x94, 8);
     w32(0x10D2F20, 0), turn(23, 20);
     check(g_rn == 0 && g_c[217][0] == 1, "no world: the release"), w32(0x10D2F20, world);
     turn(23, 20);

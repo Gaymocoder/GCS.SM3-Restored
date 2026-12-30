@@ -21,10 +21,12 @@ static void photo_pose(Str &s, const char *name, const photo::Pose &q)
 {
     s.s(name).f(q.p[0], 2).s(",").f(q.p[1], 2).s(",").f(q.p[2], 2).s(" yaw=").f(q.yaw, 2).s(" pitch=").f(q.pitch, 2);
 }
+static bool g_line_lost; // "photo behind", below
+static void line_follow();
 static void photo_state(Str &s)
 {
     const uint32_t world = photo::w(photo::VA_WORLD), cam = photo::camera();
-    s.s("cam=").i(photo::g_cam).s(" hud=").i(!photo::g_hud_off).s(" hero=").i(!photo::g_hero_off).s(" moving=").i(photo::g_ms != 0);
+    s.s("cam=").i(photo::g_cam).s(" hud=").i(!photo::g_hud_off).s(" hero=").i(!photo::g_hero_off).s(" moving=").i(photo::g_ms != 0).s(" line_lost=").i(photo::g_follow == &line_follow && g_line_lost);
     if (world) // what the last picture was drawn with
     {
         photo_pose(s, " scene=", photo::seen((const float *)(uintptr_t)(world + photo::SCENE)));
@@ -67,9 +69,65 @@ static void ride_step()
         g_ride_at[j] = p[j], photo::g_now.p[j] = p[j] + f[j] * g_ride[0] + r[j] * g_ride[1] + (j == 1 ? g_ride[2] : 0), to[j] = p[j] + f[j] * (g_ride[0] > 0 ? 1.5f : -1.5f) + (j == 1 ? 0.7f : 0) - photo::g_now.p[j];
     photo::g_now.yaw = photo::angle(to[0], to[2]), photo::g_now.pitch = photo::angle(to[1], photo::root(to[0] * to[0] + to[2] * to[2])), photo::g_now.roll = 0;
 }
+// "photo behind": the camera goes on the line from the headlights of a car through a person or the hero, so that he surely stands before them. Nobody is moved. By the lists of sm3lamps.h: people and cars that the picture before had
+static float g_line_who[3], g_line_car[3], g_line_back = 2.5f, g_line_lamp[3]; // where the two were last; metres from the camera to him; the lamp
+static int g_line_side = 2;                                                   // 0, 1 = that lamp, 2 = the middle between both
+static bool g_line_hero;
+static float apart(const float *p, const float *q) { return photo::root((p[0] - q[0]) * (p[0] - q[0]) + (p[1] - q[1]) * (p[1] - q[1]) + (p[2] - q[2]) * (p[2] - q[2])); }
+static bool line_step(bool first) // first: the best pair, else the same two again, where they are now
+{
+    const lamps::Stand *people = lamps::g_stand[1 - lamps::g_stands_now];
+    const int n = g_line_hero ? 1 : lamps::g_n_stands[1 - lamps::g_stands_now];
+    float best = first ? 1e9f : 3, chest[3] = {}, lamp[3] = {}, car[3] = {}, who[3] = {};
+    bool found = false;
+    for (int i = 0; i < n; ++i)
+    {
+        float at[3], place[3];
+        if (g_line_hero && (!lamps::g_him_at || GetTickCount() + 1 - lamps::g_him_at > 300))
+            return false;
+        for (int j = 0; j < 3; ++j)
+            place[j] = g_line_hero ? lamps::g_him[j] : people[i].at[j], at[j] = place[j];
+        if (g_line_hero)
+            at[1] += 0.3f;
+        else
+        {
+            if (!people[i].body || people[i].high - people[i].low < 1.6f || (!first && apart(place, g_line_who) > 1))
+                continue;
+            at[0] = people[i].x, at[1] = people[i].low + 0.65f * (people[i].high - people[i].low), at[2] = people[i].z;
+            bool rides = false;
+            for (int c = 0; c < lamps::g_n_known; ++c)
+                rides |= apart(at, lamps::g_known[c].at) < 2.5f;
+            if (rides)
+                continue;
+        }
+        for (int c = 0; c < lamps::g_n_blinding; ++c)
+        {
+            const auto &one = lamps::g_blinding[c];
+            const float *to = g_line_side == 2 ? one.mid : one.lamp[g_line_side], x = at[0] - to[0], z = at[2] - to[2], d = photo::root(x * x + z * z), ax = one.mid[0] - one.at[0], az = one.mid[2] - one.at[2], a = photo::root(ax * ax + az * az);
+            const float beam = d > 0.1f && a > 0.1f ? (x * ax + z * az) / (d * a) : 0, was = first ? 0 : apart(one.at, g_line_car);
+            if (first && !(d > 5 && d < 40 && beam > 0.92f)) // he stands in the light of that car
+                continue;
+            const float bad = first ? (d > 14 ? d - 14 : 14 - d) + 60 * (1 - beam) : was;
+            if (!(bad < best))
+                continue;
+            best = bad, found = true;
+            for (int j = 0; j < 3; ++j)
+                chest[j] = at[j], lamp[j] = to[j], car[j] = one.at[j], who[j] = place[j];
+        }
+    }
+    if (!found)
+        return false;
+    const float d = apart(chest, lamp);
+    for (int j = 0; j < 3; ++j)
+        photo::g_now.p[j] = chest[j] + (chest[j] - lamp[j]) / (d > 0.1f ? d : 0.1f) * g_line_back, g_line_who[j] = who[j], g_line_car[j] = car[j], g_line_lamp[j] = lamp[j];
+    const float x = lamp[0] - chest[0], z = lamp[2] - chest[2];
+    photo::g_now.yaw = photo::angle(x, z), photo::g_now.pitch = photo::angle(lamp[1] - chest[1], photo::root(x * x + z * z)), photo::g_now.roll = 0;
+    return true;
+}
+static void line_follow() { g_line_lost = !line_step(false); }
 static void photo_command(const Args &a)
 {
-    static const char *const HELP = "photo | photo cam X Y Z YAW PITCH [fov=10..120] [roll=-180..180] | photo hud 0|1 | photo hero 0|1 | photo path [X Y Z YAW PITCH] X Y Z YAW PITCH t=SECONDS | photo car AHEAD SIDE UP [kind=] [fov=] | photo off";
+    static const char *const HELP = "photo | photo cam X Y Z YAW PITCH [fov=10..120] [roll=-180..180] | photo hud 0|1 | photo hero 0|1 | photo path [X Y Z YAW PITCH] X Y Z YAW PITCH t=SECONDS | photo car AHEAD SIDE UP [kind=] [fov=] | photo behind person|hero [back=0.5..10] [lamp=0|1|2] [hold=0|1] [fov=] | photo off";
     const char *id = a.w[0], *what = a.pos_ > 2 ? a.w[2] : "";
     if (!g_photo_ok)
     {
@@ -114,6 +172,23 @@ static void photo_command(const Args &a)
         g_ride_kind = (int)kind, g_ride_lost = false, photo::g_fov = fov, photo::g_ms = 0, photo::g_follow = &ride_step;
         Str s;
         s.s("car kind=").i(lamps::g_kind[i]).s(" at ").f(g_ride_at[0], 1).s(",").f(g_ride_at[1], 1).s(",").f(g_ride_at[2], 1).s(" of ").i(lamps::g_n_known);
+        return result(id, "photo", "done", s.b);
+    }
+    else if (ieq(what, "behind")) // hold=1: the camera stays on that line while both move, else it stands and he walks out of it
+    {
+        float back = 2.5f, side = 2, hold = 0, fov = 50;
+        const bool hero = a.pos_ == 4 && ieq(a.w[3], "hero");
+        if (a.pos_ != 4 || (!hero && !ieq(a.w[3], "person")) || !known_opts(a, "back lamp hold fov") || !opt_num(a, "back", 0.5f, 10, &back) || !opt_num(a, "lamp", 0, 2, &side) || !opt_num(a, "hold", 0, 1, &hold) || !opt_num(a, "fov", 10, 120, &fov))
+            return result(id, "photo", "refused", HELP);
+        if (!photo::g_cam)
+            return result(id, "photo", "refused", "photo cam first, with the person and the headlights in the picture");
+        g_line_hero = hero, g_line_back = back, g_line_side = (int)side, g_line_lost = false;
+        if (!line_step(true))
+            return result(id, "photo", "refused", "nobody in the light of a car that has a glow (night? people within 30 m in the picture, a car 5 to 40 m from them that comes towards the camera)");
+        photo::g_fov = fov, photo::g_ms = 0, photo::g_follow = hold > 0.5f ? &line_follow : 0;
+        Str s;
+        photo_pose(s, "camera ", photo::g_now);
+        s.s(" who=").f(g_line_who[0], 2).s(",").f(g_line_who[1], 2).s(",").f(g_line_who[2], 2).s(" lamp=").f(g_line_lamp[0], 2).s(",").f(g_line_lamp[1], 2).s(",").f(g_line_lamp[2], 2).s(" metres=").f(apart(g_line_who, g_line_lamp), 1).s(" hold=").i(photo::g_follow != 0);
         return result(id, "photo", "done", s.b);
     }
     else if (ieq(what, "cam") || ieq(what, "path"))

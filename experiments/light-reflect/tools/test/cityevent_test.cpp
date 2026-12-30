@@ -5,7 +5,7 @@
 namespace ev = city_event;
 static uint32_t g_wants = 1;
 static uint32_t ini4(const char *k, uint32_t o) { return same_text(k, "city_events") ? g_wants : same_text(k, "light") ? 2 : o; }
-static uint32_t g_codes[512][3328], g_len[512], g_of[512], g_txs[16], g_sky_px[2][262144], g_sky_vt[24];
+static uint32_t g_codes[512][3328], g_len[512], g_of[512], g_txs[16], g_sky_px[2][1048576], g_sky_pitch = 1024, g_sky_vt[24];
 static int g_made, g_skies, g_no_sky, g_sent, g_ours, g_refuse_ours;
 static bool ours(const uint32_t *c) { return (c >= ev::g_room[0] && c < ev::g_room[1] + 3328) || c == ev::PS_EYE; }
 static int32_t make_any(const uint32_t *c, uint32_t *o)
@@ -23,14 +23,14 @@ static int32_t W o_code(void *o, void *to, uint32_t *bytes)
         if (g_of[i] == (uint32_t)o) { if (!to) return *bytes = g_len[i] * 4, 0; if (*bytes < g_len[i] * 4) return -1; memcpy(to, g_codes[i], *bytes = g_len[i] * 4); return 0; }
     return -1;
 }
-static int32_t W d_sky(void *, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t *o, void *) { if (g_no_sky) return *o = 0, -1; ++g_skies, *o = thing(0), *(uint32_t *)*o = (uint32_t)g_sky_vt; return 0; }
-static int32_t W o_sky(void *, uint32_t, uint32_t *r, void *, uint32_t) { r[0] = 1024, r[1] = (uint32_t)g_sky_px[g_skies & 1]; return 0; }
+static int32_t W d_sky(void *, uint32_t w, uint32_t, uint32_t, uint32_t, uint32_t format, uint32_t, uint32_t *o, void *) { if (g_no_sky) return *o = 0, -1; g_sky_pitch = w * (format == 50 ? 1 : 4); ++g_skies, *o = thing(0), *(uint32_t *)*o = (uint32_t)g_sky_vt; return 0; }
+static int32_t W o_sky(void *, uint32_t, uint32_t *r, void *, uint32_t) { r[0] = g_sky_pitch, r[1] = (uint32_t)g_sky_px[g_skies & 1]; return 0; }
 static int32_t W o_sky_done(void *, uint32_t) { return 0; }
 static int32_t W d_stage(void *, uint32_t at, uint32_t t) { g_txs[at & 15] = t; return 0; }
 static float g_quarter[12];
-static int32_t W d_vconst(void *, uint32_t at, const float *c, uint32_t n) { if (at == 251 && n == 3) memcpy(g_quarter, c, 48), ++g_sent; return 0; }
-static float g_own[4]; static int g_owns;
-static int32_t W d_pconst(void *, uint32_t at, const float *c, uint32_t n) { if (at == ev::OWN_AT && n == 1) memcpy(g_own, c, 16), ++g_owns; return 0; }
+static int32_t W d_quarter(void *, uint32_t at, const float *c, uint32_t n) { if (at == 251 && n == 3) memcpy(g_quarter, c, 48), ++g_sent; return 0; }
+static float g_own[4], g_pale[4]; static int g_owns;
+static int32_t W d_pconst(void *, uint32_t at, const float *c, uint32_t n) { if (at == ev::OWN_AT && n == 1) memcpy(g_own, c, 16), ++g_owns; if (at == ev::SHADE_AT && n == 1) memcpy(g_pale, c, 16); return 0; }
 static void game_makes(uint32_t push, uint32_t code)
 {
     const uint32_t s = push + 6; uint32_t out = 0;
@@ -47,12 +47,13 @@ static void all_shaders()
     light::g_no_eye = false, light::g_eye_ps = 0, light::eye_make(g_devo);
 }
 static bool close(float a, float b, float d = 0.003f) { return a - b < d && b - a < d; }
+static void light_in_view(float share, float dt) { pupil::g_picture = share, pupil::g_n_lamps = 0, pupil::g_used_to = pupil::DARK_CITY, pupil::step(dt); } // so much of the picture is white, in the city without light
 static void go(float seconds) { for (int n = (int)(seconds * 60 + 0.5f); n > 0; --n) ev::step(n % 3 ? 17 : 16); }
 extern "C" __attribute__((used)) void real_main(long *sp)
 {
     g_exe = ((char **)(sp + 1))[1];
     load_exe(), add_map(HEAP, 0x400000), toy_device();
-    g_vt[0x1A8 / 4] = g_vt[0x16C / 4] = (uint32_t)&d_make2, g_obj_vt[4] = (uint32_t)&o_code, g_vt[0x178 / 4] = (uint32_t)&d_vconst;
+    g_vt[0x1A8 / 4] = g_vt[0x16C / 4] = (uint32_t)&d_make2, g_obj_vt[4] = (uint32_t)&o_code, g_vt[0x178 / 4] = (uint32_t)&d_quarter;
     g_vt[0x5C / 4] = (uint32_t)&d_sky, g_vt[0x104 / 4] = (uint32_t)&d_stage;
     memcpy(g_sky_vt, g_obj_vt, sizeof(g_sky_vt)), g_sky_vt[2] = (uint32_t)&o_release, g_sky_vt[0x4C / 4] = (uint32_t)&o_sky, g_sky_vt[0x50 / 4] = (uint32_t)&o_sky_done;
     g_vt[0x1B4 / 4] = (uint32_t)&d_pconst;
@@ -83,7 +84,9 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     for (int i = 0; i < 70; ++i) { go(0.1f); back = back || ev::g_p < last - 0.2f; steps += ev::g_p != last; last = ev::g_p; if (i == 30) check(ev::shown() < 0.5f && ev::g_mix < 0.5f, "after 3 s it is still light where he stands"); }
     say("street: %d changes of the share in 7 s, his own quarter %d\n", steps, (int)(ev::shown() * 100)); check(!back && steps >= 8 && ev::shown() == 1, "quarter by quarter, his own among the last");
     for (int i = 0; i < 12; ++i) { say("  +%d s: mix %d, half %d thousandths, adapted %d\n", i, (int)(ev::g_mix * 100), (int)(ev::g_half * 1000), (int)(ev::g_adapted * 100)); go(1); }
-    check(ev::g_phase == ev::FULL && ev::g_adapted > 0.9f && ev::g_half < 0.15f && ev::g_mix == 1 && ev::shown() == 1, "used to the dark within 12 s");
+    check(ev::g_phase == ev::FULL && ev::g_adapted > 0.9f && ev::g_half > 0.45f && ev::g_half < 0.65f && ev::g_mix == 1 && ev::shown() == 1, "used to the dark within 12 s");
+    const auto level = [](int l) { ev::g_dim = ev::DIM_LEVEL[l][0], ev::g_dim_road = ev::DIM_LEVEL[l][1], ev::g_dim_over = ev::DIM_LEVEL[l][2]; };
+    check(ev::g_dim == ev::DIM_LEVEL[1][0] && ev::g_dim_road == ev::DIM_LEVEL[1][1] && ev::g_dim_over == ev::DIM_LEVEL[1][2], "the level in the middle, until he has chosen"), level(0); // the numbers down to the end of the headlights were found with this one
     // the eye alone, on light that is measured: the same at 30, 60 and 144 pictures in a second; from the dark into headlights and back
     {
         static const float FROM[3] = {0.18f, 0.048f, 0.09f}, RATE[3] = {30, 60, 144};
@@ -113,7 +116,11 @@ extern "C" __attribute__((used)) void real_main(long *sp)
         ev::start(false, 0), ev::g_light_at = 0, ev::start(true, 6), go(20);
     }
     go(600), check(ev::g_phase == ev::FULL && close(ev::g_half, ev::g_least * ev::g_dim) && close(ev::g_clear, ev::g_least) && close(ev::g_half_sky, ev::g_least) && ev::shown() == 1, "ten minutes later the same");
-    ev::lights(o), check(o[0x10] < 0.5f && o[0x2C] == 0, "the light of the streets is gone"), ev::fog(e), check(close(e[0], ev::g_low, 0.00001f) && close(e[0x1C], e[0], 0.00001f) && close(e[0x3E], e[0], 0.00001f) && close(e[0x20], 2.5f * e[0], 0.00001f) && e[3] == 0.7f, "no light stands in the streets: a wall is as dark at its foot as above"), ev::quarters(g_devo), check(g_sent == 1 && g_quarter[0] == 0, "no quarter is asked for");
+    ev::lights(o), check(o[0x10] < 0.5f && o[0x2C] == 0, "the light of the streets is gone"), ev::fog(e), check(close(e[0], ev::g_low, 0.00001f) && close(e[0x1C], e[0], 0.00001f) && close(e[0x3E], e[0], 0.00001f) && close(e[0x20], 1.2f * e[0], 0.00001f) && e[3] == 0.7f, "no light stands in the streets: a wall is as dark at its foot as above"), ev::quarters(g_devo), check(g_sent == 1 && g_quarter[0] == 0, "no quarter is asked for");
+    { // the light comes back: with most of the city lit and his own quarter dark nothing white shines by itself; and as his goes out nothing of it stays
+        const float gone_ = ev::g_sky_gone, street_ = ev::g_street; float f[0xA4]; const auto at_ = [&](float sky, float street) { for (float &v : f) v = 0.7f; ev::g_sky_gone = sky, ev::g_ground = ev::g_street = street, ev::fog(f); return f[0]; };
+        const float early = at_(0.2f, 0), whole = at_(0, 1), left = at_(0.5f, 0), before = at_(0.5f, 1); ev::g_sky_gone = gone_, ev::g_ground = ev::g_street = street_; check(early < 0.13f && whole == 0.7f && left < 0.05f && before > 0.4f && before < 0.5f, "white things have their light when his own lamps burn");
+    }
     { // from a roof all heights are alike, and none is lighter than the weakest light of a street; in between no step
         float f[0xA4]; bool even = true; float last = 0.7f * 0.6f + ev::g_low; const float up = ev::g_up, streets = ev::g_streets; ev::g_streets = 0.6f; // the pilot's streets=
         for (int k = 0; k <= 20; ++k)
@@ -123,66 +130,96 @@ extern "C" __attribute__((used)) void real_main(long *sp)
         }
         { const auto g = [](float x, float y, float z) { const float at[3] = {x, y, z}; return ev::ground(at); };
           check(g(440, 2, -150) == 0 && g(657, 372, 75) == 0 && g(-2500, 60, -950) > 33 && g(-1895, 46, 1700) > 44 && g(-1895, 2, 1700) == 0 && g(-1840, 46, 1700) == 0 && g(2460, 60, 1550) == 47 && g(2755, 40, 1300) == 38 && g(-1895, 46, 700) == 0 && g(0, 500, 100000) == 0, "the street is at 0, on a bridge its deck, under it the water"); }
-        check(even && close(f[0], ev::g_low, 0.00001f) && close(f[0x1C], ev::g_low, 0.00001f) && close(f[0x3C], ev::g_low, 0.00001f) && close(f[0x20], 2.5f * ev::g_low, 0.00001f), "from above no light stands in the streets"), ev::g_up = up, ev::g_streets = streets;
+        check(even && close(f[0], ev::g_low, 0.00001f) && close(f[0x1C], ev::g_low, 0.00001f) && close(f[0x3C], ev::g_low, 0.00001f) && close(f[0x20], 1.2f * ev::g_low, 0.00001f), "from above no light stands in the streets"), ev::g_up = up, ev::g_streets = streets;
     }
     { float when[4] = {0.5f, 0.4f, 7, 1}; ev::windows(when), check(when[0] == -1 && when[2] == 7, "no window is lit"); }
     ev::own_light(g_devo), ev::world_done(g_devo), g_owns = 0; // the first 0 to a new device
     // what shines by itself: one constant while the world is drawn, 0 before the interface; nothing is sent without the event
-    ev::own_light(g_devo), check(close(g_own[0], ev::g_glass - 1) && g_own[1] == -1 && g_own[2] == 1, "lamps, screens and clouds are told"), ev::world_done(g_devo), check(!g_own[0] && !g_own[1] && !g_own[2] && g_owns == 2, "and the interface keeps its light");
+    ev::own_light(g_devo), check(close(g_own[0], ev::g_glass - 1) && g_own[1] == -1 && g_own[2] == 1, "lamps, screens and clouds are told"), check(g_pale[0] == ev::g_shade && g_pale[0] > 0.4f, "No 82: half of what a shadow takes from the light of the whole sky comes back"), ev::world_done(g_devo), check(!g_pale[0], "no shadow of the ordinary night has it"), check(!g_own[0] && !g_own[1] && !g_own[2] && g_owns == 2, "and the interface keeps its light");
     ev::world_done(g_devo), check(g_owns == 2, "once");
     check(close(g_own[3], 0) , "mirrors as made for the interface"), ev::own_light(g_devo), check(close(g_own[3], ev::g_mirror - 1), "things mirror hardly anything"), ev::world_done(g_devo);
     // the water of GAME.PCPACK, made by the loader of packs, and another shader at the same call
     {
+        ev::g_night_water = false; // on in the mod; both together below
         static uint32_t water[12] = {0xFFFF0300}, other[5] = {0xFFFF0300, 0x02000001, 0x800F0000, 0x80E40000, 0xFFFF}; uint32_t out = 0;
-        memcpy(water + 1, ev::WATER_F0, sizeof(ev::WATER_F0)), water[6] = 0xFFFF;
+        static_assert(sizeof(ev::NIGHT_WATER_F0) == 20 && sizeof(ev::WATER_F0) == 12, "a mad and a mov"); memcpy(water + 1, ev::NIGHT_WATER_F0, 20), memcpy(water + 6, ev::WATER_F0, 12), water[9] = 0xFFFF;
         const uint32_t site = ev::PACKED[0]; typedef int32_t(W *Make)(void *, const uint32_t *, uint32_t *); const Make make = (Make)(site + 5 + g32(site + 1));
-        const int was = ev::g_waters, first = (int)g_made; const auto pool = g_objs; const auto alive = g_alive; check(*(uint8_t *)site == 0xE8 && *(uint8_t *)ev::PACKED[1] == 0xE8 && *(uint8_t *)ev::PACKED[2] == 0xE8 && *(uint8_t *)ev::PACKED[3] == 0xE8 && make(g_devo, water, &out) >= 0 && out && ev::g_waters == was + 1 && g_len[first] == 12, "the water has our words");
+        const int was = ev::g_waters, first = (int)g_made; const auto pool = g_objs; const auto alive = g_alive; check(*(uint8_t *)site == 0xE8 && *(uint8_t *)ev::PACKED[1] == 0xE8 && *(uint8_t *)ev::PACKED[2] == 0xE8 && *(uint8_t *)ev::PACKED[3] == 0xE8 && make(g_devo, water, &out) >= 0 && out && ev::g_waters == was + 1 && g_len[first] == 9 + (int)sizeof(ev::NIGHT_WATER_P0) / 4, "the water has our words");
         out = 0, check(make(g_devo, other, &out) >= 0 && out && ev::g_waters == was + 1 && g_len[first + 1] == 5, "another one goes through as it is");
+        const bool wanted = ev::g_wanted; // both keys send c65; the mark of the sky is for the event alone
+        const auto words = [&](bool night, bool event) { ev::g_night_water = night, ev::g_wanted = event, out = 0, make(g_devo, water, &out); return (int)g_len[g_made - 1]; };
+        check(words(false, true) == 9 + (int)sizeof(ev::NIGHT_WATER_P0) / 4 && words(true, true) == 9 + (int)sizeof(ev::NIGHT_WATER_P0) / 4 && words(true, false) == 5 + (int)sizeof(ev::NIGHT_WATER_P0) / 4, "the water with a line for its light and in the event two for the mark of the sky"), ev::g_night_water = false, ev::g_wanted = wanted;
         g_refuse_ours = 1, out = 0, check(make(g_devo, water, &out) >= 0 && out && ev::g_thing_failed, "refused: the game's own water"), g_refuse_ours = 0, ev::g_thing_failed = false;
         g_made = first, g_objs = pool, g_alive = alive; // the toy device has room for 400 objects
     }
-    // a street that is darker still: the eye opens further, but not on a roof, and not where there is as much light as in the square
+    // a street that is darker still, a roof, a square: things without a light are as dark in all of them
     {
         const float none[3] = {0, 0, 0}, dt = 1.f / 60; const auto see = [&](float y, float high) { for (int i = 0; i < 3600; ++i) ev::light_seen(y), ev::eye(dt, none, high); return ev::g_half; }; // a minute: it closes slowly
         const float street = see(0.001f, 0), square = see(0.0043f, 0), roof = see(0.001f, 1), roof2 = see(0.0022f, 0); say("half: street %d, square %d, roof %d %d\n", (int)(street * 10000), (int)(square * 10000), (int)(roof * 10000), (int)(roof2 * 10000));
-        check(close(street, ev::g_dim * ev::g_least * ev::g_wide, 0.001f) && close(square, ev::g_dim * ev::g_least, 0.0005f) && close(roof, ev::g_dim * ev::g_least, 0.0005f) && close(roof2, ev::g_dim * ev::g_least, 0.0005f), "only the street changes"), ev::g_light_at = 0, go(20);
+        check(close(street, square, 0.0005f) && square > 0.9f * ev::g_dim * ev::g_least && close(roof, square, 0.0005f) && close(roof2, square, 0.0005f), "the same wherever he stands"), ev::g_light_at = 0, go(20);
     }
     // a lit place in the picture: it goes dark around it, darker still when he looks away, and all is back in 1.5 s. The same at any frame rate
     {
         static const float RATE[3] = {30, 60, 144}, none[3] = {0, 0, 0}; float in[3], out[3], half_[3], end[3], colour = 1, clear = 0;
         for (int k = 0; k < 3; ++k)
         {
-            const float dt = 1 / RATE[k]; const auto go_ = [&](float y, float lit, float s, float *top) { for (int i = 0; i < (int)(s * RATE[k] + 0.5f); ++i) { ev::light_seen(y, lit), ev::eye(dt, none, 0); if (top && ev::g_half > *top) *top = ev::g_half; colour = ev::g_mix < colour ? ev::g_mix : colour, clear = ev::g_clear > clear ? ev::g_clear : clear; } };
+            const float dt = 1 / RATE[k]; const auto go_ = [&](float y, float lit, float s, float *top) { for (int i = 0; i < (int)(s * RATE[k] + 0.5f); ++i) { ev::light_seen(y), light_in_view(lit, dt), ev::eye(dt, none, 0); if (top && ev::g_half > *top) *top = ev::g_half; colour = ev::g_mix < colour ? ev::g_mix : colour, clear = ev::g_clear > clear ? ev::g_clear : clear; } };
             go_(0.004f, 0, 30, 0); const float still = ev::g_half; colour = 1, clear = 0;
             float d = 0; for (int i = 0; i < (int)(0.3f * RATE[k] + 0.5f); ++i) { go_(0.03f, 0.35f, dt, 0); d = ev::g_dazzle > d ? ev::g_dazzle : d; }
             in[k] = ev::g_half / still; check(d > 0.08f && d < 0.35f, "a weak dazzle"); go_(0.03f, 0.35f, 3, 0); const float steady = ev::g_half / still;
-            out[k] = 0, go_(0.004f, 0, 0.4f, &out[k]), out[k] /= still, go_(0.004f, 0, 0.35f, 0), half_[k] = ev::g_half / still, go_(0.004f, 0, 0.75f, 0), end[k] = ev::g_half / still;
-            say("  a lit place, %d FPS: after 0.3 s %d %%, 3 s %d; away from it at most %d, after 0.75 s %d, after 1.5 s %d; dazzle %d\n", (int)RATE[k], (int)(in[k] * 100), (int)(steady * 100), (int)(out[k] * 100), (int)(half_[k] * 100), (int)(end[k] * 100), (int)(d * 100));
-            check(in[k] > 2.05f && steady > 2.2f && steady < 2.4f && out[k] > 1.2f * steady && half_[k] > 1.1f && end[k] < 1.15f, "darker, darker still, and back in 1.5 s");
+            out[k] = 0, go_(0.004f, 0, 0.4f, &out[k]), out[k] /= still, go_(0.004f, 0, 0.35f, 0), half_[k] = ev::g_half / still, go_(0.004f, 0, 1.75f, 0), end[k] = ev::g_half / still;
+            say("  a lit place, %d FPS: after 0.3 s %d %%, 3 s %d; away from it at most %d, after 0.75 s %d, after 2.5 s %d; dazzle %d\n", (int)RATE[k], (int)(in[k] * 100), (int)(steady * 100), (int)(out[k] * 100), (int)(half_[k] * 100), (int)(end[k] * 100), (int)(d * 100));
+            check(in[k] > 1.3f && in[k] < 1.8f && steady > 1.3f && steady < 1.05f * in[k] && out[k] > 1.12f * steady && half_[k] > 1.1f && end[k] < 1.15f, "a lit road: a little darker, darker still when he looks away, and back in 2.5 s");
         }
         check(in[0] < 1.1f * in[2] && in[2] < 1.1f * in[0] && out[0] < 1.1f * out[2] && out[2] < 1.1f * out[0], "at any frame rate");
+        // the logarithm has no steps where the light passes a power of two, nor has the eye that uses it: a step there was 0.3 of a stop
+        {
+            const auto size_ = [](float v) { return v < 0 ? -v : v; }; float jump = 0, off = 0; for (int k = -14; k <= 1; ++k) { float v = 1; for (int i = 0; i < (k < 0 ? -k : k); ++i) v *= k < 0 ? 0.5f : 2; const float j = pupil::log2_(v * 1.0001f) - pupil::log2_(v * 0.9999f), o = size_(pupil::log2_(v) - (float)k), h = size_(pupil::log2_(v * 1.41421356f) - (float)k - 0.5f); jump = size_(j) > jump ? size_(j) : jump, off = o > off ? o : off, off = h > off ? h : off; }
+            float x_[2]; for (int k = 0; k < 2; ++k) { for (int i = 0; i < 3600; ++i) ev::light_seen((k ? 1.001f : 0.999f) / 64), light_in_view(0, 1 / 60.f), ev::eye(1 / 60.f, none, 0); x_[k] = ev::g_x; }
+            say("  the logarithm: at powers of two a step of %d millionths, wrong by %d at most; the eye on both sides of 1/64 differs by %d thousandths\n", (int)(jump * 1e6f), (int)(off * 1e6f), (int)(size_(x_[1] - x_[0]) * 1000));
+            check(jump < 0.0006f && off < 0.0005f && size_(x_[1] - x_[0]) < 0.006f, "no steps at powers of two");
+        }
         check(colour > 0.8f && clear < 1.05f * ev::g_least, "what a lamp lights and the colours keep what they had"), ev::g_light_at = 0, go(20);
-        check(ev::lit_of(34, 0) == 0 && ev::lit_of(51, 0) == 0 && ev::lit_of(140, 0) == 1020 && ev::lit_of(255, 255) > 6000, "the sky and pale walls are not lit, a road in a beam is, a lamp counts for more");
     }
     { // headlights that look into the camera, two small lamps: 4 % of the picture is lit
-        const float none[3] = {0, 0, 0}, dt = 1.f / 60; float top = 0; const auto go_ = [&](float glare, float lit, float s) { for (int i = 0; i < (int)(s * 60 + 0.5f); ++i) { ev::glare_seen(glare), ev::light_seen(0.004f, lit), ev::eye(dt, none, 0); top = ev::g_half > top ? ev::g_half : top; } return ev::g_half; };
-        const float still = go_(0, 0, 30), poor = go_(0, 0.045f, 2) / still; go_(0, 0, 5);
-        const float in = go_(1, 0.045f, 0.4f) / still, d = ev::g_dazzle, stay = go_(1, 0.045f, 4) / still, d4 = ev::g_dazzle, darker = ev::g_darker; top = 0; go_(0, 0, 0.4f); const float out = top / still, back = go_(0, 0, 1.1f) / still;
-        say("  a car that looks at him: the dark %d %% as light after 0.4 s, dazzle %d; after 4 s %d, dazzle %d; away from it at worst %d, after 1.5 s %d. By the picture alone %d. On the screen a wall aside is %d hundredths of a step darker\n", (int)(100 / in), (int)(d * 100), (int)(100 / stay), (int)(d4 * 100), (int)(100 / out), (int)(100 / back), (int)(100 / poor), (int)(darker * 100));
-        check(poor < 1.35f && in > 2.05f && d > 0.15f && d < 0.35f && d4 < 0.03f && stay > 2.05f && darker > 1 && out > 2.9f && back < 1.15f, "a car shuts the eye, the picture is burnt for a moment only, then it is darker still, and all is back in 1.5 s");
-        go_(1, 0, 1); for (int i = 0; i < 180; ++i) g_now += 16, ev::light_seen(0.004f, 0), ev::eye(dt, none, 0); check(ev::g_glared < 0.01f, "the lamps are not drawn any more: no glare is left"); ev::g_glare = 0, ev::g_light_at = 0, go(20);
+        const float none[3] = {0, 0, 0}, dt = 1.f / 60; float top = 0; const auto go_ = [&](float glare, float lit, float s) { for (int i = 0; i < (int)(s * 60 + 0.5f); ++i) { ev::light_seen(0.004f), light_in_view(lit + 4 * glare, dt), ev::eye(dt, none, 0); top = ev::g_half > top ? ev::g_half : top; } return ev::g_half; };
+        const float still = go_(0, 0, 30), poor = go_(0, 0.01f, 2) / still; go_(0, 0, 5);
+        const float in = go_(1, 0.01f, 0.4f) / still, d = ev::g_dazzle, stay = go_(1, 0.01f, 4) / still, d4 = ev::g_dazzle, darker = ev::g_darker + pupil::g_dims * pupil::closed(); top = 0; go_(0, 0, 0.4f); const float out = top / still, back = go_(0, 0, 2.1f) / still;
+        say("  a car that looks at him: the dark %d %% as light after 0.4 s, dazzle %d; after 4 s %d, dazzle %d; away from it at worst %d, after 2.5 s %d. By the picture alone %d. On the screen a wall aside is %d hundredths of a step darker\n", (int)(100 / in), (int)(d * 100), (int)(100 / stay), (int)(d4 * 100), (int)(100 / out), (int)(100 / back), (int)(100 / poor), (int)(darker * 100));
+        check(poor < 1.35f && in > 2.05f && d > 0.15f && d < 0.35f && d4 < 0.03f && stay > 2.05f && darker > 1 && out > 2.9f && back < 1.15f, "a car shuts the eye, the picture is burnt for a moment only, then it is darker still, and all is back in 2.5 s");
+        go_(1, 0, 1); for (int i = 0; i < 180; ++i) g_now += 16, ev::light_seen(0.004f), light_in_view(0, dt), ev::eye(dt, none, 0); check(pupil::g_shut < 0.01f, "the lamps are not drawn any more: no glare is left"); ev::g_light_at = 0, go(20);
+    }
+    // how dark the houses are, three levels: a wall by a road, 0.0146 of light, on the screen of 255. With a road full of cars in the picture and without; how fast it goes over; the first seconds; headlights in the face
+    {
+        static const float none[3] = {0, 0, 0}, RATE[3] = {30, 60, 144}; static const int WALL[3] = {34, 5, 3}; float lamps_[3];
+        const auto wall = [] { return 255 * 0.0146f / (0.0146f + ev::g_half); };
+        for (int l = 0; l < 3; ++l) for (int k = 0; k < 3; ++k)
+        {
+            const float dt = 1 / RATE[k], used = pupil::g_picture; level(l);
+            const auto go_ = [&](float y, float cars, float s) { float low = 255; for (int i = 0; i < (int)(s * RATE[k] + 0.5f); ++i) { ev::light_seen(y), light_in_view(0, dt), pupil::g_picture = cars, ev::eye(dt, none, 0); low = wall() < low ? wall() : low; } return low; };
+            ev::start(false, 0), ev::g_phase = ev::FULL, ev::g_taken_over = 1, go_(0.1f, 0.0034f, 3);
+            const float least = go_(0.004f, 0.0034f, 14), road = wall(); go_(0.004f, 0, 10); const float quiet = wall(); float t10 = 0, t90 = 0;
+            for (float t = dt; t < 5; t += dt) { go_(0.004f, 0.0034f, dt); const float part = (quiet - wall()) / (quiet - road + 0.0001f); t10 = !t10 && part > 0.1f ? t : t10, t90 = !t90 && part > 0.9f ? t : t90; }
+            for (int i = 0; i < (int)(4 * RATE[k]); ++i) ev::light_seen(0.004f), light_in_view(4.01f, dt), ev::eye(dt, none, 0);
+            lamps_[l] = ev::g_half;
+            say("  level %d, %d FPS: a wall by a road %d of 255, at least %d in the first seconds; no road %d; from one to the other %d ms; headlights: half %d thousandths\n", l, (int)RATE[k], (int)(road + 0.5f), (int)(least + 0.5f), (int)(quiet + 0.5f), (int)((t90 - t10) * 1000), (int)(lamps_[l] * 1000));
+            check(road > WALL[l] - 1.5f && road < WALL[l] + 1.5f, "as dark as this level says");
+            check(!l || (least > 0.85f * road && quiet > road && t90 - t10 > 1.2f && t90 - t10 < 2.1f), "no leap back after the darkest moment, darker with a road in the picture, within two seconds");
+            check(!l ? lamps_[l] > 0.15f && lamps_[l] < 0.25f : lamps_[l] > 0.45f, "headlights never make the dark lighter"), pupil::g_picture = used;
+        }
+        level(1), ev::g_light_at = 0, go(20);
     }
     // light that comes from afar or from nearby
     ev::start(false, 10); float m = 0, z = 0; for (int i = 0; i < 100; ++i) { go(0.1f); m = ev::g_dazzle > m ? ev::g_dazzle : m; if (i % 10 == 9) say("  back +%d s: light %d thousandths, mix %d, adapted %d, dazzle %d\n", i / 10 + 1, (int)(ev::g_light * 1000), (int)(ev::g_mix * 100), (int)(ev::g_adapted * 100), (int)(ev::g_dazzle * 100)); }
     check(m > 0.1f && m <= 1 && ev::g_phase == ev::NONE && ev::g_mix == 0, "the light blinds as much as there is of it"), (void)z;
     ev::start(false, 0), ev::start(true, 6), go(20), check(ev::g_adapted > 0.99f, "and once more");
     // the sky
-    w32(0x10FFA24, (uint32_t)g_devo), stars::lost(), g_skies = 0;
+    w32(0x10FFA24, (uint32_t)g_devo), stars::lost(), g_skies = 0; const int pool_ = (int)g_objs;
     stars::every_frame(g_devo, 23);
-    check(g_skies == 3 && stars::g_sky2 && stars::g_band && g_txs[15] == (uint32_t)stars::g_sky2 && g_txs[14] == (uint32_t)stars::g_band, "two more pictures, on 15 and 14");
+    check(g_skies == 4 && stars::g_sky2 && stars::g_band && g_txs[15] == (uint32_t)stars::g_sky2 && g_txs[14] == (uint32_t)stars::g_band, "two more pictures, on 15 and 14, beside the stars and the light in the sky");
     stars::lost(), check(!g_txs[14] && !g_txs[15] && !stars::g_sky2 && !stars::g_band && ev::g_phase == ev::FULL, "the device is lost: all three let go, the event goes on");
-    g_skies = 0, stars::every_frame(g_devo, 23), check(g_skies == 3 && g_txs[14], "and made again");
-    stars::lost(), g_no_sky = 1, stars::every_frame(g_devo, 23), g_no_sky = 0, check(!g_txs[14], "no picture to be had: no harm"), stars::lost();
+    g_skies = 0, stars::every_frame(g_devo, 23), check(g_skies == 4 && g_txs[14], "and made again");
+    stars::lost(), g_no_sky = 1, stars::every_frame(g_devo, 23), g_no_sky = 0, check(!g_txs[14], "no picture to be had: no harm"), stars::lost(), g_objs = pool_; // the toy device has room for 400 objects, these are given back
     stars::every_frame(g_devo, 23);
     // from afar towards him, both ways
     for (int way = 0; way < 2; ++way)
@@ -201,7 +238,7 @@ extern "C" __attribute__((used)) void real_main(long *sp)
     check(!ev::active() && ev::to(0.3f) == 1, "then it is gone, and the eye with it");
     check(!stars::g_sky2 && !stars::g_band && !g_txs[14] && g_txs[15] == (uint32_t)stars::g_sky, "the two pictures are given back");
     g_owns = 0, ev::own_light(g_devo), ev::world_done(g_devo), check(!g_owns, "no constant for lamps any more");
-    ev::g_zero = false, g_own[0] = 1, ev::own_light(g_devo), ev::own_light(g_devo), check(g_owns == 1 && !g_own[0] && !g_own[1] && !g_own[2] && !g_own[3], "a new device is told 0, once"), light::lost(), check(!ev::g_zero, "and again after a Reset"), ev::own_light(g_devo);
+    ev::g_zero = false, g_own[0] = g_pale[0] = 1, ev::own_light(g_devo), ev::own_light(g_devo), check(g_owns == 1 && !g_own[0] && !g_own[1] && !g_own[2] && !g_own[3] && !g_pale[0], "a new device is told 0, once"), light::lost(), check(!ev::g_zero, "and again after a Reset"), ev::own_light(g_devo);
     g_sent = 0, ev::quarters(g_devo), ev::quarters(g_devo), check(g_sent == 1 && g_quarter[0] == 0, "the houses are told once, then nothing more is sent");
     for (int i = 0; i < 40; ++i) // stopped at any moment
     {
@@ -222,6 +259,163 @@ extern "C" __attribute__((used)) void real_main(long *sp)
         run(9, 1), check(one && roof && s == 1 && flares >= 10 && step_ < 0.006f, "the light goes: the sky evenly, the quarters with their flares");
         one = roof = true, flares = 0, step_ = 0, ev::start(false, 10), run(10.5f, -1), check(one && roof && s == 0 && ev::g_phase == ev::NONE && flares >= 10 && step_ < 0.004f, "it comes back: the same");
         one = true, step_ = 0, ev::start(true, 6), p = 0, run(3, 1); const float half_ = s; ev::start(false, 10), run(10.5f, -1), check(one && half_ > 0.3f && half_ < 0.7f && s == 0 && step_ < 0.008f, "turned round half way: no jump");
+    }
+    // what is seen after a strong light and beside one: the threshold of BLIND, and what it leaves of things in the dark, 255ths of the screen
+    {
+        const auto left = [](float p, float t, bool sky) { const float q = sky ? p / (1 + 3 * p) : p + p * p; float x = q / (t > 0.0001f ? t : 0.0001f) * 0.5f - 0.25f; x = x < 0 ? 0 : x > 1 ? 1 : x, x = x * x * (3 - 2 * x); const float b = 0.009f * (t * 50 < 1 ? t * 50 : 1); return b + (p - b) * x; };
+        static const float HOUSE = 0.10f, POST = 0.07f, AIR = 0.045f, FAR_[5] = {8, 20, 35, 50, 100}, AT[9] = {0.05f, 0.5f, 1, 1.5f, 2, 3, 4, 5, 7}; static const float FPS[3] = {20, 60, 144};
+        const auto begin = [&](float town) { ev::start(false, 0), ev::g_town_light = town, ev::g_phase = ev::NONE; for (int i = 0; i < 400; ++i) ev::blind_step(1 / 60.f); ev::g_phase = ev::FULL, ev::g_taken_over = 1, ev::g_round = ev::g_here = ev::g_ground = ev::g_street = 0; };
+        const auto lamp_ = [&](float d) { pupil::g_n_lamps = d > 0; const float q = 12 / (d > 7 ? d : 7); pupil::g_lamp[0].light = 4 * q * q, pupil::g_lamp[0].part = 1; };
+        const auto veil_ = [&](float angle) { if (!pupil::g_n_lamps) return 0.f; const float a = angle * angle * 0.0003046f; const float t = 0.0003f * ev::g_veil_share * pupil::g_lamp[0].light * stars::OF_LAMPS * stars::g_veil_part / ((a + stars::CORE) * (1 + a / stars::WIDE)); return t < ev::BLIND_MOST ? t : ev::BLIND_MOST; };
+        const auto all_of = [&](float angle) { const float t = ev::g_blind_now + veil_(angle); return t < ev::BLIND_MOST ? t : ev::BLIND_MOST; };
+        const auto lvl = [](float x) { return (int)(x * 2550 + (x < 0 ? -0.5f : 0.5f)); };
+        float gone[5][2];
+        for (int d = 0; d < 5; ++d)
+        {
+            begin(0), ev::g_by_town.t = ev::g_world.town = 0; lamp_(FAR_[d]); for (int i = 0; i < 180; ++i) ev::blind_step(1 / 60.f);
+            say("  headlights %d m before him, tenths of a level of 255: threshold", (int)FAR_[d]); for (int a = 0; a < 2; ++a) { const float t = all_of(a ? 30 : 8) + ev::g_world_now; gone[d][a] = left(HOUSE, t, false) - left(0.03f, t, false); say(" %d, a house beside the dark %d (%d degrees);", lvl(t), lvl(gone[d][a]), a ? 30 : 8); } say(" without them %d; the road in their light %d of %d\n", lvl(HOUSE - 0.03f), lvl(left(0.6f, all_of(8), false)), lvl(0.6f));
+            check(left(0.6f, all_of(8), false) > 0.4f, "the road in the light of lamps is seen");
+        }
+        check(gone[0][1] * 255 < 2 && gone[1][0] * 255 < 2 && gone[1][1] * 255 < 2, "to 20 m nothing is left of the houses"), check(gone[3][0] < 0.75f * gone[4][1] && gone[3][0] * 255 > 1 && gone[4][1] * 255 > 14, "at 50 m they are guessed, at 100 m seen");
+        { // the lamps are lost for one picture: what is dark stays dark
+            begin(0), ev::g_by_town.t = ev::g_world.town = 0, lamp_(20); for (int i = 0; i < 180; ++i) ev::blind_step(1 / 60.f); const float all_ = ev::g_blind_now + ev::g_world_now; pupil::g_n_lamps = 0, ev::blind_step(1 / 60.f); const float one_ = ev::g_blind_now + ev::g_world_now; for (int i = 0; i < 60; ++i) ev::blind_step(1 / 60.f);
+            say("  the lamps lost for a picture: threshold %d, then %d, a second later %d thousandths\n", (int)(all_ * 1000), (int)(one_ * 1000), (int)((ev::g_blind_now + ev::g_world_now) * 1000)); check(all_ > 0.05f && one_ > 0.8f * all_, "the road does not flash when the lamps are lost for a picture"); }
+        { // he turns away from lamps close by: a road in the light of headlights is there at once and never goes back, a house stays away for a second
+            static const float FPS4[4] = {20, 30, 60, 144}; bool road_ = true, even_ = true, dark_ = true, back_ = true; float first_ = 1;
+            for (int k = 0; k < 4; ++k) for (int slow = 0; slow < 2; ++slow) for (int c = 0; c < 3; ++c)
+            {
+                const float dt = 1 / FPS4[k]; begin(0), ev::g_by_town.t = ev::g_world.town = 0; static const float LOOK_[3] = {0.7f, 3, 15}; lamp_(8); for (int i = 0; i < (int)(LOOK_[c] * FPS4[k]); ++i) ev::blind_step(dt);
+                const auto now_ = [&](float x) { const float b_ = all_of(90), t = b_ + ev::g_world_now; return left(x, t < 0 ? 0 : t, false); }; const float under_ = now_(0.31f);
+                pupil::g_n_lamps = 0; const int turn_ = slow ? (int)(0.25f * FPS4[k]) : 1; float was_ = under_, house_ = 0;
+                for (int i = 0; i < (int)(6 * FPS4[k]); ++i) { if (i < turn_) ev::g_turned = 60.f / (float)turn_; ev::blind_step(dt); const float r_ = now_(0.31f), h_ = now_(HOUSE); if (i + 1 == turn_) first_ = r_ < first_ ? r_ : first_; even_ &= r_ >= was_ - 0.002f; back_ &= h_ >= house_ - 0.002f || !i; if (c == 2 && (float)i * dt < 1 && (h_ - now_(0.03f)) * 255 > 2) dark_ = false; was_ = r_, house_ = h_; }
+                road_ &= was_ > 0.3f;
+            }
+            say("  he turns away from lamps at 8 m: a road of 79 is %d of 255 at the end of the turn\n", (int)(first_ * 255 + 0.5f)); check(first_ > 0.8f * 0.31f && even_ && road_, "the lit road is seen at once and does not go back"), check(dark_ && back_, "the houses come back slowly");
+        }
+        begin(0), ev::g_by_town.t = 0; pupil::g_n_lamps = 9; for (int i = 0; i < 9; ++i) pupil::g_lamp[i].light = 0.03f, pupil::g_lamp[i].part = 1; for (int i = 0; i < 180; ++i) ev::blind_step(1 / 60.f);
+        say("  a stream of nine pairs at 140 m, threshold %d tenths of a level, a house beside the dark %d of %d\n", lvl(ev::g_blind_now), lvl(left(HOUSE, ev::g_blind_now, false) - left(0.03f, ev::g_blind_now, false)), lvl(HOUSE - 0.03f)); check(ev::g_blind_now < 0.02f, "a stream of cars far below does not blind");
+        for (int c = 0; c < 6; ++c) // he turns away after 3 s and after half a second; the light fails on Times Square, in a street, on a bridge, on a roof
+            for (int k = 0; k < 3; ++k)
+            {
+                const float dt = 1 / FPS[k]; float post[9], was = 1, most = 0; int at_ = 0; static const char *const WHAT[6] = {"3 s of headlights", "half a second of them", "the light fails on Times Square", "in a street", "on a bridge", "on a roof"}; static const float TOWN[6] = {0, 0, 1, 0.6f, 0.3f, 0};
+                begin(TOWN[c]);
+                if (c < 2) { ev::g_by_town.t = 0, lamp_(10); for (int i = 0; i < (int)((c ? 0.5f : 3) * FPS[k]); ++i) ev::blind_step(dt); pupil::g_n_lamps = 0; }
+                else ev::g_round = ev::g_here = ev::g_ground = ev::g_street = 1, ev::blind_step(dt);
+                if (k == 1) say("  after %s, tenths of a level, a post before the sky / a bright star / a faint one:", WHAT[c]);
+                bool even = true; float silhouette = -1, deaf = 0;
+                for (int i = 1; i <= (int)(8 * FPS[k]); ++i)
+                {
+                    if (c >= 2) ev::g_round = ev::g_here = ev::g_ground = ev::g_street = ev::g_here > dt / ev::GOES_OUT ? ev::g_here - dt / ev::GOES_OUT : 0;
+                    ev::blind_step(dt); const float t = all_of(90), now = (float)i * dt, p_ = left(HOUSE, t, false), seen_ = p_ - left(0.03f, t, false); if (c < 2 || ev::g_here <= 0) { const float up_ = (p_ - was) / HOUSE; if (was < 1) most = up_ > most ? up_ : most; was = p_; if (seen_ * 255 < 2) deaf = now; if (silhouette < 0 && seen_ * 255 > 9) silhouette = now; }
+                    if (at_ < 9 && now >= AT[at_] - 0.001f) { post[at_] = left(POST, t, false) - left(AIR, t, true); if (k == 1) say(" %d.%ds %d/%d/%d", (int)AT[at_], (int)(AT[at_] * 10) % 10, lvl(post[at_]), lvl(left(0.9f, t, true)), lvl(left(0.25f, t, true))); ++at_; }
+                }
+                if (k == 1) say("; nothing seen until %d ms, half of it at %d ms, at most %d thousandths in a picture\n", (int)(deaf * 1000), (int)(silhouette * 1000), (int)(most * 1000));
+                check(most < 0.06f + 1.6f * dt, "it comes back evenly"); if (c == 0) check(post[1] * 255 < 1.5f && post[1] * 255 > -1.5f && deaf > 0.5f && deaf < 1.2f && silhouette < 3, "after headlights: deaf for more than half a second, then the outlines");
+                if (c == 1) check(deaf < 0.8f && silhouette < 1.2f, "a short look: a part of that"); if (c == 2) check(deaf > 1.4f && deaf < 2.3f && silhouette < 4.4f, "Times Square: the longest"); if (c == 5) check(deaf < 1.5f && silhouette < 2.4f, "a roof: the shortest");
+            }
+        { // the sky after headlights: from a tenth of it to nine tenths
+            static const float LOOK[3] = {0.5f, 3.4f, 13};
+            float before_ = 0; for (int k = 0; k < 3; ++k) for (int c = 0; c < 3; ++c)
+            {
+                const float dt = 1 / FPS[k]; begin(0), ev::g_by_town.t = ev::g_world.town = 0, lamp_(10); for (int i = 0; i < (int)(LOOK[c] * FPS[k]); ++i) ev::blind_step(dt); pupil::g_n_lamps = 0;
+                float a_ = -1, b_ = -1, h_ = -1; for (int i = 1; i <= (int)(12 * FPS[k]) && b_ < 0; ++i) { ev::blind_step(dt); const float p_ = left(AIR, all_of(90), true) / AIR; if (a_ < 0 && p_ > 0.1f + 0.9f * 0.2f) a_ = (float)i * dt; if (h_ < 0 && p_ > 0.6f) h_ = (float)i * dt; if (p_ > 0.9f) b_ = (float)i * dt; }
+                if (k == 1) say("  the sky after %d tenths of a second of headlights: begins at %d ms, half at %d ms, there at %d ms\n", (int)(LOOK[c] * 10 + 0.5f), (int)(a_ * 1000), (int)(h_ * 1000), (int)(b_ * 1000));
+                check(b_ - a_ > (c ? 1.2f : 0.5f) && b_ < (c ? 4.6f : 2.4f), "the sky comes back slowly, not within a second"); check(!c || h_ > before_ + 0.1f, "and the later the longer he has looked"), before_ = h_;
+            }
+        }
+        { // the order after headlights, by what is seen in the films once all is back: sky 25 of 255, a pillar 9
+            static const float LOOK[4] = {0.5f, 1, 3.4f, 13};
+            for (int c = 0; c < 4; ++c) for (int k = 0; k < 3; ++k)
+            {
+                const float dt = 1 / FPS[k]; begin(0), ev::g_by_town.t = ev::g_world.town = 0, lamp_(10); for (int i = 0; i < (int)(LOOK[c] * FPS[k]); ++i) ev::blind_step(dt); pupil::g_n_lamps = 0;
+                float s_ = -1, p_ = -1; for (int i = 1; i <= (int)(20 * FPS[k]) && p_ < 0; ++i) { ev::blind_step(dt); const float t = all_of(90); if (s_ < 0 && left(0.10f, t, true) > 0.5f * (0.10f + 0.009f)) s_ = (float)i * dt; if (left(0.035f, t + ev::g_world_now, false) > 0.5f * (0.035f + 0.009f)) p_ = (float)i * dt; }
+                if (k == 1) say("  half of it back after %d tenths of a second of headlights: sky %d ms, a pillar %d ms\n", (int)(LOOK[c] * 10 + 0.5f), (int)(s_ * 1000), (int)(p_ * 1000));
+                check(s_ > 0 && p_ > s_ + 0.2f, "the sky first, then what stands before it");
+            }
+        }
+        { // a wall of the event, 8 of 255: when half of it is back
+            static const float WALL = 0.03f, PILLAR = 0.08f, HELD[3] = {0.5f, 3, 13}, WANT[7] = {1, 3, 5, 10, 7, 5, 3}, TOWN[4] = {1, 0.6f, 0.3f, 0};
+            const auto half_at = [&](float dt, float THING) { for (int i = 1; i <= (int)(20 / dt); ++i) { ev::g_round = ev::g_here = ev::g_ground = ev::g_street = ev::g_here > dt / ev::GOES_OUT ? ev::g_here - dt / ev::GOES_OUT : 0; ev::blind_step(dt); const float t = all_of(90) + ev::g_world_now; if (ev::g_here <= 0 && left(THING, t, false) > 0.5f * (THING + 0.009f)) return (float)i * dt; } return 99.f; };
+            for (int c = 0; c < 7; ++c) for (int k = 0; k < 3; ++k)
+            {
+                const float dt = 1 / FPS[k]; begin(c < 3 ? 0 : TOWN[c - 3]);
+                if (c < 3) { ev::g_by_town.t = ev::g_world.town = 0, lamp_(10); for (int i = 0; i < (int)(HELD[c] * FPS[k]); ++i) ev::blind_step(dt); pupil::g_n_lamps = 0; } else ev::g_round = ev::g_here = ev::g_ground = ev::g_street = 1, ev::blind_step(dt);
+                const float at_half = half_at(dt, c < 3 ? PILLAR : WALL); if (k == 1) say("  half of a pillar or a dark wall is back after %d tenths of a second (%s)\n", (int)(at_half * 10 + 0.5f), c < 3 ? "headlights" : "the light has gone");
+                check(at_half > 0.75f * WANT[c] && at_half < 1.3f * WANT[c], "a dark wall is back as late as agreed");
+            }
+        }
+        pupil::g_n_lamps = 0, ev::start(false, 0), ev::g_town_light = 0;
+    }
+    { // from the full dark back: in no picture, in whatever order the shaders are told, is there a lit window before its quarter; and nothing of the light of the night has a way, it is new moon
+        at(657, 5, 75), ev::start(false, 0), ev::start(true, 6); for (int i = 0; i < 700; ++i) ev::step(16); check(ev::g_phase == ev::FULL, "full");
+        float o_[0x40], z = 0, w = 0, when[4] = {0.4f, 0, 0, 0}; for (float &q : o_) q = 1; ev::lights(o_); check(o_[0x15] > 0.98f && o_[0x10] > 0.7f * o_[0x20] && o_[0x10] < 0.9f * o_[0x20] && o_[0x20] > 0.1f, "the light of the night comes from above, a wall has about half of it");
+        { const auto ph = ev::g_phase; const float gone_ = ev::g_sky_gone, st_ = ev::g_street; const auto fill = [&](ev::Phase p, float gone, float street) { float q_[0x40]; for (float &q : q_) q = 1; ev::g_phase = p, ev::g_sky_gone = gone, ev::g_ground = ev::g_street = street, ev::lights(q_); return q_[0x20] + q_[0x10]; };
+          const float full = fill(ev::GOES, 0, 1), early = fill(ev::GOES, 0, 0), before = fill(ev::COMES, 0.01f, 0), end_ = fill(ev::GOES, 0, 0.999f); ev::g_phase = ph, ev::g_sky_gone = gone_, ev::g_ground = ev::g_street = st_; say("  the light of the city on things: %d, before his lamps burn %d, as it goes out %d\n", (int)(full * 100), (int)(early * 100), (int)(before * 100)); check(early < 0.65f * full && before > 0.9f * full && end_ > 0.99f * full, "half of it waits for his own lamps when the light comes back"); }
+        ev::start(false, 10), ev::far_houses(&z, &w); bool dark_ = z <= -1 && w < 0; for (int i = 0; i < 3; ++i) ev::step(16), when[0] = 0.4f, ev::windows(when), ev::far_houses(&z, &w), dark_ = dark_ && when[0] == -1 && z < -0.9f; check(dark_, "the first pictures of the way back: the far houses are as dark as they were");
+        ev::step(16), when[0] = 0.4f, ev::windows(when), check(when[0] == 0.4f, "then the rooms are asked again"), ev::start(false, 0);
+    }
+    { // the light comes back, a stream of cars before him: the sky gets light with the quarters and not at the end with his own lamps, and the world around him stays as dark as before; the same turned round half way
+        const auto left = [](float p, float t) { const float q = p / (1 + 3 * p); float x = q / (t > 0.0001f ? t : 0.0001f) * 0.5f - 0.25f; x = x < 0 ? 0 : x > 1 ? 1 : x, x = x * x * (3 - 2 * x); const float b = 0.009f * (t * 50 < 1 ? t * 50 : 1); return b + (p - b) * x; };
+        static const float FPS[3] = {20, 60, 144};
+        for (const float fps : FPS) for (int c = 0; c < 2; ++c)
+        {
+            float clock_ = 0, was = -1, step_ = 0, at_[5] = {}, world_ = 1, least_ = 9; const auto run = [&](float seconds, int what) { for (int i = 0; i < (int)(seconds * fps); ++i) { clock_ += 1000 / fps; const uint32_t ms = (uint32_t)clock_; clock_ -= (float)ms; pupil::g_n_lamps = 2; for (int j = 0; j < 2; ++j) pupil::g_lamp[j].light = 1.5f, pupil::g_lamp[j].part = 1; ev::step(ms);
+                const float sky_ = 0.045f + 0.065f * (1 - ev::g_sky_gone), s = left(sky_, ev::g_blind_now), d = was < 0 ? 0 : s > was ? s - was : was - s; was = s; if (what) { step_ = d > step_ && (!c || ev::g_home <= 0 || ev::g_home >= 1) ? d : step_; for (int j = 0; j < 5; ++j) if (!(at_[j] > 0) && ev::g_sky_gone <= 0.9f - 0.2f * (float)j) at_[j] = s; if (ev::g_here <= 0) world_ = ev::g_blind_now + ev::g_world_now, least_ = world_ < least_ ? world_ : least_; } } };
+            at(657, 5, 75), ev::start(false, 0), ev::start(true, 6), run(c ? 4.2f : 20, 0); const float dark_ = ev::g_blind_now + ev::g_world_now; ev::start(false, 10), run(13, 1);
+            say("  the light comes back%s at %d FPS: the sky at 9, 7, 5, 3 and 1 tenths of the dark %d %d %d %d %d of 255, at most %d tenths a picture; the world's threshold %d, never under %d thousandths\n", c ? " half way" : "", (int)fps, (int)(at_[0] * 255), (int)(at_[1] * 255), (int)(at_[2] * 255), (int)(at_[3] * 255), (int)(at_[4] * 255), (int)(step_ * 2550), (int)(dark_ * 1000), (int)(least_ * 1000));
+            if (!c) check(at_[0] < at_[1] + 0.001f && at_[1] < at_[2] && at_[2] < at_[3] && at_[2] > 0.03f && at_[3] > 0.07f && least_ > 0.55f * dark_ && least_ < 0.75f * dark_, "the sky gets light with the quarters, the world around him by a third of its way, and wholly with his own lamps"); check(step_ < 1.f / 255 * (60 / fps > 1 ? 60 / fps : 1), "and by no more than a level of 255 a picture");
+        }
+        pupil::g_n_lamps = 0, ev::start(false, 0);
+    }
+    // his own quarter goes out: the lamps at once and once only, all that the whole picture is multiplied by in 0.8 s and never back (shots of native_glare4: dark, light for two frames, dark, in one step)
+    static const float FPS[4] = {20, 30, 60, 144}; static const char *const WHAT[9] = {"moon", "fill", "streets", "houses", "ground", "water", "clouds", "panes", "shadow"};
+    for (int c = 0; c < 16; ++c)
+    {
+        const float fps = FPS[c & 3]; const int where = c >> 2; float was[9], most[9]; int turns = 0, wrong = 0; float blind_ = 0, leap = 0, back_ = 0; ev::g_town_light = 0.6f; float lamps_ = 1, clock_ = 0; const float X[4] = {657, 580, -390, 657}, Y[4] = {5, 5, 45, 80}, Z[4] = {75, 225, 1500, 75}; // two streets, a bridge, half way up
+        const auto now = [&](float *v) { float o_[0x40], e_[0xA0], k[4]; for (float &q : o_) q = 1; for (float &q : e_) q = 1; ev::lights(o_), ev::fog(e_), ev::own_constant(k); v[0] = o_[0x10], v[1] = o_[0x20], v[2] = o_[0x2C], v[3] = e_[0], v[4] = e_[0x20], v[5] = 1 + k[3], v[6] = 1 + k[1], v[7] = ev::g_panes, v[8] = o_[0x10] * (1 - ev::paler()); };
+        at(X[where], Y[where], Z[where]), ev::start(false, 0), ev::g_up = 0, ev::g_lamps_here = ev::g_of_lamps = where == 2 ? 0.f : 1.f, now(was); for (float &m : most) m = 0;
+        const auto run = [&](float seconds, float way) { for (int i = 0; i < (int)(seconds * fps); ++i) { clock_ += 1000 / fps; const uint32_t ms = (uint32_t)clock_; clock_ -= (float)ms, ev::step(ms); { const float d = ev::g_blind_now - blind_; leap = d > leap ? d : leap; blind_ = ev::g_blind_now; if (way < 0 && d > 0) back_ += d; } float v[9]; now(v); for (int j = 0; j < 9; ++j) { const float d = v[j] - was[j], a = d < 0 ? -d : d; most[j] = a > most[j] ? a : most[j], was[j] = v[j]; if (j != 0 && j != 3 && j != 4 && j != 7 && j != 8 && d * way > 0.0005f) ++wrong; } if ((ev::g_lights > 0.5f) != (lamps_ > 0.5f)) ++turns; lamps_ = ev::g_lights; } };
+        ev::start(true, 6), run(10, 1); const int off = turns; ev::start(false, 10), run(13, -1); const int on = turns - off; bool even = true; for (const float m : most) even = even && m <= 1.03f * (1 / fps + 0.001f) / ev::GOES_OUT;
+        { say("  his quarter, %s, %d FPS, most in a picture, thousandths:", where < 2 ? "a street" : where == 2 ? "a bridge" : "80 m up", (int)fps); for (int j = 0; j < 9; ++j) say(" %s %d", WHAT[j], (int)(most[j] * 1000 + 0.5f)); say("; lamps change %d and %d times, %d steps back\n", off, on, wrong); }
+        check(even && !wrong, "nothing that all is multiplied by goes faster than in 0.3 s, nor back"), check(off == 1 && on == 1, "his lamps go once and come once"); check(leap < 0.45f / ev::GOES_OUT * (1 / fps + 0.001f) + 0.002f, "the dark in the eye does not leap in"), check(back_ < 0.001f, "nor comes when the light is back");
+        ev::start(false, 0), turns = 0, lamps_ = 1, now(was); for (float &m : most) m = 0;
+        ev::start(true, 6), run(5.7f, 1), ev::start(false, 10), run(1, 0), ev::start(true, 6), run(9, 0), ev::start(false, 10), run(14, 0); even = true; for (const float m : most) even = even && m <= 1.03f * (1 / fps + 0.001f) / ev::GOES_OUT; check(even, "turned round at the worst moment: the same"); check(leap < 0.45f / ev::GOES_OUT * (1 / fps + 0.001f) + 0.002f, "the dark in the eye as well"), ev::g_town_light = 0;
+    }
+    // № 81 of the films: he looks up between houses, his quarter goes out, and the sky, that no lamp lights, was gone from one picture to the next. On a street, a side street and a bridge, early in the event, late, and turned round just after
+    for (int c = 0; c < 4 * 3 * 2; ++c)
+    {
+        const float fps = FPS[c & 3], lamps_ = (c >> 2) % 3 == 0 ? 1.f : (c >> 2) % 3 == 1 ? 0.5f : 0.f, turned = c >= 12; float clock_ = 0, was[2] = {1, 1}, most = 0, up_ = 0, from_[2] = {-1, -1}, till_[2] = {-1, -1}, t_ = 0, world_ = 0; const float SKY[2] = {0.027f, 0.015f};
+        at(lamps_ > 0 ? 657 : -390, lamps_ > 0 ? 5 : 45, lamps_ > 0 ? 75 : 1500), ev::start(false, 0), pupil::g_n_lamps = 0, ev::g_up = 0, ev::g_town_light = 0.86f, ev::g_lamps_here = ev::g_of_lamps = lamps_;
+        const auto run = [&](float seconds) { for (int i = 0; i < (int)(seconds * fps); ++i) { clock_ += 1000 / fps; const uint32_t ms = (uint32_t)clock_; clock_ -= (float)ms, t_ += 1 / fps, ev::step(ms); for (int j = 0; j < 2; ++j) { const float t = ev::g_blind_now > 0.0001f ? ev::g_blind_now : 0.0001f, q = SKY[j] / (1 + 3 * SKY[j]); float x = 0.5f * q / t - 0.25f; x = x < 0 ? 0 : x > 1 ? 1 : x, x *= x * (3 - 2 * x);
+            const float d = was[j] - x; most = d > most ? d : most; if (from_[j] < 0 && x < 0.9f) from_[j] = t_; if (till_[j] < 0 && x < 0.1f) till_[j] = t_; if (till_[j] < 0 && d < 0) up_ -= d; was[j] = x; } const float all_ = ev::g_blind_now + ev::g_world_now; if (ev::g_here <= 0 && world_ == 0) world_ = all_; } };
+        ev::start(true, 6), run(7); if (turned) ev::start(false, 0), was[0] = was[1] = 1, from_[0] = from_[1] = till_[0] = till_[1] = -1, ev::start(true, 6), run(5.2f), ev::start(false, 10), run(3);
+        const float took = till_[0] - from_[0], took2 = till_[1] - from_[1]; say("  the sky as his quarter goes, lamps %d of 10, %d FPS%s: from nine tenths to one in %d and %d ms, at most %d %% in a picture; the houses at once: threshold %d thousandths\n", (int)(lamps_ * 10), (int)fps, turned ? ", turned round" : "", (int)(took * 1000), (int)(took2 * 1000), (int)(most * 100), (int)(world_ * 1000));
+        check((till_[0] < 0 || took > 0.3f) && (till_[1] < 0 || took2 > 0.3f) && most < 5.5f * (1 / fps + 0.001f) && up_ < 0.001f, "the sky does not go in one picture with the lamps of the street"), check(!(lamps_ > 0) || turned || world_ > 0.1f, "but the houses do");
+        ev::start(false, 0), ev::g_town_light = 0;
+    }
+    { // № 60, 61, 72 of the films: what lamps do in the eye goes with the light around him, whichever quarter is the last, and in no step. His quarter goes first, in the middle or last: he is elsewhere than where it began
+        struct Place { const char *what; float lamps, x, z; }; static const Place P[4] = {{"a street", 1, 657, 75}, {"a side street", 0.5f, 657, 75}, {"a bridge", 0, -390, 1500}, {"over the border", 1, 0, 0}};
+        for (int c = 0; c < 4 * 3 * 2 * 4; ++c)
+        {
+            const Place &p = P[c & 3]; const int when = (c >> 2) % 3, cars = c / 12 & 1; const float fps = FPS[c / 24]; float x = p.x, z = p.z;
+            ev::start(false, 0), ev::g_up = 0, ev::g_town_light = 0.3f + 0.6f * p.lamps, ev::g_lamps_here = ev::g_of_lamps = p.lamps; if ((c & 3) == 3) ev::g_lamps_here = ev::g_of_lamps = 1;
+            float from[2] = {x, z}; if (when < 2) { ev::start(true, 6); float want_ = when ? 0.5f : 0.2f, best = 9; const float a_[2] = {x, z}; // where it has to begin for this quarter to go at that time
+                for (int i = -20; i <= 20; ++i) for (int j = -20; j <= 20; ++j) { const float q[2] = {a_[0] + 70 * (float)i, a_[1] + 70 * (float)j}; at(q[0], 5, q[1]), ev::start(false, 0), ev::start(true, 6); float t_ = 1; for (int k = 0; k <= 50; ++k) if (ev::dark_at(x, z, 0.02f * (float)k)) { t_ = 0.02f * (float)k; break; } const float d = t_ > want_ ? t_ - want_ : want_ - t_; if (d < best) best = d, from[0] = q[0], from[1] = q[1]; } ev::start(false, 0); }
+            const float y_ = p.lamps > 0 ? 5 : 45; float clock_ = 0, was[4] = {1, 0, 0, 0}, most[4] = {}, back = 0, late = 0, lit_for = 0, bad = 0, dark_walk = 1, road_ = 1 / 6.f, flash = 0; int wrong_ = 0;
+            const auto pic = [&](int way) { clock_ += 1000 / fps; const uint32_t ms = (uint32_t)clock_; clock_ -= (float)ms; if ((c & 3) == 3) x += 20 / fps; at(x, y_, z); pupil::g_n_lamps = cars ? 2 : 0; for (int j = 0; j < 2; ++j) pupil::g_lamp[j].light = 1.5f, pupil::g_lamp[j].part = 1; ev::step(ms);
+                float e_[0xA0]; for (float &q : e_) q = 1; ev::fog(e_); const float v[4] = {ev::g_round, ev::g_lamp_eye, ev::g_veil_share, e_[0]};
+                for (int j = 0; j < 4; ++j) { const float d = v[j] > was[j] ? v[j] - was[j] : was[j] - v[j]; most[j] = d > most[j] ? d : most[j]; } if ((c & 3) != 3 && way * (v[0] - was[0]) < -0.0005f) back += was[0] > v[0] ? was[0] - v[0] : v[0] - was[0];
+                if (v[3] < 0.25f && v[0] > 0.75f && way < 0) bad += 1 / fps; // it is dark and the eye does not know
+                lit_for = ev::g_lights > 0.5f ? lit_for + 1 / fps : 0; if (lit_for > 0.2f && ev::g_here < 0.99f) ++wrong_; // a lamp burns and the pavement under it does not
+                { const float now_ = ev::road_gives(), d = now_ > road_ ? now_ / road_ : road_ / now_; flash = d > flash ? d : flash, road_ = now_; }
+                for (int j = 0; j < 4; ++j) was[j] = v[j]; };
+            at(from[0], y_, from[1]), ev::start(true, 6), at(x, y_, z), was[3] = 1; for (int i = 0; i < (int)(10 * fps); ++i) pic(-1);
+            const float full = ev::g_round; at(from[0], y_, from[1]), ev::start(false, 10), at(x, y_, z); for (int i = 0; i < (int)(14 * fps); ++i) pic(1);
+            const float step_ = 1 / fps + 0.001f; if (fps == 60) say("  %s, %s, %s: a picture at most %d thousandths of the way for the eye, lamps %d, veil %d, ground %d; %d back; dark and the eye not %d ms\n", p.what, when == 0 ? "among the first" : when == 1 ? "in the middle" : "the last", cars ? "headlights" : "no cars", (int)(most[0] * 1000), (int)(most[1] * 1000), (int)(most[2] * 1000), (int)(most[3] * 1000), (int)(back * 1000), (int)(bad * 1000));
+            check(full == 0 && ev::g_round == 1, "all of it is dark, then all of it lit"); check(most[0] <= 1.05f * step_ / ev::GOES_OUT && most[1] <= 3.1f * step_ && most[2] <= 1.05f * step_ / ev::GOES_OUT, "the eye goes in no step"); check(back < 0.02f, "and not back"); check(bad < 0.35f, "where it is dark the lamps shine as in the dark"); check(!wrong_, "the pavement is lit with the lamp over it");
+            if (p.lamps <= 0) { if (fps == 60) say("    the road in the headlights: at most %d thousandths more in a picture\n", (int)(flash * 1000 - 1000)); check(most[0] < 1.2f * step_ && most[1] < 1.2f * step_, "on a bridge nothing waits for the last quarter"), check(flash < 1 + 1.6f * step_, "nor does the road in the headlights"); }
+            pupil::g_n_lamps = 0, ev::g_town_light = 0, ev::g_lamps_here = 1;
+        }
     }
     ev::start(false, 0);
     mod::stop(), say("%d checks, %d failed\n", g_checks, g_failed);

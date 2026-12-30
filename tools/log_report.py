@@ -10,6 +10,8 @@ Both files come from strangers: they are only read as text, control characters a
 Exit: 0 nothing wrong seen, 1 findings, 2 not a log.
 """
 import csv, math, os, re, statistics as st, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import log_causes
 
 LOW_FPS, SLOW, VERY_SLOW = 35, 90, 60          # pictures a second; per cent of the speed of the world
 RESET_WORSE, RESET_FROM, RESET_TO = 1.5, 3, 13 # a picture costs so many times more, seconds after the return that are looked at
@@ -181,15 +183,19 @@ def report(log, tr):
 
     # what the DLL says itself: later versions
     said = {} # the same verdict with other numbers is one
-    for t, m in log.find(r"^(?:\w+: )?verdict: (.*)"):
+    for t, m in log.find(r"^(?:\w+: )?verdict: (?!the loading screen|NOTHING TO DO)(.*)"):
         said.setdefault(re.sub(r"[\d.]+", "#", m[1]), []).append((t, m[1]))
     for v in list(said.values())[:12]:
         bad.append((10 if "after Reset" in v[0][1] else 7, "%s DLL: %s%s" % (clock(v[0][0]), clean(v[0][1]), ", ещё %d раз" % (len(v) - 1) if len(v) > 1 else "")))
     for t, m in log.find(r"^(?:\w+: )?(mission(?: \S+)?: .*|=== MARK \d+|=== CRASH .*|the hero has died.*|Reset \d+ (?:done|FAILED) \w+)"):
         line.append((t, clean(m[1].strip("= "), 230)))
     crash = log.find(r"^=== CRASH (.*)")
-    if crash:
+    more, log.passed, no = log_causes.causes(log.find, log.first)
+    bad += more
+    if crash and not any("вылет " in t for w, t in more):
         bad.append((10, "вылет на %s: %s" % (clock(crash[0][0]), clean(crash[0][1][1], 120))))
+    if no and log.rows and log.find(r"^build: version "):
+        unknown.append("не проверить по этому журналу: " + "; ".join(no))
     st_lines = log.find(r"^(?:\w+: )?stumble:? (\d+) ms")
     times, blur = [t / 1000 for t, m in st_lines if int(m[1]) >= 50], 0.25 # the shorter ones come at random
 
@@ -329,6 +335,8 @@ def main(a):
     print("\nНАЙДЕНО" if bad else "\nНИЧЕГО ПЛОХОГО НЕ НАЙДЕНО")
     for i, (w, t) in enumerate(bad[:12], 1):
         print("%2d. %s" % (i, t))
+    if log.passed:
+        print("\nПРОВЕРЕНО, ЧИСТО: " + "; ".join(log.passed))
     print("\nПО ВРЕМЕНИ")
     keep = line if len(line) <= 28 else line[:20] + [(None, "… ещё %d" % (len(line) - 28))] + line[-8:]
     for t, s in keep:
