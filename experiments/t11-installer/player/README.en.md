@@ -142,7 +142,8 @@ Every mission has been started in the game without a crash, but not every one ha
 - **The Contest:** the pictures count, the victory has not been checked.
 - **Lizard 3** and **Dragon Tails 8:** not played to the end.
 - **Windows:** an early build of this version was played for an hour and a half on one laptop with Windows 10. Other computers and Windows 11 have not been checked.
-- **The new light** has been seen on an Intel card only. If it flickers or is slow, send us `sm3fix.log`; `light_all=0` in `sm3fix.ini` turns it off.
+- **The new light** has been seen on an Intel card and on an RTX 3050, but not on AMD. If it flickers or is slow, send us `sm3fix.log`; `light_all=0` in `sm3fix.ini` turns it off.
+- **Street events that we brought back:** blows may have no sound, and in "Save the innocent people" the thugs can appear beside you on a roof.
 - **The difficulty** of the cut missions has not been checked by real players.
 
 ## Thanks
