@@ -10,7 +10,7 @@ KEEP = [r'^\.gitignore$', r'^tools/(?!archive/|manifest/)[^"]*' + CODE, r'^docs/
         r'^experiments/t11-installer/data/(clean_ru\.sha1|sets/)', r'^experiments/(player-dll|t13-pilot)/[^"]*\.patch$',
         r'^research/(script_vm|level|text|audio|assets|mechanics)/tools/[^"]*\.py$']
 DROP = [r'/listings?/', r'/logs?/', r'/work\d*/', r'transcri', r'whisper', r'\.sxa$'] + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'not_yet_files.txt')).read().split()
-SUB = [(b'THE SUR' b'PRISE IS IN THE COPY', b'NOT YET FOR THE COPY'), (b'the event', b'the event'), (b'event', b'event'), (b'light of its own', b'light of its own'), (b'electri' b'city', b'light'), (rb'/home/user', rb'/home/user'), (rb'/media/user', rb'/media/user')] + [(k.encode(), v.encode()) for k, v in (
+SUB = [(b'THE SUR' b'PRISE IS IN THE COPY', b'NOT YET FOR THE COPY'), (b'milky' b'_way', b'sky_band'), (b'Milky' b' Way', b'band of stars'), (b'milky' b' way', b'band of stars'), (b'Milky' b' way', b'band of stars'), (b'Included by pilot_rate.h after pilot_black' b'out.h', b'Included by pilot_rate.h'), (b'the event', b'the event'), (b'event', b'event'), (b'light of its own', b'light of its own'), (b'electri' b'city', b'light'), (rb'/home/user', rb'/home/user'), (rb'/media/user', rb'/media/user')] + [(k.encode(), v.encode()) for k, v in (
        ('the owner', 'the owner'), ('автора', 'автора'), ('автору', 'автору'), ('автора', 'автора'), ('авторуй', 'автором'), ('автор', 'автор'))]
 BADLINE = re.compile(rb'leak|PS3 source|Telegram|Sasha|Misha|\bLiya\b', re.I)
 SECRET = re.compile(rb"(?!)")
@@ -44,6 +44,7 @@ while line:
             elif line.startswith(b'merge '): sys.exit('a merge')
             elif line[:2] in (b'M ', b'D '):
                 p = line.rstrip(b'\n').split(b' ', 3)[3] if line[:1] == b'M' else line.rstrip(b'\n')[2:]
+                q = p.replace(b'milky' b'_way', b'sky_band'); line = line.replace(p, q); p = q  # the folder is called as its texts call it
                 if not p.startswith(b'"') and keep(p.decode()): ops.append((line, p))
             elif line.startswith((b'author', b'committer', b'original-oid', b'encoding')):
                 if not line.startswith(b'original'): head.append(line)
