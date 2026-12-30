@@ -7,10 +7,10 @@
   "id": "sm3-fps60",
   "name": "frame rate, new light, button tests with a keyboard, web slam, camera on the wall",
   "version": "dll",
-  "dir": "~/.cache/claude-tools/sm3-exp/res/beta3/dll4/dll",
+  "dir": "~/.cache/claude-tools/sm3-exp/res/beta3/dll5/dll",
   "files": {
    "d3d9.dll": {
-    "sha1": "04237d797fb0f6ec18d026ae99cdb38cdf94701d"
+    "sha1": "f40a7f282582c76e0d6892112913afb7eccb40f4"
    },
    "sm3fix.ini": {
     "sha1": "82cdaa4f5e8489e2eba59d743a45b5d2fb9b4fb6",
@@ -20,26 +20,26 @@
  },
  "artifacts": {
   "SM3-Restored-1.0.0-beta3.zip": {
-   "size": 77512362,
-   "sha1": "6c1a45cec10882d0f8ddf3322deaf968e0ea8cc3",
-   "sha256": "ad49276512f1e8accb0501053f3d87fc9ee54ac7d42de692521399e22b96a4d5"
+   "size": 77512383,
+   "sha1": "2e7eaec3f3ff72c25449efca4bc2415b8d907fb6",
+   "sha256": "272db87e521b095eef5d6e42210305dcaf6fdb1464259abc2648af08661b1ff7"
   },
   "SM3-Resurrection-1.0.0-beta3.exe": {
-   "size": 75767752,
-   "sha1": "976d10094cbdf48c6afa4a4b992ec1e55c4ccd7a",
-   "sha256": "ff0b99eff6ef6272190d80e2289a503322b755269e97099ca649fca3532391ae"
+   "size": 75775553,
+   "sha1": "a35bf48da894c370d69b7a6d0759ca20ab49c958",
+   "sha256": "4e179b858b1277e09a7d3cc33449d6f43dec2895af982ca468bb44100b5290cf"
   }
  },
  "files": {
-  "README.en.md": "9c5c0ff27eda2824053213dbd7d392402a99af62",
-  "README.ru.md": "759974c5d6bff734bf186c2c486ad3a9d11b7f7e",
+  "README.en.md": "6c44956d978a8683fe3458173e822e6803c30305",
+  "README.ru.md": "758dbe3faa80f59e7cdb49bb99e690e2db4e1130",
   "fps-off.bat": "98c9413ce3d65efcdd17a20650b9a149685bc2cd",
   "fps-off.sh": "416f1b7fb571c76d14917f17bad0931ba82c550c",
   "fps-on.bat": "127e1e9cf586cf4a3470b058dd851757fcbf20ca",
   "fps-on.sh": "2613f6e469449bb02732d2af61c9d65d03bc0417",
-  "fps/files/d3d9.dll": "04237d797fb0f6ec18d026ae99cdb38cdf94701d",
+  "fps/files/d3d9.dll": "f40a7f282582c76e0d6892112913afb7eccb40f4",
   "fps/files/sm3fix.ini": "82cdaa4f5e8489e2eba59d743a45b5d2fb9b4fb6",
-  "fps/patch.json": "4f97054983cb31a3b9be7d4d59ef6d889baff75f",
+  "fps/patch.json": "4242a69ec562af525843b7ae3efef2036cf5b8c7",
   "install.bat": "9071e1df6556f7d0a17f19eef612db9f4b8e1e54",
   "install.sh": "a392641bf3f155e4d98bc19580a54a51df1f553d",
   "known_files.json": "5e3b40c8b241681e01d02b5ff3c5c92a023fcef8",

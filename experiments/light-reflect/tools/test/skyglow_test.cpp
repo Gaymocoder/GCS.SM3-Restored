@@ -6,7 +6,7 @@ static uint32_t ini8(const char *k, uint32_t o) { return same_text(k, "light") ?
 static uint32_t g_cells;
 static uint32_t W toy_cell(const float *, uint32_t) { return g_cells; }
 static void __cdecl toy_none() {}
-static uint32_t g_t_vt[24], g_s_vt[20], g_px[1048576], g_tex_pitch = 1024, g_map_px[256 * 64], g_bright, g_wait, g_locks, g_copies, g_open, g_no_copy, g_last_target; // g_bright: what each point of the measure says, 0..255
+static uint32_t g_t_vt[24], g_s_vt[20], g_px[4194304], g_tex_pitch = 1024, g_map_px[256 * 64], g_bright, g_wait, g_locks, g_copies, g_open, g_no_copy, g_last_target; // g_bright: what each point of the measure says, 0..255
 static int32_t W o_lock_sky(void *o, uint32_t, uint32_t *r, void *, uint32_t) { const bool map = o == (void *)stars::g_map && stars::g_map; r[0] = map ? 1024 : g_tex_pitch, r[1] = (uint32_t)(map ? g_map_px : g_px); return 0; }
 static int32_t W o_unlock_sky(void *, uint32_t) { return 0; }
 static uint32_t surface() { const uint32_t o = thing(2); memcpy(g_s_vt, g_obj_vt, sizeof(g_obj_vt)); ((Obj *)o)->vt = g_s_vt; return o; }
